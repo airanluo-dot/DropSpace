@@ -87,7 +87,8 @@ public partial class App : Application
             if (GetCommandLineArgumentValue(commandLine, "--agent-integration-check") is { } agentCheckOutput)
             {
                 UnhandledException -= OnUnhandledException;
-                Environment.Exit(await Services.Diagnostics.AgentIntegrationCheck.RunAsync(agentCheckOutput, BuildServices));
+                Environment.Exit(await Services.Diagnostics.AgentIntegrationCheck.RunAsync(agentCheckOutput, BuildServices,
+                    GetCommandLineArgumentValue(commandLine, "--agent-check-focus")));
                 return;
             }
             if (GetCommandLineArgumentValue(commandLine, "--local-delivery-check") is { } localCheckOutput)

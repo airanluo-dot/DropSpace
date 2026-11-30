@@ -1,5 +1,18 @@
 [
   {
+    "tag": "v1.2.2",
+    "date": "2026-11-30",
+    "en": [
+      "Paired Agents can temporarily open hidden File Relay and Devices & Sharing settings."
+    ],
+    "zh-CN": [
+      "已配对 Agent 可临时打开隐藏的接力和设备分享设置。"
+    ],
+    "zh-TW": [
+      "已配對的 Agent 可暫時開啟隱藏的接力與裝置共用設定。"
+    ]
+  },
+  {
     "tag": "v1.2.1",
     "date": "2026-11-25",
     "en": [

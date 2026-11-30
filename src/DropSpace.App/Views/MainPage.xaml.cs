@@ -241,6 +241,7 @@ public sealed partial class MainPage : Page
         SetPresentationActive(false);
         Interlocked.Increment(ref _navigationRevision);
         _dialogLifetime.Cancel();
+        ClearExplicitSettingsPages();
         RetireModulePage();
         if (!_subscriptionsAttached)
         {
