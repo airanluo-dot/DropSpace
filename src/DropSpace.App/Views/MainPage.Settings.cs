@@ -21,6 +21,8 @@ public sealed partial class MainPage
     private string _selectedSettingsPage = "General";
     private NavigationView? _settingsNavigation;
     private readonly List<NavigationViewItem> _settingsPageOrder = [];
+    // During a hidden-to-hidden transition both items remain in the menu until selection moves.
+    private readonly HashSet<NavigationViewItem> _explicitSettingsItems = [];
 
     internal async Task<bool> ConfirmAgentOperationAsync(string operation, string details, CancellationToken token)
     {
@@ -40,13 +42,19 @@ public sealed partial class MainPage
 
     internal async Task OpenSettingsPageAsync(string key)
     {
-        var item = _settingsNavigation?.MenuItems.OfType<NavigationViewItem>().FirstOrDefault(item => Equals(item.Tag, key))
+        var item = _settingsPageOrder.FirstOrDefault(item => Equals(item.Tag, key))
             ?? throw new ArgumentException("Unknown settings page.", nameof(key));
         var ownerToken = _dialogLifetime.Token;
         var ownership = await SelectSectionAsync("Settings");
-        if (ownership is { } current && OwnsNavigation(current, ownerToken) && _viewModel.CurrentSection == "Settings" &&
-            _settingsNavigation!.MenuItems.Contains(item))
-            _settingsNavigation.SelectedItem = item;
+        if (ownership is not { } current || !OwnsNavigation(current, ownerToken) ||
+            _viewModel.CurrentSection != "Settings" || _settingsNavigation is not { } navigation) return;
+
+        if (!navigation.MenuItems.Contains(item))
+        {
+            _explicitSettingsItems.Add(item);
+            SyncSettingsNavigation(_settingsEditor.Settings);
+        }
+        navigation.SelectedItem = item;
     }
 
     private void OpenDlcSettings() => _openDlcSettings?.Invoke();
@@ -226,12 +234,15 @@ public sealed partial class MainPage
         SyncSettingsNavigation(editor.Settings);
         navigation.SelectionChanged += (sender, args) =>
         {
-            if (args.SelectedItem is not NavigationViewItem { Tag: string key }) return;
+            if (args.SelectedItem is not NavigationViewItem { Tag: string key } item ||
+                !Equals(navigation.SelectedItem, item)) return;
             _selectedSettingsPage = key;
+            pageHost.Content = pages[key];
+            if (_explicitSettingsItems.RemoveWhere(previous => !Equals(previous, item)) != 0)
+                SyncSettingsNavigation(editor.Settings);
             if (key == "Shortcuts") RefreshKeyboardShortcuts();
             if (key == "General") _ = _viewModel.RefreshStorageSummaryAsync(_dialogLifetime.Token);
             UpdatePresentationActivity();
-            pageHost.Content = pages[key];
         };
         navigation.SelectedItem = navigation.MenuItems[0]; pageHost.Content = pages["General"];
         _openDlcSettings = async () =>
@@ -257,7 +268,8 @@ public sealed partial class MainPage
                 "Relay" => settings.ShowFileRelaySettingsPage,
                 _ => true,
             };
-            if (visible)
+            if (visible) _explicitSettingsItems.Remove(item);
+            if (visible || _explicitSettingsItems.Contains(item))
             {
                 if (!navigation.MenuItems.Contains(item)) navigation.MenuItems.Insert(position, item);
                 position++;
@@ -291,8 +303,16 @@ public sealed partial class MainPage
         }
         catch (Exception error) { _logger.LogWarning("About logo decode failed ({Category}).", error.GetType().Name); }
     }
+    private void ClearExplicitSettingsPages()
+    {
+        if (_explicitSettingsItems.Count == 0) return;
+        _explicitSettingsItems.Clear();
+        SyncSettingsNavigation(_settingsEditor.Settings);
+    }
+
     private void UpdateSettingsPresentationActivity(bool active)
     {
+        if (_viewModel.CurrentSection != "Settings" || IsModulePageVisible) ClearExplicitSettingsPages();
         _dlcSettingsPage?.SetActive(active && _selectedSettingsPage == "DLC");
         _moduleInventory?.SetActive(active && _selectedSettingsPage == "DLC");
         _downloadSettingsPanel?.SetActive(active && _selectedSettingsPage == "Downloads");

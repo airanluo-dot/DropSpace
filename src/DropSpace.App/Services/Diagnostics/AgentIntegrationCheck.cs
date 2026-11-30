@@ -18,12 +18,15 @@ using Windows.Graphics;
 namespace DropSpace.App.Services.Diagnostics;
 
 /// <summary>Opt-in isolated native acceptance; never uses the installed profile or its authorization.</summary>
-internal static class AgentIntegrationCheck
+internal static partial class AgentIntegrationCheck
 {
-    internal static async Task<int> RunAsync(string output, Func<string, ServiceProvider> createServices)
+    internal static async Task<int> RunAsync(string output, Func<string, ServiceProvider> createServices, string? focus = null)
     {
         output = Path.GetFullPath(output);
-        if (Directory.Exists(output)) return 3;
+        if (focus is not (null or "settings-navigation" or "settings-restart")) return 3;
+        var restart = focus == "settings-restart";
+        var firstReceipt = Path.Combine(output, "settings-navigation.json");
+        if (restart ? !File.Exists(firstReceipt) : Directory.Exists(output)) return 3;
         Directory.CreateDirectory(output);
         ServiceProvider? services = null; Window? window = null;
         var checks = new List<string>(); var result = 1;
@@ -34,33 +37,54 @@ internal static class AgentIntegrationCheck
             services = createServices(Path.Combine(output, "profile"));
             var settings = BetaUiDiagnosticFixture.Settings with
             { Language = AppLanguagePreference.SimplifiedChinese, QuickPanelHotkey = "Ctrl+Alt+F11", CaptureFiles = false, CaptureImages = false, ClipboardPaused = true };
-            await services.GetRequiredService<ISettingsService>().SaveAsync(settings);
+            var store = services.GetRequiredService<ISettingsService>();
+            if (restart) settings = await store.LoadAsync();
+            else await store.SaveAsync(settings);
             services.GetRequiredService<AppLanguageService>().Apply(settings.Language);
             XamlResourceOverride.Initialize(services.GetRequiredService<IAppStringLocalizer>());
             var main = services.GetRequiredService<MainViewModel>(); BetaUiDiagnosticFixture.ApplySettings(main, settings);
             services.GetRequiredService<MediaViewModel>().Settings = settings;
             await services.GetRequiredService<IRecentItemsService>().StartAsync();
             await main.NavigateAsync("Space");
-            window = new Window { Title = "DropSpace 1.1 Beta1 — Agent local verification" };
+            window = new Window { Title = "DropSpace — Agent local verification" };
             window.AppWindow.Resize(new SizeInt32(1120, 800));
             var page = ActivatorUtilities.CreateInstance<MainPage>(services, WinRT.Interop.WindowNative.GetWindowHandle(window));
             window.Content = page; page.SetPresentationActive(true); window.Activate();
             var desktop = services.GetRequiredService<AppAgentDesktopControl>();
+            Action<string>? beforeSettingsOpen = null;
             desktop.Attach(window.Activate, window.AppWindow.Hide,
-                async key => { window.Activate(); await page.OpenSettingsPageAsync(key); },
+                async key => { window.Activate(); beforeSettingsOpen?.Invoke(key); await page.OpenSettingsPageAsync(key); },
                 () => File.WriteAllText(Path.Combine(output, "finish.txt"), "exit requested"),
                 async (operation, details, token) => { window.Activate(); return await page.ConfirmAgentOperationAsync(operation, details, token); });
             await services.GetRequiredService<OverlayWindowService>().InitializeAsync(window.Activate);
             var host = services.GetRequiredService<IAppAgentHost>();
             await host.StartAsync();
-            Check(host.Endpoint is null && host.Bindings.Count == 0, "Fresh profile has no listener and no agent bindings");
             var bundle = services.GetRequiredService<AgentSkillPackageService>();
+            var helper = Path.Combine(bundle.SkillDirectory, "scripts", "Invoke-DropSpace.ps1");
+            Guid bindingId;
+            if (restart)
+            {
+                using var prior = JsonDocument.Parse(await File.ReadAllTextAsync(firstReceipt));
+                Check(prior.RootElement.GetProperty("passed").GetBoolean(), "Restart follows a completed navigation check");
+                bindingId = host.Bindings.Single(b => b.State == AppAgentBindingState.Paired).Id;
+                var status = await ClientAsync("Status");
+                Check(status.ExitCode == 0 && status.Json.GetProperty("connected").GetBoolean(), "Saved paired client reconnected after process restart");
+                await ExecuteAsync("settings.open", new { page = "General" });
+                var shell = await PresentedSettingsAsync(page, main);
+                Check(shell is { Selected: "General", Content: "General" } && !shell.Items.Contains("Relay") && !shell.Items.Contains("Devices") &&
+                    !settings.ShowFileRelaySettingsPage && !settings.ShowDeviceSharingSettingsPage && !settings.HasEnabledSharing() &&
+                    !settings.RecentFiles.HasEnabledDirectories(), "Neither temporary page nor feature state survived process restart");
+                await host.RevokeAsync(bindingId);
+                await File.WriteAllTextAsync(Path.Combine(output, "settings-restart.json"), JsonSerializer.Serialize(new { status = "passed", shell, checks }));
+                return 0;
+            }
+            Check(host.Endpoint is null && host.Bindings.Count == 0, "Fresh profile has no listener and no agent bindings");
             var invitation = await host.CreateBindingAsync("本地验证助手");
             var prompt = await bundle.CreateInstallPromptAsync(invitation, host.DiscoveryFilePath);
             Check(prompt.StartsWith("Read ", StringComparison.Ordinal) && prompt.Contains(invitation.PairingKey, StringComparison.Ordinal) && prompt.Contains("SKILL.md", StringComparison.Ordinal), "Setup prompt remains English in the Chinese App and includes the one-time invitation and bundled skill");
             var files = Directory.GetFiles(bundle.SkillDirectory, "*", SearchOption.AllDirectories);
             Check(files.Length == 6 && files.All(file => !File.ReadAllText(file).Contains(invitation.PairingKey, StringComparison.Ordinal)), "All six bundled skill files export without a pairing secret");
-            var helper = Path.Combine(bundle.SkillDirectory, "scripts", "Invoke-DropSpace.ps1");
+            bindingId = invitation.BindingId;
             var pairing = await ClientAsync("Pair", JsonSerializer.Serialize(new { pairingKey = invitation.PairingKey }));
             Check(pairing.ExitCode == 0 && pairing.Json.GetProperty("paired").GetBoolean(), "Bundled PowerShell 5.1 client pairs with the real native App host");
             using var http = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(15) };
@@ -68,6 +92,11 @@ internal static class AgentIntegrationCheck
                 Check(repeated.StatusCode == HttpStatusCode.Unauthorized, "The consumed pairing key cannot bind a second time");
             var connection = await ClientAsync("Status");
             Check(connection.ExitCode == 0 && connection.Json.GetProperty("connected").GetBoolean(), "Saved DPAPI credential reconnects without asking for the pairing key");
+            if (focus == "settings-navigation")
+            {
+                await CheckSettingsNavigationAsync(services, page, main, http, host, ExecuteAsync, observer => beforeSettingsOpen = observer, output);
+                return 0;
+            }
             var catalogue = await ClientAsync("Catalog");
             var commands = catalogue.Json.GetProperty("commands");
             Check(commands.GetArrayLength() >= 100 && commands.EnumerateArray().Select(c => c.GetProperty("name").GetString()).Distinct().Count() == commands.GetArrayLength(), "Full App command catalog is unique and discoverable through the shipped client");
@@ -138,7 +167,7 @@ internal static class AgentIntegrationCheck
                 var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe"))
                 { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
                     StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
-                foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", helper, "-Action", action, "-BindingId", invitation.BindingId.ToString("D"), "-EndpointFile", host.DiscoveryFilePath }) start.ArgumentList.Add(arg);
+                foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", helper, "-Action", action, "-BindingId", bindingId.ToString("D"), "-EndpointFile", host.DiscoveryFilePath }) start.ArgumentList.Add(arg);
                 using var process = Process.Start(start) ?? throw new IOException("Cannot start bundled client.");
                 var stdout = process.StandardOutput.ReadToEndAsync(); var stderr = process.StandardError.ReadToEndAsync();
                 if (input is not null) await process.StandardInput.WriteAsync(input);
@@ -158,6 +187,7 @@ internal static class AgentIntegrationCheck
         {
             if (services is not null)
             {
+                services.GetService<Services.Media.MusicWindowService>()?.Dispose();
                 services.GetService<AppAgentDesktopControl>()?.Detach();
                 if (services.GetService<IAppAgentHost>() is { } host) await host.StopAsync();
                 services.GetService<ReferenceWindowService>()?.Dispose();
