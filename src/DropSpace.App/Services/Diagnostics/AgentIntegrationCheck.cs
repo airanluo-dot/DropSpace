@@ -70,7 +70,7 @@ internal static partial class AgentIntegrationCheck
                 var status = await ClientAsync("Status");
                 Check(status.ExitCode == 0 && status.Json.GetProperty("connected").GetBoolean(), "Saved paired client reconnected after process restart");
                 await ExecuteAsync("settings.open", new { page = "General" });
-                var shell = ObserveSettings(page, main);
+                var shell = await PresentedSettingsAsync(page, main);
                 Check(shell is { Selected: "General", Content: "General" } && !shell.Items.Contains("Relay") && !shell.Items.Contains("Devices") &&
                     !settings.ShowFileRelaySettingsPage && !settings.ShowDeviceSharingSettingsPage && !settings.HasEnabledSharing() &&
                     !settings.RecentFiles.HasEnabledDirectories(), "Neither temporary page nor feature state survived process restart");
