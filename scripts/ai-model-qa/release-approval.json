@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "status": "owner-authorized-stable-host-experimental-models",
-  "reason": "Windows 1.2.1 Stable fixes spectrum recovery, adds optional settings pages with active-feature visibility locks, and refines the music window lyric footer. Existing language admission decisions are reused for presentation. Model inputs and experimental limitations are carried forward.",
+  "reason": "Windows 1.2.2 Stable restores explicit settings navigation for paired Agents. The model weights, runtime, inference and historical validation limitations are unchanged.",
   "scope": {
-    "releaseVersion": "v1.2.1",
+    "releaseVersion": "v1.2.2",
     "shippingModels": [
       {
         "id": "hy-mt2-18-q8-plain-beta",
@@ -293,7 +293,7 @@
         },
         {
           "path": "src/DropSpace.App/Views/MainPage.Settings.cs",
-          "sha256": "0465544b00d283ec67a5b4f276addf4c30031a13b52e07e140e1358e778ced56"
+          "sha256": "95c1618a10fb3f7221f27f2f56a31c385ef0b7b29d9b1d8dfc77167077cc2bac"
         },
         {
           "path": "src/DropSpace.App/MainWindow.xaml.cs",
@@ -337,7 +337,7 @@
         },
         {
           "path": "scripts/test-ai-release-approval.mjs",
-          "sha256": "774e7c41ff8dac9b8cc9b9c86ae05177f9137741e988ab8ac8673381939c35f4"
+          "sha256": "c90c3449795ab9a841c13f3aa07e86d25579e64d5d1354475e20184b6bf16ffe"
         },
         {
           "path": "scripts/ai-model-qa/evidence/runtime-37095011004-1/runtime-manifest.json",
@@ -665,7 +665,7 @@
         },
         {
           "path": "src/DropSpace.App/App.xaml.cs",
-          "sha256": "bd265b5154e413a58715ffc32debc2abf603750ca5f6aa41b1c8be29a2042bb9"
+          "sha256": "a1d589bf77e8df2da10ccf30e46c92e9add606a0e3926bb83d6b1fb8bbb0988f"
         },
         {
           "path": "src/DropSpace.App/Services/Diagnostics/MusicVisualSmoke.cs",
@@ -681,7 +681,7 @@
         },
         {
           "path": "src/DropSpace.App/Views/MainPage.xaml.cs",
-          "sha256": "cc8da1682b3be6ba48f432c8876f9cbf9ef39b85222197e68b956a20f220efdb"
+          "sha256": "e5d02b702020aed92125631c7720280e72dc394b77baf1d7dcadd89dba8df915"
         },
         {
           "path": "src/DropSpace.App/Views/MainPage.Hotkeys.cs",
@@ -897,7 +897,7 @@
         },
         {
           "path": "scripts/next-beta-release-validation.mjs",
-          "sha256": "1a90731bdaf32a1a1ed259a293d0828ab7c5e4768329b7d432d8baa9fcb23bdd"
+          "sha256": "3d9c648a70ba50c8d71107649086978f3633c634d5a9c51a7a8216fe5c0fa44a"
         },
         {
           "path": "scripts/Test-PackagedLocalization.ps1",
@@ -1292,7 +1292,7 @@
           "sha256": "234d351f36b7049ff1f9778fe538e032cbe0337188fbc5020332de28bec2d698"
         }
       ],
-      "sha256": "6a8355d83ef4e1b084b9cd0cbdc853b93446c1e02bb87ca8a9ce7177e14ad6fa"
+      "sha256": "80a43d0abe4d30c3457bc841dee85e8fdd2f5fa8be035e82c06c912d589a3d66"
     },
     "fixtureAdmission": {
       "path": "scripts/plain-hy-production-evidence/source48-admission-v12.json",
@@ -2735,7 +2735,7 @@
     }
   },
   "review": {
-    "path": "scripts/ai-model-qa/evidence/v1.2.1-host-review.json",
-    "sha256": "528f2c43b74354ff64224d0f56828fe78c24e9f2e7b896b531616173fe4d7932"
+    "path": "scripts/ai-model-qa/evidence/v1.2.2-host-review.json",
+    "sha256": "449c33c299a3c50b428cb09e395bc237a04edc2a0c8d67f61ba65d60375ab47d"
   }
 }
