@@ -147,7 +147,7 @@ internal static partial class AgentIntegrationCheck
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             using var stillActive = await http.SendAsync(request);
             Check(stillActive.IsSuccessStatusCode && host.Bindings.Count == 1, "Revocation preserves an independently paired agent");
-            Check(main.CurrentVersionText == "1.1 Beta1", "Integrated build displays version 1.1 Beta1");
+            checks.Add(BuildVersionCheck.Verify(main.CurrentVersionText));
             await page.OpenSettingsPageAsync("Agents");
             await File.WriteAllTextAsync(Path.Combine(output, "checks.json"), JsonSerializer.Serialize(new { status = "passed", commandCount = commands.GetArrayLength(), checks }, new JsonSerializerOptions { WriteIndented = true }));
             await File.WriteAllTextAsync(Path.Combine(output, "ready.txt"), "Isolated native Agent UI ready; create finish.txt to close. No keys or tokens are included in receipts.");

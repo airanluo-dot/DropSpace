@@ -59,7 +59,7 @@ internal static partial class LocalDeliveryCheck
             await recent.StartAsync();
             Check(recent.Directories.Count == 0, "Relay starts disabled without any selected directory");
             await main.NavigateAsync("Space");
-            host = new Window { Title = "DropSpace 1.1 Beta1 — local verification" };
+            host = new Window { Title = "DropSpace — local verification" };
             host.AppWindow.Resize(new SizeInt32(1120, 800));
             var page = ActivatorUtilities.CreateInstance<MainPage>(services, WinRT.Interop.WindowNative.GetWindowHandle(host));
             host.Content = page; page.SetPresentationActive(true); host.Activate();
@@ -132,7 +132,7 @@ internal static partial class LocalDeliveryCheck
             Check(await repository.GetAsync(textItem.Id) is not null && File.Exists(textPath), "Closing reference preserves original object and external file");
             await recent.RetainAsync(image.Id);
             Check((await repository.GetAsync(image.Id))?.Source == ItemSource.Space, "Keep retains the same item identity in Space");
-            Check(main.CurrentVersionText == "1.1 Beta1", "UI version is exactly 1.1 Beta1");
+            checks.Add(BuildVersionCheck.Verify(main.CurrentVersionText));
             await VerifyRetrievalAsync(services, host, checks);
             await File.WriteAllTextAsync(Path.Combine(output, "checks.json"), JsonSerializer.Serialize(new { status = "passed", checks }, new JsonSerializerOptions { WriteIndented = true }));
             await File.WriteAllTextAsync(Path.Combine(output, "ready.txt"), "Manual UI check ready; Ctrl+Alt+F11 opens the actual island. Create finish.txt here to close this isolated session.");
