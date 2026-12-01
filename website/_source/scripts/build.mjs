@@ -8,7 +8,7 @@ import { checkLocalization, checkBuiltWebsite } from "../../../scripts/check-loc
 import { createLatestChangeApi, validateWebsiteReleaseData } from "./release-contract.mjs";
 import { createMacReleaseData, validateMacReleaseData, macChannelFeed } from "./macos-release-contract.mjs";
 import { stableRequirements } from "../src/release-requirements.js";
-import { macReleaseMarkup } from "../src/platform.js";
+import { macReleaseMarkup, showMacWebsite } from "../src/platform.js";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 await checkLocalization({ root: path.resolve(root, "../.."), scopes: ["website"] });
@@ -52,7 +52,7 @@ if (!staticShowcase) await mkdir(path.join(dist, "api", "v1"), { recursive: true
 const assetSources = {
   css: "styles.css",
   requirementsJs: "release-requirements.js",
-  platformJs: "platform.js",
+  ...(showMacWebsite ? { platformJs: "platform.js" } : {}),
   localizationJs: "localization-runtime.js",
   js: "script.js",
   lyricsJs: "lyrics-demo.js",
@@ -205,8 +205,8 @@ async function render(templatePath, kind) {
     .replace('{{LATEST_CHANGE_URL}}',escapeHtml(change.htmlUrl))
     .replace('{{LATEST_CHANGE_HIGHLIGHTS}}',summaryItems(change.highlights));
   const {document} = new JSDOM(template).window;
-  const macPageURL = basePath + 'macos/' + (staticShowcase ? 'index.html' : '');
-  if (kind === 'home') {
+  if (kind === 'home' && showMacWebsite) {
+    const macPageURL = basePath + 'macos/' + (staticShowcase ? 'index.html' : '');
     const option = document.createElement('a'); option.className = 'download-card'; option.href = macPageURL;
     option.dataset.platformOption = 'macos';
     option.innerHTML = `<div><strong data-i18n="mac.nav">${text('mac.nav')}</strong><span data-i18n="mac.requirements">${text('mac.requirements')}</span><small data-i18n="mac.warning">${text('mac.warning')}</small></div><b aria-hidden="true">→</b>`;
@@ -259,7 +259,17 @@ async function render(templatePath, kind) {
 
 await writeFile(path.join(dist, "index.html"), await render("index.html", "home"));
 await mkdir(path.join(dist, "macos"), { recursive: true });
-await writeFile(path.join(dist, "macos", "index.html"), await render("macos/index.html", "mac"));
+const macPagePath = path.join(dist, "macos", "index.html");
+if (showMacWebsite) {
+  await writeFile(macPagePath, await render("macos/index.html", "mac"));
+} else {
+  const home = escapeHtml(basePath + (staticShowcase ? "index.html" : ""));
+  const canonical = escapeHtml(siteOrigin + (staticShowcase ? "/index.html" : "/"));
+  await writeFile(macPagePath, `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<link rel="canonical" href="${canonical}"><meta http-equiv="refresh" content="0;url=${home}">
+<title>DropSpace</title></head><body><a href="${home}">DropSpace</a></body></html>\n`);
+}
 if (!staticShowcase) {
   await mkdir(path.join(dist, "changelog"), { recursive: true });
   await writeFile(path.join(dist, "changelog", "index.html"), await render("changelog/index.html", "changelog"));
@@ -290,7 +300,11 @@ if (!staticShowcase) {
   }
 }
 await writeFile(path.join(dist, "robots.txt"), `User-agent: *\nAllow: /\nSitemap: ${siteOrigin}/sitemap.xml\n`);
-await writeFile(path.join(dist, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${siteOrigin}/${staticShowcase ? 'index.html' : ''}</loc></url>${staticShowcase ? '' : `<url><loc>${siteOrigin}/changelog/</loc></url>`}<url><loc>${siteOrigin}/macos/${staticShowcase ? 'index.html' : ''}</loc></url></urlset>\n`);
+const sitemapPaths = [staticShowcase ? "index.html" : ""];
+if (!staticShowcase) sitemapPaths.push("changelog/");
+if (showMacWebsite) sitemapPaths.push(staticShowcase ? "macos/index.html" : "macos/");
+const sitemapEntries = sitemapPaths.map(route => `<url><loc>${escapeHtml(siteOrigin + "/" + route)}</loc></url>`).join("");
+await writeFile(path.join(dist, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${sitemapEntries}</urlset>\n`);
 const manifest = JSON.parse(await readFile(path.join(src, "site.webmanifest"), "utf8"));
 manifest.start_url = basePath;
 manifest.icons = [{ src: assetUrls.favicon, sizes: "256x256", type: "image/png" }];

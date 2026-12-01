@@ -4,7 +4,9 @@ The official ten-language static website for [DropSpace](https://github.com/aira
 
 ## Pages and language selection
 
-The independent Mac page is `https://airanluo-dot.github.io/DropSpace/macos/`. Mac downloads appear only when a validated `macos-v…` GitHub release and its exact asset manifest exist. Mac stable/beta feeds live under `/api/macos/v1/`; Windows `/api/v1/` and its downloads remain unchanged. Mac distribution is locally ad-hoc signed, without Developer ID or Apple notarization, and the page describes Apple’s per-app opening method. Platform detection only suggests a platform and never asserts chip/system compatibility.
+The Mac website is currently hidden in both builds. The homepage offers the three Windows packages, and the former Mac address redirects to the homepage and is excluded from the sitemap. The public updater feeds remain available to installed clients.
+
+When enabled via `showMacWebsite` in `src/platform.js`, the independent Mac page is `https://airanluo-dot.github.io/DropSpace/macos/`. Mac downloads appear only when a validated `macos-v…` GitHub release and its exact asset manifest exist. Mac stable/beta feeds live under `/api/macos/v1/`; Windows `/api/v1/` and its downloads remain unchanged. Mac distribution is locally ad-hoc signed, without Developer ID or Apple notarization, and the page describes Apple’s per-app opening method. Platform detection only suggests a platform and never asserts chip/system compatibility.
 
 The official homepage is `https://airanluo-dot.github.io/DropSpace/`; its changelog is `https://airanluo-dot.github.io/DropSpace/changelog/`. Each content page has one canonical address shared by all ten languages. Canonicals and the sitemap list only these pages; there are no language-specific `hreflang` promises.
 
@@ -24,7 +26,7 @@ The lyric story describes two permanent translation targets: Simplified Chinese 
 
 The full changelog and homepage highlights use the shared, hand-edited
 [`localization/release-history.json`](../../localization/release-history.json). The changelog lists
-all dated Windows entries. The Mac page lists all dated Mac entries. Both use the same editorial comparison rule as GitHub and the app. The homepage pairs the latest release from the validated feed with its entry by tag.
+all dated Windows entries. When enabled, the Mac page lists all dated Mac entries. Both use the same editorial comparison rule as GitHub and the app. The homepage pairs the latest release from the validated feed with its entry by tag.
 English is the static default. The language selector renders Simplified or Traditional Chinese
 summaries in those interfaces. The [release history guide](../../docs/dev/interface-localization.md#release-history)
 covers new entries and Island design. The homepage refreshes from the same curated highlights in `latest-change.json`. Stable download links and the updater feed
