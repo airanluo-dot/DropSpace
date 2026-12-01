@@ -1,3 +1,6 @@
+// Controls the public website only. Existing clients still use the macOS update feeds.
+export const showMacWebsite = false;
+
 export function suggestedPlatform(navigatorLike) {
   const platform = navigatorLike.userAgentData?.platform || navigatorLike.platform || "";
   if (/mac/i.test(platform) && (navigatorLike.maxTouchPoints || 0) <= 1) return "macos";
