@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compareInventory, directoryInventory, validateArtifactContract, validateInventory, validateRuntimeProducer, verifyReleaseBinding } from './ai-runtime-publication.mjs';
+import { buildInventory, compareInventory, directoryInventory, validateArtifactContract, validateInventory, validateRuntimeProducer, verifyReleaseBinding } from './ai-runtime-publication.mjs';
 
 export const approvalPath = 'scripts/ai-model-qa/release-approval.json';
 export const admissionPath = 'scripts/plain-hy-production-evidence/source48-admission-v12.json';
@@ -966,7 +966,41 @@ export function validateApproval(root, { now = Date.now(), runtimeManifestPath, 
   return scope;
 }
 
+// A new host version can carry the already published experimental component.
+// A pending/replaced decision or changed native/model inputs use the normal review path.
+function carriedRuntime(root) {
+  const pin = readJson(root, 'scripts/reviewed-windows-runtime.json');
+  const approval = readJson(root, approvalPath);
+  if (approval.status !== stableHostExperimentalModelsStatus ||
+      approval.review?.path !== pin.review || approval.review.sha256 !== pin.reviewSha256) return null;
+  const report = JSON.parse(readEvidence(root, approval.review, 'Published runtime review'));
+  assert.deepEqual(approval.scope, report.scope, 'Active decision differs from the published review');
+  assert.equal(report.semanticApproved, false);
+  assert.equal(report.verdict, approval.status);
+  const candidate = readText(root, 'RELEASE_VERSION').trim();
+  if (!/^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-beta\.[1-9]\d*)?$/.test(candidate)) return null;
+  const current = readScope(root);
+  const {sources, releaseVersion: currentVersion, ...modelScope} = current;
+  const {sources: reviewedSources, releaseVersion: baseline, ...reviewedModelScope} = report.scope;
+  assert.equal(baseline, pin.release);
+  const parts = version => version.slice(1).split('-')[0].split('.').map(Number);
+  const released = parts(baseline);
+  const difference = parts(currentVersion).map((value, index) => value - released[index]).find(value => value !== 0);
+  if (difference < 0 || (!difference && currentVersion !== baseline)) return null;
+  if (JSON.stringify(modelScope) !== JSON.stringify(reviewedModelScope)) return null;
+
+  // Host-only changes can reuse the runtime decision. Keep the source bindings
+  // for native producers, shipping models and the code which invokes them.
+  const affectsModels = ({path: name}) => /(?:^tools\/|\/Lyrics\/|AiLyrics|AiModel|PlainHy|Cuda|Vulkan|^scripts\/build-dependencies\/|^scripts\/ai-model-qa\/)/i.test(name)
+    || name === 'scripts/Collect-AiRuntimeNotices.ps1';
+  if (JSON.stringify(sources.files.filter(affectsModels)) !==
+      JSON.stringify(reviewedSources.files.filter(affectsModels))) return null;
+  return validateArtifactContract(report.runtimeArtifact);
+}
+
 export function readApprovedRuntimeContract(root, options = {}) {
+  const reused = carriedRuntime(root);
+  if (reused) return reused;
   validateApproval(root, options);
   const approval = readJson(root, approvalPath);
   const report = JSON.parse(readEvidence(root, approval.review, 'Semantic review').toString('utf8'));
@@ -974,6 +1008,18 @@ export function readApprovedRuntimeContract(root, options = {}) {
 }
 
 export function publicationDecision(root, options = {}) {
+  const reused = carriedRuntime(root);
+  if (reused) {
+    if (options.releaseBundleDirectory !== undefined) {
+      assert.match(options.expectedCommit ?? '', /^[a-f0-9]{40}$/);
+      verifyReleaseBinding(options.releaseBundleDirectory, {expectedInventory: reused.files, expectedCommit: options.expectedCommit});
+    }
+    if (options.runtimeManifestPath !== undefined) {
+      assert.equal(path.basename(options.runtimeManifestPath), 'runtime-manifest.json');
+      compareInventory(buildInventory(path.dirname(options.runtimeManifestPath)), reused.files);
+    }
+    return {authorized: true, semanticApproved: false, mode: 'published-runtime-reuse'};
+  }
   validateApproval(root, options);
   const status = readJson(root, approvalPath).status;
   return { authorized: true, semanticApproved: status === 'approved', mode: status === 'approved' ? 'semantic-approved' : status };

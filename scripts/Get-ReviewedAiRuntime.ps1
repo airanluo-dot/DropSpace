@@ -1,5 +1,5 @@
-# Release-only consumption of the exact artifact named by a validated publication
-# decision. There is no latest-artifact, source rebuild, or alternate-download fallback.
+# Restore unchanged runtime bytes from the pinned public MSIX. New runtime
+# contracts use their own reviewed producer and archive identity.
 [CmdletBinding()]
 param([string]$OutputDirectory = 'artifacts/ai-runtime/win-x64')
 
@@ -8,14 +8,32 @@ $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $output = if ([IO.Path]::IsPathRooted($OutputDirectory)) { [IO.Path]::GetFullPath($OutputDirectory) } else { [IO.Path]::GetFullPath((Join-Path $root $OutputDirectory)) }
 if (Test-Path -LiteralPath $output) { throw 'Reviewed runtime destination must be new.' }
-if (-not $env:GH_TOKEN) { throw 'The existing read-only Actions token is required.' }
-$work = Join-Path $root ('artifacts/runtime-retrieval-' + [Guid]::NewGuid().ToString('N'))
+$parent = Split-Path $output -Parent
+New-Item $parent -ItemType Directory -Force | Out-Null
+$work = Join-Path $parent ('runtime-retrieval-' + [Guid]::NewGuid().ToString('N'))
 New-Item $work -ItemType Directory | Out-Null
 $contractPath = Join-Path $work 'contract.json'
 & node (Join-Path $PSScriptRoot 'test-ai-release-approval.mjs') --export-runtime-contract $contractPath
 if ($LASTEXITCODE -ne 0) { throw 'A current publication decision bound to an exact runtime artifact is required.' }
 $contract = Get-Content -LiteralPath $contractPath -Raw | ConvertFrom-Json
 if ($env:GITHUB_REPOSITORY -cne $contract.repository) { throw 'Runtime artifact repository mismatch.' }
+$pin = Get-Content (Join-Path $PSScriptRoot 'reviewed-windows-runtime.json') -Raw | ConvertFrom-Json
+$review = Join-Path $root $pin.review
+if ((Get-FileHash -LiteralPath $review).Hash -ine $pin.reviewSha256) { throw 'Published runtime review changed.' }
+$known = (Get-Content -LiteralPath $review -Raw | ConvertFrom-Json).runtimeArtifact
+if ($contract.archiveSha256 -ceq $known.archiveSha256 -and
+    (ConvertTo-Json $contract.files -Compress) -ceq (ConvertTo-Json $known.files -Compress)) {
+    try {
+        $package = Join-Path $work $pin.asset
+        Invoke-WebRequest -Uri "https://github.com/$($contract.repository)/releases/download/$($pin.release)/$($pin.asset)" -OutFile $package
+        $stage = New-Item (Join-Path $work 'files') -ItemType Directory
+        & (Join-Path $PSScriptRoot 'Inspect-AiRuntimePayload.ps1') -MsixPath $package -ExtractDirectory $stage.FullName -OutputPath (Join-Path $work 'source.json')
+        [IO.Directory]::Move($stage.FullName, $output)
+        Write-Host "Reused the reviewed runtime from $($pin.release)/$($pin.asset)."
+    } finally { Remove-Item -LiteralPath $work -Recurse -Force }
+    return
+}
+if (-not $env:GH_TOKEN) { throw 'The existing read-only Actions token is required for a new producer artifact.' }
 $headers = @{ Authorization="Bearer $env:GH_TOKEN"; Accept='application/vnd.github+json'; 'X-GitHub-Api-Version'='2022-11-28' }
 $api = "https://api.github.com/repos/$($contract.repository)/actions"
 $artifact = Invoke-RestMethod -Uri "$api/artifacts/$($contract.artifactId)" -Headers $headers

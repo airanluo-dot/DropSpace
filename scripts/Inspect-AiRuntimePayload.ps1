@@ -3,7 +3,8 @@
 param(
     [Parameter(Mandatory = $true, ParameterSetName = 'Assembly')][string]$AssemblyPath,
     [Parameter(Mandatory = $true, ParameterSetName = 'Msix')][string]$MsixPath,
-    [Parameter(Mandatory = $true)][string]$OutputPath
+    [Parameter(Mandatory = $true)][string]$OutputPath,
+    [Parameter(ParameterSetName = 'Msix')][string]$ExtractDirectory
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -15,6 +16,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
@@ -32,13 +34,13 @@ namespace DropSpace.Packaging
     {
         private const string Prefix = "DropSpace.AiLyricsRuntime.";
 
-        public static AiRuntimePayloadFileV1[] InspectAssembly(string path)
+        public static AiRuntimePayloadFileV1[] InspectAssembly(string path, AiRuntimePayloadFileV1[] reviewed, string componentHash)
         {
             using (var stream = File.OpenRead(path))
-                return Inspect(stream);
+                return Inspect(stream, reviewed, componentHash, null);
         }
 
-        public static AiRuntimePayloadFileV1[] InspectMsix(string path)
+        public static AiRuntimePayloadFileV1[] InspectMsix(string path, AiRuntimePayloadFileV1[] reviewed, string componentHash, string extractDirectory)
         {
             using (var stream = File.OpenRead(path))
             using (var archive = new ZipArchive(stream, ZipArchiveMode.Read))
@@ -76,7 +78,7 @@ namespace DropSpace.Packaging
                     if (buffer.Length != candidate.Length)
                         throw new InvalidDataException("DropSpace.dll does not match its declared ZIP entry size.");
                     buffer.Position = 0;
-                    return Inspect(buffer);
+                    return Inspect(buffer, reviewed, componentHash, extractDirectory);
                 }
             }
         }
@@ -106,7 +108,7 @@ namespace DropSpace.Packaging
             return path;
         }
 
-        private static AiRuntimePayloadFileV1[] Inspect(Stream stream)
+        private static AiRuntimePayloadFileV1[] Inspect(Stream stream, AiRuntimePayloadFileV1[] reviewed, string componentHash, string extractDirectory)
         {
             using (var pe = new PEReader(stream, PEStreamOptions.LeaveOpen))
             {
@@ -116,7 +118,7 @@ namespace DropSpace.Packaging
                 if (!metadata.IsAssembly)
                     throw new InvalidDataException("Input is not a managed assembly.");
                 var directory = pe.PEHeaders.CorHeader.ResourcesDirectory;
-                var files = new List<AiRuntimePayloadFileV1>();
+                var ranges = new SortedDictionary<string, (int Start, int Length)>(StringComparer.Ordinal);
                 ImmutableArray<byte> contents = default;
                 // The package runs on Windows, where differently-cased paths alias.
                 var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -145,15 +147,41 @@ namespace DropSpace.Packaging
                     if ((long)length > (long)directory.Size - offset - 4)
                         throw new InvalidDataException("Runtime resource length is outside the managed resource directory: " + name);
                     int start = checked(offset + 4);
-                    byte[] digest = SHA256.HashData(contents.AsSpan(start, checked((int)length)));
-                    files.Add(new AiRuntimePayloadFileV1
-                    {
-                        path = path,
-                        sha256 = Convert.ToHexString(digest).ToLowerInvariant(),
-                        bytes = length
-                    });
+                    ranges.Add(path, (start, checked((int)length)));
                 }
-                files.Sort((left, right) => StringComparer.Ordinal.Compare(left.path, right.path));
+                // One component identity covers the concatenated bytes in ordinal path order.
+                // Match the boundaries too, so a rename or a moved file boundary cannot alias.
+                var knownLayout = ranges.Count == reviewed.Length && reviewed.All(file =>
+                    ranges.TryGetValue(file.path, out var range) && range.Length == file.bytes);
+                if (knownLayout)
+                {
+                    using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                    foreach (var range in ranges.Values)
+                        hash.AppendData(contents.AsSpan(range.Start, range.Length));
+                    if (Convert.ToHexString(hash.GetHashAndReset()).Equals(componentHash, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!string.IsNullOrEmpty(extractDirectory))
+                        {
+                            foreach (var file in reviewed)
+                            {
+                                var range = ranges[file.path];
+                                using var output = new FileStream(Path.Combine(extractDirectory, file.path), FileMode.CreateNew);
+                                output.Write(contents.AsSpan(range.Start, range.Length));
+                            }
+                        }
+                        return reviewed;
+                    }
+                }
+                if (!string.IsNullOrEmpty(extractDirectory))
+                    throw new InvalidDataException("The source package does not contain the reviewed component.");
+                var files = new List<AiRuntimePayloadFileV1>();
+                foreach (var entry in ranges)
+                {
+                    var range = entry.Value;
+                    var digest = SHA256.HashData(contents.AsSpan(range.Start, range.Length));
+                    files.Add(new AiRuntimePayloadFileV1 { path = entry.Key, bytes = range.Length,
+                        sha256 = Convert.ToHexString(digest).ToLowerInvariant() });
+                }
                 return files.ToArray();
             }
         }
@@ -175,10 +203,17 @@ $package = if ($PSCmdlet.ParameterSetName -eq 'Msix') {
         bytes = (Get-Item -LiteralPath $inputFullPath).Length
     }
 } else { $null }
+$pin = Get-Content (Join-Path $PSScriptRoot 'reviewed-windows-runtime.json') -Raw | ConvertFrom-Json
+$review = Join-Path (Split-Path -Parent $PSScriptRoot) $pin.review
+if ((Get-FileHash -LiteralPath $review).Hash -ine $pin.reviewSha256) { throw 'Published runtime review changed.' }
+[DropSpace.Packaging.AiRuntimePayloadFileV1[]]$reviewed = (Get-Content -LiteralPath $review -Raw | ConvertFrom-Json).runtimeArtifact.files
+if ($ExtractDirectory -and ($package.sha256 -cne $pin.sha256 -or $package.bytes -ne $pin.bytes)) {
+    throw 'Published runtime MSIX identity mismatch.'
+}
 $files = if ($PSCmdlet.ParameterSetName -eq 'Msix') {
-    [DropSpace.Packaging.AiRuntimePayloadInspectorV1]::InspectMsix($inputFullPath)
+    [DropSpace.Packaging.AiRuntimePayloadInspectorV1]::InspectMsix($inputFullPath, $reviewed, $pin.componentSha256, $ExtractDirectory)
 } else {
-    [DropSpace.Packaging.AiRuntimePayloadInspectorV1]::InspectAssembly($inputFullPath)
+    [DropSpace.Packaging.AiRuntimePayloadInspectorV1]::InspectAssembly($inputFullPath, $reviewed, $pin.componentSha256)
 }
 $report = [ordered]@{ schemaVersion = 1; files = @($files) }
 if ($null -ne $package) {
