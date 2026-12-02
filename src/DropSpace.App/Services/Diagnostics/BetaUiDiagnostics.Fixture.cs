@@ -1,5 +1,6 @@
 using DropSpace.App.ViewModels;
 using DropSpace.Core.Models;
+using DropSpace.Core.Updates;
 using DropSpace.Core.Widgets;
 
 namespace DropSpace.App.Services.Diagnostics
@@ -50,6 +51,19 @@ namespace DropSpace.App.Services.Diagnostics
             if ((File.GetAttributes(output) & FileAttributes.ReparsePoint) != 0)
                 throw new IOException("Diagnostic output must not be a reparse point.");
             return output;
+        }
+
+        internal static void CheckDisplayedVersion(ReleaseVersion buildVersion, string actual, Action<bool, string> check)
+        {
+            // Derive the expectation from the executable, independently of the view model's formatter.
+            var expected = $"{buildVersion.Major}.{buildVersion.Minor}.{buildVersion.Patch}";
+            if (buildVersion.PrereleaseNumber is int number)
+            {
+                var prefix = buildVersion.Patch == 0 ? $"{buildVersion.Major}.{buildVersion.Minor}" : expected;
+                expected = $"{prefix} Beta{number}";
+            }
+
+            check(actual == expected, $"UI version for {buildVersion.ToTagString()}: expected '{expected}', actual '{actual}'");
         }
 
         internal static AppSettings Settings => new()
