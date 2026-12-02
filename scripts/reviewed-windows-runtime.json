@@ -1,0 +1,9 @@
+{
+  "release": "v1.2.2",
+  "asset": "DropSpace-x64.msix",
+  "bytes": 188540412,
+  "sha256": "7ed122346fea01efdbe2623b8952f8b54194bf24d47375632aab29298b9b2bb5",
+  "review": "scripts/ai-model-qa/evidence/v1.2.2-host-review.json",
+  "reviewSha256": "449c33c299a3c50b428cb09e395bc237a04edc2a0c8d67f61ba65d60375ab47d",
+  "componentSha256": "c9b11597210540c05e53cb7de454c45e97559ebd4b753bbb191838cdba5bb55d"
+}

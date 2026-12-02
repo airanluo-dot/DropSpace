@@ -76,6 +76,28 @@ export function directoryInventory(directory) {
   return validateInventory(files);
 }
 
+// Match the published layout and hash the component once in ordinal filename
+// order. A different layout or digest goes through the per-file inventory.
+export function buildInventory(directory) {
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  const pin = readJson(path.join(root, 'scripts/reviewed-windows-runtime.json'));
+  const review = path.join(root, pin.review);
+  assert.equal(fileIdentity(review).sha256, pin.reviewSha256);
+  const published = validateInventory(readJson(review).runtimeArtifact.files);
+  assert.ok(fs.lstatSync(directory).isDirectory(), 'Runtime directory must be plain');
+  const names = fs.readdirSync(directory).sort();
+  if (names.length === published.length && published.every((file, index) => {
+    if (names[index] !== file.path) return false;
+    const info = fs.lstatSync(path.join(directory, file.path));
+    return info.isFile() && info.size === file.bytes;
+  })) {
+    const hash = createHash('sha256');
+    for (const name of names) hash.update(fs.readFileSync(path.join(directory, name)));
+    if (hash.digest('hex') === pin.componentSha256) return published;
+  }
+  return directoryInventory(directory);
+}
+
 export function compareInventory(actual, expected, label = 'Runtime payload') {
   assert.deepEqual(validateInventory(actual), validateInventory(expected), `${label} differs from the exact reviewed runtime files`);
 }
@@ -184,7 +206,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     }
     else if (args[0] === 'verify-bundle' && args.length === 2) verifyReleaseBinding(args[1], { expectedCommit: process.env.GITHUB_SHA });
     else if (args[0] === 'record-bundle' && args.length === 7 && ['runtime-directory', 'reference-binding'].includes(args[2])) {
-      const runtimeFiles = args[2] === 'runtime-directory' ? directoryInventory(args[3]) : validateInventory(readJson(args[3]).runtimeFiles);
+      const runtimeFiles = args[2] === 'runtime-directory' ? buildInventory(args[3]) : validateInventory(readJson(args[3]).runtimeFiles);
       writeReleaseBinding(args[1], { runtimeFiles, sourceCommit: process.env.GITHUB_SHA, portable: readJson(args[4]), msix: readJson(args[5]), installer: readJson(args[6]) });
     } else throw new Error(usage);
     console.log('Exact runtime/publication byte bindings verified; this does not grant semantic approval.');
