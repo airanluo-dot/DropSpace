@@ -89,6 +89,7 @@ public static class SettingsChangePolicy
         HideDelayMilliseconds = Pick(baseline.HideDelayMilliseconds, requested.HideDelayMilliseconds, latest.HideDelayMilliseconds),
         CompactScale = Pick(baseline.CompactScale, requested.CompactScale, latest.CompactScale),
         ExpandedScale = Pick(baseline.ExpandedScale, requested.ExpandedScale, latest.ExpandedScale),
+        TaskbarLeft = Pick(baseline.TaskbarLeft, requested.TaskbarLeft, latest.TaskbarLeft),
         RightClickHoldToMove = Pick(baseline.RightClickHoldToMove, requested.RightClickHoldToMove, latest.RightClickHoldToMove),
     };
 

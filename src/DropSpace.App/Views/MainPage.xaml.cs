@@ -159,6 +159,8 @@ public sealed partial class MainPage : Page
         AutomationProperties.SetName(ThemeCombo, _strings.Get("ThemeTitle.Text"));
         AutomationProperties.SetName(OverlayMotionCombo, _strings.Get("MotionTitle.Text"));
         AutomationProperties.SetName(OverlayMonitorCombo, _strings.Get("MonitorTitle.Text"));
+        AutomationProperties.SetName(IslandTaskbarLeftToggle, _strings.Get("IslandTaskbarLeft.Text"));
+        AutomationProperties.SetHelpText(IslandTaskbarLeftToggle, _strings.Get("IslandTaskbarLeftDescription.Text"));
         AutomationProperties.SetName(OverlayPlacementModeCombo, _strings.Get("IslandPlacementTitle.Text"));
         AutomationProperties.SetName(OverlayPlacementMonitorCombo, _strings.Get("MonitorTitle.Text"));
         AutomationProperties.SetName(CloseBehaviorCombo, _strings.Get("CloseBehaviorTitle.Text"));
@@ -1782,6 +1784,16 @@ public sealed partial class MainPage : Page
         }
     }
 
+    private async void OnIslandTaskbarLeftToggled(object sender, RoutedEventArgs args)
+    {
+        if (_syncingSettings) return;
+        var docked = IslandTaskbarLeftToggle.IsOn;
+        await _settingsEditor.UpdateAsync(settings => settings with
+        {
+            IslandAppearance = settings.IslandAppearance with { TaskbarLeft = docked },
+        });
+    }
+
     private async void OnOverlayPlacementModeChanged(object sender, SelectionChangedEventArgs args)
     {
         if (!_syncingSettings && OverlayPlacementModeCombo.SelectedItem is ComboBoxItem { Tag: string value } &&
@@ -2244,6 +2256,11 @@ public sealed partial class MainPage : Page
             SelectComboItem(LanguageCombo, _viewModel.Language.ToString());
             SelectComboItem(CloseBehaviorCombo, _viewModel.CloseBehavior.ToString());
             SelectComboItem(OverlayMotionCombo, _viewModel.OverlayMotion.ToString());
+            var taskbarLeft = _viewModel.Settings.IslandAppearance.TaskbarLeft;
+            var supportsTaskbarLeft = WindowsCompatibilityPolicy.IsWindows11OrLater(_capabilities.Snapshot.OperatingSystem.Build);
+            IslandTaskbarLeftToggle.IsOn = taskbarLeft;
+            IslandTaskbarLeftToggle.IsEnabled = supportsTaskbarLeft || taskbarLeft;
+            FloatingPlacementControls.Visibility = supportsTaskbarLeft && taskbarLeft ? Visibility.Collapsed : Visibility.Visible;
             SelectComboItem(OverlayMonitorCombo, _viewModel.OverlayMonitor.ToString());
             SelectComboItem(FileDragWakeModeCombo, _viewModel.FileDragWakeMode.ToString());
             IReadOnlyList<OverlayMonitorChoice> availableOverlayMonitors;

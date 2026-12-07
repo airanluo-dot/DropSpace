@@ -284,6 +284,8 @@
   <data name="ExpandBatch" xml:space="preserve"><value>展開</value></data>
   <data name="PinBatchButton.Content" xml:space="preserve"><value>固定群組</value></data>
   <data name="RemoveBatchButton.Content" xml:space="preserve"><value>刪除群組</value></data>
+  <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>在 Windows 11 工作列左側顯示</value></data>
+  <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>動態島會朝右上方展開。關閉後會回到原來的位置。</value></data>
   <data name="IslandPlacementTitle.Text" xml:space="preserve"><value>動態島位置</value></data>
   <data name="IslandPlacementAutomatic.Content" xml:space="preserve"><value>自動</value></data>
   <data name="IslandPlacementCustom.Content" xml:space="preserve"><value>自訂</value></data>

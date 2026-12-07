@@ -284,6 +284,8 @@
   <data name="ExpandBatch" xml:space="preserve"><value>Expandir</value></data>
   <data name="PinBatchButton.Content" xml:space="preserve"><value>Fixar grupo</value></data>
   <data name="RemoveBatchButton.Content" xml:space="preserve"><value>Remover grupo</value></data>
+  <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>Mostrar no lado esquerdo da barra de tarefas do Windows 11</value></data>
+  <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>A ilha dinâmica se expande para cima e para a direita. Desative esta opção para que ela volte à posição anterior.</value></data>
   <data name="IslandPlacementTitle.Text" xml:space="preserve"><value>Posição Ilha dinâmica</value></data>
   <data name="IslandPlacementAutomatic.Content" xml:space="preserve"><value>Automático</value></data>
   <data name="IslandPlacementCustom.Content" xml:space="preserve"><value>Personalizado</value></data>

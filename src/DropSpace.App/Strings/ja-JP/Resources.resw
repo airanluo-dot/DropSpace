@@ -284,6 +284,8 @@
   <data name="ExpandBatch" xml:space="preserve"><value>拡大する</value></data>
   <data name="PinBatchButton.Content" xml:space="preserve"><value>グループをピン留め</value></data>
   <data name="RemoveBatchButton.Content" xml:space="preserve"><value>グループの削除</value></data>
+  <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>Windows 11 のタスク バーの左側に表示</value></data>
+  <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>ダイナミックアイランドが右上に広がります。オフにすると元の位置に戻ります。</value></data>
   <data name="IslandPlacementTitle.Text" xml:space="preserve"><value>ダイナミックアイランドの位置</value></data>
   <data name="IslandPlacementAutomatic.Content" xml:space="preserve"><value>自動</value></data>
   <data name="IslandPlacementCustom.Content" xml:space="preserve"><value>カスタム</value></data>

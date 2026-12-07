@@ -284,6 +284,8 @@
   <data name="ExpandBatch" xml:space="preserve"><value>Развернуть</value></data>
   <data name="PinBatchButton.Content" xml:space="preserve"><value>Закрепить группу</value></data>
   <data name="RemoveBatchButton.Content" xml:space="preserve"><value>Удалить группу</value></data>
+  <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>Показывать слева на панели задач Windows 11</value></data>
+  <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>Динамический остров раскрывается вверх и вправо. Отключите этот параметр, чтобы вернуть остров на прежнее место.</value></data>
   <data name="IslandPlacementTitle.Text" xml:space="preserve"><value>Положение Динамического острова</value></data>
   <data name="IslandPlacementAutomatic.Content" xml:space="preserve"><value>Автоматический</value></data>
   <data name="IslandPlacementCustom.Content" xml:space="preserve"><value>Пользовательский</value></data>

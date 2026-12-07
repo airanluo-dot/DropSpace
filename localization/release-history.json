@@ -1,5 +1,24 @@
 [
   {
+    "tag": "v1.3.0-beta.1",
+    "date": null,
+    "en": [
+      "Place the Island on the left of the Windows 11 taskbar and expand it upward and to the right.",
+      "The Island spectrum can match album artwork, and the music window can preview the next lyric.",
+      "Open File Relay and Devices & Sharing from General settings or a paired Agent."
+    ],
+    "zh-CN": [
+      "灵动岛可停靠在 Windows 11 任务栏左侧并向右上展开。",
+      "频谱可随封面取色，音乐视窗可预告下一句歌词。",
+      "可从常规设置或已配对的 Agent 打开接力和设备分享。"
+    ],
+    "zh-TW": [
+      "動態島可停靠在 Windows 11 工作列左側並向右上展開。",
+      "頻譜可跟隨封面配色，音樂視窗可預告下一句歌詞。",
+      "可從一般設定或已配對的 Agent 開啟接力與裝置共用。"
+    ]
+  },
+  {
     "tag": "v1.2.2",
     "date": "2026-11-30",
     "en": [

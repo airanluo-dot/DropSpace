@@ -284,6 +284,8 @@
   <data name="ExpandBatch" xml:space="preserve"><value>Erweitern</value></data>
   <data name="PinBatchButton.Content" xml:space="preserve"><value>Gruppe anheften</value></data>
   <data name="RemoveBatchButton.Content" xml:space="preserve"><value>Gruppe entfernen</value></data>
+  <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>Links auf der Windows 11-Taskleiste anzeigen</value></data>
+  <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>Die Dynamic Island klappt nach rechts oben auf. Wenn Sie diese Option ausschalten, kehrt sie an ihre vorherige Position zurück.</value></data>
   <data name="IslandPlacementTitle.Text" xml:space="preserve"><value>Dynamic Island-Position</value></data>
   <data name="IslandPlacementAutomatic.Content" xml:space="preserve"><value>Automatisch</value></data>
   <data name="IslandPlacementCustom.Content" xml:space="preserve"><value>Benutzerdefiniert</value></data>

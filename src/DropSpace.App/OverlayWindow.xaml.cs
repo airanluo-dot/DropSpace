@@ -43,15 +43,33 @@ public sealed partial class OverlayWindow : Window
     private double ExpandedNaturalWidth => _historyVisible ? HistoryWidth : _retrievalVisible && RetrievalView.IsPreviewOpen ? 760 : 560;
     private double ExpandedNaturalHeight => _historyVisible ? HistoryHeight : _retrievalVisible && RetrievalView.IsPreviewOpen ? 580 : 340;
     private double ExpandedScale => OverlayPlacementPolicy.FitContentScale(
-        _monitor.EffectiveWorkWidth, _monitor.EffectiveWorkHeight, _monitor.Scale,
+        _monitor.EffectiveWorkWidth, AvailableContentHeightPixels, _monitor.Scale,
         ExpandedNaturalWidth, ExpandedNaturalHeight,
         _historyVisible ? 1 : _mediaViewModel.Settings.IslandAppearance.ExpandedScale);
     private double HostContentScale => Math.Max(1, Math.Max(ExpandedScale, _mediaViewModel.Settings.IslandAppearance.CompactScale));
     private IslandGeometry _compactSurface = IslandGeometry.EmptyCompact;
     // Once history is opened, keep room for its spring to reverse during dismissal.
-    private double HostWidth => Math.Max(Math.Max(800 * HostContentScale, _reserveHistorySize ? HistoryWidth + 40 : 0), _compactSurface.Width + 40);
+    private double HostWidth
+    {
+        get
+        {
+            var width = Math.Max(Math.Max(800 * HostContentScale, _reserveHistorySize ? HistoryWidth + 40 : 0),
+                _compactSurface.Width + 40);
+            return _taskbarAnchor.HasValue ? Math.Min(width, _monitor.EffectiveWorkWidth / _monitor.Scale) : width;
+        }
+    }
     private static readonly TimeSpan AnimationTimerInterval = TimeSpan.FromMilliseconds(16);
-    private double HostHeight => OverlayPlacementPolicy.DynamicIslandTopGapDips + Math.Max(620 * HostContentScale, _reserveHistorySize ? HistoryHeight + 24 : 0);
+    private double HostHeight
+    {
+        get
+        {
+            var height = OverlayPlacementPolicy.DynamicIslandTopGapDips +
+                Math.Max(620 * HostContentScale, _reserveHistorySize ? HistoryHeight + 24 : 0);
+            if (_taskbarAnchor is not { } anchor) return height;
+            var lift = Math.Max(0, anchor.BottomPixels - anchor.TaskbarTopPixels) / _monitor.Scale;
+            return Math.Min(height + lift, (anchor.BottomPixels - _monitor.EffectiveWorkTop) / _monitor.Scale);
+        }
+    }
     private readonly OverlayViewModel _viewModel;
     private readonly IAppStringLocalizer _strings;
     private readonly MonitorDescriptor _monitor;
@@ -479,9 +497,9 @@ public sealed partial class OverlayWindow : Window
 
     internal VisibleWindowProbe ProbeVisibleCenter()
     {
-        var values = _motion.Current.ProjectToSafeRange();
-        var x = _resolvedPlacement.HostLeftPixels + ToPixels(HostWidth / 2);
-        var y = _resolvedPlacement.HostTopPixels + ToPixels(values.TopOffset + values.Height / 2);
+        var region = CurrentSurfaceRegion();
+        var x = _resolvedPlacement.HostLeftPixels + region.LeftPixels + region.WidthPixels / 2;
+        var y = _resolvedPlacement.HostTopPixels + region.TopPixels + region.HeightPixels / 2;
         var probe = OverlayWindowInterop.ProbeWindowAtPoint(_windowHandle, x, y);
         _logger.LogInformation(
             "Visible Overlay center probe on monitor {MonitorId}: point {X},{Y}, root HWND {RootWindow}, WindowFromPoint {DiscoveredWindow}, class {WindowClassName}, root-or-descendant={Owned}.",
@@ -529,10 +547,10 @@ public sealed partial class OverlayWindow : Window
         IReadOnlyList<string> paths,
         CancellationToken cancellationToken = default)
     {
-        var values = _motion.Current.ProjectToSafeRange();
+        var region = CurrentSurfaceRegion();
         var point = new NativePoint(
-            _monitor.Left + _monitor.Width / 2,
-            _monitor.Top + ToPixels(values.TopOffset + values.Height / 2));
+            _resolvedPlacement.HostLeftPixels + region.LeftPixels + region.WidthPixels / 2,
+            _resolvedPlacement.HostTopPixels + region.TopPixels + region.HeightPixels / 2);
         var target = _nativeDropTarget
             ?? throw new InvalidOperationException("The visible Overlay OLE target is not currently registered.");
         return target.RunSyntheticCfHDropAsync(paths, point, cancellationToken);
@@ -667,7 +685,7 @@ public sealed partial class OverlayWindow : Window
             MusicExpanded.RefreshForPresentation();
         var (naturalWidth, naturalHeight, naturalRadius) = IslandGeometry.ForCompact(variant, hasModuleText,
             MusicCompact.IdealIslandWidth, MusicCompact.IdealIslandHeight);
-        var compactScale = OverlayPlacementPolicy.FitContentScale(_monitor.EffectiveWorkWidth, _monitor.EffectiveWorkHeight,
+        var compactScale = OverlayPlacementPolicy.FitContentScale(_monitor.EffectiveWorkWidth, AvailableContentHeightPixels,
             _monitor.Scale, naturalWidth, naturalHeight, _mediaViewModel.Settings.IslandAppearance.CompactScale);
         _compactSurface = new(naturalWidth * compactScale, naturalHeight * compactScale, naturalRadius * compactScale);
         CompactPanel.Padding = new Thickness(0);
@@ -743,7 +761,9 @@ public sealed partial class OverlayWindow : Window
         _hideWhenSettled = snapshot.State == OverlayState.Dismissing;
         if (_hideWhenSettled) _dismissalGeneration = _experience.HideGeneration;
         TraceIslandPresentation(snapshot.State);
-        _resolvedPlacement = ResolvePlacement(wakeMode, placement);
+        var previousAnchor = _taskbarAnchor;
+        var previousPlacement = _resolvedPlacement;
+        _resolvedPlacement = ResolvePresentationPlacement(wakeMode, placement, snapshot.State);
         if (!PositionFixedHost())
         {
             HideForNativeFailure();
@@ -757,8 +777,23 @@ public sealed partial class OverlayWindow : Window
             return;
         }
 
+        // Publish the new client-space hit region in the same dispatcher turn as
+        // the HWND move, even when the spring is settled or motion is reduced.
+        if (_isVisible && (previousAnchor.HasValue || _taskbarAnchor.HasValue) &&
+            (previousAnchor != _taskbarAnchor || previousPlacement != _resolvedPlacement) &&
+            !ApplyMotionFrame(_motion.Current))
+            return;
+
         var topOffset = _resolvedPlacement.SurfaceTopOffsetDips;
         var target = CreateMotionTarget(snapshot.State, topOffset);
+
+        if (_taskbarAnchor.HasValue && _directDropBounds is { } dropBounds &&
+            snapshot.State is OverlayState.DragApproaching or OverlayState.DragReady)
+            target = target with
+            {
+                Width = Math.Max(target.Width, dropBounds.WidthPixels / _monitor.Scale),
+                Height = Math.Max(target.Height, dropBounds.HeightPixels / _monitor.Scale),
+            };
 
         // Hidden has TopOffset=0 because it is independent of monitor placement.
         // Anchor it while the body is still transparent; otherwise opacity can lead
@@ -1072,7 +1107,18 @@ public sealed partial class OverlayWindow : Window
             !_nativeWindowSafeToShow || _suppressedForFullscreen || _suppressedForPlacementEdit)
             return;
 
-        if (!OverlayWindowInterop.MaintainTopmostNoActivate(_windowHandle, out var failure))
+        OverlayNativeFailure? failure;
+        bool maintained;
+        if (_forceFullscreenPresentation || !_taskbarAnchor.HasValue)
+            maintained = OverlayWindowInterop.MaintainTopmostNoActivate(_windowHandle, out failure);
+        else if (_nativeRegionController.LastApplied is { IsEmpty: false } body)
+        {
+            maintained = OverlayWindowInterop.RestoreTaskbarStacking(_windowHandle,
+                _positionedHostLeftPixels + body.LeftPixels + body.WidthPixels / 2,
+                _positionedHostTopPixels + body.TopPixels + body.HeightPixels - 1, out failure);
+        }
+        else return;
+        if (!maintained)
         {
             // Failure to win the Z order is not a reason to hide the island. The
             // next foreground/timer event can retry within normal Win32 rules.
@@ -1616,8 +1662,8 @@ public sealed partial class OverlayWindow : Window
     private bool ApplyMotionFrame(OverlayMotionValues values, bool updateGlowTarget = true)
     {
         values = ProjectMotionToHostSurface(values.ProjectToSafeRange());
-        _compositionAnimator.ApplyMotion(values);
-        var geometry = OverlayFrameGeometry.Create(values, HostWidth, _monitor.Scale);
+        _compositionAnimator.ApplyMotion(values, _taskbarAnchor.HasValue);
+        var geometry = ProjectFrame(values);
         var signature = geometry.Region;
         Surface.Width = geometry.WidthDips;
         Surface.Height = geometry.HeightDips;
@@ -1722,6 +1768,12 @@ public sealed partial class OverlayWindow : Window
         var scale = Math.Min(values.DropTargetScale, 1);
         var width = values.Width * scale * _monitor.Scale;
         var height = values.Height * scale * _monitor.Scale;
+        if (_taskbarAnchor is { } anchor)
+        {
+            var (left, bottom) = anchor.Resolve(width, values.ExpandedContent, values.DragContent);
+            return new IslandMotionGeometry(left - _resolvedPlacement.HostLeftPixels,
+                bottom - _resolvedPlacement.HostTopPixels - height, width, height);
+        }
         return new IslandMotionGeometry(
             (HostWidth * _monitor.Scale - width) / 2,
             (values.TopOffset + values.Height * (1 - scale) / 2) * _monitor.Scale,
@@ -1742,6 +1794,12 @@ public sealed partial class OverlayWindow : Window
         var availableWidth = Math.Min(HostWidth, _monitor.EffectiveWorkWidth / _monitor.Scale);
         var availableHeight = Math.Min(HostHeight,
             (_monitor.EffectiveWorkTop + _monitor.EffectiveWorkHeight - _resolvedPlacement.HostTopPixels) / _monitor.Scale);
+        if (_taskbarAnchor is { } anchor)
+        {
+            var (_, bottom) = anchor.Resolve(ToPixels(values.Width * scale), values.ExpandedContent, values.DragContent);
+            availableHeight = (bottom - Math.Max(_resolvedPlacement.HostTopPixels, _monitor.EffectiveWorkTop)) / _monitor.Scale;
+            topOffset = 0;
+        }
         var width = Math.Min(
             values.Width,
             Math.Max(OverlayMotionValues.MinimumDimension, (availableWidth - marginDips * 2) / scale));
@@ -1902,6 +1960,12 @@ public sealed partial class OverlayWindow : Window
 
     public OverlayCustomPlacement GetProjectedPlacement(OverlayMonitorPlacement placement)
     {
+        if (_taskbarAnchor.HasValue && _isVisible)
+        {
+            var region = CurrentSurfaceRegion();
+            return new((_resolvedPlacement.HostLeftPixels + region.LeftPixels + region.WidthPixels / 2d - _monitor.EffectiveWorkLeft) / _monitor.Scale,
+                (_resolvedPlacement.HostTopPixels + region.TopPixels - _monitor.EffectiveWorkTop) / _monitor.Scale);
+        }
         var resolved = ResolvePlacement(_viewModel.FileDragWakeMode, placement);
         return OverlayPlacementPolicy.ProjectResolvedPlacement(
             resolved,
@@ -1931,6 +1995,7 @@ public sealed partial class OverlayWindow : Window
         SetClipboardPresentationActive(false);
         ResetMotionBlur();
         _suppressedForPlacementEdit = false;
+        _taskbarAnchor = null;
         _placementEdit.Arm(savedOriginal, projectedStart);
         _placementEditActive = true;
         _isActiveWindow = true;

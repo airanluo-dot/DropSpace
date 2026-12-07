@@ -284,6 +284,8 @@
   <data name="ExpandBatch" xml:space="preserve"><value>Développer</value></data>
   <data name="PinBatchButton.Content" xml:space="preserve"><value>Épingler le groupe</value></data>
   <data name="RemoveBatchButton.Content" xml:space="preserve"><value>Supprimer le groupe</value></data>
+  <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>Afficher à gauche de la barre des tâches de Windows 11</value></data>
+  <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>La Dynamic Island se déploie vers le haut et la droite. Désactivez cette option pour la remettre à sa position précédente.</value></data>
   <data name="IslandPlacementTitle.Text" xml:space="preserve"><value>Position Dynamic Island</value></data>
   <data name="IslandPlacementAutomatic.Content" xml:space="preserve"><value>Automatique</value></data>
   <data name="IslandPlacementCustom.Content" xml:space="preserve"><value>Personnalisé</value></data>

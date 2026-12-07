@@ -226,6 +226,25 @@ internal static class OverlayWindowInterop
         return true;
     }
 
+    // Explorer can raise the taskbar after it processes a click. Recover the
+    // slot directly above it while leaving Start, Widgets and menus above us.
+    public static bool RestoreTaskbarStacking(nint window, int x, int y, out OverlayNativeFailure? failure)
+    {
+        failure = null;
+        var hit = WindowFromPoint(new NativePoint { X = x, Y = y });
+        if (hit == window || hit == 0 || IsChild(window, hit)) return true;
+        const uint rootAncestor = 2;
+        var root = GetAncestor(hit, rootAncestor);
+        if (GetWindowClassName(root) is not ("Shell_TrayWnd" or "Shell_SecondaryTrayWnd")) return true;
+        const uint previousInZOrder = 3;
+        var previous = GetWindow(root, previousInZOrder);
+        if (previous == window || TrySetWindowPos(window, previous == 0 ? Topmost : previous,
+                SetWindowPositionNoMove | SetWindowPositionNoSize | SetWindowPositionNoActivate |
+                SetWindowPositionNoOwnerZOrder, out var error)) return true;
+        failure = new OverlayNativeFailure("SetWindowPos(taskbar slot)", false, error);
+        return false;
+    }
+
     public static bool Hide(nint window, out OverlayNativeFailure? failure)
     {
         if (!IsValidWindow(window, out var invalidWindowFailure))
@@ -686,6 +705,12 @@ internal static class OverlayWindowInterop
         int attribute,
         ref uint value,
         int valueSize);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetAncestor(nint window, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetWindow(nint window, uint command);
 
     [DllImport("user32.dll")]
     private static extern nint WindowFromPoint(NativePoint point);

@@ -464,6 +464,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         return UpdateSettingsAsync(Settings with
         {
             OverlayPlacements = placements,
+            IslandAppearance = Settings.IslandAppearance with { TaskbarLeft = false },
         }, cancellationToken);
     }
 

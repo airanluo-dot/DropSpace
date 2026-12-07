@@ -286,6 +286,8 @@
   <data name="ExpandBatch" xml:space="preserve"><value>Expand</value></data>
   <data name="PinBatchButton.Content" xml:space="preserve"><value>Pin group</value></data>
   <data name="RemoveBatchButton.Content" xml:space="preserve"><value>Remove group</value></data>
+  <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>Show on the left side of the Windows 11 taskbar</value></data>
+  <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>The island expands up and to the right. Turn this off to return to its previous position.</value></data>
   <data name="IslandPlacementTitle.Text" xml:space="preserve"><value>Dynamic Island position</value></data>
   <data name="IslandPlacementAutomatic.Content" xml:space="preserve"><value>Automatic</value></data>
   <data name="IslandPlacementCustom.Content" xml:space="preserve"><value>Custom</value></data>

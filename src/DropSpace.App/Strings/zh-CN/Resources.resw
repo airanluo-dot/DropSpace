@@ -286,6 +286,8 @@
   <data name="ExpandBatch" xml:space="preserve"><value>展开</value></data>
   <data name="PinBatchButton.Content" xml:space="preserve"><value>固定整组</value></data>
   <data name="RemoveBatchButton.Content" xml:space="preserve"><value>移除整组</value></data>
+  <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>在 Windows 11 任务栏左侧显示</value></data>
+  <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>灵动岛向右上方展开。关闭后会回到原来的位置。</value></data>
   <data name="IslandPlacementTitle.Text" xml:space="preserve"><value>灵动岛位置</value></data>
   <data name="IslandPlacementAutomatic.Content" xml:space="preserve"><value>自动</value></data>
   <data name="IslandPlacementCustom.Content" xml:space="preserve"><value>自定义</value></data>
