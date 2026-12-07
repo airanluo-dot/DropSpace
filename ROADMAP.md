@@ -1,10 +1,10 @@
 # DropSpace Roadmap
 
-## Release target: v1.3.0-beta.1
+## Release target: v1.3.0-beta.2
 
-The current Beta target is `v1.3.0-beta.1` (Beta 1). v1.2.2 is the immediate upgrade baseline for this release.
+The current Beta target is `v1.3.0-beta.2` (Beta 2). v1.3.0-beta.1 is the immediate upgrade baseline for this release.
 
-Add optional Windows 11 taskbar placement and upward expansion for the Dynamic Island. [Release notes](.github/release-notes/v1.3.0-beta.1.md)
+Fit the compact Island inside the Windows 11 taskbar and keep a common bottom-left corner across compact, expanded, retrieval and file-drop views. [Release notes](.github/release-notes/v1.3.0-beta.2.md)
 
 ## Previous release v1.2.2
 
@@ -161,7 +161,7 @@ have actual desktop playback, pause/resume, switching and lyrics evidence.
 
 ## Current implementation snapshot
 
-v1.3.0-beta.1 is the current Beta target.
+v1.3.0-beta.2 is the current Beta target.
 
 v1.2.2 also supports explicit, temporary Agent navigation to hidden optional settings pages. The established Windows producer builds the merged source and inspects the packages and installer payload. The owner authorized unsigned distribution of this version. Optional AI model limitations remain as documented in the release notes.
 

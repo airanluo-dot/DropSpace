@@ -1,5 +1,21 @@
 [
   {
+    "tag": "v1.3.0-beta.2",
+    "date": "2026-12-07",
+    "en": [
+      "Compact lyrics and file information fit inside the Windows 11 taskbar.",
+      "Expanded views, search results and file-drop prompts share the same bottom-left corner."
+    ],
+    "zh-CN": [
+      "紧凑态歌词和文件信息完整显示在任务栏内。",
+      "展开、检索和拖放提示均从同一左下角打开。"
+    ],
+    "zh-TW": [
+      "精簡模式的歌詞和檔案資訊完整顯示在工作列內。",
+      "展開、搜尋與拖放提示皆從同一個左下角開啟。"
+    ]
+  },
+  {
     "tag": "v1.3.0-beta.1",
     "date": "2026-12-07",
     "en": [

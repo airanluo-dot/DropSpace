@@ -1,6 +1,13 @@
 using System.Runtime.InteropServices;
+using DropSpace.Core.Island;
 
 namespace DropSpace.App.Services;
+
+internal readonly record struct TaskbarDockSlot(
+    int LeftPixels, int BottomPixels, int SlotRightPixels, int CompactHeightPixels)
+{
+    public int AvailableWidthPixels => SlotRightPixels - LeftPixels;
+}
 
 // All coordinates are physical pixels in the virtual desktop. Only free intervals
 // survive the probe; no Explorer HWND, automation element or COM provider is retained.
@@ -20,31 +27,40 @@ internal sealed record TaskbarLayoutSnapshot(
         return new(monitor, bottom, bottom, false, false, null);
     }
 
-    public (int LeftPixels, int BottomPixels, int SlotRightPixels) GetAnchor(
-        int compactWidthPixels, int compactHeightPixels)
+    public TaskbarDockSlot GetDockSlot()
     {
-        var gap = Math.Max(1, (int)Math.Ceiling(6 * Monitor.Scale));
+        var workLeft = Monitor.EffectiveWorkLeft;
+        var workRight = workLeft + Monitor.EffectiveWorkWidth;
+        var preferredHeight = Math.Max(1, (int)Math.Round(IslandGeometry.EmptyCompact.Height * Monitor.Scale));
         var barHeight = TaskbarBottomPixels - TaskbarTopPixels;
-        if (IsAvailable && !IsAutoHide && barHeight > 0 && compactHeightPixels > 0 && compactWidthPixels > 0)
+        if (IsAvailable && !IsAutoHide && barHeight > 0)
         {
+            // Use the same vertical center and height for idle, files, lyrics and
+            // notifications. Keep the whole compact body within a smaller taskbar.
+            var inset = Math.Min((barHeight - 1) / 2, (int)Math.Ceiling(4 * Monitor.Scale));
+            var height = Math.Min(preferredHeight, barHeight - 2 * inset);
+            var bottom = TaskbarTopPixels + (barHeight + height) / 2;
+            var preferredWidth = (int)Math.Ceiling(height * IslandGeometry.EmptyCompactAspectRatio);
+            TaskbarSlot? narrow = null;
             for (var slot = Slots; slot is not null; slot = slot.Next)
             {
-                // A gap beside the clock on the opposite side is outside left placement.
-                if (slot.Left > Monitor.EffectiveWorkLeft + Monitor.EffectiveWorkWidth / 2) break;
-                if (slot.Right - slot.Left >= compactWidthPixels + gap)
-                {
-                    // A tall compact layout grows above the bar while keeping all
-                    // content and the bottom screen edge accessible.
-                    var bottom = Math.Min(TaskbarBottomPixels - 1,
-                        TaskbarTopPixels + (barHeight + compactHeightPixels) / 2);
-                    return (slot.Left, bottom, slot.Right);
-                }
+                if (slot.Left > workLeft + Monitor.EffectiveWorkWidth / 2) break;
+                var width = slot.Right - slot.Left;
+                if (width >= preferredWidth)
+                    return new(slot.Left, bottom, slot.Right, height);
+                if (width >= height && (narrow is null || width > narrow.Right - narrow.Left))
+                    narrow = slot;
             }
+            // A constrained taskbar can still host a compact body at usable height.
+            if (narrow is not null)
+                return new(narrow.Left, bottom, narrow.Right, height);
         }
 
-        var workRight = Monitor.EffectiveWorkLeft + Monitor.EffectiveWorkWidth;
-        return (Math.Max(Monitor.EffectiveWorkLeft, Math.Min(Monitor.EffectiveWorkLeft + gap, workRight - compactWidthPixels)),
-            Math.Max(Monitor.EffectiveWorkTop + compactHeightPixels, TaskbarTopPixels - gap), workRight);
+        var gap = Math.Max(1, (int)Math.Ceiling(6 * Monitor.Scale));
+        var horizontalInset = Math.Min(gap, (Monitor.EffectiveWorkWidth - 1) / 2);
+        var fallbackBottom = Math.Max(Monitor.EffectiveWorkTop + 1, TaskbarTopPixels - gap);
+        var fallbackHeight = Math.Min(preferredHeight, fallbackBottom - Monitor.EffectiveWorkTop);
+        return new(workLeft + horizontalInset, fallbackBottom, workRight - horizontalInset, fallbackHeight);
     }
 }
 

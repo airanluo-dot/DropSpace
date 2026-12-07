@@ -35,27 +35,35 @@ public sealed partial class OverlayWindow : Window
     private bool _pageReducedMotion;
     private readonly IslandPageTransition _pageTransition = new();
     private readonly Dictionary<FrameworkElement, TranslateTransform> _pageOffsets = [];
-    private double HistoryWidth => Math.Clamp(_monitor.EffectiveWorkWidth / _monitor.Scale - 48, 1, 920);
-    private double HistoryHeight => Math.Clamp(_monitor.EffectiveWorkHeight / _monitor.Scale - 64, 1, 640);
+    private double HistoryWidth => Math.Clamp(AvailableContentWidthPixels / _monitor.Scale - 48, 1, 920);
+    private double HistoryHeight => Math.Clamp(AvailableContentHeightPixels / _monitor.Scale - 64, 1, 640);
     private bool _historyVisible;
     private bool _historyClosing;
     private bool _reserveHistorySize;
     private double ExpandedNaturalWidth => _historyVisible ? HistoryWidth : _retrievalVisible && RetrievalView.IsPreviewOpen ? 760 : 560;
     private double ExpandedNaturalHeight => _historyVisible ? HistoryHeight : _retrievalVisible && RetrievalView.IsPreviewOpen ? 580 : 340;
     private double ExpandedScale => OverlayPlacementPolicy.FitContentScale(
-        _monitor.EffectiveWorkWidth, AvailableContentHeightPixels, _monitor.Scale,
+        AvailableContentWidthPixels, AvailableContentHeightPixels, _monitor.Scale,
         ExpandedNaturalWidth, ExpandedNaturalHeight,
         _historyVisible ? 1 : _mediaViewModel.Settings.IslandAppearance.ExpandedScale);
-    private double HostContentScale => Math.Max(1, Math.Max(ExpandedScale, _mediaViewModel.Settings.IslandAppearance.CompactScale));
+    private double HostContentScale => Math.Max(1, Math.Max(
+        _taskbarAnchor.HasValue ? _mediaViewModel.Settings.IslandAppearance.ExpandedScale : ExpandedScale,
+        _mediaViewModel.Settings.IslandAppearance.CompactScale));
     private IslandGeometry _compactSurface = IslandGeometry.EmptyCompact;
-    // Once history is opened, keep room for its spring to reverse during dismissal.
+    // Reserve the full docked envelope before showing the HWND. Opening history or
+    // changing tracks should only animate the region inside this stationary window.
     private double HostWidth
     {
         get
         {
-            var width = Math.Max(Math.Max(800 * HostContentScale, _reserveHistorySize ? HistoryWidth + 40 : 0),
+            if (_taskbarAnchor is { } slot)
+            {
+                var width = Math.Max(Math.Max(800 * HostContentScale, HistoryWidth + 40),
+                    slot.AvailableWidthPixels / _monitor.Scale + 40);
+                return Math.Min(width, AvailableContentWidthPixels / _monitor.Scale);
+            }
+            return Math.Max(Math.Max(800 * HostContentScale, _reserveHistorySize ? HistoryWidth + 40 : 0),
                 _compactSurface.Width + 40);
-            return _taskbarAnchor.HasValue ? Math.Min(width, _monitor.EffectiveWorkWidth / _monitor.Scale) : width;
         }
     }
     private static readonly TimeSpan AnimationTimerInterval = TimeSpan.FromMilliseconds(16);
@@ -64,10 +72,8 @@ public sealed partial class OverlayWindow : Window
         get
         {
             var height = OverlayPlacementPolicy.DynamicIslandTopGapDips +
-                Math.Max(620 * HostContentScale, _reserveHistorySize ? HistoryHeight + 24 : 0);
-            if (_taskbarAnchor is not { } anchor) return height;
-            var lift = Math.Max(0, anchor.BottomPixels - anchor.TaskbarTopPixels) / _monitor.Scale;
-            return Math.Min(height + lift, (anchor.BottomPixels - _monitor.EffectiveWorkTop) / _monitor.Scale);
+                Math.Max(620 * HostContentScale, _taskbarAnchor.HasValue || _reserveHistorySize ? HistoryHeight + 24 : 0);
+            return _taskbarAnchor.HasValue ? Math.Min(height, AvailableContentHeightPixels / _monitor.Scale) : height;
         }
     }
     private readonly OverlayViewModel _viewModel;
@@ -635,6 +641,13 @@ public sealed partial class OverlayWindow : Window
         if (_closing) return;
         if (!_mediaViewModel.Settings.IslandAppearance.RightClickHoldToMove) CancelRightHold();
         _presentationSnapshot = snapshot;
+        var previousAnchor = _taskbarAnchor;
+        RefreshTaskbarAnchor();
+        // A new monitor has no measured slot yet. Its first visible frame should
+        // already be at the dock, including a cold start from a drag or hotkey.
+        if (!_isVisible && isActiveWindow && activationEnabled && TaskbarPlacementEnabled &&
+            TaskbarLayout is null && snapshot.State is not (OverlayState.Hidden or OverlayState.Dismissing))
+            return;
         if (!isActiveWindow || !activationEnabled || snapshot.State == OverlayState.Hidden ||
             (_historyClosing && snapshot.State == OverlayState.Expanded))
             _historyVisible = false;
@@ -670,8 +683,7 @@ public sealed partial class OverlayWindow : Window
             ? Visibility.Visible : Visibility.Collapsed;
         EmptyWakeLogo.HorizontalAlignment = hasModuleText ? HorizontalAlignment.Left : HorizontalAlignment.Center;
         ModuleCompactText.Margin = new Thickness(EmptyWakeLogo.Visibility == Visibility.Visible ? 32 : 0, 0, 0, 0);
-        MusicCompact.SetAvailableWidth(_monitor.EffectiveWorkWidth / _monitor.Scale /
-            _mediaViewModel.Settings.IslandAppearance.CompactScale - 36);
+        PrepareCompactMediaLayout();
         // Hidden islands retain dirty media state without doing presentation work.
         // Resolve it before selecting the first visible compact geometry.
         if (isActiveWindow && activationEnabled && mediaCompact && snapshot.State == OverlayState.Compact)
@@ -683,24 +695,7 @@ public sealed partial class OverlayWindow : Window
         }
         if (isActiveWindow && activationEnabled && snapshot.State == OverlayState.Expanded && !_historyVisible && page == IslandPage.Music)
             MusicExpanded.RefreshForPresentation();
-        var (naturalWidth, naturalHeight, naturalRadius) = IslandGeometry.ForCompact(variant, hasModuleText,
-            MusicCompact.IdealIslandWidth, MusicCompact.IdealIslandHeight);
-        var compactScale = OverlayPlacementPolicy.FitContentScale(_monitor.EffectiveWorkWidth, AvailableContentHeightPixels,
-            _monitor.Scale, naturalWidth, naturalHeight, _mediaViewModel.Settings.IslandAppearance.CompactScale);
-        _compactSurface = new(naturalWidth * compactScale, naturalHeight * compactScale, naturalRadius * compactScale);
-        CompactPanel.Padding = new Thickness(0);
-        // Music measures fractional glyph advances. Rounding each nested gutter,
-        // spectrum bar and viewport separately steals pixels from a fitting line.
-        // Keep its DIP layout intact; the outer surface still owns pixel coverage.
-        CompactContentRoot.UseLayoutRounding = !mediaCompact;
-        CompactContentScaleHost.UseLayoutRounding = !mediaCompact;
-        CompactContentRoot.Width = naturalWidth; CompactContentRoot.Height = naturalHeight;
-        CompactContentRoot.Padding = new Thickness(mediaCompact ? 14 : 18, 0, mediaCompact ? 14 : 18, 0);
-        CompactContentScaleHost.Width = _compactSurface.Width; CompactContentScaleHost.Height = _compactSurface.Height;
-        MusicCompact.Width = MusicCompact.IdealIslandWidth - 28;
-        MusicCompact.Height = MusicCompact.IdealIslandHeight;
-        MusicCompact.HorizontalAlignment = HorizontalAlignment.Center;
-        MusicCompact.RenderTransform = null;
+        ApplyCompactContentLayout(variant, hasModuleText, mediaCompact);
         if (_suppressedForPlacementEdit)
         {
             HideImmediately();
@@ -761,9 +756,8 @@ public sealed partial class OverlayWindow : Window
         _hideWhenSettled = snapshot.State == OverlayState.Dismissing;
         if (_hideWhenSettled) _dismissalGeneration = _experience.HideGeneration;
         TraceIslandPresentation(snapshot.State);
-        var previousAnchor = _taskbarAnchor;
         var previousPlacement = _resolvedPlacement;
-        _resolvedPlacement = ResolvePresentationPlacement(wakeMode, placement, snapshot.State);
+        _resolvedPlacement = ResolvePresentationPlacement(wakeMode, placement);
         if (!PositionFixedHost())
         {
             HideForNativeFailure();
@@ -1770,9 +1764,8 @@ public sealed partial class OverlayWindow : Window
         var height = values.Height * scale * _monitor.Scale;
         if (_taskbarAnchor is { } anchor)
         {
-            var (left, bottom) = anchor.Resolve(width, values.ExpandedContent, values.DragContent);
-            return new IslandMotionGeometry(left - _resolvedPlacement.HostLeftPixels,
-                bottom - _resolvedPlacement.HostTopPixels - height, width, height);
+            return new IslandMotionGeometry(anchor.LeftPixels - _resolvedPlacement.HostLeftPixels,
+                anchor.BottomPixels - _resolvedPlacement.HostTopPixels - height, width, height);
         }
         return new IslandMotionGeometry(
             (HostWidth * _monitor.Scale - width) / 2,
@@ -1794,10 +1787,10 @@ public sealed partial class OverlayWindow : Window
         var availableWidth = Math.Min(HostWidth, _monitor.EffectiveWorkWidth / _monitor.Scale);
         var availableHeight = Math.Min(HostHeight,
             (_monitor.EffectiveWorkTop + _monitor.EffectiveWorkHeight - _resolvedPlacement.HostTopPixels) / _monitor.Scale);
-        if (_taskbarAnchor is { } anchor)
+        if (_taskbarAnchor.HasValue)
         {
-            var (_, bottom) = anchor.Resolve(ToPixels(values.Width * scale), values.ExpandedContent, values.DragContent);
-            availableHeight = (bottom - Math.Max(_resolvedPlacement.HostTopPixels, _monitor.EffectiveWorkTop)) / _monitor.Scale;
+            // HostHeight already runs from the shared baseline up into the work area.
+            availableHeight = HostHeight;
             topOffset = 0;
         }
         var width = Math.Min(

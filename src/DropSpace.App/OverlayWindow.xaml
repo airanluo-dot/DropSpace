@@ -78,20 +78,22 @@
           <island:MediaCompactView x:Name="MusicCompact" Visibility="Collapsed" />
           <Grid x:Name="ActivityCompact" Visibility="Collapsed" ColumnSpacing="12" VerticalAlignment="Center">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <FontIcon Glyph="{Binding Glyph}" FontSize="24" VerticalAlignment="Center"/>
-            <StackPanel Grid.Column="1" Spacing="3">
-              <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxLines="1"/>
-              <TextBlock Text="{Binding Detail}" TextTrimming="CharacterEllipsis" MaxLines="1"/>
-              <ProgressBar Value="{Binding Percent}" Maximum="100" Visibility="{Binding IsVolume, Converter={StaticResource BoolToVisibilityConverter}}"/>
-            </StackPanel>
+            <FontIcon x:Name="ActivityGlyph" Glyph="{Binding Glyph}" FontSize="24" VerticalAlignment="Center"/>
+            <Grid x:Name="ActivityLines" Grid.Column="1">
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition x:Name="ActivityDetailColumn" Width="0"/></Grid.ColumnDefinitions>
+              <TextBlock x:Name="ActivityTitle" Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+              <TextBlock x:Name="ActivityDetail" Grid.Row="1" Margin="0,3,0,0" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" MaxLines="1"/>
+              <ProgressBar x:Name="ActivityProgress" Grid.Row="2" Margin="0,3,0,0" Grid.ColumnSpan="2" Value="{Binding Percent}" Maximum="100" Visibility="{Binding IsVolume, Converter={StaticResource BoolToVisibilityConverter}}"/>
+            </Grid>
           </Grid>
           <Grid x:Name="FileCompactContent" ColumnSpacing="12" VerticalAlignment="Center">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="24"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Grid.ColumnDefinitions><ColumnDefinition x:Name="FileIconColumn" Width="24"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <Image x:Name="FileLogo" Width="24" Height="24" Stretch="Uniform"/>
             <TextBlock Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" TextAlignment="Center" FontWeight="SemiBold"
                 Foreground="{ThemeResource DropSpaceOverlayForegroundPrimaryBrush}"
                 Text="{Binding CompactFileTitle}" TextTrimming="CharacterEllipsis"/>
-            <FontIcon Grid.Column="2" VerticalAlignment="Center" Foreground="{ThemeResource DropSpaceOverlayForegroundSecondaryBrush}" Glyph="&#xE70D;" FontSize="16"/>
+            <FontIcon x:Name="FileChevron" Grid.Column="2" VerticalAlignment="Center" Foreground="{ThemeResource DropSpaceOverlayForegroundSecondaryBrush}" Glyph="&#xE70D;" FontSize="16"/>
           </Grid>
           <Image x:Name="EmptyWakeLogo"
               Width="24" Height="24" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>

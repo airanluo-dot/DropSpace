@@ -63,6 +63,8 @@ public sealed class OverlayWindowService : IDisposable
     private bool _taskbarProbePending;
     private long _taskbarProbeGeneration;
     private long _nextTaskbarProbe;
+    private long _firstTaskbarLayoutDeadline;
+    private (OverlayWindow Window, bool ShowHistory, nint ReturnWindow, long Generation)? _pendingTaskbarQuickPanel;
     private bool _topologyRefreshPending;
     private bool _disposed;
     private bool _rebuildingSurfaces;
@@ -135,6 +137,11 @@ public sealed class OverlayWindowService : IDisposable
 
         _openMainWindow = openMainWindow;
         _experience.UpdateContentPriority(_viewModel.ContentPriority);
+        // MediaExperience initializes after this service. A cold resident island must
+        // use its saved layout before the very first file or media snapshot can show it.
+        if (_mainViewModel.Settings.IslandAppearance.TaskbarLeft &&
+            WindowsCompatibilityPolicy.IsWindows11OrLater(_capabilities.Snapshot.OperatingSystem.Build))
+            _mediaViewModel.Settings = _mainViewModel.Settings;
         CreateMonitorSurfaces();
         var primaryMonitor = _primaryMonitor
             ?? throw new InvalidOperationException("No primary monitor was available after creating overlay surfaces.");
@@ -573,6 +580,7 @@ public sealed class OverlayWindowService : IDisposable
 
         // Retire before cleanup can synchronously publish media/input changes.
         _disposed = true;
+        _pendingTaskbarQuickPanel = null;
         SetTaskbarProbeWindow(null);
         _experienceExpiry.Stop(); _experienceExpiry.Tick -= OnExperienceDeadline;
         _fullscreenRefreshTimer.Stop();
@@ -719,20 +727,32 @@ public sealed class OverlayWindowService : IDisposable
     private void SetTaskbarProbeWindow(OverlayWindow? window)
     {
         if (ReferenceEquals(_taskbarProbeWindow, window)) return;
-        if (_taskbarProbeWindow is { } previous) previous.TaskbarLayout = null;
+        // Each live monitor window retains its own last measured slot. Hiding,
+        // reappearing or moving input to another display is not a shell layout change.
         _taskbarProbeWindow = window;
         ++_taskbarProbeGeneration;
         _nextTaskbarProbe = 0;
+        _firstTaskbarLayoutDeadline = Environment.TickCount64 + 1000;
         RefreshTaskbarLayoutIfDue();
     }
 
     private void RefreshTaskbarLayoutIfDue()
     {
-        if (_taskbarProbeWindow is not { } window || _taskbarProbePending || _disposed ||
-            _placementEditingWindow is not null || _activeDragOwner != DragTargetOwner.None ||
-            Environment.TickCount64 < _nextTaskbarProbe) return;
+        if (_taskbarProbeWindow is not { } window || _disposed || _placementEditingWindow is not null) return;
+        var now = Environment.TickCount64;
+        if (window.TaskbarLayout is not null &&
+            (_activeDragOwner != DragTargetOwner.None || _experience.Current.State == OverlayState.Hidden)) return;
+        if (now < _nextTaskbarProbe) return;
 
         var monitor = _surfaceMonitors.First(item => item.Id == window.MonitorId);
+        // A hung out-of-process provider, even on the previous display, must not
+        // indefinitely suppress the first show or a keyboard activation.
+        if (window.TaskbarLayout is null && now >= _firstTaskbarLayoutDeadline)
+        {
+            window.TaskbarLayout = TaskbarLayoutSnapshot.Fallback(monitor);
+            ApplySnapshot(_viewModel.Snapshot);
+        }
+        if (_taskbarProbePending) return;
         _taskbarProbePending = true;
         _ = CaptureTaskbarLayoutAsync(window, monitor, _taskbarProbeGeneration);
     }
@@ -758,7 +778,8 @@ public sealed class OverlayWindowService : IDisposable
             if (_disposed || generation != _taskbarProbeGeneration) return;
             _nextTaskbarProbe = Environment.TickCount64 + 1500;
             // Keep an in-progress OLE target under the pointer until Drop/Leave.
-            if (_placementEditingWindow is not null || _activeDragOwner != DragTargetOwner.None ||
+            if (_placementEditingWindow is not null ||
+                (_activeDragOwner != DragTargetOwner.None && window.TaskbarLayout is not null) ||
                 Equals(window.TaskbarLayout, layout)) return;
             window.TaskbarLayout = layout;
             ApplySnapshot(_viewModel.Snapshot);
@@ -975,6 +996,7 @@ public sealed class OverlayWindowService : IDisposable
             {
                 return;
             }
+            _pendingTaskbarQuickPanel = null;
             _activeDragOwner = DragTargetOwner.None;
             _dragDropService.CancelVerificationProbe(_activeSmartSessionId);
             _activeSmartSessionId = 0;
@@ -983,7 +1005,9 @@ public sealed class OverlayWindowService : IDisposable
             // Surface routing includes Primary/fullscreen preferences. Let the
             // window actually shown by ApplySnapshot accept the keyboard request.
             foreach (var window in _windows)
-                if (window.TryActivateQuickPanel(retrieval: !showHistory, returnWindow, showHistory ? _mainViewModel.UpdateChannel : null)) break;
+                if (window.TryActivateQuickPanel(retrieval: !showHistory, returnWindow, showHistory ? _mainViewModel.UpdateChannel : null)) return;
+            if (_taskbarProbeWindow is { TaskbarLayout: null } pendingWindow)
+                _pendingTaskbarQuickPanel = (pendingWindow, showHistory, returnWindow, _experience.HideGeneration);
         });
     }
 
@@ -1019,8 +1043,7 @@ public sealed class OverlayWindowService : IDisposable
         _experience.UpdateSettings(appearance, FullscreenOverlayPolicy.Allows(appearance.ForceShowOverFullscreen, onFullscreenMonitor));
         snapshot = snapshot with { State = _experience.Current.State };
         var activePresentation = FullscreenOverlayPolicy.Resolve(snapshot.State, appearance.ForceShowOverFullscreen, onFullscreenMonitor);
-        var taskbarWindow = appearance.TaskbarLeft && WindowsCompatibilityPolicy.IsWindows11OrLater(_capabilities.Snapshot.OperatingSystem.Build) &&
-            activePresentation.State != OverlayState.Hidden
+        var taskbarWindow = appearance.TaskbarLeft && WindowsCompatibilityPolicy.IsWindows11OrLater(_capabilities.Snapshot.OperatingSystem.Build)
             ? _windows.FirstOrDefault(window => window.MonitorId == activeMonitorId) : null;
         SetTaskbarProbeWindow(taskbarWindow);
         foreach (var host in _activationHosts)
@@ -1039,8 +1062,6 @@ public sealed class OverlayWindowService : IDisposable
         {
             var activationEnabled = !primaryOnly || window.MonitorId == _primaryMonitor.Id;
             var isActiveWindow = string.Equals(window.MonitorId, activeMonitorId, StringComparison.Ordinal);
-            window.ClassicTopEdgeDragActive = isActiveWindow &&
-                _activeDragOwner is DragTargetOwner.ActivationHost or DragTargetOwner.ClassicVisualOverlay;
             window.DirectSurfaceDragActive = isActiveWindow &&
                 _activeDragOwner is DragTargetOwner.VisualOverlay or DragTargetOwner.ClassicVisualOverlay;
             window.ApplySnapshot(
@@ -1049,6 +1070,20 @@ public sealed class OverlayWindowService : IDisposable
                 activationEnabled,
                 _viewModel.FileDragWakeMode,
                 _viewModel.GetOverlayPlacement(window.MonitorId));
+        }
+
+        if (_pendingTaskbarQuickPanel is { } pending)
+        {
+            var stillRequested = pending.Window.MonitorId == activeMonitorId && _windows.Contains(pending.Window) &&
+                _experience.IsManuallyOpen && snapshot.State == OverlayState.Expanded &&
+                pending.Generation == _experience.HideGeneration;
+            if (!stillRequested || taskbarWindow?.TaskbarLayout is not null || taskbarWindow is null)
+            {
+                _pendingTaskbarQuickPanel = null;
+                if (stillRequested && pending.ReturnWindow == OverlayWindow.CaptureRetrievalForeground())
+                    pending.Window.TryActivateQuickPanel(!pending.ShowHistory, pending.ReturnWindow,
+                        pending.ShowHistory ? _mainViewModel.UpdateChannel : null);
+            }
         }
         }
         finally { _applyingSnapshot = false; }
