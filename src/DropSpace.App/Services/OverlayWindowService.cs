@@ -59,6 +59,10 @@ public sealed class OverlayWindowService : IDisposable
     private DragScreenPoint _activeSmartSessionPoint;
     private FileDragWakeMode? _configuredWakeMode;
     private OverlayWindow? _placementEditingWindow;
+    private OverlayWindow? _taskbarProbeWindow;
+    private bool _taskbarProbePending;
+    private long _taskbarProbeGeneration;
+    private long _nextTaskbarProbe;
     private bool _topologyRefreshPending;
     private bool _disposed;
     private bool _rebuildingSurfaces;
@@ -569,6 +573,7 @@ public sealed class OverlayWindowService : IDisposable
 
         // Retire before cleanup can synchronously publish media/input changes.
         _disposed = true;
+        SetTaskbarProbeWindow(null);
         _experienceExpiry.Stop(); _experienceExpiry.Tick -= OnExperienceDeadline;
         _fullscreenRefreshTimer.Stop();
         _fullscreenRefreshTimer.Tick -= OnFullscreenRefreshTick;
@@ -703,11 +708,61 @@ public sealed class OverlayWindowService : IDisposable
     private void OnFullscreenRefreshTick(DispatcherQueueTimer sender, object args)
     {
         if (_disposed || _rebuildingSurfaces || _placementEditingWindow is not null) return;
+        RefreshTaskbarLayoutIfDue();
         var previous = _monitorLayout.Foreground;
         var current = _monitorLayout.CaptureForeground(_surfaceMonitors);
         // Includes PID/start identity plus F11 changes on the same HWND.
         if (current != previous || _windows.Any(window => window.NeedsFullscreenPresentationRecovery)) ApplySnapshot(_viewModel.Snapshot);
         else foreach (var window in _windows) window.MaintainFullscreenVisibility();
+    }
+
+    private void SetTaskbarProbeWindow(OverlayWindow? window)
+    {
+        if (ReferenceEquals(_taskbarProbeWindow, window)) return;
+        if (_taskbarProbeWindow is { } previous) previous.TaskbarLayout = null;
+        _taskbarProbeWindow = window;
+        ++_taskbarProbeGeneration;
+        _nextTaskbarProbe = 0;
+        RefreshTaskbarLayoutIfDue();
+    }
+
+    private void RefreshTaskbarLayoutIfDue()
+    {
+        if (_taskbarProbeWindow is not { } window || _taskbarProbePending || _disposed ||
+            _placementEditingWindow is not null || _activeDragOwner != DragTargetOwner.None ||
+            Environment.TickCount64 < _nextTaskbarProbe) return;
+
+        var monitor = _surfaceMonitors.First(item => item.Id == window.MonitorId);
+        _taskbarProbePending = true;
+        _ = CaptureTaskbarLayoutAsync(window, monitor, _taskbarProbeGeneration);
+    }
+
+    private async Task CaptureTaskbarLayoutAsync(OverlayWindow window, MonitorDescriptor monitor, long generation)
+    {
+        // Explorer's accessibility provider runs outside DropSpace. Keep a single query in
+        // flight, off the UI thread, even across display rebuilds and setting changes.
+        TaskbarLayoutSnapshot layout;
+        try
+        {
+            layout = await Task.Run(() => TaskbarLayoutProbe.Capture(monitor)).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogDebug(exception, "Taskbar layout unavailable on monitor {MonitorId}.", monitor.Id);
+            layout = TaskbarLayoutSnapshot.Fallback(monitor);
+        }
+
+        _dispatcher.TryEnqueue(() =>
+        {
+            _taskbarProbePending = false;
+            if (_disposed || generation != _taskbarProbeGeneration) return;
+            _nextTaskbarProbe = Environment.TickCount64 + 1500;
+            // Keep an in-progress OLE target under the pointer until Drop/Leave.
+            if (_placementEditingWindow is not null || _activeDragOwner != DragTargetOwner.None ||
+                Equals(window.TaskbarLayout, layout)) return;
+            window.TaskbarLayout = layout;
+            ApplySnapshot(_viewModel.Snapshot);
+        });
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs args)
@@ -964,10 +1019,16 @@ public sealed class OverlayWindowService : IDisposable
         _experience.UpdateSettings(appearance, FullscreenOverlayPolicy.Allows(appearance.ForceShowOverFullscreen, onFullscreenMonitor));
         snapshot = snapshot with { State = _experience.Current.State };
         var activePresentation = FullscreenOverlayPolicy.Resolve(snapshot.State, appearance.ForceShowOverFullscreen, onFullscreenMonitor);
+        var taskbarWindow = appearance.TaskbarLeft && WindowsCompatibilityPolicy.IsWindows11OrLater(_capabilities.Snapshot.OperatingSystem.Build) &&
+            activePresentation.State != OverlayState.Hidden
+            ? _windows.FirstOrDefault(window => window.MonitorId == activeMonitorId) : null;
+        SetTaskbarProbeWindow(taskbarWindow);
         foreach (var host in _activationHosts)
         {
             var monitorEnabled = !primaryOnly || host.MonitorId == _primaryMonitor.Id;
-            var visualSurfaceOwnsStableInput = host.MonitorId == activeMonitorId &&
+            // A docked surface accepts direct drops at the bottom. Classic mode
+            // still needs its independent OLE receiver at the top edge.
+            var visualSurfaceOwnsStableInput = taskbarWindow is null && host.MonitorId == activeMonitorId &&
                 activePresentation.State is OverlayState.Compact or OverlayState.Expanded;
             var activationEnabled = _activeDragOwner == DragTargetOwner.ActivationHost ||
                                     _activeDragOwner == DragTargetOwner.None && !visualSurfaceOwnsStableInput;
@@ -977,9 +1038,14 @@ public sealed class OverlayWindowService : IDisposable
         foreach (var window in _windows)
         {
             var activationEnabled = !primaryOnly || window.MonitorId == _primaryMonitor.Id;
+            var isActiveWindow = string.Equals(window.MonitorId, activeMonitorId, StringComparison.Ordinal);
+            window.ClassicTopEdgeDragActive = isActiveWindow &&
+                _activeDragOwner is DragTargetOwner.ActivationHost or DragTargetOwner.ClassicVisualOverlay;
+            window.DirectSurfaceDragActive = isActiveWindow &&
+                _activeDragOwner is DragTargetOwner.VisualOverlay or DragTargetOwner.ClassicVisualOverlay;
             window.ApplySnapshot(
                 snapshot,
-                string.Equals(window.MonitorId, activeMonitorId, StringComparison.Ordinal),
+                isActiveWindow,
                 activationEnabled,
                 _viewModel.FileDragWakeMode,
                 _viewModel.GetOverlayPlacement(window.MonitorId));
@@ -1244,6 +1310,9 @@ public sealed class OverlayWindowService : IDisposable
 
     private void OnDragLeft(string monitorId)
     {
+        // A late DragLeave from the activation host must not cancel a drop that the
+        // visible island already owns after a top-edge handoff.
+        if (_activeDragOwner == DragTargetOwner.ClassicVisualOverlay) return;
         if (string.Equals(_viewModel.ActiveMonitorId, monitorId, StringComparison.Ordinal))
         {
             _viewModel.CancelDrag();
@@ -1306,7 +1375,9 @@ public sealed class OverlayWindowService : IDisposable
                 _activeSmartSessionPoint);
         }
 
-        _activeDragOwner = DragTargetOwner.VisualOverlay;
+        _activeDragOwner = _taskbarProbeWindow is not null &&
+            _activeDragOwner is DragTargetOwner.ActivationHost or DragTargetOwner.ClassicVisualOverlay
+            ? DragTargetOwner.ClassicVisualOverlay : DragTargetOwner.VisualOverlay;
         _logger.LogInformation(
             "Visible Overlay accepted direct drag ownership on monitor {MonitorId}; passive activation hosts are disabled until Drop/Leave.",
             monitorId);
@@ -1315,7 +1386,7 @@ public sealed class OverlayWindowService : IDisposable
 
     private void OnVisibleDragReadyChanged(string monitorId, bool ready)
     {
-        if (_activeDragOwner != DragTargetOwner.VisualOverlay)
+        if (_activeDragOwner is not (DragTargetOwner.VisualOverlay or DragTargetOwner.ClassicVisualOverlay))
         {
             OnVisibleDragApproaching(monitorId);
         }
@@ -1325,7 +1396,7 @@ public sealed class OverlayWindowService : IDisposable
 
     private void OnVisibleDragLeft(string monitorId)
     {
-        if ((_activeDragOwner is DragTargetOwner.VisualOverlay or DragTargetOwner.SmartDetector) &&
+        if ((_activeDragOwner is DragTargetOwner.VisualOverlay or DragTargetOwner.ClassicVisualOverlay or DragTargetOwner.SmartDetector) &&
             string.Equals(_viewModel.ActiveMonitorId, monitorId, StringComparison.Ordinal))
         {
             _viewModel.CancelDrag();
@@ -1425,6 +1496,7 @@ public sealed class OverlayWindowService : IDisposable
                     return;
                 }
                 _rebuildingSurfaces = true;
+                SetTaskbarProbeWindow(null);
                 _logger.LogInformation("Rebuilding island surfaces for a changed monitor topology; old count {OldCount}, new count {NewCount}.", _surfaceMonitors.Count, monitors.Count);
                 if (_placementEditingWindow is not null)
                 {
@@ -1598,6 +1670,7 @@ public sealed class OverlayWindowService : IDisposable
         None,
         ActivationHost,
         VisualOverlay,
+        ClassicVisualOverlay,
         SmartDetector,
     }
 

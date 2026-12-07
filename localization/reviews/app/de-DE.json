@@ -4238,16 +4238,25 @@
     "MusicWindowNextLyricSetting": [
       "d8f3a69ba915a051d8fd654ffe82c117ba2f039276909c9f8d0afb3b6e6002bd",
       "09f5766100c766c10786a65d831138e3f07bf6e3abfe9190098fe20a206dbf97"
+    ],
+    "IslandTaskbarLeft.Text": [
+      "f6cbe94b17e743e43b58eceb576cefa5241d6012ec3e1535e0b602f030d388cd",
+      "32eae1b4c212699e0a8f594171fc2dae45b4340c81aa5be386aafb828f01a0ed"
+    ],
+    "IslandTaskbarLeftDescription.Text": [
+      "35a9e1a303371cfdc46e1214acd2b8613cd81fdb34daf30cbacd1e48d0bf1cfc",
+      "e027bbb532a028c7c28dce17a4dae8215b2eb7ea522171055186457a3df344fe"
     ]
   },
-  "reviewedBy": "Codex: music window separate next lyric",
-  "reviewedAt": "2026-11-25T14:04:35.930Z",
+  "reviewedBy": "Codex — Windows 11 taskbar placement label and description",
+  "reviewedAt": "2026-12-07T13:37:56.463Z",
   "initialReviewMethod": "app_resources: initial machine-assisted UI translations with regional/context/high-risk review; authored installer custom UI; no automatic semantic certification",
   "latestReviewScope": {
     "ids": [
-      "MusicWindowNextLyricSetting"
+      "IslandTaskbarLeft.Text",
+      "IslandTaskbarLeftDescription.Text"
     ],
-    "reviewedBy": "Codex: music window separate next lyric",
-    "reviewedAt": "2026-11-25T14:04:35.930Z"
+    "reviewedBy": "Codex — Windows 11 taskbar placement label and description",
+    "reviewedAt": "2026-12-07T13:37:56.463Z"
   }
 }

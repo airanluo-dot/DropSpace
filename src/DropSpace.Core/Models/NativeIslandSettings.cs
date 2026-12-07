@@ -83,6 +83,7 @@ public sealed record IslandAppearanceSettings
     public int HideDelayMilliseconds { get; init; } = 3_000;
     public double CompactScale { get; init; } = 1;
     public double ExpandedScale { get; init; } = 1;
+    public bool TaskbarLeft { get; init; }
     public bool RightClickHoldToMove { get; init; } = true;
 }
 

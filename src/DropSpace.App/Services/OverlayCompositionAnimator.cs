@@ -58,16 +58,16 @@ internal sealed class OverlayCompositionAnimator : IDisposable
         if (reducedMotion) ApplyPress(false, reducedMotion: true);
     }
 
-    public void ApplyMotion(OverlayMotionValues values)
+    public void ApplyMotion(OverlayMotionValues values, bool anchoredAtBottomLeft = false)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         _surface.Opacity = (float)Math.Clamp(values.Opacity, 0, 1);
         _compact.Opacity = (float)Math.Clamp(values.CompactContent, 0, 1);
         _drag.Opacity = (float)Math.Clamp(values.DragContent, 0, 1);
         _expanded.Opacity = (float)Math.Clamp(values.ExpandedContent, 0, 1);
-        ApplyContentPose(_compact, values.CompactContent);
-        ApplyContentPose(_drag, values.DragContent);
-        ApplyContentPose(_expanded, values.ExpandedContent);
+        ApplyContentPose(_compact, values.CompactContent, anchoredAtBottomLeft);
+        ApplyContentPose(_drag, values.DragContent, anchoredAtBottomLeft);
+        ApplyContentPose(_expanded, values.ExpandedContent, anchoredAtBottomLeft);
         ApplyContentScale();
         _interactionTint.Opacity = _hoverOpacity;
     }
@@ -80,11 +80,13 @@ internal sealed class OverlayCompositionAnimator : IDisposable
         _content.Scale = new Vector3(_pressScale, _pressScale, 1);
     }
 
-    private void ApplyContentPose(Visual visual, double progress)
+    private void ApplyContentPose(Visual visual, double progress, bool anchoredAtBottomLeft)
     {
         var pose = OverlayContentPose.FromProgress(progress, _reducedMotion, _contentIncomingOffsetDip);
-        visual.CenterPoint = new Vector3(visual.Size.X / 2, 0, 0);
-        visual.Properties.InsertVector3("Translation", new Vector3(0, (float)pose.OffsetY, 0));
+        visual.CenterPoint = anchoredAtBottomLeft
+            ? new Vector3(0, visual.Size.Y, 0)
+            : new Vector3(visual.Size.X / 2, 0, 0);
+        visual.Properties.InsertVector3("Translation", new Vector3(0, (float)(anchoredAtBottomLeft ? -pose.OffsetY : pose.OffsetY), 0));
         visual.Scale = new Vector3((float)pose.Scale, (float)pose.Scale, 1);
     }
 
