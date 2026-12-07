@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using DropSpace.Core.Island;
 
 namespace DropSpace.App.Services;
 
@@ -17,58 +16,79 @@ internal sealed record TaskbarLayoutSnapshot(
     int TaskbarBottomPixels,
     bool IsAvailable,
     bool IsAutoHide,
-    TaskbarLayoutSnapshot.TaskbarSlot? Slots)
+    TaskbarLayoutSnapshot.TaskbarSlot? Slots,
+    int ControlHeightPixels,
+    int HorizontalGapPixels,
+    int VerticalGapPixels)
 {
     internal sealed record TaskbarSlot(int Left, int Right, TaskbarSlot? Next);
 
     public static TaskbarLayoutSnapshot Fallback(MonitorDescriptor monitor)
     {
         var bottom = monitor.EffectiveWorkTop + monitor.EffectiveWorkHeight;
-        return new(monitor, bottom, bottom, false, false, null);
+        var (height, gapX, gapY) = TaskbarLayoutProbe.ReadSystemMetrics(monitor.Dpi);
+        return new(monitor, bottom, bottom, false, false, null, height, gapX, gapY);
     }
 
     public TaskbarDockSlot GetDockSlot()
     {
         var workLeft = Monitor.EffectiveWorkLeft;
         var workRight = workLeft + Monitor.EffectiveWorkWidth;
-        var preferredHeight = Math.Max(1, (int)Math.Round(IslandGeometry.EmptyCompact.Height * Monitor.Scale));
         var barHeight = TaskbarBottomPixels - TaskbarTopPixels;
+        // Some shell versions expose a hit rectangle spanning the whole taskbar.
+        // Keep the system edge around the capsule even in that case.
+        var inset = Math.Min(Math.Max(0, (barHeight - 1) / 2), VerticalGapPixels);
+        var height = barHeight > 0 ? Math.Clamp(ControlHeightPixels, 1, barHeight - 2 * inset) : ControlHeightPixels;
         if (IsAvailable && !IsAutoHide && barHeight > 0)
         {
             // Use the same vertical center and height for idle, files, lyrics and
             // notifications. Keep the whole compact body within a smaller taskbar.
-            var inset = Math.Min((barHeight - 1) / 2, (int)Math.Ceiling(4 * Monitor.Scale));
-            var height = Math.Min(preferredHeight, barHeight - 2 * inset);
             var bottom = TaskbarTopPixels + (barHeight + height) / 2;
-            var preferredWidth = (int)Math.Ceiling(height * IslandGeometry.EmptyCompactAspectRatio);
-            TaskbarSlot? narrow = null;
-            for (var slot = Slots; slot is not null; slot = slot.Next)
+            // Prefer the gap with the most usable space on the taskbar's left
+            // half. A large gap beside the clock should never pull the island to
+            // the right. A tie keeps the leftmost gap. Content is not an input.
+            var middle = workLeft + Monitor.EffectiveWorkWidth / 2;
+            TaskbarSlot? best = null;
+            var bestWidthOnLeft = 0;
+            for (var slot = Slots; slot is not null && slot.Left < middle; slot = slot.Next)
             {
-                if (slot.Left > workLeft + Monitor.EffectiveWorkWidth / 2) break;
-                var width = slot.Right - slot.Left;
-                if (width >= preferredWidth)
-                    return new(slot.Left, bottom, slot.Right, height);
-                if (width >= height && (narrow is null || width > narrow.Right - narrow.Left))
-                    narrow = slot;
+                var widthOnLeft = Math.Min(slot.Right, middle) - slot.Left;
+                if (slot.Right - slot.Left >= height && widthOnLeft > bestWidthOnLeft)
+                {
+                    best = slot;
+                    bestWidthOnLeft = widthOnLeft;
+                }
             }
-            // A constrained taskbar can still host a compact body at usable height.
-            if (narrow is not null)
-                return new(narrow.Left, bottom, narrow.Right, height);
+            if (best is not null)
+                return new(best.Left, bottom, best.Right, height);
         }
 
-        var gap = Math.Max(1, (int)Math.Ceiling(6 * Monitor.Scale));
-        var horizontalInset = Math.Min(gap, (Monitor.EffectiveWorkWidth - 1) / 2);
-        var fallbackBottom = Math.Max(Monitor.EffectiveWorkTop + 1, TaskbarTopPixels - gap);
-        var fallbackHeight = Math.Min(preferredHeight, fallbackBottom - Monitor.EffectiveWorkTop);
+        var horizontalInset = Math.Min(HorizontalGapPixels, (Monitor.EffectiveWorkWidth - 1) / 2);
+        var fallbackBottom = Math.Max(Monitor.EffectiveWorkTop + 1, TaskbarTopPixels - VerticalGapPixels);
+        var fallbackHeight = Math.Min(height, fallbackBottom - Monitor.EffectiveWorkTop);
         return new(workLeft + horizontalInset, fallbackBottom, workRight - horizontalInset, fallbackHeight);
     }
 }
 
 internal static class TaskbarLayoutProbe
 {
+    private const int MetricIconHeight = 12; // SM_CYICON
+    private const int MetricEdgeWidth = 45; // SM_CXEDGE
+    private const int MetricEdgeHeight = 46; // SM_CYEDGE
+    private const int MetricPaddedBorder = 92; // SM_CXPADDEDBORDER
+    private const uint AppBarGetTaskbarPos = 5;
     private const uint AppBarGetState = 4;
     private const uint AppBarGetAutoHideBarEx = 11;
     private const uint AppBarEdgeBottom = 3;
+
+    internal static (int ControlHeight, int GapX, int GapY) ReadSystemMetrics(uint dpi)
+    {
+        var edgeX = Math.Max(1, GetSystemMetricsForDpi(MetricEdgeWidth, dpi));
+        var edgeY = Math.Max(1, GetSystemMetricsForDpi(MetricEdgeHeight, dpi));
+        var paddedBorder = GetSystemMetricsForDpi(MetricPaddedBorder, dpi);
+        var iconHeight = GetSystemMetricsForDpi(MetricIconHeight, dpi);
+        return (Math.Max(1, iconHeight) + 2 * edgeY, edgeX + paddedBorder, edgeY);
+    }
 
     // Run from a worker thread. Query the taskbar subtree by HWND so that our own
     // topmost island cannot obscure the controls being measured. This is read-only.
@@ -91,16 +111,27 @@ internal static class TaskbarLayoutProbe
 
         var height = rect.Bottom - rect.Top;
         if (height <= 0 || height > monitor.Height / 2 ||
-            rect.Right - rect.Left < height || rect.Bottom < screenBottom - 2)
+            rect.Right - rect.Left < height || rect.Bottom < screenBottom - fallback.VerticalGapPixels)
             return fallback;
 
         var autoHide = autoHideBar != 0 ||
             (SHAppBarMessage(AppBarGetState, ref data) & 1) != 0;
-        if (autoHide || rect.Top >= screenBottom - 2 || !IsWindowVisible(bar))
+        if (autoHide || rect.Top >= screenBottom - fallback.VerticalGapPixels || !IsWindowVisible(bar))
         {
-            // An auto-hidden taskbar may report an offscreen HWND or just a two-pixel
-            // activation strip. Leave room for the revealed bar, including its controls.
-            var reserved = Math.Max(height, (int)Math.Ceiling(48 * monitor.Scale));
+            // An offscreen window generally still reports its revealed height. For
+            // a shell which only exposes the activation strip, first use the monitor
+            // work area or the shell's primary-taskbar rectangle, then a system icon
+            // plus its native padding if no measurement of the revealed bar exists.
+            var reserved = height;
+            if (reserved <= fallback.VerticalGapPixels)
+            {
+                reserved = screenBottom - fallback.TaskbarTopPixels;
+                if (monitor.IsPrimary && SHAppBarMessage(AppBarGetTaskbarPos, ref data) != 0 &&
+                    data.Edge == AppBarEdgeBottom)
+                    reserved = Math.Max(reserved, data.Bounds.Bottom - data.Bounds.Top);
+                if (reserved <= fallback.VerticalGapPixels)
+                    reserved = fallback.ControlHeightPixels + 2 * fallback.VerticalGapPixels;
+            }
             return fallback with
             {
                 IsAvailable = true, IsAutoHide = autoHide,
@@ -118,8 +149,12 @@ internal static class TaskbarLayoutProbe
         if (fallback.TaskbarTopPixels < rect.Top)
             return fallback with { IsAvailable = true };
 
-        var occupied = ReadOccupiedIntervals(bar, rect);
-        if (occupied is null) return measured;
+        var controls = ReadOccupiedIntervals(bar, rect);
+        // Even an incomplete automation tree yields a known taskbar height from
+        // the HWND. Use its inner height when the Start button cannot be measured.
+        measured = measured with { ControlHeightPixels = controls?.StartHeight ?? measured.TaskbarBottomPixels - rect.Top };
+        if (controls is null) return measured;
+        var occupied = controls.Intervals;
 
         // Native tray descendants cover things like the show-desktop strip even
         // on builds which expose only individual notification icons to UIA.
@@ -129,8 +164,7 @@ internal static class TaskbarLayoutProbe
 
         var left = Math.Max(rect.Left, monitor.EffectiveWorkLeft);
         var right = Math.Min(rect.Right, monitor.EffectiveWorkLeft + monitor.EffectiveWorkWidth);
-        var gap = Math.Max(1, (int)Math.Ceiling(6 * monitor.Scale));
-        return measured with { Slots = GetFreeSlots(occupied, left, right, gap) };
+        return measured with { Slots = GetFreeSlots(occupied, left, right, measured.HorizontalGapPixels) };
     }
 
     internal static TaskbarLayoutSnapshot.TaskbarSlot? GetFreeSlots(
@@ -164,11 +198,13 @@ internal static class TaskbarLayoutProbe
         return 0;
     }
 
+    private sealed record TaskbarControls(List<(int Left, int Right)> Intervals, int StartHeight);
+
     // UIAutomationCore's cache API returns control bounds, type and nonlocalized
     // identifiers for the entire subtree in one call. Mode_None requests property
     // values only. The shell may change its buttons or replace the provider at any
     // time; without the Start control we cannot establish that its tree is complete.
-    private static List<(int Left, int Right)>? ReadOccupiedIntervals(nint bar, NativeRect barBounds)
+    private static TaskbarControls? ReadOccupiedIntervals(nint bar, NativeRect barBounds)
     {
         // Thread-pool callers can arrive on a fresh thread with no COM apartment.
         var comResult = CoInitializeEx(0, 0); // COINIT_MULTITHREADED
@@ -182,7 +218,7 @@ internal static class TaskbarLayoutProbe
         finally { CoUninitialize(); }
     }
 
-    private static List<(int Left, int Right)>? ReadTaskbarTree(nint node, NativeRect barBounds)
+    private static TaskbarControls? ReadTaskbarTree(nint node, NativeRect barBounds)
     {
         // First integer is the true view condition; the rest are UIA property IDs.
         int[] query = [0, 30001, 30003, 30011, 30022, 30012, 30016]; // bounds, type, id, offscreen, class, control element
@@ -199,7 +235,7 @@ internal static class TaskbarLayoutProbe
                 rows is null || rows.GetLength(1) != query.Length) return null;
 
             var occupied = new List<(int, int)>();
-            var foundStart = false;
+            var startHeight = 0;
             for (var i = 0; i < rows.GetLength(0); i++)
             {
                 if (rows[i, 4] is true || rows[i, 1] is not double[] { Length: 4 } bounds ||
@@ -221,10 +257,15 @@ internal static class TaskbarLayoutProbe
                 var left = (int)Math.Max(barBounds.Left, Math.Floor(bounds[0]));
                 var right = (int)Math.Min(barBounds.Right, Math.Ceiling(bounds[0] + bounds[2]));
                 if (right <= left) continue;
-                foundStart |= isStart;
+                if (isStart)
+                {
+                    var top = Math.Max(barBounds.Top, bounds[1]);
+                    var bottom = Math.Min(barBounds.Bottom, bounds[1] + bounds[3]);
+                    startHeight = Math.Max(startHeight, (int)Math.Round(bottom - top));
+                }
                 occupied.Add((left, right));
             }
-            return foundStart ? occupied : null;
+            return startHeight > 0 ? new(occupied, startHeight) : null;
         }
         catch (Exception error) when (error is COMException or InvalidCastException or SafeArrayTypeMismatchException)
         {
@@ -262,6 +303,9 @@ internal static class TaskbarLayoutProbe
         public nint Patterns;
         public int PatternCount, ElementMode;
     }
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetricsForDpi(int index, uint dpi);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern nint FindWindowEx(nint parent, nint after, string className, string? title);

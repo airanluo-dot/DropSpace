@@ -40,8 +40,10 @@ public sealed partial class OverlayWindow : Window
     private bool _historyVisible;
     private bool _historyClosing;
     private bool _reserveHistorySize;
-    private double ExpandedNaturalWidth => _historyVisible ? HistoryWidth : _retrievalVisible && RetrievalView.IsPreviewOpen ? 760 : 560;
-    private double ExpandedNaturalHeight => _historyVisible ? HistoryHeight : _retrievalVisible && RetrievalView.IsPreviewOpen ? 580 : 340;
+    private const double RetrievalPreviewWidth = 760;
+    private const double RetrievalPreviewHeight = 580;
+    private double ExpandedNaturalWidth => _historyVisible ? HistoryWidth : _retrievalVisible && RetrievalView.IsPreviewOpen ? RetrievalPreviewWidth : 560;
+    private double ExpandedNaturalHeight => _historyVisible ? HistoryHeight : _retrievalVisible && RetrievalView.IsPreviewOpen ? RetrievalPreviewHeight : 340;
     private double ExpandedScale => OverlayPlacementPolicy.FitContentScale(
         AvailableContentWidthPixels, AvailableContentHeightPixels, _monitor.Scale,
         ExpandedNaturalWidth, ExpandedNaturalHeight,
@@ -58,8 +60,8 @@ public sealed partial class OverlayWindow : Window
         {
             if (_taskbarAnchor is { } slot)
             {
-                var width = Math.Max(Math.Max(800 * HostContentScale, HistoryWidth + 40),
-                    slot.AvailableWidthPixels / _monitor.Scale + 40);
+                var width = Math.Max(Math.Max(RetrievalPreviewWidth * HostContentScale, HistoryWidth),
+                    slot.AvailableWidthPixels / _monitor.Scale) * OverlayMotionValues.MaximumDropTargetScale;
                 return Math.Min(width, AvailableContentWidthPixels / _monitor.Scale);
             }
             return Math.Max(Math.Max(800 * HostContentScale, _reserveHistorySize ? HistoryWidth + 40 : 0),
@@ -71,9 +73,14 @@ public sealed partial class OverlayWindow : Window
     {
         get
         {
-            var height = OverlayPlacementPolicy.DynamicIslandTopGapDips +
-                Math.Max(620 * HostContentScale, _taskbarAnchor.HasValue || _reserveHistorySize ? HistoryHeight + 24 : 0);
-            return _taskbarAnchor.HasValue ? Math.Min(height, AvailableContentHeightPixels / _monitor.Scale) : height;
+            if (_taskbarAnchor is { } slot)
+            {
+                var height = Math.Max(Math.Max(RetrievalPreviewHeight * HostContentScale, HistoryHeight),
+                    slot.CompactHeightPixels / _monitor.Scale) * OverlayMotionValues.MaximumDropTargetScale;
+                return Math.Min(height, AvailableContentHeightPixels / _monitor.Scale);
+            }
+            return OverlayPlacementPolicy.DynamicIslandTopGapDips +
+                Math.Max(620 * HostContentScale, _reserveHistorySize ? HistoryHeight + 24 : 0);
         }
     }
     private readonly OverlayViewModel _viewModel;
@@ -1778,8 +1785,20 @@ public sealed partial class OverlayWindow : Window
         // Spring overshoot is expected during reversals, but the native HRGN must remain inside
         // the fixed client surface on every frame. Keep a small physical-pixel safety margin and
         // project the rendered frame before applying WinUI dimensions or Win32 geometry.
-        var marginDips = 2d / _monitor.Scale;
         var scale = Math.Min(values.DropTargetScale, 1);
+        if (_taskbarAnchor.HasValue)
+        {
+            // The rounded region is placed flush to the client's left/bottom.
+            // Clamp its transformed extent directly, including at fractional DPI.
+            return (values with
+            {
+                Width = Math.Min(values.Width, HostWidth / scale),
+                Height = Math.Min(values.Height, HostHeight / scale),
+                TopOffset = 0,
+                DropTargetScale = scale,
+            }).ProjectToSafeRange();
+        }
+        var marginDips = 2d / _monitor.Scale;
         var topOffset = Math.Clamp(
             values.TopOffset,
             0,
@@ -1787,12 +1806,6 @@ public sealed partial class OverlayWindow : Window
         var availableWidth = Math.Min(HostWidth, _monitor.EffectiveWorkWidth / _monitor.Scale);
         var availableHeight = Math.Min(HostHeight,
             (_monitor.EffectiveWorkTop + _monitor.EffectiveWorkHeight - _resolvedPlacement.HostTopPixels) / _monitor.Scale);
-        if (_taskbarAnchor.HasValue)
-        {
-            // HostHeight already runs from the shared baseline up into the work area.
-            availableHeight = HostHeight;
-            topOffset = 0;
-        }
         var width = Math.Min(
             values.Width,
             Math.Max(OverlayMotionValues.MinimumDimension, (availableWidth - marginDips * 2) / scale));

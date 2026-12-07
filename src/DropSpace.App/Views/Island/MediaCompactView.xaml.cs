@@ -45,10 +45,12 @@ public sealed partial class MediaCompactView : UserControl
     public double IdealIslandHeight { get; private set; } = 40;
     private double _availableWidth = 560;
     private double _taskbarHeight;
-    internal void SetTaskbarHeight(double height)
+    private double _taskbarPadding;
+    internal void SetTaskbarLayout(double height, double padding)
     {
-        if (_taskbarHeight == height) return;
+        if (_taskbarHeight == height && _taskbarPadding == padding) return;
         _taskbarHeight = height;
+        _taskbarPadding = padding;
         RequestRefresh();
     }
 
@@ -292,7 +294,7 @@ public sealed partial class MediaCompactView : UserControl
         var primaryHeight = docked ? _primaryHeight : Math.Max(28, _primaryHeight);
         var sideBySide = docked && secondaryHeight > 0 && primaryHeight + secondaryHeight > _taskbarHeight;
         LyricViewport.MinHeight = docked ? 0 : 28;
-        LyricViewport.Height = showDots ? (docked ? Math.Min(28, _taskbarHeight) : 28) : primaryHeight;
+        LyricViewport.Height = showDots ? (docked ? _taskbarHeight : 28) : primaryHeight;
         Canvas.SetTop(LyricCanvas, Math.Max(0, (LyricViewport.Height - LyricCanvas.Height) / 2));
         Grid.SetRow(SecondaryViewport, sideBySide ? 0 : 1);
         Grid.SetColumn(SecondaryViewport, sideBySide ? 1 : 0);
@@ -300,11 +302,11 @@ public sealed partial class MediaCompactView : UserControl
         var primaryShare = sideBySide ? Math.Clamp(_textWidth / Math.Max(1, _textWidth + _secondaryTextWidth), 0.3, 0.7) : 1;
         PrimaryColumn.Width = new GridLength(primaryShare, GridUnitType.Star);
         SecondaryColumn.Width = sideBySide ? new GridLength(1 - primaryShare, GridUnitType.Star) : new GridLength(0);
-        LyricRows.ColumnSpacing = sideBySide ? Math.Min(8, _availableWidth * 0.03) : 0;
+        LyricRows.ColumnSpacing = sideBySide ? Math.Min(primaryHeight / 3, _availableWidth / 30) : 0;
         IdealIslandHeight = docked ? _taskbarHeight : showDots ? 40 : IslandGeometry.MusicCompactHeight(primaryHeight + secondaryHeight + 12);
-        var accessorySize = docked ? Math.Min(24, Math.Min(_taskbarHeight, _availableWidth * 0.14)) : 24;
+        var accessorySize = docked ? Math.Min(_taskbarHeight * 0.6, _availableWidth / 6) : 24;
         ArtworkHost.Width = ArtworkHost.Height = SpectrumBars.Width = SpectrumBars.Height = accessorySize;
-        Layout.ColumnSpacing = docked ? Math.Min(8, _availableWidth * 0.025) : 12;
+        Layout.ColumnSpacing = docked ? accessorySize / 3 : 12;
         ArtworkHost.Visibility = settings.IslandActivity.ShowArtwork ? Visibility.Visible : Visibility.Collapsed;
         var spectrum = settings.IslandActivity.ShowSpectrum && _view.HasSpectrumPresentation;
         SpectrumBars.Visibility = spectrum ? Visibility.Visible : Visibility.Collapsed;
@@ -315,12 +317,14 @@ public sealed partial class MediaCompactView : UserControl
         }
         var maximum = settings.Lyrics.UnlimitedScrollingWidth ? _availableWidth : settings.Lyrics.ScrollingMaxWidth;
         var measuredWidth = sideBySide ? _textWidth + _secondaryTextWidth + LyricRows.ColumnSpacing : Math.Max(_textWidth, _secondaryTextWidth);
-        var textWidth = settings.IslandActivity.CompactDynamicWidth ? Math.Min(measuredWidth, maximum) : 180;
+        var textWidth = settings.IslandActivity.CompactDynamicWidth ? Math.Min(measuredWidth, maximum) : docked ? maximum : 180;
+        if (docked && showDots) textWidth = InterludeDots.Width;
         // Round outward once, rather than losing a fractional pixel at either edge.
         textWidth = Math.Ceiling(textWidth * rasterizationScale) / rasterizationScale;
-        var width = 28 + textWidth + 2 * Layout.ColumnSpacing +
+        var width = (docked ? 2 * _taskbarPadding : 28) + textWidth + 2 * Layout.ColumnSpacing +
             (settings.IslandActivity.ShowArtwork ? ArtworkHost.Width : 0) + (spectrum ? SpectrumBars.Width : 0);
-        width = showDots ? IdealIslandHeight * IslandGeometry.InterludeAspectRatio : Math.Min(_availableWidth, Math.Max(180, width));
+        if (!docked)
+            width = showDots ? IdealIslandHeight * IslandGeometry.InterludeAspectRatio : Math.Min(_availableWidth, Math.Max(180, width));
         if (docked)
         {
             width = Math.Min(_availableWidth, width);
