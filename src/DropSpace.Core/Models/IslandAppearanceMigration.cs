@@ -2,19 +2,30 @@ using System.Text.Json;
 
 namespace DropSpace.Core.Models;
 
-/// <summary>Preserves the former main-window theme override on existing installations.
-/// Fresh settings still default to following Windows; explicit island choices are never remapped.</summary>
+/// <summary>Preserves the legacy theme, ink tint and idle logo when an explicit new choice is absent.</summary>
 public static class IslandAppearanceMigration
 {
     public static AppSettings Apply(AppSettings settings, JsonElement raw)
     {
         if (raw.ValueKind != JsonValueKind.Object) return settings;
-        var appearance = raw.EnumerateObject().FirstOrDefault(property =>
-            property.Name.Equals(nameof(AppSettings.IslandAppearance), StringComparison.OrdinalIgnoreCase)).Value;
-        if (appearance.ValueKind == JsonValueKind.Object && appearance.EnumerateObject().Any(property =>
-            property.Name.Equals(nameof(IslandAppearanceSettings.Theme), StringComparison.OrdinalIgnoreCase))) return settings;
+        var rawAppearance = Property(raw, nameof(AppSettings.IslandAppearance));
+        var appearance = settings.IslandAppearance ?? new();
+        if (Property(rawAppearance, nameof(appearance.Theme)).ValueKind == JsonValueKind.Undefined)
+            appearance = appearance with { Theme = Enum.IsDefined(settings.Theme) ? settings.Theme : ThemePreference.System };
+        if (Property(rawAppearance, nameof(appearance.IdleDisplay)).ValueKind == JsonValueKind.Undefined &&
+            Property(rawAppearance, "ShowLogoWhenIdle").ValueKind == JsonValueKind.True)
+            appearance = appearance with { IdleDisplay = IslandIdleDisplay.Logo };
+        if (Property(rawAppearance, nameof(appearance.GlassTint)).ValueKind == JsonValueKind.Undefined &&
+            Property(rawAppearance, "LiquidGlassBlackGradient").ValueKind == JsonValueKind.False)
+            appearance = appearance with { GlassTint = IslandGlassTint.Clear };
+        return settings with { IslandAppearance = appearance };
+    }
 
-        var theme = Enum.IsDefined(settings.Theme) ? settings.Theme : ThemePreference.System;
-        return settings with { IslandAppearance = (settings.IslandAppearance ?? new()) with { Theme = theme } };
+    private static JsonElement Property(JsonElement element, string name)
+    {
+        if (element.ValueKind == JsonValueKind.Object)
+            foreach (var property in element.EnumerateObject())
+                if (property.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) return property.Value;
+        return default;
     }
 }

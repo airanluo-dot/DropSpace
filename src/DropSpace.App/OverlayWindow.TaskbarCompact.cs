@@ -1,4 +1,5 @@
 using DropSpace.App.ViewModels;
+using DropSpace.App.Views.Island;
 using DropSpace.Core.Island;
 using DropSpace.Core.Overlay;
 using Microsoft.UI.Xaml;
@@ -34,13 +35,30 @@ public sealed partial class OverlayWindow
             OnMediaGeometryChanged(sender, EventArgs.Empty);
     }
 
+    // Reuse the presentation heartbeat. A hidden clock has no timer or pending work.
+    internal void RefreshVisibleIdleClock()
+    {
+        if (_isVisible && !_closing && _presentedState == OverlayState.Compact &&
+            IdleClock.Visibility == Visibility.Visible && UpdateIdleClock())
+            OnMediaGeometryChanged(this, EventArgs.Empty);
+    }
+
+    private bool UpdateIdleClock()
+    {
+        var time = DateTime.Now.ToString("t", System.Globalization.CultureInfo.CurrentCulture);
+        if (time == IdleClock.Text) return false;
+        IdleClock.Text = time;
+        return true;
+    }
+
     private void PrepareCompactMediaLayout()
     {
         var pixelsPerContentDip = _monitor.Scale * _mediaViewModel.Settings.IslandAppearance.CompactScale;
         var docked = _taskbarAnchor.HasValue;
         var width = AvailableCompactWidthPixels / pixelsPerContentDip;
         var height = docked ? AvailableCompactHeightPixels / pixelsPerContentDip : 0;
-        MusicCompact.SetTaskbarLayout(height, docked ? DockedPadding(width, height) : 0);
+        var vertical = _taskbarAnchor is { Vertical: true };
+        MusicCompact.SetTaskbarLayout(height, vertical ? width / 10 : docked ? DockedPadding(width, height) : 0, vertical);
         MusicCompact.SetAvailableWidth(width - (docked ? 0 : 36));
     }
 
@@ -51,12 +69,22 @@ public sealed partial class OverlayWindow
         var pixelsPerContentDip = _monitor.Scale * scale;
         var slotWidth = AvailableCompactWidthPixels / pixelsPerContentDip;
         var slotHeight = AvailableCompactHeightPixels / pixelsPerContentDip;
-        var padding = docked ? DockedPadding(slotWidth, slotHeight) : mediaCompact ? 14d : 18d;
+        var vertical = _taskbarAnchor is { Vertical: true };
+        var padding = vertical ? slotWidth / 10 : docked ? DockedPadding(slotWidth, slotHeight) : mediaCompact ? 14d : 18d;
         var activity = (SystemActivityViewModel)ActivityCompact.DataContext;
         ArrangeCompactAccessories(docked, slotWidth, slotHeight, hasModuleText, activity.IsVolume);
 
         IslandGeometry geometry;
-        if (docked)
+        HorizontalDetails.Visibility = vertical ? Visibility.Collapsed : Visibility.Visible;
+        SideDetails.Visibility = vertical && !mediaCompact ? Visibility.Visible : Visibility.Collapsed;
+        if (vertical)
+        {
+            var contentHeight = mediaCompact ? MusicCompact.IdealIslandHeight :
+                ArrangeSideDetails(variant, slotWidth, slotHeight, padding, activity, hasModuleText);
+            var height = Math.Min(slotHeight, Math.Max(slotWidth, contentHeight));
+            geometry = new(slotWidth, height, Math.Min(slotWidth, height) / 2);
+        }
+        else if (docked)
         {
             var contentWidth = variant switch
             {
@@ -64,7 +92,9 @@ public sealed partial class OverlayWindow
                 IslandPresentationVariant.Activity => MeasureCompactWidth(ActivityCompact) + 2 * padding,
                 IslandPresentationVariant.SingleFile or IslandPresentationVariant.MultipleFiles =>
                     MeasureCompactWidth(FileCompactContent) + 2 * padding,
-                IslandPresentationVariant.Idle when hasModuleText => MeasureCompactWidth(ModuleCompactText) + 2 * padding,
+                IslandPresentationVariant.Idle or IslandPresentationVariant.EmptyWake
+                    when hasModuleText || IdleClock.Visibility == Visibility.Visible =>
+                    Math.Max(slotHeight * IslandGeometry.EmptyCompactAspectRatio, MeasureCompactWidth(IdleContent) + 2 * padding),
                 _ => slotHeight * IslandGeometry.EmptyCompactAspectRatio,
             };
             var width = Math.Min(slotWidth, Math.Max(slotHeight, contentWidth));
@@ -73,6 +103,9 @@ public sealed partial class OverlayWindow
         else
         {
             geometry = IslandGeometry.ForCompact(variant, hasModuleText, MusicCompact.IdealIslandWidth, MusicCompact.IdealIslandHeight);
+            if (IdleClock.Visibility == Visibility.Visible)
+                geometry = geometry with { Width = Math.Max(geometry.Width, MeasureCompactWidth(IdleClock) +
+                    (hasModuleText ? geometry.Width + IdleContent.ColumnSpacing : 2 * padding)) };
             scale = OverlayPlacementPolicy.FitContentScale(_monitor.EffectiveWorkWidth, AvailableContentHeightPixels,
                 _monitor.Scale, geometry.Width, geometry.Height, scale);
         }
@@ -120,6 +153,37 @@ public sealed partial class OverlayWindow
         }
     }
 
+    private double ArrangeSideDetails(IslandPresentationVariant variant, double width, double height,
+        double padding, SystemActivityViewModel activity, bool hasModuleText)
+    {
+        var stack = new CompactStackLayout(width - 2 * padding, height - 2 * padding, padding);
+        var files = variant is IslandPresentationVariant.SingleFile or IslandPresentationVariant.MultipleFiles;
+        var alert = variant == IslandPresentationVariant.Activity;
+        var idle = variant is IslandPresentationVariant.Idle or IslandPresentationVariant.EmptyWake;
+        SideLogo.Source = FileLogo.Source;
+        SideLogo.Width = SideLogo.Height = Math.Max(0, Math.Min(width * 0.6, height - 2 * padding));
+        SideGlyph.FontSize = SideLogo.Width;
+        SideGlyph.Glyph = files ? FileChevron.Glyph : activity.Glyph;
+        var clock = idle && IdleClock.Visibility == Visibility.Visible;
+        SideTitle.Text = files ? _viewModel.CompactFileTitle : alert ? activity.Title : clock ? IdleClock.Text : string.Empty;
+        SideDetail.Text = alert ? activity.Detail : idle && hasModuleText ? ModuleCompactText.Text : string.Empty;
+        stack.Include(SideLogo, files || (idle && EmptyWakeLogo.Visibility == Visibility.Visible));
+        stack.Include(SideGlyph, files || alert);
+        stack.Include(SideTitle, !string.IsNullOrEmpty(SideTitle.Text));
+        if (clock && SideTitle.Visibility == Visibility.Collapsed)
+        {
+            // Keep the user's local hour/minute and day-period text upright on narrow bars.
+            var separator = System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.TimeSeparator;
+            if (separator.Length > 0) SideTitle.Text = IdleClock.Text.Replace(separator, "\n").Replace(' ', '\n');
+            stack.Include(SideTitle, true);
+        }
+        stack.Include(SideDetail, !string.IsNullOrEmpty(SideDetail.Text));
+        SideMeter.Width = width - 2 * padding;
+        SideMeter.Value = activity.Percent;
+        stack.Include(SideMeter, alert && activity.IsVolume);
+        return stack.UsedHeight > 0 ? stack.UsedHeight + 2 * padding : width * IslandGeometry.EmptyCompactAspectRatio;
+    }
+
     private static double DockedPadding(double width, double height) => Math.Min(height / 4, width / 20);
 
     private static double MeasureCompactWidth(FrameworkElement content)
@@ -138,8 +202,8 @@ public sealed partial class OverlayWindow
         FileCompactContent.ColumnSpacing = ActivityCompact.ColumnSpacing = spacing;
         ActivityGlyph.FontSize = iconSize;
         EmptyWakeLogo.Width = EmptyWakeLogo.Height = docked ? Math.Min(height * 0.6, width / 2) : 24;
-        if (hasModuleText && EmptyWakeLogo.Visibility == Visibility.Visible)
-            ModuleCompactText.Margin = new Thickness(EmptyWakeLogo.Width + (docked ? spacing / 2 : 8), 0, 0, 0);
+        IdleContent.ColumnSpacing = hasModuleText && (EmptyWakeLogo.Visibility == Visibility.Visible ||
+            IdleClock.Visibility == Visibility.Visible) ? (docked ? spacing / 2 : 8) : 0;
 
         // Keep notification title/body and the live volume meter on the surface.
         // Inline labels leave room below for the meter without changing either font.

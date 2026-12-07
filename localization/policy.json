@@ -6,6 +6,11 @@
         "value": "DropSpace",
         "reason": "Product brand"
       },
+      "IslandIdleLogo": {
+        "value": "Logo",
+        "languages": ["zh-CN", "de-DE", "fr-FR"],
+        "reason": "Requested Simplified Chinese option label and the usual German and French spelling for a logo"
+      },
       "CurrentVersion": {
         "value": "DropSpace {0}",
         "reason": "Brand and version identifier"

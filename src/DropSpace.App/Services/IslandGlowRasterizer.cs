@@ -23,6 +23,7 @@ internal sealed class IslandGlowRasterizer
     private readonly double[] _frameBands = new double[6];
     private readonly double _scale;
     private (int Width, int Height, int TopRadius, int BottomRadius) _shape;
+    private TaskbarEdge _edge;
     private bool _geometryDirty;
     private double _lastPhase;
     private double _lastBrightness;
@@ -40,13 +41,14 @@ internal sealed class IslandGlowRasterizer
     // An Island spring changes its physical contour every display frame. Retain
     // the bounded working storage instead of putting several large arrays on the
     // LOH on each frame (and collecting them while the UI is animating).
-    public void SetGeometry(int surfaceWidth, int surfaceHeight, int topRadius, int bottomRadius)
+    public void SetGeometry(int surfaceWidth, int surfaceHeight, int topRadius, int bottomRadius, TaskbarEdge edge = TaskbarEdge.Top)
     {
         if (surfaceWidth <= 0 || surfaceHeight <= 0) throw new ArgumentOutOfRangeException(nameof(surfaceWidth));
         topRadius = Math.Clamp(topRadius, 0, Math.Min(surfaceWidth, surfaceHeight) / 2);
         bottomRadius = Math.Clamp(bottomRadius, 0, Math.Min(surfaceWidth, surfaceHeight) / 2);
         var shape = (surfaceWidth, surfaceHeight, topRadius, bottomRadius);
-        if (_shape == shape) return;
+        if (_shape == shape && _edge == edge) return;
+        _edge = edge;
         _shape = shape;
         // Clear the previous extent, including pixels outside a newly smaller
         // contour. Capacity is not the active bitmap extent; native upload uses
@@ -106,27 +108,32 @@ internal sealed class IslandGlowRasterizer
                 var around = (position + .75) % 1;
                 var aroundIndex = Math.Min(AroundSteps - 1, (int)(around * AroundSteps));
                 var distanceIndex = Math.Clamp((int)((distance + InnerOverlapDips) * DistanceSteps / (PaddingDips + InnerOverlapDips)), 0, DistanceSteps - 1);
-                // The source covers the entire bottom tangent and 45 degrees of
-                // each lower corner, counted from its lowest point. Project that
-                // source downward; the endpoint feather belongs to the source,
-                // not a hard cut through the resulting light field.
-                var tangent = halfWidth - bottomRadius;
-                var sourceEndX = tangent + bottomRadius / Math.Sqrt(2);
-                var sourceX = Math.Min(Math.Abs(dx), sourceEndX);
+                // Express the inward-facing edge in tangent/normal coordinates.
+                // Only simplified projection rotates; the full halo keeps its contour phase.
+                var (along, outward, halfSpan, halfDepth, sourceRadius, centerArc) = edge switch
+                {
+                    TaskbarEdge.Bottom => (-dx, -dy, halfWidth, halfHeight, topRadius, bottomQuarter + topQuarter),
+                    TaskbarEdge.Left => (-dy, dx, halfHeight, halfWidth, radius, bottomQuarter),
+                    TaskbarEdge.Right => (dy, -dx, halfHeight, halfWidth, radius, perimeter - bottomQuarter),
+                    _ => (dx, dy, halfWidth, halfHeight, bottomRadius, 0d),
+                };
+                var tangent = halfSpan - sourceRadius;
+                var sourceEndX = tangent + sourceRadius / Math.Sqrt(2);
+                var sourceX = Math.Min(Math.Abs(along), sourceEndX);
                 var cornerX = Math.Max(0, sourceX - tangent);
-                var sourceY = halfHeight - bottomRadius + Math.Sqrt(Math.Max(0, bottomRadius * bottomRadius - cornerX * cornerX));
-                var sourceArc = sourceX <= tangent ? sourceX : tangent + bottomRadius * Math.Asin(cornerX / bottomRadius);
-                var projectedDistance = (dy - sourceY) / scale;
-                var projectedArc = dx >= 0 ? sourceArc : perimeter - sourceArc;
+                var sourceY = halfDepth - sourceRadius + Math.Sqrt(Math.Max(0, sourceRadius * sourceRadius - cornerX * cornerX));
+                var sourceArc = sourceX <= tangent ? sourceX : tangent + sourceRadius * Math.Asin(cornerX / sourceRadius);
+                var projectedDistance = (outward - sourceY) / scale;
+                var projectedArc = (perimeter + centerArc + (along >= 0 ? sourceArc : -sourceArc)) % perimeter;
                 var projectedAround = (projectedArc / perimeter + .75) % 1;
                 var projectedAroundIndex = Math.Min(AroundSteps - 1, (int)(projectedAround * AroundSteps));
                 var projectedDistanceIndex = Math.Clamp((int)((projectedDistance + InnerOverlapDips) * DistanceSteps /
                     (PaddingDips + InnerOverlapDips)), 0, DistanceSteps - 1);
-                var bottomCornerEnd = tangent + Math.PI * bottomRadius / 4;
-                var feather = Math.Max(scale, Math.PI * bottomRadius / 16);
+                var bottomCornerEnd = tangent + Math.PI * sourceRadius / 4;
+                var feather = Math.Max(scale, Math.PI * sourceRadius / 16);
                 var coverage = Math.Clamp((bottomCornerEnd + feather / 2 - sourceArc) / feather, 0, 1);
                 coverage = coverage * coverage * (3 - 2 * coverage);
-                var lateral = Math.Max(0, Math.Abs(dx) - sourceEndX) / scale;
+                var lateral = Math.Max(0, Math.Abs(along) - sourceEndX) / scale;
                 coverage *= Gaussian(lateral / (1.8 + .45 * Math.Max(0, projectedDistance)));
                 if (projectedDistance <= -InnerOverlapDips || projectedDistance >= PaddingDips - 1) coverage = 0;
                 _samples.Add(new Sample(y * Width + x, aroundIndex * DistanceSteps + distanceIndex,

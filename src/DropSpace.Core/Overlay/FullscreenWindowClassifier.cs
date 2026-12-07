@@ -28,6 +28,17 @@ public static class FullscreenWindowClassifier
         "Shell_SecondaryTrayWnd",
     };
 
+    // On Windows 11 a shell flyout can have a monitor-sized input window even
+    // when its visible panel only covers the center or one edge of the screen.
+    private static readonly HashSet<string> ShellFlyoutHosts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "StartMenuExperienceHost", "SearchHost", "SearchApp", "ShellExperienceHost", "ShellHost",
+        "Widgets", "WidgetBoard",
+    };
+
+    public static bool IsShellFlyoutHost(string? processName) =>
+        processName is not null && ShellFlyoutHosts.Contains(processName);
+
     public static bool IsFullscreenApplication(ForegroundWindowFacts facts) =>
         facts.IsVisible &&
         !facts.IsCloaked &&

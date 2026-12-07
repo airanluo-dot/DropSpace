@@ -286,8 +286,8 @@
   <data name="ExpandBatch" xml:space="preserve"><value>Expand</value></data>
   <data name="PinBatchButton.Content" xml:space="preserve"><value>Pin group</value></data>
   <data name="RemoveBatchButton.Content" xml:space="preserve"><value>Remove group</value></data>
-  <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>Show on the left side of the Windows 11 taskbar</value></data>
-  <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>The island expands up and to the right. Turn this off to return to its previous position.</value></data>
+  <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>Dock on the Windows 11 taskbar</value></data>
+  <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>The Island opens toward the desktop from the current taskbar edge.</value></data>
   <data name="IslandPlacementTitle.Text" xml:space="preserve"><value>Dynamic Island position</value></data>
   <data name="IslandPlacementAutomatic.Content" xml:space="preserve"><value>Automatic</value></data>
   <data name="IslandPlacementCustom.Content" xml:space="preserve"><value>Custom</value></data>
@@ -910,6 +910,10 @@ Downloading does not enable AI or change your selected model or GPU mode.</value
   <data name="IslandContentPriority" xml:space="preserve"><value>Island content priority</value></data>
   <data name="IslandContentPriorityMusic" xml:space="preserve"><value>Music</value></data>
   <data name="IslandContentPriorityTemporarySpace" xml:space="preserve"><value>Temporary Space</value></data>
+  <data name="IslandIdleDisplay" xml:space="preserve"><value>Show when idle</value></data>
+  <data name="IslandIdleLogo" xml:space="preserve"><value>Logo</value></data>
+  <data name="IslandIdleTime" xml:space="preserve"><value>Time</value></data>
+  <data name="IslandGlassInkReversed" xml:space="preserve"><value>Ink glass (vertically flipped)</value></data>
   <data name="IslandShowLogoWhenIdle" xml:space="preserve"><value>Show logo when idle</value></data>
   <data name="LyricsCacheDisabled" xml:space="preserve"><value>0 GB (disabled)</value></data>
   <data name="LyricsTranslationTargetTitle" xml:space="preserve"><value>Lyrics target language</value></data>

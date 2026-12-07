@@ -42,6 +42,8 @@ public sealed class MonitorLayoutService(
     private IReadOnlyDictionary<string, double> _refreshRates =
         new Dictionary<string, double>(StringComparer.Ordinal);
 
+    private bool _foregroundIsShellFlyout;
+
     public ForegroundPresentationSnapshot Foreground { get; private set; } = new(0, 0, 0, null, false);
     public ForegroundPresentationSnapshot CaptureForeground(IReadOnlyList<MonitorDescriptor> monitors)
     {
@@ -49,16 +51,52 @@ public sealed class MonitorLayoutService(
         _ = GetWindowThreadProcessId(window, out var pid);
         var monitor = monitors.FirstOrDefault(item => item.Handle == MonitorFromWindow(window, MonitorDefaultToNearest));
         long started = 0;
-        try { using var process = System.Diagnostics.Process.GetProcessById(checked((int)pid)); started = process.StartTime.ToUniversalTime().Ticks; }
+        var shellFlyout = false;
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById(checked((int)pid));
+            started = process.StartTime.ToUniversalTime().Ticks;
+            shellFlyout = Foreground.ProcessId == pid && Foreground.ProcessStarted == started
+                ? _foregroundIsShellFlyout
+                : IsShellFlyout(process, pid);
+        }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or OverflowException) { }
         var snapshot = new ForegroundPresentationSnapshot(window, pid, started, monitor?.Id,
-            monitor is not null && IsWindowFullscreen(window, monitor));
+            monitor is not null && !shellFlyout && IsWindowFullscreen(window, monitor));
         if (snapshot != Foreground)
             logger.LogInformation("Foreground {Window}, PID {Pid}/{Started}, monitor {Monitor}, fullscreen {Fullscreen}",
                 window, pid, started, monitor?.Id, snapshot.IsFullscreen);
+        _foregroundIsShellFlyout = shellFlyout;
         Foreground = snapshot;
         return snapshot;
     }
+    private static bool IsShellFlyout(System.Diagnostics.Process process, uint pid)
+    {
+        if (!FullscreenWindowClassifier.IsShellFlyoutHost(process.ProcessName)) return false;
+        // Query the installed identity, also on non-default package volumes.
+        using var handle = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);
+        if (handle.IsInvalid) return false;
+        uint length = 0;
+        if (GetPackageFamilyName(handle, ref length, null) == 122 /* ERROR_INSUFFICIENT_BUFFER */)
+        {
+            var family = new StringBuilder(checked((int)length));
+            if (GetPackageFamilyName(handle, ref length, family) == 0)
+                return family.ToString() is "Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy" or
+                    "Microsoft.Windows.ShellExperienceHost_cw5n1h2txyewy" or "Microsoft.Windows.Search_cw5n1h2txyewy" or
+                    "MicrosoftWindows.Client.CBS_cw5n1h2txyewy" or "MicrosoftWindows.Client.Core_cw5n1h2txyewy" or
+                    "MicrosoftWindows.Client.WebExperience_cw5n1h2txyewy";
+        }
+        // Unpackaged ShellHost on newer builds lives in the system directory.
+        return string.Equals(Path.GetDirectoryName(process.MainModule?.FileName),
+            Environment.SystemDirectory, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern Microsoft.Win32.SafeHandles.SafeProcessHandle OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int GetPackageFamilyName(Microsoft.Win32.SafeHandles.SafeProcessHandle process,
+        ref uint length, StringBuilder? family);
+
     // This lookup never enumerates displays or calls a native API.
     public double? GetCachedRefreshRateHz(string monitorId) =>
         Volatile.Read(ref _refreshRates).TryGetValue(monitorId, out var rate) ? rate : null;

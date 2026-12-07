@@ -650,6 +650,7 @@ public sealed partial class OverlayWindow : Window
         _presentationSnapshot = snapshot;
         var previousAnchor = _taskbarAnchor;
         RefreshTaskbarAnchor();
+        _glow.DockEdge = _taskbarAnchor?.Edge ?? TaskbarEdge.Top;
         // A new monitor has no measured slot yet. Its first visible frame should
         // already be at the dock, including a cold start from a drag or hotkey.
         if (!_isVisible && isActiveWindow && activationEnabled && TaskbarPlacementEnabled &&
@@ -685,11 +686,12 @@ public sealed partial class OverlayWindow : Window
         ModuleCompactText.Visibility = hasModuleText ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetName(ModuleCompactText, moduleText);
         FileCompactContent.Visibility = variant is IslandPresentationVariant.SingleFile or IslandPresentationVariant.MultipleFiles ? Visibility.Visible : Visibility.Collapsed;
-        EmptyWakeLogo.Visibility = (variant is IslandPresentationVariant.EmptyWake or IslandPresentationVariant.Idle) &&
-            _mediaViewModel.Settings.IslandAppearance.ShowLogoWhenIdle
-            ? Visibility.Visible : Visibility.Collapsed;
-        EmptyWakeLogo.HorizontalAlignment = hasModuleText ? HorizontalAlignment.Left : HorizontalAlignment.Center;
-        ModuleCompactText.Margin = new Thickness(EmptyWakeLogo.Visibility == Visibility.Visible ? 32 : 0, 0, 0, 0);
+        var idleDisplay = variant is IslandPresentationVariant.EmptyWake or IslandPresentationVariant.Idle
+            ? _mediaViewModel.Settings.IslandAppearance.IdleDisplay : IslandIdleDisplay.None;
+        EmptyWakeLogo.Visibility = idleDisplay == IslandIdleDisplay.Logo ? Visibility.Visible : Visibility.Collapsed;
+        IdleClock.Visibility = idleDisplay == IslandIdleDisplay.Time ? Visibility.Visible : Visibility.Collapsed;
+        if (idleDisplay == IslandIdleDisplay.Time && isActiveWindow && activationEnabled && snapshot.State == OverlayState.Compact)
+            UpdateIdleClock();
         PrepareCompactMediaLayout();
         // Hidden islands retain dirty media state without doing presentation work.
         // Resolve it before selecting the first visible compact geometry.
@@ -956,7 +958,11 @@ public sealed partial class OverlayWindow : Window
         var values = _motion.Current.ProjectToSafeRange();
         var settings = _mediaViewModel.Settings;
         var presentation = _mediaViewModel.LyricPresentation;
-        var compactLyricsVisible = MusicCompact.IsTranslationVisibleWithin(Surface) &&
+        // A side taskbar intentionally omits compact lyric text. Its simplified AI
+        // light may still follow the same translated line while music is visible.
+        var sideMusicLight = _taskbarAnchor is { Vertical: true } && settings.Lyrics.SimplifiedGlow &&
+            MusicCompact.Visibility == Visibility.Visible && _experience.Current.CompactContent == IslandContentKind.Music;
+        var compactLyricsVisible = (MusicCompact.IsTranslationVisibleWithin(Surface) || sideMusicLight) &&
             CompactPanel.Visibility == Visibility.Visible && values.CompactContent > 0.01 &&
             settings.IslandActivity.ShowLyricsInCompact;
         var expandedLyricsVisible = !_historyVisible && MusicExpanded.IsTranslationActuallyVisible &&
@@ -1112,12 +1118,8 @@ public sealed partial class OverlayWindow : Window
         bool maintained;
         if (_forceFullscreenPresentation || !_taskbarAnchor.HasValue)
             maintained = OverlayWindowInterop.MaintainTopmostNoActivate(_windowHandle, out failure);
-        else if (_nativeRegionController.LastApplied is { IsEmpty: false } body)
-        {
-            maintained = OverlayWindowInterop.RestoreTaskbarStacking(_windowHandle,
-                _positionedHostLeftPixels + body.LeftPixels + body.WidthPixels / 2,
-                _positionedHostTopPixels + body.TopPixels + body.HeightPixels - 1, out failure);
-        }
+        else if (_nativeRegionController.LastApplied is { IsEmpty: false })
+            maintained = OverlayWindowInterop.RestoreTaskbarStacking(_windowHandle, _monitor, out failure);
         else return;
         if (!maintained)
         {
@@ -1559,7 +1561,7 @@ public sealed partial class OverlayWindow : Window
         if (!_islandTraceEnabled) return;
         var experience = _experience.Current;
         var signature = $"{requestedState}|{_presentedState}|{experience.State}|{experience.Variant}|" +
-            $"{_mediaViewModel.Settings.IslandAppearance.ShowLogoWhenIdle}|{EmptyWakeLogo.Visibility}|" +
+            $"{_mediaViewModel.Settings.IslandAppearance.IdleDisplay}|{EmptyWakeLogo.Visibility}|" +
             $"{FileCompactContent.Visibility}|{_experience.HideGeneration}|{_viewModel.Snapshot.State}|{_viewModel.Snapshot.Revision}";
         if (_islandTracePresentation != signature)
         {
@@ -1604,7 +1606,7 @@ public sealed partial class OverlayWindow : Window
             "generation={Generation} dismissalGeneration={DismissalGeneration} state={State} presented={Presented} " +
             "variant={Variant} phase={Phase} visible={Visible} nativeShown={NativeShown} " +
             "fileState={FileState} fileRevision={FileRevision} fileCount={FileCount} " +
-            "idleLogoEnabled={IdleLogoEnabled} idleLogo={IdleLogo} fileLogo={FileLogo} fileContent={FileContent} " +
+            "idleDisplay={IdleDisplay} idleLogo={IdleLogo} fileLogo={FileLogo} fileContent={FileContent} " +
             "idleLogoVisible={IdleLogoVisible} fileLogoVisible={FileLogoVisible} " +
             "opacity={Opacity:F4} compactOpacity={CompactOpacity:F4} expandedOpacity={ExpandedOpacity:F4} " +
             "quarter={Quarter} reducedMotion={ReducedMotion}",
@@ -1612,7 +1614,7 @@ public sealed partial class OverlayWindow : Window
             _experience.HideGeneration, _islandTraceDismissalGeneration, _experience.Current.State, _presentedState,
             _experience.Current.Variant, _visualPhase, _isVisible, _nativeWindowShown,
             _viewModel.Snapshot.State, _viewModel.Snapshot.Revision, _viewModel.Snapshot.TemporaryItemCount,
-            _mediaViewModel.Settings.IslandAppearance.ShowLogoWhenIdle, EmptyWakeLogo.Visibility,
+            _mediaViewModel.Settings.IslandAppearance.IdleDisplay, EmptyWakeLogo.Visibility,
             FileLogo.Visibility, FileCompactContent.Visibility,
             compactVisible && EmptyWakeLogo.Visibility == Visibility.Visible,
             compactVisible && FileCompactContent.Visibility == Visibility.Visible && FileLogo.Visibility == Visibility.Visible,
@@ -1663,7 +1665,7 @@ public sealed partial class OverlayWindow : Window
     private bool ApplyMotionFrame(OverlayMotionValues values, bool updateGlowTarget = true)
     {
         values = ProjectMotionToHostSurface(values.ProjectToSafeRange());
-        _compositionAnimator.ApplyMotion(values, _taskbarAnchor.HasValue);
+        _compositionAnimator.ApplyMotion(values, _taskbarAnchor);
         var geometry = ProjectFrame(values);
         var signature = geometry.Region;
         Surface.Width = geometry.WidthDips;
@@ -1771,8 +1773,8 @@ public sealed partial class OverlayWindow : Window
         var height = values.Height * scale * _monitor.Scale;
         if (_taskbarAnchor is { } anchor)
         {
-            return new IslandMotionGeometry(anchor.LeftPixels - _resolvedPlacement.HostLeftPixels,
-                anchor.BottomPixels - _resolvedPlacement.HostTopPixels - height, width, height);
+            return new IslandMotionGeometry(anchor.AnchorX - _resolvedPlacement.HostLeftPixels - (anchor.FromRight ? width : 0),
+                anchor.AnchorY - _resolvedPlacement.HostTopPixels - (anchor.FromBottom ? height : 0), width, height);
         }
         return new IslandMotionGeometry(
             (HostWidth * _monitor.Scale - width) / 2,

@@ -70,8 +70,9 @@ float4 Glass(Vertex v) : SV_Target
     float luminance = dot(rgb, float3(0.2126, 0.7152, 0.0722));
     float shade = saturate((0.37 + 0.32 * smoothstep(0.35, 0.95, luminance)) * Optics.z);
     rgb = lerp(rgb, float3(0.039, 0.043, 0.059), shade);
-    float black = 1 - smoothstep(0.15, 0.85, v.uv.y);
-    rgb *= 1 - black * Optics.w;
+    float tintY = Optics.w < 0 ? 1 - v.uv.y : v.uv.y;
+    float black = 1 - smoothstep(0.15, 0.85, tintY);
+    rgb *= 1 - black * abs(Optics.w);
     float highlight = pow(saturate(dot(direction, normalize(float2(-1, -1)))), 3)
                     + 0.42 * pow(saturate(dot(direction, normalize(float2(1, 1)))), 3);
     rgb += highlight * (1 - smoothstep(0, 1.5 * Shape.z, depth)) * 0.55;

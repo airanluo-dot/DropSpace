@@ -56,8 +56,8 @@ internal sealed class OverlayMaterialController : IDisposable
             !preferences.HighContrast && !preferences.IsRemoteSession;
         _glass.SetState(glassRequested, new GlassOptions((float)_appearance.LiquidGlassBlur,
             (float)_appearance.LiquidGlassRefraction, (float)_appearance.LiquidGlassDispersion,
-            (float)_appearance.LiquidGlassDarkOverlay, _appearance.LiquidGlassBlackGradient,
-            (float)_appearance.LiquidGlassRefractionWidth));
+            (float)_appearance.LiquidGlassDarkOverlay, _appearance.GlassTint != IslandGlassTint.Clear,
+            (float)_appearance.LiquidGlassRefractionWidth, _appearance.GlassTint == IslandGlassTint.InkReversed));
         _glass.Opacity = glassRequested && _glass.IsReady ? 1 : 0;
         if (_glass.Opacity > 0)
         {

@@ -64,6 +64,11 @@ Follow Windows 1.1 Beta 4–6 for the length and tone of public highlights. Pick
 changes people will notice most; one is enough for a single change. Lead with a new feature,
 then improvements or fixes. Group related fixes by their visible result. Write one short sentence
 per item, naming the feature and what changed (for example, “优化专辑封面清晰度。”).
+Check the proposed highlights against every already published entry on that platform, including
+intervening Stable releases when a new Beta series starts. Omit a feature that readers already
+saw unless this release changes it again. Describe one visible outcome once. A compact taskbar
+fit fix needs one line; anchor coordinates, animation origins and lists of similar states belong
+in development notes. One highlight is enough even when several code changes produced it.
 Aim for about 25 Chinese characters or fewer per item. Skip introductions, subheadings,
 step-by-step instructions, edge cases, implementation and test details.
 

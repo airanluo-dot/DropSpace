@@ -716,6 +716,7 @@ public sealed class OverlayWindowService : IDisposable
     private void OnFullscreenRefreshTick(DispatcherQueueTimer sender, object args)
     {
         if (_disposed || _rebuildingSurfaces || _placementEditingWindow is not null) return;
+        foreach (var window in _windows) window.RefreshVisibleIdleClock();
         RefreshTaskbarLayoutIfDue();
         var previous = _monitorLayout.Foreground;
         var current = _monitorLayout.CaptureForeground(_surfaceMonitors);
@@ -749,7 +750,7 @@ public sealed class OverlayWindowService : IDisposable
         // indefinitely suppress the first show or a keyboard activation.
         if (window.TaskbarLayout is null && now >= _firstTaskbarLayoutDeadline)
         {
-            window.TaskbarLayout = TaskbarLayoutSnapshot.Fallback(monitor);
+            window.UpdateTaskbarLayout(TaskbarLayoutSnapshot.Fallback(monitor));
             ApplySnapshot(_viewModel.Snapshot);
         }
         if (_taskbarProbePending) return;
@@ -780,8 +781,7 @@ public sealed class OverlayWindowService : IDisposable
             // Keep an in-progress OLE target under the pointer until Drop/Leave.
             if (_placementEditingWindow is not null ||
                 (_activeDragOwner != DragTargetOwner.None && window.TaskbarLayout is not null) ||
-                Equals(window.TaskbarLayout, layout)) return;
-            window.TaskbarLayout = layout;
+                !window.UpdateTaskbarLayout(layout)) return;
             ApplySnapshot(_viewModel.Snapshot);
         });
     }

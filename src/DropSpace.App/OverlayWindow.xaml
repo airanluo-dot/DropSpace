@@ -76,6 +76,14 @@
           <Viewbox x:Name="CompactContentScaleHost" Stretch="Uniform">
           <Grid x:Name="CompactContentRoot" Loaded="OnCompactContentLoaded" Unloaded="OnCompactContentUnloaded">
           <island:MediaCompactView x:Name="MusicCompact" Visibility="Collapsed" />
+          <StackPanel x:Name="SideDetails" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Image x:Name="SideLogo" Stretch="Uniform"/>
+            <FontIcon x:Name="SideGlyph" HorizontalAlignment="Center"/>
+            <TextBlock x:Name="SideTitle" FontWeight="SemiBold" HorizontalAlignment="Center" TextAlignment="Center" Foreground="{ThemeResource DropSpaceOverlayForegroundPrimaryBrush}"/>
+            <TextBlock x:Name="SideDetail" HorizontalAlignment="Center" TextAlignment="Center" Foreground="{ThemeResource DropSpaceOverlayForegroundSecondaryBrush}"/>
+            <ProgressBar x:Name="SideMeter" Maximum="100"/>
+          </StackPanel>
+          <Grid x:Name="HorizontalDetails">
           <Grid x:Name="ActivityCompact" Visibility="Collapsed" ColumnSpacing="12" VerticalAlignment="Center">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <FontIcon x:Name="ActivityGlyph" Glyph="{Binding Glyph}" FontSize="24" VerticalAlignment="Center"/>
@@ -95,9 +103,15 @@
                 Text="{Binding CompactFileTitle}" TextTrimming="CharacterEllipsis"/>
             <FontIcon x:Name="FileChevron" Grid.Column="2" VerticalAlignment="Center" Foreground="{ThemeResource DropSpaceOverlayForegroundSecondaryBrush}" Glyph="&#xE70D;" FontSize="16"/>
           </Grid>
-          <Image x:Name="EmptyWakeLogo"
-              Width="24" Height="24" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
-          <TextBlock x:Name="ModuleCompactText" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{ThemeResource DropSpaceOverlayForegroundPrimaryBrush}" TextTrimming="CharacterEllipsis" MaxLines="1" Visibility="Collapsed"/>
+          <Grid x:Name="IdleContent" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Image x:Name="EmptyWakeLogo" Width="24" Height="24" Stretch="Uniform" VerticalAlignment="Center" Visibility="Collapsed"/>
+            <TextBlock x:Name="IdleClock" VerticalAlignment="Center" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                       Foreground="{ThemeResource DropSpaceOverlayForegroundPrimaryBrush}" MaxLines="1" Visibility="Collapsed"/>
+            <TextBlock x:Name="ModuleCompactText" Grid.Column="1" VerticalAlignment="Center" Foreground="{ThemeResource DropSpaceOverlayForegroundPrimaryBrush}"
+                       TextTrimming="CharacterEllipsis" MaxLines="1" Visibility="Collapsed"/>
+          </Grid>
+          </Grid>
           </Grid>
           </Viewbox>
         </Button>
