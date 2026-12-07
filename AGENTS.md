@@ -26,7 +26,7 @@ are not standing instructions for unrelated work.
 
 For the app, website and GitHub, compare each Beta with the previous Beta on the same platform.
 Compare each Stable release with the previous Stable on that platform and summarize the changes
-users receive across the intervening prereleases. The first release in a channel introduces its
+users receive across the intervening prereleases. Public changelog highlights omit previously announced features across channels and combine implementation details into one visible result. The first release in a channel introduces its
 shipped features. See [release history](docs/dev/interface-localization.md#release-history).
 
 ## Working in the repository

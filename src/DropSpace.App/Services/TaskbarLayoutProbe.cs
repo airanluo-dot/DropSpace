@@ -2,71 +2,103 @@ using System.Runtime.InteropServices;
 
 namespace DropSpace.App.Services;
 
-internal readonly record struct TaskbarDockSlot(
-    int LeftPixels, int BottomPixels, int SlotRightPixels, int CompactHeightPixels)
+// Along runs left-to-right or top-to-bottom. Across increases towards the
+// outside of the display, so all four edges can use the same slot calculation.
+internal enum TaskbarEdge : uint { Left, Top, Right, Bottom }
+
+internal readonly record struct TaskbarBand(int Start, int End, int Inner, int Outer)
 {
-    public int AvailableWidthPixels => SlotRightPixels - LeftPixels;
+    public static TaskbarBand From(TaskbarEdge edge, int left, int top, int right, int bottom) => edge switch
+    {
+        TaskbarEdge.Top => new(left, right, -bottom, -top),
+        TaskbarEdge.Left => new(top, bottom, -right, -left),
+        TaskbarEdge.Right => new(top, bottom, left, right),
+        _ => new(left, right, top, bottom),
+    };
+
+    public static TaskbarBand Work(TaskbarEdge edge, MonitorDescriptor m) =>
+        From(edge, m.EffectiveWorkLeft, m.EffectiveWorkTop, m.EffectiveWorkLeft + m.EffectiveWorkWidth,
+            m.EffectiveWorkTop + m.EffectiveWorkHeight);
 }
 
-// All coordinates are physical pixels in the virtual desktop. Only free intervals
-// survive the probe; no Explorer HWND, automation element or COM provider is retained.
-internal sealed record TaskbarLayoutSnapshot(
-    MonitorDescriptor Monitor,
-    int TaskbarTopPixels,
-    int TaskbarBottomPixels,
-    bool IsAvailable,
-    bool IsAutoHide,
-    TaskbarLayoutSnapshot.TaskbarSlot? Slots,
-    int ControlHeightPixels,
-    int HorizontalGapPixels,
-    int VerticalGapPixels)
+internal readonly record struct TaskbarDockSlot(TaskbarEdge Edge, int Along, int Across, int Length,
+    int Thickness, bool ReverseAlong, bool InTaskbar)
+{
+    public bool Vertical => Edge is TaskbarEdge.Left or TaskbarEdge.Right;
+    public int AnchorX => Vertical ? Edge == TaskbarEdge.Left ? -Across : Across : Along;
+    public int AnchorY => Vertical ? Along : Edge == TaskbarEdge.Top ? -Across : Across;
+    public bool FromRight => Vertical ? Edge == TaskbarEdge.Right : ReverseAlong;
+    public bool FromBottom => Vertical ? ReverseAlong : Edge == TaskbarEdge.Bottom;
+    public int AvailableWidthPixels => Vertical ? Thickness : Length;
+    public int CompactHeightPixels => Vertical ? Length : Thickness;
+}
+
+internal sealed record TaskbarLayoutSnapshot(MonitorDescriptor Monitor, TaskbarEdge Edge, TaskbarBand Band,
+    bool IsAvailable, bool IsAutoHide, TaskbarLayoutSnapshot.TaskbarSlot? Slots,
+    int ControlThickness, int AlongGap, int AcrossGap)
 {
     internal sealed record TaskbarSlot(int Left, int Right, TaskbarSlot? Next);
+    public bool ControlsMeasured { get; init; }
 
-    public static TaskbarLayoutSnapshot Fallback(MonitorDescriptor monitor)
+    internal static readonly TaskbarEdge[] Edges = [TaskbarEdge.Bottom, TaskbarEdge.Top, TaskbarEdge.Left, TaskbarEdge.Right];
+
+    public static TaskbarLayoutSnapshot Fallback(MonitorDescriptor monitor, TaskbarEdge? knownEdge = null)
     {
-        var bottom = monitor.EffectiveWorkTop + monitor.EffectiveWorkHeight;
-        var (height, gapX, gapY) = TaskbarLayoutProbe.ReadSystemMetrics(monitor.Dpi);
-        return new(monitor, bottom, bottom, false, false, null, height, gapX, gapY);
+        // Before Explorer answers, infer its reserved strip from this monitor's
+        // work area. Bottom is the tie-breaker on a completely unreserved display.
+        var edge = knownEdge ?? Edges.MaxBy(e => Screen(e, monitor).Outer - TaskbarBand.Work(e, monitor).Outer);
+        var work = TaskbarBand.Work(edge, monitor);
+        var (thickness, alongGap, acrossGap) = TaskbarLayoutProbe.ReadSystemMetrics(monitor.Dpi, edge);
+        return new(monitor, edge, work with { Inner = work.Outer, Outer = Screen(edge, monitor).Outer },
+            false, false, null, thickness, alongGap, acrossGap);
     }
 
-    public TaskbarDockSlot GetDockSlot()
+    public static TaskbarBand Screen(TaskbarEdge edge, MonitorDescriptor m) =>
+        TaskbarBand.From(edge, m.Left, m.Top, m.Left + m.Width, m.Top + m.Height);
+
+    public bool IsInconclusiveAfter(TaskbarLayoutSnapshot previous) =>
+        previous.ControlsMeasured && !ControlsMeasured && !IsAutoHide && Monitor == previous.Monitor &&
+        (!IsAvailable || Edge == previous.Edge && Band == previous.Band);
+
+    public TaskbarDockSlot GetDockSlot(TaskbarDockSlot? previous = null)
     {
-        var workLeft = Monitor.EffectiveWorkLeft;
-        var workRight = workLeft + Monitor.EffectiveWorkWidth;
-        var barHeight = TaskbarBottomPixels - TaskbarTopPixels;
-        // Some shell versions expose a hit rectangle spanning the whole taskbar.
-        // Keep the system edge around the capsule even in that case.
-        var inset = Math.Min(Math.Max(0, (barHeight - 1) / 2), VerticalGapPixels);
-        var height = barHeight > 0 ? Math.Clamp(ControlHeightPixels, 1, barHeight - 2 * inset) : ControlHeightPixels;
-        if (IsAvailable && !IsAutoHide && barHeight > 0)
+        var work = TaskbarBand.Work(Edge, Monitor);
+        var barThickness = Band.Outer - Band.Inner;
+        var inset = Math.Min(Math.Max(0, (barThickness - 1) / 2), AcrossGap);
+        var thickness = barThickness > 0 ? Math.Clamp(ControlThickness, 1, barThickness - 2 * inset) : ControlThickness;
+        if (IsAvailable && !IsAutoHide && barThickness > 0)
         {
-            // Use the same vertical center and height for idle, files, lyrics and
-            // notifications. Keep the whole compact body within a smaller taskbar.
-            var bottom = TaskbarTopPixels + (barHeight + height) / 2;
-            // Prefer the gap with the most usable space on the taskbar's left
-            // half. A large gap beside the clock should never pull the island to
-            // the right. A tie keeps the leftmost gap. Content is not an input.
-            var middle = workLeft + Monitor.EffectiveWorkWidth / 2;
+            var across = Band.Inner + (barThickness + thickness) / 2;
+            var middle = work.Start + (work.End - work.Start) / 2;
             TaskbarSlot? best = null;
-            var bestWidthOnLeft = 0;
-            for (var slot = Slots; slot is not null && slot.Left < middle; slot = slot.Next)
+            var bestScore = 0;
+            for (var slot = Slots; slot is not null; slot = slot.Next)
             {
-                var widthOnLeft = Math.Min(slot.Right, middle) - slot.Left;
-                if (slot.Right - slot.Left >= height && widthOnLeft > bestWidthOnLeft)
+                var length = slot.Right - slot.Left;
+                if (length < thickness) continue;
+                if (previous is { InTaskbar: true } old && old.Edge == Edge &&
+                    old.Along >= slot.Left && old.Along <= slot.Right)
                 {
-                    best = slot;
-                    bestWidthOnLeft = widthOnLeft;
+                    var retained = old.ReverseAlong ? old.Along - slot.Left : slot.Right - old.Along;
+                    if (retained >= thickness)
+                        return new(Edge, old.Along, across, retained, thickness, old.ReverseAlong, true);
                 }
+                // Prefer a leading-half slot. If it is full, use free space at
+                // the far end and grow back towards the center of the display.
+                var leadingSpace = Math.Min(middle, slot.Right) - slot.Left;
+                var score = leadingSpace > 0 ? work.End - work.Start + leadingSpace : length;
+                if (score > bestScore) { best = slot; bestScore = score; }
             }
             if (best is not null)
-                return new(best.Left, bottom, best.Right, height);
+            {
+                var reverse = best.Left >= middle;
+                return new(Edge, reverse ? best.Right : best.Left, across, best.Right - best.Left, thickness, reverse, true);
+            }
         }
-
-        var horizontalInset = Math.Min(HorizontalGapPixels, (Monitor.EffectiveWorkWidth - 1) / 2);
-        var fallbackBottom = Math.Max(Monitor.EffectiveWorkTop + 1, TaskbarTopPixels - VerticalGapPixels);
-        var fallbackHeight = Math.Min(height, fallbackBottom - Monitor.EffectiveWorkTop);
-        return new(workLeft + horizontalInset, fallbackBottom, workRight - horizontalInset, fallbackHeight);
+        var gap = Math.Min(AlongGap, (work.End - work.Start - 1) / 2);
+        var outsideBar = Math.Clamp(Math.Min(Band.Inner, work.Outer) - AcrossGap, work.Inner + 1, work.Outer);
+        return new(Edge, work.Start + gap, outsideBar, work.End - work.Start - 2 * gap,
+            Math.Min(thickness, outsideBar - work.Inner), false, false);
     }
 }
 
@@ -79,92 +111,79 @@ internal static class TaskbarLayoutProbe
     private const uint AppBarGetTaskbarPos = 5;
     private const uint AppBarGetState = 4;
     private const uint AppBarGetAutoHideBarEx = 11;
-    private const uint AppBarEdgeBottom = 3;
-
-    internal static (int ControlHeight, int GapX, int GapY) ReadSystemMetrics(uint dpi)
+    internal static (int Thickness, int AlongGap, int AcrossGap) ReadSystemMetrics(uint dpi, TaskbarEdge edge)
     {
+        var vertical = edge is TaskbarEdge.Left or TaskbarEdge.Right;
         var edgeX = Math.Max(1, GetSystemMetricsForDpi(MetricEdgeWidth, dpi));
         var edgeY = Math.Max(1, GetSystemMetricsForDpi(MetricEdgeHeight, dpi));
-        var paddedBorder = GetSystemMetricsForDpi(MetricPaddedBorder, dpi);
-        var iconHeight = GetSystemMetricsForDpi(MetricIconHeight, dpi);
-        return (Math.Max(1, iconHeight) + 2 * edgeY, edgeX + paddedBorder, edgeY);
+        var across = vertical ? edgeX : edgeY;
+        var along = vertical ? edgeY : edgeX;
+        var icon = GetSystemMetricsForDpi(vertical ? 11 /* SM_CXICON */ : MetricIconHeight, dpi);
+        return (Math.Max(1, icon) + 2 * across, along + GetSystemMetricsForDpi(MetricPaddedBorder, dpi), across);
     }
 
-    // Run from a worker thread. Query the taskbar subtree by HWND so that our own
-    // topmost island cannot obscure the controls being measured. This is read-only.
     public static TaskbarLayoutSnapshot Capture(MonitorDescriptor monitor)
     {
-        var fallback = TaskbarLayoutSnapshot.Fallback(monitor);
-        var screenBottom = monitor.Top + monitor.Height;
-        var data = new AppBarData
+        var screenRect = new NativeRect(monitor.Left, monitor.Top, monitor.Left + monitor.Width, monitor.Top + monitor.Height);
+        var data = new AppBarData { Size = (uint)Marshal.SizeOf<AppBarData>() };
+        nint bar = 0;
+        TaskbarEdge? hiddenEdge = null;
+        foreach (var edge in TaskbarLayoutSnapshot.Edges)
         {
-            Size = (uint)Marshal.SizeOf<AppBarData>(),
-            Edge = AppBarEdgeBottom,
-            Bounds = new(monitor.Left, monitor.Top, monitor.Left + monitor.Width, screenBottom),
-        };
-        // A retracted HWND can be mostly inside the next monitor. Ask the shell
-        // which monitor owns the autohide edge before relying on its HWND bounds.
-        var autoHideBar = (nint)SHAppBarMessage(AppBarGetAutoHideBarEx, ref data);
-        var bar = autoHideBar != 0 ? autoHideBar : FindTaskbar(monitor);
-        if (bar == 0 || !GetWindowRect(bar, out var rect) || rect.Right <= rect.Left)
-            return fallback;
+            data.Edge = (uint)edge;
+            data.Bounds = screenRect;
+            bar = (nint)SHAppBarMessage(AppBarGetAutoHideBarEx, ref data);
+            if (bar != 0) { hiddenEdge = edge; break; }
+        }
+        if (bar == 0) bar = FindTaskbar(monitor);
+        if (bar == 0 || !GetWindowRect(bar, out var rect) || rect.Right <= rect.Left || rect.Bottom <= rect.Top)
+            return TaskbarLayoutSnapshot.Fallback(monitor, hiddenEdge);
 
-        var height = rect.Bottom - rect.Top;
-        if (height <= 0 || height > monitor.Height / 2 ||
-            rect.Right - rect.Left < height || rect.Bottom < screenBottom - fallback.VerticalGapPixels)
-            return fallback;
-
-        var autoHide = autoHideBar != 0 ||
-            (SHAppBarMessage(AppBarGetState, ref data) & 1) != 0;
-        if (autoHide || rect.Top >= screenBottom - fallback.VerticalGapPixels || !IsWindowVisible(bar))
+        var vertical = rect.Bottom - rect.Top > rect.Right - rect.Left;
+        var edgeOfBar = hiddenEdge ?? (vertical
+            ? Math.Abs(rect.Left - screenRect.Left) < Math.Abs(rect.Right - screenRect.Right) ? TaskbarEdge.Left : TaskbarEdge.Right
+            : Math.Abs(rect.Top - screenRect.Top) < Math.Abs(rect.Bottom - screenRect.Bottom) ? TaskbarEdge.Top : TaskbarEdge.Bottom);
+        var fallback = TaskbarLayoutSnapshot.Fallback(monitor, edgeOfBar);
+        var screen = screenRect.Band(edgeOfBar);
+        var band = rect.Band(edgeOfBar);
+        var thickness = band.Outer - band.Inner;
+        if (thickness <= 0 || thickness > (screen.Outer - screen.Inner) / 2 ||
+            band.Outer < screen.Outer - fallback.AcrossGap) return fallback;
+        var autoHide = hiddenEdge.HasValue || (fallback.Band.Inner == screen.Outer &&
+            (SHAppBarMessage(AppBarGetState, ref data) & 1) != 0);
+        if (autoHide || band.Inner >= screen.Outer - fallback.AcrossGap || !IsWindowVisible(bar))
         {
-            // An offscreen window generally still reports its revealed height. For
-            // a shell which only exposes the activation strip, first use the monitor
-            // work area or the shell's primary-taskbar rectangle, then a system icon
-            // plus its native padding if no measurement of the revealed bar exists.
-            var reserved = height;
-            if (reserved <= fallback.VerticalGapPixels)
+            var reserved = thickness;
+            if (reserved <= fallback.AcrossGap)
             {
-                reserved = screenBottom - fallback.TaskbarTopPixels;
-                if (monitor.IsPrimary && SHAppBarMessage(AppBarGetTaskbarPos, ref data) != 0 &&
-                    data.Edge == AppBarEdgeBottom)
-                    reserved = Math.Max(reserved, data.Bounds.Bottom - data.Bounds.Top);
-                if (reserved <= fallback.VerticalGapPixels)
-                    reserved = fallback.ControlHeightPixels + 2 * fallback.VerticalGapPixels;
+                reserved = screen.Outer - fallback.Band.Inner;
+                if (monitor.IsPrimary && SHAppBarMessage(AppBarGetTaskbarPos, ref data) != 0 && data.Edge == (uint)edgeOfBar)
+                {
+                    var registered = data.Bounds.Band(edgeOfBar);
+                    reserved = Math.Max(reserved, registered.Outer - registered.Inner);
+                }
+                if (reserved <= fallback.AcrossGap) reserved = fallback.ControlThickness + 2 * fallback.AcrossGap;
             }
-            return fallback with
-            {
-                IsAvailable = true, IsAutoHide = autoHide,
-                TaskbarTopPixels = Math.Min(fallback.TaskbarTopPixels, screenBottom - reserved),
-                TaskbarBottomPixels = screenBottom,
-            };
+            return fallback with { IsAvailable = true, IsAutoHide = true,
+                Band = band with { Inner = Math.Min(fallback.Band.Inner, screen.Outer - reserved), Outer = screen.Outer } };
         }
 
-        var measured = fallback with
-        {
-            IsAvailable = true, TaskbarTopPixels = rect.Top, TaskbarBottomPixels = Math.Min(rect.Bottom, screenBottom),
-        };
-        // Another appbar can reserve the strip between Explorer and the work
-        // area. Keep expanded and tall layouts on the usable side of that strip.
-        if (fallback.TaskbarTopPixels < rect.Top)
-            return fallback with { IsAvailable = true };
-
-        var controls = ReadOccupiedIntervals(bar, rect);
-        // Even an incomplete automation tree yields a known taskbar height from
-        // the HWND. Use its inner height when the Start button cannot be measured.
-        measured = measured with { ControlHeightPixels = controls?.StartHeight ?? measured.TaskbarBottomPixels - rect.Top };
+        band = band with { Outer = Math.Min(band.Outer, screen.Outer) };
+        if (fallback.Band.Inner < band.Inner) return fallback with { IsAvailable = true };
+        var controls = ReadOccupiedIntervals(bar, band, edgeOfBar);
+        var measured = fallback with { IsAvailable = true, Band = band,
+            ControlThickness = controls?.StartHeight ?? band.Outer - band.Inner };
         if (controls is null) return measured;
-        var occupied = controls.Intervals;
 
-        // Native tray descendants cover things like the show-desktop strip even
-        // on builds which expose only individual notification icons to UIA.
         var tray = FindWindowEx(bar, 0, "TrayNotifyWnd", null);
-        if (tray != 0 && GetWindowRect(tray, out var trayBounds))
-            occupied.Add((trayBounds.Left, trayBounds.Right));
-
-        var left = Math.Max(rect.Left, monitor.EffectiveWorkLeft);
-        var right = Math.Min(rect.Right, monitor.EffectiveWorkLeft + monitor.EffectiveWorkWidth);
-        return measured with { Slots = GetFreeSlots(occupied, left, right, measured.HorizontalGapPixels) };
+        if (tray != 0 && GetWindowRect(tray, out var bounds))
+        {
+            var trayBand = bounds.Band(edgeOfBar);
+            controls.Intervals.Add((trayBand.Start, trayBand.End));
+        }
+        var work = TaskbarBand.Work(edgeOfBar, monitor);
+        return measured with { ControlsMeasured = true, Slots = GetFreeSlots(controls.Intervals,
+            Math.Max(band.Start, work.Start), Math.Min(band.End, work.End), measured.AlongGap) };
     }
 
     internal static TaskbarLayoutSnapshot.TaskbarSlot? GetFreeSlots(
@@ -186,7 +205,7 @@ internal static class TaskbarLayoutProbe
         return slots;
     }
 
-    private static nint FindTaskbar(MonitorDescriptor monitor)
+    internal static nint FindTaskbar(MonitorDescriptor monitor)
     {
         var bar = FindWindowEx(0, 0, "Shell_TrayWnd", null);
         if (bar != 0 && MonitorFromWindow(bar, 2) == monitor.Handle) return bar;
@@ -204,7 +223,7 @@ internal static class TaskbarLayoutProbe
     // identifiers for the entire subtree in one call. Mode_None requests property
     // values only. The shell may change its buttons or replace the provider at any
     // time; without the Start control we cannot establish that its tree is complete.
-    private static TaskbarControls? ReadOccupiedIntervals(nint bar, NativeRect barBounds)
+    private static TaskbarControls? ReadOccupiedIntervals(nint bar, TaskbarBand band, TaskbarEdge edge)
     {
         // Thread-pool callers can arrive on a fresh thread with no COM apartment.
         var comResult = CoInitializeEx(0, 0); // COINIT_MULTITHREADED
@@ -212,13 +231,13 @@ internal static class TaskbarLayoutProbe
         try
         {
             if (UiaNodeFromHandle(bar, out var node) < 0 || node == 0) return null;
-            try { return ReadTaskbarTree(node, barBounds); }
+            try { return ReadTaskbarTree(node, band, edge); }
             finally { UiaNodeRelease(node); }
         }
         finally { CoUninitialize(); }
     }
 
-    private static TaskbarControls? ReadTaskbarTree(nint node, NativeRect barBounds)
+    private static TaskbarControls? ReadTaskbarTree(nint node, TaskbarBand band, TaskbarEdge edge)
     {
         // First integer is the true view condition; the rest are UIA property IDs.
         int[] query = [0, 30001, 30003, 30011, 30022, 30012, 30016]; // bounds, type, id, offscreen, class, control element
@@ -240,28 +259,35 @@ internal static class TaskbarLayoutProbe
             {
                 if (rows[i, 4] is true || rows[i, 1] is not double[] { Length: 4 } bounds ||
                     rows[i, 2] is not int type || !bounds.All(double.IsFinite) ||
-                    bounds[2] <= 0 || bounds[3] <= 0 || bounds[1] >= barBounds.Bottom ||
-                    bounds[1] + bounds[3] <= barBounds.Top) continue;
+                    bounds[2] <= 0 || bounds[3] <= 0) continue;
+                var control = TaskbarBand.From(edge, (int)Math.Floor(bounds[0]), (int)Math.Floor(bounds[1]),
+                    (int)Math.Ceiling(bounds[0] + bounds[2]), (int)Math.Ceiling(bounds[1] + bounds[3]));
 
                 var id = rows[i, 3] as string;
                 var className = rows[i, 5] as string;
                 var isStart = id is "StartButton" or "Start" || className is "StartButton" or "Start";
                 var isWidget = id?.Contains("Widget", StringComparison.OrdinalIgnoreCase) == true ||
                     id?.Contains("AugmentedEntryPoint", StringComparison.OrdinalIgnoreCase) == true;
+                // Popup controls can be present in the subtree and touch the
+                // taskbar by a shadow or border. Only controls centered in its
+                // actual vertical band can occupy a permanent slot.
+                var center = control.Inner + (control.Outer - control.Inner) / 2;
+                if (center < band.Inner || center >= band.Outer) continue;
+                if (!isStart && !isWidget && (control.Outer - control.Inner > band.Outer - band.Inner ||
+                    (type == 50025 && control.End - control.Start >= band.End - band.Start))) continue;
                 // Ignore layout containers, whose rect can span the entire taskbar.
                 // Buttons, list items, search, images/text, custom controls and tray
                 // elements all reserve their measured width.
                 if (!isStart && !isWidget && (rows[i, 6] is false || type is
-                    50008 or 50009 or 50010 or 50018 or 50021 or 50023 or 50026 or 50032 or 50033))
+                    50008 or 50009 or 50010 or 50011 or 50018 or 50021 or 50023 or 50026 or 50032 or 50033))
                     continue;
-                var left = (int)Math.Max(barBounds.Left, Math.Floor(bounds[0]));
-                var right = (int)Math.Min(barBounds.Right, Math.Ceiling(bounds[0] + bounds[2]));
+                var left = Math.Max(band.Start, control.Start);
+                var right = Math.Min(band.End, control.End);
                 if (right <= left) continue;
                 if (isStart)
                 {
-                    var top = Math.Max(barBounds.Top, bounds[1]);
-                    var bottom = Math.Min(barBounds.Bottom, bounds[1] + bounds[3]);
-                    startHeight = Math.Max(startHeight, (int)Math.Round(bottom - top));
+                    var inside = Math.Min(band.Outer, control.Outer) - Math.Max(band.Inner, control.Inner);
+                    startHeight = Math.Max(startHeight, inside);
                 }
                 occupied.Add((left, right));
             }
@@ -281,6 +307,7 @@ internal static class TaskbarLayoutProbe
     private struct NativeRect(int left, int top, int right, int bottom)
     {
         public int Left = left, Top = top, Right = right, Bottom = bottom;
+        public readonly TaskbarBand Band(TaskbarEdge edge) => TaskbarBand.From(edge, Left, Top, Right, Bottom);
     }
 
     [StructLayout(LayoutKind.Sequential)]

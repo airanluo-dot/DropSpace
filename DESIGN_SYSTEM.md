@@ -18,11 +18,11 @@ Live glass excludes the island from screenshots/recordings to prevent capture fe
 
 The material selector offers Acrylic and Liquid Glass. Acrylic collapses all five
 glass parameters and the refresh-rate selector, retaining their values. Liquid Glass
-offers Ink glass and Ultra-clear glass in the appearance selector using the existing saved
-black-gradient setting. Both use light text and controls through the dark content theme,
+offers Ink glass, vertically flipped Ink glass and Ultra-clear glass. Flipping the ink
+reverses only the vertical tint. All three use light text and controls through the dark content theme,
 independent of the saved Acrylic theme. High-contrast resources remain system-owned. Switching back to
 Acrylic restores its original theme choices and saved selection. Resident display
-and the idle logo are off by default.
+defaults to off. The idle content selector defaults to None and also offers Logo and local time.
 
 On Windows, a compact Island with no content uses the same 290:110 proportion when
 resident, temporarily awake or waiting to hide. The optional 24-DIP logo is centered

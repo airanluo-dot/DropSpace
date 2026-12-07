@@ -125,24 +125,30 @@ public sealed partial class MainPage
             (s, v) => s with { IslandAppearance = s.IslandAppearance with { LiquidGlassRefreshRate = v } });
         island.AddConditionalContent(glassSettings, s => s.IslandAppearance.MaterialStyle == IslandMaterialStyle.LiquidGlass);
         island.AddChoice<string>("IslandAppearance", s => s.IslandAppearance.MaterialStyle == IslandMaterialStyle.LiquidGlass
-            ? new[] { ("Ink", _strings.Get("IslandGlassBlackGradient")), ("Clear", _strings.Get("IslandAppearanceClearGlass")) }
+            ? new[] { ("Ink", _strings.Get("IslandGlassBlackGradient")),
+                ("InkReversed", _strings.Get("IslandGlassInkReversed")), ("Clear", _strings.Get("IslandAppearanceClearGlass")) }
             : new[]
         {
             ("System", _strings.Get("IslandAppearanceFollow")),
             ("Light", _strings.Get("IslandAppearanceLight")),
             ("Dark", _strings.Get("IslandAppearanceDark")),
         }, s => s.IslandAppearance.MaterialStyle == IslandMaterialStyle.LiquidGlass
-            ? (s.IslandAppearance.LiquidGlassBlackGradient ? "Ink" : "Clear") : s.IslandAppearance.Theme.ToString(),
+            ? s.IslandAppearance.GlassTint.ToString() : s.IslandAppearance.Theme.ToString(),
             (s, v) => s.IslandAppearance.MaterialStyle == IslandMaterialStyle.LiquidGlass
-                ? s with { IslandAppearance = s.IslandAppearance with { LiquidGlassBlackGradient = v == "Ink" } }
+                ? s with { IslandAppearance = s.IslandAppearance with { GlassTint = Enum.Parse<IslandGlassTint>(v) } }
                 : s with { IslandAppearance = s.IslandAppearance with { Theme = Enum.Parse<ThemePreference>(v) } });
         island.AddChoice("IslandContentPriority", new[]
         {
             (IslandContentPriority.Music, _strings.Get("IslandContentPriorityMusic")),
             (IslandContentPriority.TemporarySpace, _strings.Get("IslandContentPriorityTemporarySpace")),
         }, s => s.IslandContentPriority, (s, v) => s with { IslandContentPriority = v });
-        island.AddToggle("IslandShowLogoWhenIdle", s => s.IslandAppearance.ShowLogoWhenIdle,
-            (s, v) => s with { IslandAppearance = s.IslandAppearance with { ShowLogoWhenIdle = v } });
+        island.AddChoice("IslandIdleDisplay", new[]
+        {
+            (IslandIdleDisplay.None, _strings.Get("WidgetNone")),
+            (IslandIdleDisplay.Logo, _strings.Get("IslandIdleLogo")),
+            (IslandIdleDisplay.Time, _strings.Get("IslandIdleTime")),
+        }, s => s.IslandAppearance.IdleDisplay,
+            (s, v) => s with { IslandAppearance = s.IslandAppearance with { IdleDisplay = v } });
         island.AddToggle("IslandResident", s => s.IslandAppearance.Resident,
             (s, v) => s with { IslandAppearance = s.IslandAppearance with { Resident = v } });
         island.AddToggle("IslandHideWhileMusicWindowVisible",

@@ -57,6 +57,8 @@ public sealed record LyricsSettings
 }
 
 public enum IslandMaterialStyle { Acrylic = 0, LiquidGlass = 1 }
+public enum IslandGlassTint { Ink, Clear, InkReversed }
+public enum IslandIdleDisplay { None, Logo, Time }
 public enum IslandGlassRefreshRate { Standard = 0, High = 1, VeryHigh = 2, Ultra = 3 }
 
 public sealed record IslandAppearanceSettings
@@ -68,14 +70,14 @@ public sealed record IslandAppearanceSettings
     public double LiquidGlassRefractionWidth { get; init; } = 200;
     public double LiquidGlassDispersion { get; init; } = 75;
     public double LiquidGlassDarkOverlay { get; init; }
-    public bool LiquidGlassBlackGradient { get; init; } = true;
+    public IslandGlassTint GlassTint { get; init; } = IslandGlassTint.Ink;
     public IslandGlassRefreshRate LiquidGlassRefreshRate { get; init; } = IslandGlassRefreshRate.Standard;
     // Independent from the settings window theme. Missing on upgrade keeps Windows app appearance.
     public ThemePreference Theme { get; init; } = ThemePreference.System;
     // Opt-in only. Missing fields in existing settings remain false; the old
     // fullscreen suppression preference is retained and resumes when this is off.
     public bool Resident { get; init; }
-    public bool ShowLogoWhenIdle { get; init; }
+    public IslandIdleDisplay IdleDisplay { get; init; }
     public bool ForceShowOverFullscreen { get; init; }
     public bool HideWhileMusicWindowVisible { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]

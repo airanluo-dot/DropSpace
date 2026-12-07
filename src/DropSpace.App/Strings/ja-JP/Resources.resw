@@ -284,8 +284,8 @@
   <data name="ExpandBatch" xml:space="preserve"><value>拡大する</value></data>
   <data name="PinBatchButton.Content" xml:space="preserve"><value>グループをピン留め</value></data>
   <data name="RemoveBatchButton.Content" xml:space="preserve"><value>グループの削除</value></data>
-  <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>Windows 11 のタスク バーの左側に表示</value></data>
-  <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>ダイナミックアイランドが右上に広がります。オフにすると元の位置に戻ります。</value></data>
+  <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>Windows 11 のタスクバーに配置</value></data>
+  <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>タスクバーの位置に合わせて、デスクトップの内側に展開します。</value></data>
   <data name="IslandPlacementTitle.Text" xml:space="preserve"><value>ダイナミックアイランドの位置</value></data>
   <data name="IslandPlacementAutomatic.Content" xml:space="preserve"><value>自動</value></data>
   <data name="IslandPlacementCustom.Content" xml:space="preserve"><value>カスタム</value></data>
@@ -908,6 +908,10 @@
   <data name="IslandContentPriority" xml:space="preserve"><value>ダイナミックアイランドのコンテンツ優先度</value></data>
   <data name="IslandContentPriorityMusic" xml:space="preserve"><value>音楽</value></data>
   <data name="IslandContentPriorityTemporarySpace" xml:space="preserve"><value>一時スペース</value></data>
+  <data name="IslandIdleDisplay" xml:space="preserve"><value>待機中の表示</value></data>
+  <data name="IslandIdleLogo" xml:space="preserve"><value>ロゴ</value></data>
+  <data name="IslandIdleTime" xml:space="preserve"><value>時刻</value></data>
+  <data name="IslandGlassInkReversed" xml:space="preserve"><value>墨染めガラス（上下反転）</value></data>
   <data name="IslandShowLogoWhenIdle" xml:space="preserve"><value>アイドル時にロゴを表示する</value></data>
   <data name="LyricsCacheDisabled" xml:space="preserve"><value>0 GB (無効)</value></data>
   <data name="LyricsTranslationTargetTitle" xml:space="preserve"><value>歌詞の対象言語</value></data>

@@ -284,8 +284,8 @@
   <data name="ExpandBatch" xml:space="preserve"><value>展開</value></data>
   <data name="PinBatchButton.Content" xml:space="preserve"><value>固定群組</value></data>
   <data name="RemoveBatchButton.Content" xml:space="preserve"><value>刪除群組</value></data>
-  <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>在 Windows 11 工作列左側顯示</value></data>
-  <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>動態島會朝右上方展開。關閉後會回到原來的位置。</value></data>
+  <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>停駐在 Windows 11 工作列</value></data>
+  <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>動態島會停駐在目前的工作列，朝桌面內側展開。</value></data>
   <data name="IslandPlacementTitle.Text" xml:space="preserve"><value>動態島位置</value></data>
   <data name="IslandPlacementAutomatic.Content" xml:space="preserve"><value>自動</value></data>
   <data name="IslandPlacementCustom.Content" xml:space="preserve"><value>自訂</value></data>
@@ -908,6 +908,10 @@
   <data name="IslandContentPriority" xml:space="preserve"><value>動態島內容優先順序</value></data>
   <data name="IslandContentPriorityMusic" xml:space="preserve"><value>音樂</value></data>
   <data name="IslandContentPriorityTemporarySpace" xml:space="preserve"><value>暫存空間</value></data>
+  <data name="IslandIdleDisplay" xml:space="preserve"><value>閒置時顯示</value></data>
+  <data name="IslandIdleLogo" xml:space="preserve"><value>標誌</value></data>
+  <data name="IslandIdleTime" xml:space="preserve"><value>時間</value></data>
+  <data name="IslandGlassInkReversed" xml:space="preserve"><value>墨染玻璃（上下翻轉）</value></data>
   <data name="IslandShowLogoWhenIdle" xml:space="preserve"><value>閒置時顯示標誌</value></data>
   <data name="LyricsCacheDisabled" xml:space="preserve"><value>0 GB（已停用）</value></data>
   <data name="LyricsTranslationTargetTitle" xml:space="preserve"><value>歌詞語言目標</value></data>

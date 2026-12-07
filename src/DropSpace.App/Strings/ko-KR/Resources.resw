@@ -284,8 +284,8 @@
   <data name="ExpandBatch" xml:space="preserve"><value>펼치기</value></data>
   <data name="PinBatchButton.Content" xml:space="preserve"><value>그룹 고정</value></data>
   <data name="RemoveBatchButton.Content" xml:space="preserve"><value>그룹 삭제</value></data>
-  <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>Windows 11 작업 표시줄 왼쪽에 표시</value></data>
-  <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>다이내믹 아일랜드가 오른쪽 위로 펼쳐집니다. 이 설정을 끄면 원래 위치로 돌아갑니다.</value></data>
+  <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>Windows 11 작업 표시줄에 고정</value></data>
+  <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>아일랜드가 현재 작업 표시줄에서 바탕 화면 안쪽으로 펼쳐집니다.</value></data>
   <data name="IslandPlacementTitle.Text" xml:space="preserve"><value>다이내믹 아일랜드 위치</value></data>
   <data name="IslandPlacementAutomatic.Content" xml:space="preserve"><value>자동</value></data>
   <data name="IslandPlacementCustom.Content" xml:space="preserve"><value>맞춤</value></data>
@@ -908,6 +908,10 @@
   <data name="IslandContentPriority" xml:space="preserve"><value>다이내믹 아일랜드 콘텐츠 우선순위</value></data>
   <data name="IslandContentPriorityMusic" xml:space="preserve"><value>음악</value></data>
   <data name="IslandContentPriorityTemporarySpace" xml:space="preserve"><value>임시 공간</value></data>
+  <data name="IslandIdleDisplay" xml:space="preserve"><value>대기 중 표시</value></data>
+  <data name="IslandIdleLogo" xml:space="preserve"><value>로고</value></data>
+  <data name="IslandIdleTime" xml:space="preserve"><value>시간</value></data>
+  <data name="IslandGlassInkReversed" xml:space="preserve"><value>먹빛 유리 (상하 반전)</value></data>
   <data name="IslandShowLogoWhenIdle" xml:space="preserve"><value>유휴 상태일 때 로고 표시</value></data>
   <data name="LyricsCacheDisabled" xml:space="preserve"><value>0GB(비활성화됨)</value></data>
   <data name="LyricsTranslationTargetTitle" xml:space="preserve"><value>가사 대상 언어</value></data>

@@ -228,16 +228,23 @@ internal static class OverlayWindowInterop
 
     // Explorer can raise the taskbar after it processes a click. Recover the
     // slot directly above it while leaving Start, Widgets and menus above us.
-    public static bool RestoreTaskbarStacking(nint window, int x, int y, out OverlayNativeFailure? failure)
+    public static bool RestoreTaskbarStacking(nint window, MonitorDescriptor monitor, out OverlayNativeFailure? failure)
     {
         failure = null;
-        var hit = WindowFromPoint(new NativePoint { X = x, Y = y });
-        if (hit == window || hit == 0 || IsChild(window, hit)) return true;
-        const uint rootAncestor = 2;
-        var root = GetAncestor(hit, rootAncestor);
-        if (GetWindowClassName(root) is not ("Shell_TrayWnd" or "Shell_SecondaryTrayWnd")) return true;
+        var bar = TaskbarLayoutProbe.FindTaskbar(monitor);
+        if (bar == 0) return true;
+        // Hit testing a point can return Start's transparent input surface.
+        // Compare the actual HWNDs in desktop Z order, keeping menus above the
+        // island and avoiding SetWindowPos when we already precede the taskbar.
+        bool barFirst = false;
+        EnumWindows((candidate, _) =>
+        {
+            if (candidate == bar) barFirst = true;
+            return candidate != window && candidate != bar;
+        }, 0);
+        if (!barFirst) return true;
         const uint previousInZOrder = 3;
-        var previous = GetWindow(root, previousInZOrder);
+        var previous = GetWindow(bar, previousInZOrder);
         if (previous == window || TrySetWindowPos(window, previous == 0 ? Topmost : previous,
                 SetWindowPositionNoMove | SetWindowPositionNoSize | SetWindowPositionNoActivate |
                 SetWindowPositionNoOwnerZOrder, out var error)) return true;
@@ -707,7 +714,9 @@ internal static class OverlayWindowInterop
         int valueSize);
 
     [DllImport("user32.dll")]
-    private static extern nint GetAncestor(nint window, uint flags);
+    private static extern bool EnumWindows(EnumWindowProc callback, nint data);
+
+    private delegate bool EnumWindowProc(nint window, nint data);
 
     [DllImport("user32.dll")]
     private static extern nint GetWindow(nint window, uint command);

@@ -28,6 +28,7 @@ internal sealed class IslandGlowController : IDisposable
     private bool _eligible;
     private bool _reducedMotion;
     private bool _simplifiedGlow;
+    internal TaskbarEdge DockEdge { get; set; } = TaskbarEdge.Top;
     private bool _disposed;
     private bool _failed;
     private bool _captureCurrentFrame;
@@ -169,7 +170,7 @@ internal sealed class IslandGlowController : IDisposable
             }
             _rasterizer ??= new IslandGlowRasterizer(_shape.Width, _shape.Height,
                 _shape.TopRadius, _shape.BottomRadius, _scale);
-            _rasterizer.SetGeometry(_shape.Width, _shape.Height, _shape.TopRadius, _shape.BottomRadius);
+            _rasterizer.SetGeometry(_shape.Width, _shape.Height, _shape.TopRadius, _shape.BottomRadius, DockEdge);
             var changed = _rasterizer.Render(_envelope.Phase, _envelope.Brightness * _surfaceOpacity, _envelope.Bands, _envelope.Simplification);
             if (changed || _presentationDirty)
             {

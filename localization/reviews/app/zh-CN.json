@@ -4240,23 +4240,39 @@
       "7b890d43c36b792ac9546ae5225b746c49fceb5b43cbd5d418301bb36c90fc78"
     ],
     "IslandTaskbarLeft.Text": [
-      "f6cbe94b17e743e43b58eceb576cefa5241d6012ec3e1535e0b602f030d388cd",
-      "cec2385c047664af1eae1d41ad85fe46f04356aa1c0a12f3128e5fdb6fd54ec2"
+      "34720bf4c1aa7c780fdca0f872e84a38d00ccfba44d1b793f1bf4dd9b464a6f2",
+      "218125e19a556af0ee1b546a2893adf23aac1abb4d1c0c75e326b7b992442991"
     ],
     "IslandTaskbarLeftDescription.Text": [
-      "35a9e1a303371cfdc46e1214acd2b8613cd81fdb34daf30cbacd1e48d0bf1cfc",
-      "1592aa85081604a7f17c1695722e413216eb768d150d8f5721d9577ad9b46413"
+      "cacbbbaf33123612f4143bad4dacb7c238d987c850f926ba986314438e3c5b94",
+      "c40b672b7bde921169baeddf3d2415ffd57d25e3f87609aae04f36504389cc82"
+    ],
+    "IslandIdleDisplay": [
+      "bc345e2b68fea9e12b4f5e691073b43d40168160025706d5e572b60b0606aa47",
+      "00f68e609e0ced4076e10d04adcd0486aeae194945519867eac7e1355f38640f"
+    ],
+    "IslandIdleLogo": [
+      "d707dc2f1936efd8707060cbe7cdeaba8f250967ecd32fcd56e2491c7f18e52c",
+      "d707dc2f1936efd8707060cbe7cdeaba8f250967ecd32fcd56e2491c7f18e52c"
+    ],
+    "IslandIdleTime": [
+      "33b93476cf597a3330653b66a658983d892ac264b5d6029a2dc642b9b1f30870",
+      "8b6ff498515bcc2ffdefa4f7b2efbe5edfcf8ba146e99308bc72024b52349ba0"
+    ],
+    "IslandGlassInkReversed": [
+      "d410cd963dbd2b427eded06b8561274168ddee50c0e6b46724815ca797fcf53a",
+      "f47cea22c450de9753c75d4ccf08e631ed388dc1d9121c9c801ea6114aed4b66"
     ]
   },
-  "reviewedBy": "Codex — Windows 11 taskbar placement label and description",
-  "reviewedAt": "2026-12-07T13:37:58.325Z",
+  "reviewedBy": "Codex: checked edge-independent taskbar setting and opening direction",
+  "reviewedAt": "2026-12-07T15:52:04.143Z",
   "initialReviewMethod": "app_resources: initial machine-assisted UI translations with regional/context/high-risk review; authored installer custom UI; no automatic semantic certification",
   "latestReviewScope": {
     "ids": [
       "IslandTaskbarLeft.Text",
       "IslandTaskbarLeftDescription.Text"
     ],
-    "reviewedBy": "Codex — Windows 11 taskbar placement label and description",
-    "reviewedAt": "2026-12-07T13:37:58.325Z"
+    "reviewedBy": "Codex: checked edge-independent taskbar setting and opening direction",
+    "reviewedAt": "2026-12-07T15:52:04.143Z"
   }
 }

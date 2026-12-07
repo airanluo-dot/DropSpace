@@ -9,11 +9,14 @@
     <x:Double x:Key="CompactMusicAccessorySize">24</x:Double>
   </UserControl.Resources>
   <Grid x:Name="Layout" ColumnSpacing="12" VerticalAlignment="Center">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <Grid.ColumnDefinitions>
       <ColumnDefinition Width="Auto" />
       <ColumnDefinition Width="*" />
       <ColumnDefinition Width="Auto" />
     </Grid.ColumnDefinitions>
+    <TextBlock x:Name="VerticalTrackTitle" Grid.Row="2" Grid.ColumnSpan="3" HorizontalAlignment="Center" Visibility="Collapsed"
+               FontWeight="SemiBold" Foreground="{ThemeResource DropSpaceOverlayForegroundPrimaryBrush}"/>
     <Border x:Name="ArtworkHost" Width="{StaticResource CompactMusicAccessorySize}" Height="{StaticResource CompactMusicAccessorySize}" CornerRadius="6" Background="{ThemeResource ControlFillColorSecondaryBrush}">
       <Image Source="{Binding Artwork}" Stretch="UniformToFill" AutomationProperties.AccessibilityView="Raw" />
     </Border>

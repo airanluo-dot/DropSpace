@@ -74,7 +74,7 @@ internal sealed class LiquidGlassRenderer : IDisposable
         {
             Size = new(shape.Width, shape.Height, w, h),
             Shape = new(shape.TopRadius, shape.BottomRadius, shape.Dpi, options.Blur * shape.Dpi),
-            Optics = new(options.Refraction / 100, options.Dispersion / 100, options.DarkOverlay / 100, options.BlackGradient ? 1 : 0),
+            Optics = new(options.Refraction / 100, options.Dispersion / 100, options.DarkOverlay / 100, options.BlackGradient ? (options.ReverseGradient ? -1 : 1) : 0),
             Crop = new(x - left, y - top, 1, 0),
             Lens = new(1 + (options.RefractionWidth / 100 - 1) * Math.Clamp(shape.ExpandedProgress, 0, 1), 0, 0, 0),
         };

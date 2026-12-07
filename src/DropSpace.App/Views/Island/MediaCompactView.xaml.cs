@@ -46,9 +46,23 @@ public sealed partial class MediaCompactView : UserControl
     private double _availableWidth = 560;
     private double _taskbarHeight;
     private double _taskbarPadding;
-    internal void SetTaskbarLayout(double height, double padding)
+    private bool _vertical;
+    internal void SetTaskbarLayout(double height, double padding, bool vertical = false)
     {
-        if (_taskbarHeight == height && _taskbarPadding == padding) return;
+        if (_taskbarHeight == height && _taskbarPadding == padding && _vertical == vertical) return;
+        if (_vertical != vertical)
+        {
+            _vertical = vertical;
+            _secondaryMeasureInvalid = true;
+            ResetScroll();
+            LyricRows.Visibility = vertical ? Visibility.Collapsed : Visibility.Visible;
+            VerticalTrackTitle.Visibility = Visibility.Collapsed;
+            ArtworkHost.Margin = SpectrumBars.Margin = new Thickness(0);
+            Grid.SetColumnSpan(ArtworkHost, vertical ? 3 : 1);
+            Grid.SetColumn(SpectrumBars, vertical ? 0 : 2);
+            Grid.SetColumnSpan(SpectrumBars, vertical ? 3 : 1);
+            Grid.SetRow(SpectrumBars, vertical ? 1 : 0);
+        }
         _taskbarHeight = height;
         _taskbarPadding = padding;
         RequestRefresh();
@@ -62,7 +76,7 @@ public sealed partial class MediaCompactView : UserControl
         RequestRefresh();
     }
     // The glow asks the rendered text surface, not only whether a translation exists.
-    internal bool IsTranslationActuallyVisible => _presentationActive && IsLoaded && Visibility == Visibility.Visible &&
+    internal bool IsTranslationActuallyVisible => !_vertical && _presentationActive && IsLoaded && Visibility == Visibility.Visible &&
         SecondaryViewport.Visibility == Visibility.Visible && SecondaryViewport.ActualWidth > 0 && SecondaryViewport.ActualHeight > 0 &&
         SecondaryLine.Visibility == Visibility.Visible && SecondaryLine.Opacity > 0.01 &&
         SecondaryLine.ActualWidth > 0 && SecondaryLine.ActualHeight > 0 &&
@@ -133,6 +147,39 @@ public sealed partial class MediaCompactView : UserControl
             RequestRefresh();
         }
     }
+    private void RefreshVertical()
+    {
+        var view = _view!;
+        var contentWidth = Math.Max(0, _availableWidth - 2 * _taskbarPadding);
+        var size = Math.Min(contentWidth, Math.Min(_availableWidth * 0.6, _taskbarHeight));
+        ArtworkHost.Width = ArtworkHost.Height = SpectrumBars.Width = SpectrumBars.Height = size;
+        Layout.ColumnSpacing = 0;
+        VerticalTrackTitle.Text = view.Title;
+        var stack = new CompactStackLayout(contentWidth, _taskbarHeight - 2 * _taskbarPadding, size / 3);
+        stack.Include(ArtworkHost, view.Settings.IslandActivity.ShowArtwork);
+        stack.Include(SpectrumBars, view.Settings.IslandActivity.ShowSpectrum && view.HasSpectrumPresentation);
+        stack.Include(VerticalTrackTitle, !string.IsNullOrWhiteSpace(view.Title));
+        if (SpectrumBars.Visibility == Visibility.Visible)
+        {
+            SpectrumBars.SetArtworkColor(view.IslandSpectrumColor);
+            SpectrumBars.Present(view.SpectrumBarLevels);
+        }
+        InterludeDots.Present(view, false);
+        var height = Math.Min(_taskbarHeight, Math.Max(_availableWidth, stack.UsedHeight + 2 * _taskbarPadding));
+        if (Math.Abs(IdealIslandHeight - height) > 0.01 || IdealIslandWidth != _availableWidth)
+        {
+            IdealIslandHeight = height;
+            IdealIslandWidth = _availableWidth;
+            IdealWidthChanged?.Invoke(this, EventArgs.Empty);
+        }
+        if (!Equals(ToolTipService.GetToolTip(this), view.Title))
+        {
+            ToolTipService.SetToolTip(this, view.Title);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(this, view.Title ?? string.Empty);
+        }
+        NotifyTranslationVisibility();
+    }
+
     private void Subscribe() { if (!_subscribed && _view is not null) { _view.PropertyChanged += OnChanged; _subscribed = true; } }
     private void Unsubscribe() { if (_subscribed && _view is not null) _view.PropertyChanged -= OnChanged; _subscribed = false; }
     private void AttachXamlRoot()
@@ -231,6 +278,11 @@ public sealed partial class MediaCompactView : UserControl
     {
         if (_view is null || BaseLine is null) return;
         RefreshCount++;
+        if (_vertical)
+        {
+            RefreshVertical();
+            return;
+        }
         var previousHeight = IdealIslandHeight;
         var lineStart = _view.LyricPresentation.Line?.Start.Ticks ?? 0;
         if (_trackIdentity != _view.Session.TrackIdentity || _lineStartTicks != lineStart)
@@ -382,6 +434,7 @@ public sealed partial class MediaCompactView : UserControl
     }
     private void RefreshHighlight()
     {
+        if (_vertical) return;
         if (_view is null) return;
         var frame = _view.Lyrics;
         var highlight = _textWidth;

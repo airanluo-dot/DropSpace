@@ -11,7 +11,7 @@ using Vortice.Direct3D11;
 
 namespace DropSpace.Rendering;
 
-public readonly record struct GlassOptions(float Blur, float Refraction, float Dispersion, float DarkOverlay, bool BlackGradient, float RefractionWidth = 100);
+public readonly record struct GlassOptions(float Blur, float Refraction, float Dispersion, float DarkOverlay, bool BlackGradient, float RefractionWidth = 100, bool ReverseGradient = false);
 public readonly record struct GlassFrame(int Left, int Top, int Width, int Height, int TopRadius, int BottomRadius, float Dpi, float ExpandedProgress = 0);
 
 /// <summary>A background-only surface. Capture is memory-only and stops whenever the island is hidden.</summary>

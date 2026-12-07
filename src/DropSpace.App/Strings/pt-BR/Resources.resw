@@ -284,8 +284,8 @@
   <data name="ExpandBatch" xml:space="preserve"><value>Expandir</value></data>
   <data name="PinBatchButton.Content" xml:space="preserve"><value>Fixar grupo</value></data>
   <data name="RemoveBatchButton.Content" xml:space="preserve"><value>Remover grupo</value></data>
-  <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>Mostrar no lado esquerdo da barra de tarefas do Windows 11</value></data>
-  <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>A ilha dinâmica se expande para cima e para a direita. Desative esta opção para que ela volte à posição anterior.</value></data>
+  <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>Fixar na barra de tarefas do Windows 11</value></data>
+  <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>A ilha se expande da barra de tarefas em direção ao centro da área de trabalho.</value></data>
   <data name="IslandPlacementTitle.Text" xml:space="preserve"><value>Posição Ilha dinâmica</value></data>
   <data name="IslandPlacementAutomatic.Content" xml:space="preserve"><value>Automático</value></data>
   <data name="IslandPlacementCustom.Content" xml:space="preserve"><value>Personalizado</value></data>
@@ -908,6 +908,10 @@ O download não ativa a IA nem altera o modelo ou o modo de GPU selecionado.</va
   <data name="IslandContentPriority" xml:space="preserve"><value>Prioridade de conteúdo da Ilha dinâmica</value></data>
   <data name="IslandContentPriorityMusic" xml:space="preserve"><value>Música</value></data>
   <data name="IslandContentPriorityTemporarySpace" xml:space="preserve"><value>Espaço temporário</value></data>
+  <data name="IslandIdleDisplay" xml:space="preserve"><value>Exibir quando ocioso</value></data>
+  <data name="IslandIdleLogo" xml:space="preserve"><value>Logotipo</value></data>
+  <data name="IslandIdleTime" xml:space="preserve"><value>Hora</value></data>
+  <data name="IslandGlassInkReversed" xml:space="preserve"><value>Vidro tingido de tinta (invertido verticalmente)</value></data>
   <data name="IslandShowLogoWhenIdle" xml:space="preserve"><value>Mostrar logotipo quando ocioso</value></data>
   <data name="LyricsCacheDisabled" xml:space="preserve"><value>0 GB (desativado)</value></data>
   <data name="LyricsTranslationTargetTitle" xml:space="preserve"><value>Idioma de destino das letras</value></data>

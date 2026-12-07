@@ -55,22 +55,25 @@ public readonly record struct OverlayFrameGeometry(
     }
 
     /// <summary>
-    /// Anchors the projected body to the lower-left corner of the taskbar slot.
+    /// Anchors the projected body to the inward-facing corner of the taskbar slot.
     /// Pin the rounded pixel edges on every frame, including a reversed spring or drop pulse.
     /// </summary>
-    public static OverlayFrameGeometry CreateBottomLeft(
+    public static OverlayFrameGeometry CreateAnchored(
         OverlayMotionValues values,
         double hostWidthDips,
         double dpiScale,
-        int bottomEdgePixels,
-        int leftEdgePixels = 0)
+        int anchorX, int anchorY, bool fromRight, bool fromBottom)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(bottomEdgePixels);
-        ArgumentOutOfRangeException.ThrowIfNegative(leftEdgePixels);
+        ArgumentOutOfRangeException.ThrowIfNegative(anchorX);
+        ArgumentOutOfRangeException.ThrowIfNegative(anchorY);
         var frame = Create(values, hostWidthDips, dpiScale);
         return frame with
         {
-            Region = frame.Region with { LeftPixels = leftEdgePixels, TopPixels = bottomEdgePixels - frame.Region.HeightPixels },
+            Region = frame.Region with
+            {
+                LeftPixels = fromRight ? anchorX - frame.Region.WidthPixels : anchorX,
+                TopPixels = fromBottom ? anchorY - frame.Region.HeightPixels : anchorY,
+            },
         };
     }
 
