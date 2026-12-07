@@ -17,7 +17,9 @@
     <Border x:Name="ArtworkHost" Width="{StaticResource CompactMusicAccessorySize}" Height="{StaticResource CompactMusicAccessorySize}" CornerRadius="6" Background="{ThemeResource ControlFillColorSecondaryBrush}">
       <Image Source="{Binding Artwork}" Stretch="UniformToFill" AutomationProperties.AccessibilityView="Raw" />
     </Border>
-    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+    <Grid x:Name="LyricRows" Grid.Column="1" VerticalAlignment="Center">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <Grid.ColumnDefinitions><ColumnDefinition x:Name="PrimaryColumn" Width="*"/><ColumnDefinition x:Name="SecondaryColumn" Width="0"/></Grid.ColumnDefinitions>
     <Grid x:Name="LyricViewport" MinHeight="28" VerticalAlignment="Center" SizeChanged="OnViewportSizeChanged">
       <Grid.Clip><RectangleGeometry x:Name="ViewportClip" /></Grid.Clip>
       <Canvas x:Name="LyricScrollHost">
@@ -32,7 +34,7 @@
       <music:LyricInterludeDots x:Name="InterludeDots" Width="22" Height="4" HorizontalAlignment="Center" VerticalAlignment="Center"
         Foreground="{ThemeResource DropSpaceOverlayForegroundPrimaryBrush}" />
     </Grid>
-    <Grid x:Name="SecondaryViewport" SizeChanged="OnSecondaryViewportSizeChanged" Visibility="Collapsed">
+    <Grid x:Name="SecondaryViewport" Grid.Row="1" VerticalAlignment="Center" SizeChanged="OnSecondaryViewportSizeChanged" Visibility="Collapsed">
       <Grid.Clip><RectangleGeometry x:Name="SecondaryViewportClip" /></Grid.Clip>
       <Canvas x:Name="SecondaryScrollHost">
       <TextBlock x:Name="SecondaryLine" Padding="2,0" UseLayoutRounding="False" HorizontalAlignment="Left" FontSize="11" TextWrapping="NoWrap" Foreground="{ThemeResource DropSpaceOverlayForegroundSecondaryBrush}" Visibility="Collapsed">
@@ -40,7 +42,7 @@
       </TextBlock>
       </Canvas>
     </Grid>
-    </StackPanel>
+    </Grid>
     <island:CapsuleSpectrumView x:Name="SpectrumBars" Grid.Column="2" Width="24" Height="24" VerticalAlignment="Center"
        Foreground="{ThemeResource DropSpaceOverlayForegroundPrimaryBrush}" AutomationProperties.AccessibilityView="Raw" />
   </Grid>
