@@ -53,6 +53,7 @@ public sealed partial class MediaCompactView : UserControl
         if (_vertical != vertical)
         {
             _vertical = vertical;
+            _verticalLayout = null;
             _secondaryMeasureInvalid = true;
             ResetScroll();
             LyricRows.Visibility = vertical ? Visibility.Collapsed : Visibility.Visible;
@@ -78,7 +79,7 @@ public sealed partial class MediaCompactView : UserControl
     // The glow asks the rendered text surface, not only whether a translation exists.
     internal bool IsTranslationActuallyVisible => _presentationActive && IsLoaded && Visibility == Visibility.Visible &&
         (_vertical ? VerticalLyrics.Visibility == Visibility.Visible && VerticalSecondary.Visibility == Visibility.Visible &&
-            VerticalSecondary.ActualWidth > 0 && VerticalSecondary.ActualHeight > 0 && VerticalSecondary.Line == _view?.SecondaryLyricText :
+            VerticalSecondary.ActualWidth > 0 && VerticalSecondary.ActualHeight > 0 && VerticalSecondary.Line == LyricsDisplayPolicy.CompactText(_view?.SecondaryLyricText) :
         SecondaryViewport.Visibility == Visibility.Visible && SecondaryViewport.ActualWidth > 0 && SecondaryViewport.ActualHeight > 0 &&
         SecondaryLine.Visibility == Visibility.Visible && SecondaryLine.Opacity > 0.01 &&
         SecondaryLine.ActualWidth > 0 && SecondaryLine.ActualHeight > 0 &&
@@ -158,29 +159,65 @@ public sealed partial class MediaCompactView : UserControl
             RequestRefresh();
         }
     }
+    private readonly record struct VerticalLayout(double Width, double Height, double Padding, bool Artwork,
+        bool Spectrum, string Title, string Original, string Secondary, double OriginalSize, double SecondarySize);
+    private VerticalLayout? _verticalLayout;
+
     private void RefreshVertical()
     {
         var view = _view!;
-        var contentWidth = Math.Max(0, _availableWidth - 2 * _taskbarPadding);
-        var size = Math.Min(contentWidth, Math.Min(_availableWidth * 0.6, _taskbarHeight));
-        ArtworkHost.Width = ArtworkHost.Height = SpectrumBars.Width = SpectrumBars.Height = size;
-        Layout.ColumnSpacing = 0;
-        VerticalTrackTitle.Text = view.Title;
-        var inset = CompactStackLayout.EndInset(_availableWidth, _taskbarPadding);
-        var stack = new CompactStackLayout(contentWidth, _taskbarHeight - 2 * inset, size / 3);
-        stack.Include(ArtworkHost, view.Settings.IslandActivity.ShowArtwork);
-        stack.Include(SpectrumBars, view.Settings.IslandActivity.ShowSpectrum && view.HasSpectrumPresentation);
-        stack.Include(VerticalTrackTitle, !string.IsNullOrWhiteSpace(view.Title));
-        // Only the ordinary accessory stack sizes the Island. A line change, mixed
-        // scripts or the arrival of a translation can only affect its inner viewport.
-        var height = Math.Min(_taskbarHeight, Math.Max(_availableWidth, stack.UsedHeight + 2 * inset));
-        var text = ArrangeVerticalLyrics(view, contentWidth, Math.Max(0, height - 2 * inset), size);
+        var settings = view.Settings;
+        var cue = view.LyricPresentation;
+        var hasLyrics = settings.Lyrics.Enabled && settings.IslandActivity.ShowLyricsInCompact &&
+            !cue.BeforeLine && !cue.IsInterlude && !string.IsNullOrWhiteSpace(cue.Line?.Text);
+        var layout = new VerticalLayout(_availableWidth, _taskbarHeight, _taskbarPadding,
+            settings.IslandActivity.ShowArtwork, settings.IslandActivity.ShowSpectrum && view.HasSpectrumPresentation,
+            view.Title, hasLyrics ? LyricsDisplayPolicy.CompactText(cue.Line!.Text) : string.Empty,
+            hasLyrics ? LyricsDisplayPolicy.CompactText(view.SecondaryLyricText) : string.Empty,
+            settings.Lyrics.OriginalFontSize, settings.Lyrics.TranslationFontSize);
+        if (layout != _verticalLayout)
+        {
+            _verticalLayout = layout;
+            MeasureVertical(layout);
+        }
+        if (VerticalLyrics.Visibility == Visibility.Visible && cue.Line is { } line)
+        {
+            var elapsed = view.Position - view.Session.Timeline.Start + TimeSpan.FromMilliseconds(settings.Lyrics.DelayMilliseconds) - line.Start;
+            var progress = settings.Lyrics.Scrolling && !view.IsReducedMotion
+                ? Math.Clamp(elapsed.TotalMilliseconds / Math.Max(1, (line.End - line.Start).TotalMilliseconds), 0, 1) : 0;
+            VerticalOriginal.Scroll(progress);
+            if (VerticalSecondary.Visibility == Visibility.Visible) VerticalSecondary.Scroll(progress);
+        }
         if (SpectrumBars.Visibility == Visibility.Visible)
         {
             SpectrumBars.SetArtworkColor(view.IslandSpectrumColor);
             SpectrumBars.Present(view.SpectrumBarLevels);
         }
         InterludeDots.Present(view, false);
+        NotifyTranslationVisibility();
+    }
+
+    private void MeasureVertical(VerticalLayout layout)
+    {
+        var contentWidth = Math.Max(0, _availableWidth - 2 * _taskbarPadding);
+        var size = Math.Min(contentWidth, Math.Min(_availableWidth * 0.6, _taskbarHeight));
+        ArtworkHost.Width = ArtworkHost.Height = SpectrumBars.Width = SpectrumBars.Height = size;
+        Layout.ColumnSpacing = 0;
+        VerticalTrackTitle.Text = layout.Title;
+        var stack = new CompactStackLayout(contentWidth, _taskbarHeight - 2 * _taskbarPadding, size / 3);
+        stack.Include(ArtworkHost, layout.Artwork);
+        stack.Include(SpectrumBars, layout.Spectrum);
+        stack.Include(VerticalTrackTitle, !string.IsNullOrWhiteSpace(layout.Title));
+        // Only the ordinary accessory stack sizes the Island. A line change, mixed
+        // scripts or the arrival of a translation can only affect its inner viewport.
+        var height = Math.Min(_taskbarHeight, Math.Max(_availableWidth, stack.UsedHeight + 2 * _taskbarPadding));
+        var inset = CompactStackLayout.EndInset(_availableWidth, _taskbarPadding, size);
+        // Preserve the original outer dimensions and fit the two end accessories
+        // inside them symmetrically, keeping the same proportions as the horizontal Island.
+        var count = (ArtworkHost.Visibility == Visibility.Visible ? 1 : 0) + (SpectrumBars.Visibility == Visibility.Visible ? 1 : 0);
+        var fitted = count == 0 ? size : Math.Clamp(size - (2 * inset - (height - stack.UsedHeight)) / count, 0, size);
+        ArtworkHost.Width = ArtworkHost.Height = SpectrumBars.Width = SpectrumBars.Height = fitted;
+        var text = ArrangeVerticalLyrics(layout, contentWidth, height, size);
         if (Math.Abs(IdealIslandHeight - height) > 0.01 || IdealIslandWidth != _availableWidth)
         {
             IdealIslandHeight = height;
@@ -195,22 +232,24 @@ public sealed partial class MediaCompactView : UserControl
         NotifyTranslationVisibility();
     }
 
-    private string ArrangeVerticalLyrics(MediaViewModel view, double width, double height, double accessorySize)
+    private string ArrangeVerticalLyrics(VerticalLayout layout, double width, double bodyHeight, double accessorySize)
     {
         VerticalLyrics.Visibility = Visibility.Collapsed;
         Grid.SetRow(SpectrumBars, 1);
-        var settings = view.Settings.Lyrics;
-        var cue = view.LyricPresentation;
-        if (!settings.Enabled || !view.Settings.IslandActivity.ShowLyricsInCompact || cue.BeforeLine || cue.IsInterlude ||
-            cue.Line is not { } line || string.IsNullOrWhiteSpace(line.Text)) return view.Title;
-
-        var primary = LyricsDisplayPolicy.CompactText(line.Text);
-        var secondary = LyricsDisplayPolicy.CompactText(view.SecondaryLyricText);
-        VerticalOriginal.SetLine(primary, BaseLine, settings.OriginalFontSize);
+        var primary = layout.Original;
+        var secondary = layout.Secondary;
+        if (primary.Length == 0) return layout.Title;
+        VerticalOriginal.SetLine(primary, HighlightLine, layout.OriginalSize);
         var glyph = VerticalOriginal.CrossSize;
-        if (glyph > width || height < VerticalOriginal.MinimumAdvance) return view.Title;
-        VerticalSecondary.SetLine(secondary, SecondaryLine, settings.TranslationFontSize);
-        var both = secondary.Length > 0 && glyph + _taskbarPadding + VerticalSecondary.CrossSize <= width;
+        double ReadableHeight(double cross) => bodyHeight - 2 * CompactStackLayout.EndInset(layout.Width, layout.Padding, cross);
+        var height = ReadableHeight(glyph);
+        if (glyph > width || height < VerticalOriginal.MinimumAdvance) return layout.Title;
+        VerticalSecondary.SetLine(secondary, SecondaryLine, layout.SecondarySize);
+        var bothWidth = glyph + _taskbarPadding + VerticalSecondary.CrossSize;
+        var bothHeight = ReadableHeight(bothWidth);
+        var both = secondary.Length > 0 && bothWidth <= width &&
+            bothHeight >= Math.Max(VerticalOriginal.MinimumAdvance, VerticalSecondary.MinimumAdvance);
+        if (both) height = bothHeight;
         VerticalSecondary.Visibility = both ? Visibility.Visible : Visibility.Collapsed;
         VerticalLyrics.Spacing = both ? _taskbarPadding : 0;
         VerticalTrackTitle.Visibility = Visibility.Collapsed;
@@ -222,6 +261,12 @@ public sealed partial class MediaCompactView : UserControl
         // end accessories whenever the remaining space can show them clearly.
         var space = Math.Min(height / 2, height - VerticalOriginal.MinimumAdvance);
         var endSize = accessories == 0 ? 0 : Math.Min(accessorySize, space / accessories - _taskbarPadding);
+        if (endSize < accessorySize / 2 && artwork && spectrum)
+        {
+            spectrum = false;
+            accessories = 1;
+            endSize = Math.Min(accessorySize, space - _taskbarPadding);
+        }
         if (endSize < accessorySize / 2) { artwork = spectrum = false; accessories = 0; }
         if (artwork) ArtworkHost.Width = ArtworkHost.Height = endSize;
         if (spectrum) SpectrumBars.Width = SpectrumBars.Height = endSize;
@@ -232,11 +277,8 @@ public sealed partial class MediaCompactView : UserControl
         SpectrumBars.Margin = new Thickness(0, spectrum ? _taskbarPadding : 0, 0, 0);
 
         var viewport = height - accessories * (Math.Max(0, endSize) + _taskbarPadding);
-        var elapsed = view.Position - view.Session.Timeline.Start + TimeSpan.FromMilliseconds(settings.DelayMilliseconds) - line.Start;
-        var progress = settings.Scrolling && !view.IsReducedMotion
-            ? Math.Clamp(elapsed.TotalMilliseconds / Math.Max(1, (line.End - line.Start).TotalMilliseconds), 0, 1) : 0;
-        VerticalOriginal.ShowViewport(viewport, progress);
-        if (both) VerticalSecondary.ShowViewport(viewport, progress);
+        VerticalOriginal.SetViewport(viewport);
+        if (both) VerticalSecondary.SetViewport(viewport);
         VerticalLyrics.Visibility = Visibility.Visible;
         return secondary.Length > 0 ? primary + Environment.NewLine + secondary : primary;
     }
@@ -461,6 +503,7 @@ public sealed partial class MediaCompactView : UserControl
     }
     private void InvalidateTextMeasure()
     {
+        _verticalLayout = null;
         VerticalOriginal.InvalidateLine();
         VerticalSecondary.InvalidateLine();
         _textWidth = 0;

@@ -79,13 +79,17 @@ public sealed partial class VerticalLyricColumn : Canvas
         }
     }
 
-    internal void ShowViewport(double length, double progress)
+    internal void SetViewport(double length)
     {
         Width = CrossSize;
         Height = length;
         _clip.Rect = new Rect(0, 0, Width, Height);
-        _scroll.Y = _advance <= length ? (length - _advance) / 2 :
-            -(Math.Max(0, _advance - length) * (_reverse ? 1 - progress : progress));
+    }
+
+    internal void Scroll(double progress)
+    {
+        _scroll.Y = _advance <= Height ? (Height - _advance) / 2 :
+            -(Math.Max(0, _advance - Height) * (_reverse ? 1 - progress : progress));
     }
 
     private static IEnumerable<(string Text, bool Upright)> Segment(string text)
