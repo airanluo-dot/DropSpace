@@ -159,6 +159,7 @@ public sealed partial class MainPage : Page
         AutomationProperties.SetName(ThemeCombo, _strings.Get("ThemeTitle.Text"));
         AutomationProperties.SetName(OverlayMotionCombo, _strings.Get("MotionTitle.Text"));
         AutomationProperties.SetName(OverlayMonitorCombo, _strings.Get("MonitorTitle.Text"));
+        AutomationProperties.SetName(VerticalTaskbarLyricsToggle, _strings.Get("VerticalTaskbarLyrics.Text"));
         AutomationProperties.SetName(TaskbarCenterToggle, _strings.Get("IslandTaskbarCenter.Text"));
         AutomationProperties.SetName(IslandTaskbarLeftToggle, _strings.Get("IslandTaskbarLeft.Text"));
         AutomationProperties.SetHelpText(IslandTaskbarLeftToggle, _strings.Get("IslandTaskbarLeftDescription.Text"));
@@ -1785,6 +1786,13 @@ public sealed partial class MainPage : Page
         }
     }
 
+    private async void OnVerticalTaskbarLyricsToggled(object sender, RoutedEventArgs args)
+    {
+        if (_syncingSettings) return;
+        var enabled = VerticalTaskbarLyricsToggle.IsOn;
+        await _settingsEditor.UpdateAsync(s => s with { IslandAppearance = s.IslandAppearance with { ShowVerticalTaskbarLyrics = enabled } });
+    }
+
     private async void OnTaskbarCenterToggled(object sender, RoutedEventArgs args)
     {
         if (_syncingSettings) return;
@@ -2266,6 +2274,8 @@ public sealed partial class MainPage : Page
             SelectComboItem(OverlayMotionCombo, _viewModel.OverlayMotion.ToString());
             var taskbarLeft = _viewModel.Settings.IslandAppearance.TaskbarLeft;
             var supportsTaskbarLeft = WindowsCompatibilityPolicy.IsWindows11OrLater(_capabilities.Snapshot.OperatingSystem.Build);
+            VerticalTaskbarLyricsToggle.IsOn = _viewModel.Settings.IslandAppearance.ShowVerticalTaskbarLyrics;
+            VerticalTaskbarLyricsRow.Visibility = supportsTaskbarLeft && taskbarLeft ? Visibility.Visible : Visibility.Collapsed;
             TaskbarCenterToggle.IsOn = _viewModel.Settings.IslandAppearance.CenterOnLeftAlignedTaskbar;
             TaskbarCenterRow.Visibility = supportsTaskbarLeft && taskbarLeft ? Visibility.Visible : Visibility.Collapsed;
             IslandTaskbarLeftToggle.IsOn = taskbarLeft;

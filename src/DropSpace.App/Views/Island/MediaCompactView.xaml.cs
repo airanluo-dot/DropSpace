@@ -168,7 +168,7 @@ public sealed partial class MediaCompactView : UserControl
         var view = _view!;
         var settings = view.Settings;
         var cue = view.LyricPresentation;
-        var hasLyrics = settings.Lyrics.Enabled && settings.IslandActivity.ShowLyricsInCompact &&
+        var hasLyrics = settings.IslandAppearance.ShowVerticalTaskbarLyrics && settings.Lyrics.Enabled && settings.IslandActivity.ShowLyricsInCompact &&
             !cue.BeforeLine && !cue.IsInterlude && !string.IsNullOrWhiteSpace(cue.Line?.Text);
         var layout = new VerticalLayout(_availableWidth, _taskbarHeight, _taskbarPadding,
             settings.IslandActivity.ShowArtwork, settings.IslandActivity.ShowSpectrum && view.HasSpectrumPresentation,

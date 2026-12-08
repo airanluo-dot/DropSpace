@@ -908,6 +908,7 @@ La descarga no activa la IA ni cambia el modelo seleccionado o el modo de GPU.</
   <data name="IslandContentPriority" xml:space="preserve"><value>Prioridad de contenido de Isla dinámica</value></data>
   <data name="IslandContentPriorityMusic" xml:space="preserve"><value>musica</value></data>
   <data name="IslandContentPriorityTemporarySpace" xml:space="preserve"><value>Espacio temporal</value></data>
+  <data name="VerticalTaskbarLyrics.Text" xml:space="preserve"><value>Letras verticales en barras de tareas laterales (Beta)</value></data>
   <data name="IslandTaskbarCenter.Text" xml:space="preserve"><value>Centrar la isla cuando los iconos de la barra de tareas estén alineados a la izquierda</value></data>
   <data name="IslandIdleDisplay" xml:space="preserve"><value>Mostrar en reposo</value></data>
   <data name="IslandIdleLogo" xml:space="preserve"><value>Logotipo</value></data>

@@ -4266,16 +4266,21 @@
     "IslandTaskbarCenter.Text": [
       "437b2830ba70a188c1f0bb3a487df8ac0933ffd1f6ff56370a14b2b92801718f",
       "b9e251d1dc0004ce9663717f74312f719d549b895514e04b1ff5ae689331a183"
+    ],
+    "VerticalTaskbarLyrics.Text": [
+      "9e6892c3516cb1c355b944d7e591b5f796fff1f32c8d883a51faa14771838426",
+      "e5b90da45d8c575828c91b63955dec0171d90d61a672b57521f58408f75798a9"
     ]
   },
-  "reviewedBy": "Codex: reviewed the left-aligned taskbar setting in context",
-  "reviewedAt": "2026-12-08T10:22:06.529Z",
+  "reviewedBy": "Codex: reviewed the taskbar alignment and vertical lyrics Beta options",
+  "reviewedAt": "2026-12-08T10:30:24.527Z",
   "initialReviewMethod": "app_resources: initial machine-assisted UI translations with regional/context/high-risk review; authored installer custom UI; no automatic semantic certification",
   "latestReviewScope": {
     "ids": [
-      "IslandTaskbarCenter.Text"
+      "IslandTaskbarCenter.Text",
+      "VerticalTaskbarLyrics.Text"
     ],
-    "reviewedBy": "Codex: reviewed the left-aligned taskbar setting in context",
-    "reviewedAt": "2026-12-08T10:22:06.529Z"
+    "reviewedBy": "Codex: reviewed the taskbar alignment and vertical lyrics Beta options",
+    "reviewedAt": "2026-12-08T10:30:24.527Z"
   }
 }

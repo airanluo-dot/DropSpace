@@ -908,6 +908,7 @@
   <data name="IslandContentPriority" xml:space="preserve"><value>Приоритет содержимого Динамического острова</value></data>
   <data name="IslandContentPriorityMusic" xml:space="preserve"><value>Музыка</value></data>
   <data name="IslandContentPriorityTemporarySpace" xml:space="preserve"><value>Временное пространство</value></data>
+  <data name="VerticalTaskbarLyrics.Text" xml:space="preserve"><value>Вертикальный текст песен на боковой панели задач (Beta)</value></data>
   <data name="IslandTaskbarCenter.Text" xml:space="preserve"><value>Размещать остров по центру, когда значки панели задач выровнены по левому краю</value></data>
   <data name="IslandIdleDisplay" xml:space="preserve"><value>Показывать в режиме ожидания</value></data>
   <data name="IslandIdleLogo" xml:space="preserve"><value>Логотип</value></data>
