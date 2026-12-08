@@ -47,13 +47,15 @@ public sealed partial class MediaCompactView : UserControl
     private double _taskbarHeight;
     private double _taskbarPadding;
     private bool _vertical;
-    internal void SetTaskbarLayout(double height, double padding, bool vertical = false)
+    private bool _floatingVertical;
+    internal void SetTaskbarLayout(double height, double padding, bool vertical = false, bool floatingVertical = false)
     {
-        if (_taskbarHeight == height && _taskbarPadding == padding && _vertical == vertical) return;
+        if (_taskbarHeight == height && _taskbarPadding == padding && _vertical == vertical && _floatingVertical == floatingVertical) return;
+        _floatingVertical = floatingVertical;
+        _verticalLayout = null;
         if (_vertical != vertical)
         {
             _vertical = vertical;
-            _verticalLayout = null;
             _secondaryMeasureInvalid = true;
             ResetScroll();
             LyricRows.Visibility = vertical ? Visibility.Collapsed : Visibility.Visible;
@@ -168,7 +170,7 @@ public sealed partial class MediaCompactView : UserControl
         var view = _view!;
         var settings = view.Settings;
         var cue = view.LyricPresentation;
-        var hasLyrics = settings.IslandAppearance.ShowVerticalTaskbarLyrics && settings.Lyrics.Enabled && settings.IslandActivity.ShowLyricsInCompact &&
+        var hasLyrics = (_floatingVertical || settings.IslandAppearance.ShowVerticalTaskbarLyrics) && settings.Lyrics.Enabled && settings.IslandActivity.ShowLyricsInCompact &&
             !cue.BeforeLine && !cue.IsInterlude && !string.IsNullOrWhiteSpace(cue.Line?.Text);
         var layout = new VerticalLayout(_availableWidth, _taskbarHeight, _taskbarPadding,
             settings.IslandActivity.ShowArtwork, settings.IslandActivity.ShowSpectrum && view.HasSpectrumPresentation,
@@ -230,7 +232,8 @@ public sealed partial class MediaCompactView : UserControl
         stack.Include(VerticalTrackTitle, !string.IsNullOrWhiteSpace(layout.Title));
         // Only the ordinary accessory stack sizes the Island. A line change, mixed
         // scripts or the arrival of a translation can only affect its inner viewport.
-        var height = Math.Min(_taskbarHeight, Math.Max(_availableWidth, stack.UsedHeight + 2 * _taskbarPadding));
+        var minimumHeight = _floatingVertical ? _availableWidth * IslandGeometry.EmptyCompactAspectRatio : _availableWidth;
+        var height = Math.Min(_taskbarHeight, Math.Max(minimumHeight, stack.UsedHeight + 2 * _taskbarPadding));
         var inset = CompactStackLayout.EndInset(_availableWidth, _taskbarPadding, size);
         // Preserve the original outer dimensions and fit the two end accessories
         // inside them symmetrically, keeping the same proportions as the horizontal Island.

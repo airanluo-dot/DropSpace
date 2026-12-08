@@ -4270,17 +4270,22 @@
     "VerticalTaskbarLyrics.Text": [
       "9e6892c3516cb1c355b944d7e591b5f796fff1f32c8d883a51faa14771838426",
       "8a7b4ac2a84f4ebb9a9099f90f39653bc47cd162cf017ce017259d207a8d9a85"
+    ],
+    "FloatingVertical.Text": [
+      "c58299171a2d32633af80b350e6846fefe08961660585ef7ef49d0daa1ac4b87",
+      "1206eb39238b3236a48ef11ac19def27a91ef9a101452469ec946ddd7636a822"
     ]
   },
-  "reviewedBy": "Codex: reviewed the taskbar alignment and vertical lyrics Beta options",
-  "reviewedAt": "2026-12-08T10:30:25.086Z",
+  "reviewedBy": "Codex: reviewed taskbar centering, the vertical lyrics Beta label and floating orientation in context",
+  "reviewedAt": "2026-12-08T10:33:57.845Z",
   "initialReviewMethod": "app_resources: initial machine-assisted UI translations with regional/context/high-risk review; authored installer custom UI; no automatic semantic certification",
   "latestReviewScope": {
     "ids": [
       "IslandTaskbarCenter.Text",
-      "VerticalTaskbarLyrics.Text"
+      "VerticalTaskbarLyrics.Text",
+      "FloatingVertical.Text"
     ],
-    "reviewedBy": "Codex: reviewed the taskbar alignment and vertical lyrics Beta options",
-    "reviewedAt": "2026-12-08T10:30:25.086Z"
+    "reviewedBy": "Codex: reviewed taskbar centering, the vertical lyrics Beta label and floating orientation in context",
+    "reviewedAt": "2026-12-08T10:33:57.845Z"
   }
 }

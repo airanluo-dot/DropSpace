@@ -908,6 +908,7 @@ Der Download aktiviert die KI nicht und ändert weder das ausgewählte Modell no
   <data name="IslandContentPriority" xml:space="preserve"><value>Inhaltspriorität der Dynamic Island</value></data>
   <data name="IslandContentPriorityMusic" xml:space="preserve"><value>Musik</value></data>
   <data name="IslandContentPriorityTemporarySpace" xml:space="preserve"><value>Temporärer Bereich</value></data>
+  <data name="FloatingVertical.Text" xml:space="preserve"><value>Schwebende Insel vertikal anzeigen</value></data>
   <data name="VerticalTaskbarLyrics.Text" xml:space="preserve"><value>Vertikale Liedtexte auf seitlichen Taskleisten (Beta)</value></data>
   <data name="IslandTaskbarCenter.Text" xml:space="preserve"><value>Insel bei linksbündigen Taskleistensymbolen zentrieren</value></data>
   <data name="IslandIdleDisplay" xml:space="preserve"><value>Im Leerlauf anzeigen</value></data>

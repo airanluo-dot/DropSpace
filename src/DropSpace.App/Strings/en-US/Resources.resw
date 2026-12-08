@@ -910,6 +910,7 @@ Downloading does not enable AI or change your selected model or GPU mode.</value
   <data name="IslandContentPriority" xml:space="preserve"><value>Island content priority</value></data>
   <data name="IslandContentPriorityMusic" xml:space="preserve"><value>Music</value></data>
   <data name="IslandContentPriorityTemporarySpace" xml:space="preserve"><value>Temporary Space</value></data>
+  <data name="FloatingVertical.Text" xml:space="preserve"><value>Vertical floating Island</value></data>
   <data name="VerticalTaskbarLyrics.Text" xml:space="preserve"><value>Vertical lyrics on side taskbars (Beta)</value></data>
   <data name="IslandTaskbarCenter.Text" xml:space="preserve"><value>Center the Island when taskbar icons are left-aligned</value></data>
   <data name="IslandIdleDisplay" xml:space="preserve"><value>Show when idle</value></data>

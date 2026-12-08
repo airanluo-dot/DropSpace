@@ -13,7 +13,7 @@ Official website: https://airanluo-dot.github.io/DropSpace/
 
 DropSpace **1.2.2** restores explicit Agent navigation to hidden optional settings pages.
 
-The current Beta target is `v1.3.0-beta.4` (Beta 4). The Island can sit in the center of a left-aligned taskbar and display vertical lyrics on side taskbars. [Beta release notes](.github/release-notes/v1.3.0-beta.4.md)
+The current Beta target is `v1.3.0-beta.4` (Beta 4). The floating Island can use a vertical layout. When docked, it can sit in the center of a left-aligned taskbar or show vertical lyrics on side taskbars. [Beta release notes](.github/release-notes/v1.3.0-beta.4.md)
 
 Current downloads are listed on the [official Releases page](https://github.com/airanluo-dot/DropSpace/releases). The optional Beta channel receives Stable and prerelease versions, ordered by numeric sequence without downgrading. Historical Preview releases retain their original names.
 

@@ -1344,7 +1344,8 @@ public sealed partial class OverlayWindow : Window
                 _monitor.EffectiveWorkHeight,
                 _monitor.Scale,
                 wakeMode,
-                HostContentScale, HostWidth, Math.Max(ExpandedNaturalWidth * ExpandedScale, _compactSurface.Width), ExpandedNaturalHeight * ExpandedScale),
+                HostContentScale, HostWidth, Math.Max(ExpandedNaturalWidth * ExpandedScale, _compactSurface.Width),
+                FloatingVertical ? Math.Max(ExpandedNaturalHeight * ExpandedScale, _compactSurface.Height) : ExpandedNaturalHeight * ExpandedScale),
             placement);
 
     internal void RefreshAnimationRefreshRate()

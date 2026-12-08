@@ -908,6 +908,7 @@
   <data name="IslandContentPriority" xml:space="preserve"><value>다이내믹 아일랜드 콘텐츠 우선순위</value></data>
   <data name="IslandContentPriorityMusic" xml:space="preserve"><value>음악</value></data>
   <data name="IslandContentPriorityTemporarySpace" xml:space="preserve"><value>임시 공간</value></data>
+  <data name="FloatingVertical.Text" xml:space="preserve"><value>플로팅 아일랜드 세로 표시</value></data>
   <data name="VerticalTaskbarLyrics.Text" xml:space="preserve"><value>측면 작업 표시줄에 세로 가사 표시 (Beta)</value></data>
   <data name="IslandTaskbarCenter.Text" xml:space="preserve"><value>작업 표시줄 아이콘이 왼쪽 정렬되면 아일랜드를 가운데 표시</value></data>
   <data name="IslandIdleDisplay" xml:space="preserve"><value>대기 중 표시</value></data>

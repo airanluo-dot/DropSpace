@@ -4,7 +4,7 @@
 
 The current Beta target is `v1.3.0-beta.4` (Beta 4). v1.3.0-beta.3 is the immediate upgrade baseline for this release.
 
-Add optional centering for left-aligned taskbar icons, fit multilingual lyrics inside the vertical Island and address disappearance when Start opens. [Release notes](.github/release-notes/v1.3.0-beta.4.md)
+Support a vertical floating Island, optional centering for left-aligned taskbar icons and multilingual vertical lyrics. Address disappearance when Start opens. [Release notes](.github/release-notes/v1.3.0-beta.4.md)
 
 ## Previous release v1.2.2
 

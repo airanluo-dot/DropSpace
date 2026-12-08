@@ -711,6 +711,11 @@
                   </StackPanel>
                   <ToggleSwitch x:Name="IslandTaskbarLeftToggle" Grid.Column="1" VerticalAlignment="Center" Toggled="OnIslandTaskbarLeftToggled" />
                 </Grid>
+                <Grid ColumnSpacing="20">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <TextBlock x:Name="FloatingVerticalLabel" services:XamlResourceOverride.Uid="FloatingVertical" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                  <ToggleSwitch x:Name="FloatingVerticalToggle" Grid.Column="1" Toggled="OnFloatingVerticalToggled"/>
+                </Grid>
                 <Grid x:Name="TaskbarCenterRow" ColumnSpacing="20">
                   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <TextBlock services:XamlResourceOverride.Uid="IslandTaskbarCenter" VerticalAlignment="Center" TextWrapping="Wrap"/>
