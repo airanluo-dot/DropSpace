@@ -185,6 +185,26 @@ public sealed partial class MediaCompactView : UserControl
             var elapsed = view.Position - view.Session.Timeline.Start + TimeSpan.FromMilliseconds(settings.Lyrics.DelayMilliseconds) - line.Start;
             var progress = settings.Lyrics.Scrolling && !view.IsReducedMotion
                 ? Math.Clamp(elapsed.TotalMilliseconds / Math.Max(1, (line.End - line.Start).TotalMilliseconds), 0, 1) : 0;
+            (int Start, int End)? activeWord = null;
+            var frame = view.Lyrics;
+            if (settings.Lyrics.WordSyncedHighlighting && frame.Line == line && frame.WordIndex >= 0)
+            {
+                if (!ReferenceEquals(_wordRangeLine, line))
+                {
+                    _wordRanges = LyricsDisplayPolicy.WordTextRanges(line);
+                    _wordRangeLine = line;
+                }
+                if (frame.WordIndex < _wordRanges.Length)
+                {
+                    activeWord = _wordRanges[frame.WordIndex];
+                    if (settings.Lyrics.Scrolling && !view.IsReducedMotion && line.Text.Length == layout.Original.Length)
+                    {
+                        var (start, end) = activeWord.Value;
+                        progress = (start + (end - start) * frame.WordProgress) / Math.Max(1, line.Text.Length);
+                    }
+                }
+            }
+            VerticalOriginal.HighlightWord(activeWord, BaseLine.Foreground, HighlightLine.Foreground);
             VerticalOriginal.Scroll(progress);
             if (VerticalSecondary.Visibility == Visibility.Visible) VerticalSecondary.Scroll(progress);
         }

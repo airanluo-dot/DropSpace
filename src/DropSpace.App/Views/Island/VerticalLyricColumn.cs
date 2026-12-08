@@ -4,6 +4,7 @@ using System.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Documents;
 using Windows.Foundation;
 
 namespace DropSpace.App.Views.Island;
@@ -19,6 +20,9 @@ public sealed partial class VerticalLyricColumn : Canvas
     private double _fontSize;
     private bool _reverse;
     private bool _dirty = true;
+    private readonly List<(TextBlock Label, int Start, int End)> _textRuns = [];
+    private (int Start, int End)? _activeWord;
+    private readonly SolidColorBrush _transparent = new(Microsoft.UI.Colors.Transparent);
     internal string Line { get; private set; } = string.Empty;
     internal double CrossSize { get; private set; }
     internal double MinimumAdvance { get; private set; }
@@ -39,6 +43,9 @@ public sealed partial class VerticalLyricColumn : Canvas
         Line = text;
         _fontSize = fontSize;
         _strip.Children.Clear();
+        _textRuns.Clear();
+        _activeWord = null;
+        var offset = 0;
         CrossSize = _advance = MinimumAdvance = 0;
         _reverse = false;
         var runs = new List<(TextBlock Label, bool Upright, double Advance, double Cross)>();
@@ -52,6 +59,8 @@ public sealed partial class VerticalLyricColumn : Canvas
                 TextReadingOrder = TextReadingOrder.DetectFromContent,
             };
             _strip.Children.Add(label);
+            _textRuns.Add((label, offset, offset + value.Length));
+            offset += value.Length;
             label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             var size = label.DesiredSize;
             var cross = upright ? size.Width : size.Height;
@@ -76,6 +85,25 @@ public sealed partial class VerticalLyricColumn : Canvas
                 _reverse = direction != 0;
                 break;
             }
+        }
+    }
+
+    internal void HighlightWord((int Start, int End)? word, Brush normal, Brush emphasized)
+    {
+        if (word == _activeWord) return;
+        _activeWord = word;
+        foreach (var (label, start, end) in _textRuns)
+        {
+            label.TextHighlighters.Clear();
+            label.Foreground = word.HasValue ? normal : emphasized;
+            if (word is not { } range) continue;
+            var from = Math.Max(range.Start, start);
+            var to = Math.Min(range.End, end);
+            if (from >= to) continue;
+            // Apply a native text range without splitting a joining-script run.
+            var highlight = new TextHighlighter { Foreground = emphasized, Background = _transparent };
+            highlight.Ranges.Add(new TextRange { StartIndex = from - start, Length = to - from });
+            label.TextHighlighters.Add(highlight);
         }
     }
 
