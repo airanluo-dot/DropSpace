@@ -67,7 +67,9 @@ public sealed partial class OverlayWindow
         : _monitor.EffectiveWorkHeight;
 
     private int AvailableCompactWidthPixels => _taskbarAnchor?.AvailableWidthPixels ?? _monitor.EffectiveWorkWidth;
-    private int AvailableCompactHeightPixels => _taskbarAnchor?.CompactHeightPixels ?? _monitor.EffectiveWorkHeight;
+    private int AvailableCompactHeightPixels => _taskbarAnchor?.CompactHeightPixels ?? (FloatingVertical
+        ? Math.Max(1, _monitor.EffectiveWorkHeight - ToPixels(OverlayPlacementPolicy.DynamicIslandTopGapDips + OverlayPlacementPolicy.HostBottomMarginDips))
+        : _monitor.EffectiveWorkHeight);
 
     private bool TaskbarPlacementEnabled => !_placementEditActive &&
         WindowsCompatibilityPolicy.IsWindows11OrLater(_operatingSystemBuild) &&

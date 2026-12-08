@@ -216,7 +216,6 @@ public sealed partial class MainPage : Page
             _subscriptionsAttached = true;
         }
 
-        AttachTransferPresentation();
         EnsureQuickActionsSettings();
         RefreshModuleNavigation();
         SyncNavigationSelection();
@@ -2266,6 +2265,7 @@ public sealed partial class MainPage : Page
             CaptureFilesToggle.IsOn = _viewModel.CaptureFiles;
             CaptureFoldersToggle.IsOn = _viewModel.CaptureFolders;
             SyncSettingsNavigation(_settingsEditor.Settings);
+            SyncFileTransferVisibility();
             DeviceHandoffToggle.IsOn = _viewModel.EnableDeviceHandoff;
             CrossDeviceClipboardToggle.IsOn = _viewModel.EnableCrossDeviceClipboard;
             NearbySharingToggle.IsOn = _viewModel.EnableNearbySharing;

@@ -16,7 +16,8 @@ public sealed partial class VerticalLyricColumn : Canvas
     private readonly Canvas _strip = new();
     private readonly RectangleGeometry _clip = new();
     private readonly TranslateTransform _scroll = new();
-    private double _advance;
+    internal double Advance { get; private set; }
+    private double _progress;
     private double _fontSize;
     private bool _reverse;
     private bool _dirty = true;
@@ -46,7 +47,7 @@ public sealed partial class VerticalLyricColumn : Canvas
         _textRuns.Clear();
         _activeWord = null;
         var offset = 0;
-        CrossSize = _advance = MinimumAdvance = 0;
+        CrossSize = Advance = MinimumAdvance = 0;
         _reverse = false;
         var runs = new List<(TextBlock Label, bool Upright, double Advance, double Cross)>();
         foreach (var (value, upright) in Segment(text))
@@ -73,8 +74,8 @@ public sealed partial class VerticalLyricColumn : Canvas
         {
             if (!upright) label.RenderTransform = new RotateTransform { Angle = 90 };
             SetLeft(label, (CrossSize - cross) / 2 + (upright ? 0 : cross));
-            SetTop(label, _advance);
-            _advance += advance;
+            SetTop(label, Advance);
+            Advance += advance;
         }
         if (runs.Count == 1 && !runs[0].Upright)
         {
@@ -112,12 +113,14 @@ public sealed partial class VerticalLyricColumn : Canvas
         Width = CrossSize;
         Height = length;
         _clip.Rect = new Rect(0, 0, Width, Height);
+        Scroll(_progress);
     }
 
     internal void Scroll(double progress)
     {
-        _scroll.Y = _advance <= Height ? (Height - _advance) / 2 :
-            -(Math.Max(0, _advance - Height) * (_reverse ? 1 - progress : progress));
+        _progress = progress;
+        _scroll.Y = Advance <= Height ? (Height - Advance) / 2 :
+            -(Math.Max(0, Advance - Height) * (_reverse ? 1 - progress : progress));
     }
 
     private static IEnumerable<(string Text, bool Upright)> Segment(string text)

@@ -82,7 +82,7 @@ public sealed partial class OverlayWindow
         var slotHeight = AvailableCompactHeightPixels / pixelsPerContentDip;
         var vertical = VerticalCompact;
         var bounded = docked || vertical;
-        var padding = vertical ? slotWidth / 10 : docked ? DockedPadding(slotWidth, slotHeight) : mediaCompact ? 14d : 18d;
+        var padding = vertical ? slotWidth / 10 : docked ? DockedPadding(slotWidth, slotHeight) : mediaCompact ? CompactMusicMetrics.FloatingEndPadding : 18d;
         var activity = (SystemActivityViewModel)ActivityCompact.DataContext;
         ArrangeCompactAccessories(docked, slotWidth, slotHeight, hasModuleText, activity.IsVolume);
 
@@ -93,7 +93,7 @@ public sealed partial class OverlayWindow
         {
             var contentHeight = mediaCompact ? MusicCompact.IdealIslandHeight :
                 ArrangeSideDetails(variant, slotWidth, slotHeight, padding, activity, hasModuleText);
-            var minimumHeight = FloatingVertical ? slotWidth * IslandGeometry.EmptyCompactAspectRatio : slotWidth;
+            var minimumHeight = FloatingVertical && !mediaCompact ? slotWidth * IslandGeometry.EmptyCompactAspectRatio : slotWidth;
             var height = Math.Min(slotHeight, Math.Max(minimumHeight, contentHeight));
             geometry = new(slotWidth, height, Math.Min(slotWidth, height) / 2);
         }
@@ -145,7 +145,7 @@ public sealed partial class OverlayWindow
         CompactContentRoot.Padding = new Thickness(padding, 0, padding, 0);
         CompactContentScaleHost.Width = _compactSurface.Width;
         CompactContentScaleHost.Height = _compactSurface.Height;
-        MusicCompact.Width = bounded ? Math.Max(1, geometry.Width - padding * 2) : MusicCompact.IdealIslandWidth - 28;
+        MusicCompact.Width = bounded ? Math.Max(1, geometry.Width - padding * 2) : MusicCompact.IdealIslandWidth - 2 * CompactMusicMetrics.FloatingEndPadding;
         MusicCompact.Height = bounded ? geometry.Height : MusicCompact.IdealIslandHeight;
         MusicCompact.HorizontalAlignment = HorizontalAlignment.Center;
         MusicCompact.RenderTransform = null;
@@ -164,6 +164,16 @@ public sealed partial class OverlayWindow
             ToolTipService.SetToolTip(CompactPanel, fullText);
             AutomationProperties.SetHelpText(CompactPanel, fullText ?? string.Empty);
         }
+    }
+
+    private void FitVerticalMusicToFrame(OverlayFrameGeometry frame)
+    {
+        if (!VerticalCompact || MusicCompact.Visibility != Visibility.Visible || CompactPanel.Visibility != Visibility.Visible) return;
+        var scale = _mediaViewModel.Settings.IslandAppearance.CompactScale;
+        var height = _presentedState == OverlayState.Compact ? frame.HeightDips : Math.Min(frame.HeightDips, _compactSurface.Height);
+        CompactContentScaleHost.Height = height;
+        CompactContentRoot.Height = MusicCompact.Height = height / scale;
+        MusicCompact.ArrangeVerticalFrame(height / scale);
     }
 
     private double ArrangeSideDetails(IslandPresentationVariant variant, double width, double height,
@@ -198,7 +208,7 @@ public sealed partial class OverlayWindow
         return stack.UsedHeight > 0 ? stack.UsedHeight + 2 * inset : width * IslandGeometry.EmptyCompactAspectRatio;
     }
 
-    private static double DockedPadding(double width, double height) => Math.Min(height / 4, width / 20);
+    private static double DockedPadding(double width, double height) => CompactMusicMetrics.DockedPadding(width, height);
 
     private static double MeasureCompactWidth(FrameworkElement content)
     {
