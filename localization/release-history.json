@@ -1,5 +1,24 @@
 [
   {
+    "tag": "v1.3.0-beta.5",
+    "date": "2026-12-08",
+    "en": [
+      "The vertical music Island shares the horizontal Island’s dynamic length, lyric scrolling, translation and word highlighting settings.",
+      "The cover and spectrum stay inside the rounded ends as the vertical Island resizes.",
+      "File Transfers appears only when Windows device handoff is enabled."
+    ],
+    "zh-CN": [
+      "竖向音乐灵动岛沿用横向的动态长度、歌词滚动、译文和逐词高亮设置。",
+      "竖向灵动岛伸缩时，封面和音乐频谱两端保留留白，频谱不会再被歌词挤掉。",
+      "开启 Windows 设备交接后，侧栏才会显示「文件传输」。"
+    ],
+    "zh-TW": [
+      "直向音樂動態島沿用橫向的動態長度、歌詞捲動、譯文與逐詞醒目提示設定。",
+      "直向動態島伸縮時，封面與音樂頻譜兩端保有留白，頻譜也不會再被歌詞擠掉。",
+      "啟用 Windows 裝置交接後，側欄才會顯示「檔案傳輸」。"
+    ]
+  },
+  {
     "tag": "v1.3.0-beta.4",
     "date": "2026-12-08",
     "en": [

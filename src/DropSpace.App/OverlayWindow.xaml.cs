@@ -79,8 +79,9 @@ public sealed partial class OverlayWindow : Window
                     slot.CompactHeightPixels / _monitor.Scale) * OverlayMotionValues.MaximumDropTargetScale;
                 return Math.Min(height, AvailableContentHeightPixels / _monitor.Scale);
             }
-            return OverlayPlacementPolicy.DynamicIslandTopGapDips +
+            var floatingHeight = OverlayPlacementPolicy.DynamicIslandTopGapDips +
                 Math.Max(620 * HostContentScale, _reserveHistorySize ? HistoryHeight + 24 : 0);
+            return FloatingVertical ? Math.Max(floatingHeight, _monitor.EffectiveWorkHeight / _monitor.Scale) : floatingHeight;
         }
     }
     private readonly OverlayViewModel _viewModel;
@@ -1671,6 +1672,7 @@ public sealed partial class OverlayWindow : Window
         var signature = geometry.Region;
         Surface.Width = geometry.WidthDips;
         Surface.Height = geometry.HeightDips;
+        FitVerticalMusicToFrame(geometry);
         var radius = new CornerRadius(geometry.TopRadiusDips,
             geometry.TopRadiusDips, geometry.BottomRadiusDips, geometry.BottomRadiusDips);
         Surface.CornerRadius = new CornerRadius(0);
@@ -1796,7 +1798,9 @@ public sealed partial class OverlayWindow : Window
             return (values with
             {
                 Width = Math.Min(values.Width, HostWidth / scale),
-                Height = Math.Min(values.Height, HostHeight / scale),
+                Height = Math.Min(values.Height, (_taskbarAnchor is { Vertical: true, InTaskbar: true } slot &&
+                    _presentedState == OverlayState.Compact && values.DragContent <= 0 && values.ExpandedContent <= 0
+                        ? Math.Min(HostHeight, slot.CompactHeightPixels / _monitor.Scale) : HostHeight) / scale),
                 TopOffset = 0,
                 DropTargetScale = scale,
             }).ProjectToSafeRange();

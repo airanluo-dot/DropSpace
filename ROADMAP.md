@@ -1,10 +1,10 @@
 # DropSpace Roadmap
 
-## Release target: v1.3.0-beta.4
+## Release target: v1.3.0-beta.5
 
-The current Beta target is `v1.3.0-beta.4` (Beta 4). v1.3.0-beta.3 is the immediate upgrade baseline for this release.
+The current Beta target is `v1.3.0-beta.5` (Beta 5). v1.3.0-beta.4 is the immediate upgrade baseline for this release.
 
-Support a vertical floating Island, optional centering for left-aligned taskbar icons and multilingual vertical lyrics. Address disappearance when Start opens. [Release notes](.github/release-notes/v1.3.0-beta.4.md)
+Resize the vertical music Island with its lyrics, keep the artwork and spectrum inside its rounded ends, and show File Transfers when Windows device handoff is enabled. [Release notes](.github/release-notes/v1.3.0-beta.5.md)
 
 ## Previous release v1.2.2
 
@@ -161,7 +161,7 @@ have actual desktop playback, pause/resume, switching and lyrics evidence.
 
 ## Current implementation snapshot
 
-v1.3.0-beta.4 is the current Beta target.
+v1.3.0-beta.5 is the current Beta target.
 
 v1.2.2 also supports explicit, temporary Agent navigation to hidden optional settings pages. The established Windows producer builds the merged source and inspects the packages and installer payload. The owner authorized unsigned distribution of this version. Optional AI model limitations remain as documented in the release notes.
 

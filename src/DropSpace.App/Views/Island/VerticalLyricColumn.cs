@@ -4,7 +4,8 @@ using System.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Windows.Foundation;
 
 namespace DropSpace.App.Views.Island;
@@ -16,13 +17,15 @@ public sealed partial class VerticalLyricColumn : Canvas
     private readonly Canvas _strip = new();
     private readonly RectangleGeometry _clip = new();
     private readonly TranslateTransform _scroll = new();
-    private double _advance;
+    internal double Advance { get; private set; }
+    private readonly Canvas _highlight = new();
+    private readonly RectangleGeometry _highlightClip = new();
+    private readonly Dictionary<int, double> _prefixes = [];
+    private readonly List<(TextBlock Label, int Start, int End, bool Upright, double Top, double Advance)> _runs = [];
+    private double _offset;
     private double _fontSize;
     private bool _reverse;
     private bool _dirty = true;
-    private readonly List<(TextBlock Label, int Start, int End)> _textRuns = [];
-    private (int Start, int End)? _activeWord;
-    private readonly SolidColorBrush _transparent = new(Microsoft.UI.Colors.Transparent);
     internal string Line { get; private set; } = string.Empty;
     internal double CrossSize { get; private set; }
     internal double MinimumAdvance { get; private set; }
@@ -31,52 +34,67 @@ public sealed partial class VerticalLyricColumn : Canvas
     {
         Clip = _clip;
         _strip.RenderTransform = _scroll;
+        _highlight.Clip = _highlightClip;
+        _highlight.IsHitTestVisible = false;
         Children.Add(_strip);
     }
 
     internal void InvalidateLine() => _dirty = true;
 
-    internal void SetLine(string text, TextBlock style, double fontSize)
+    internal void SetLine(string text, TextBlock style, double fontSize, TextBlock? dimStyle = null)
     {
         if (!_dirty && Line == text && _fontSize == fontSize) return;
         _dirty = false;
         Line = text;
         _fontSize = fontSize;
         _strip.Children.Clear();
-        _textRuns.Clear();
-        _activeWord = null;
+        _highlight.Children.Clear();
+        _runs.Clear();
+        _prefixes.Clear();
+        _offset = 0;
         var offset = 0;
-        CrossSize = _advance = MinimumAdvance = 0;
+        CrossSize = Advance = MinimumAdvance = 0;
         _reverse = false;
-        var runs = new List<(TextBlock Label, bool Upright, double Advance, double Cross)>();
         foreach (var (value, upright) in Segment(text))
         {
-            var label = new TextBlock
-            {
-                Text = value, FontSize = fontSize, FontFamily = style.FontFamily, FontWeight = style.FontWeight,
-                Foreground = style.Foreground, Language = style.Language, TextWrapping = TextWrapping.NoWrap,
-                IsTextScaleFactorEnabled = style.IsTextScaleFactorEnabled, UseLayoutRounding = false,
-                TextReadingOrder = TextReadingOrder.DetectFromContent,
-            };
+            var label = MakeLabel(value, dimStyle ?? style, fontSize);
             _strip.Children.Add(label);
-            _textRuns.Add((label, offset, offset + value.Length));
-            offset += value.Length;
             label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             var size = label.DesiredSize;
             var cross = upright ? size.Width : size.Height;
             var advance = upright ? size.Height : size.Width;
-            runs.Add((label, upright, advance, cross));
+            _runs.Add((label, offset, offset + value.Length, upright, Advance, advance));
+            offset += value.Length;
+            Advance += advance;
             CrossSize = Math.Max(CrossSize, cross);
             MinimumAdvance = Math.Max(MinimumAdvance, Math.Min(size.Height, advance));
         }
-        foreach (var (label, upright, advance, cross) in runs)
+        foreach (var run in _runs)
         {
-            if (!upright) label.RenderTransform = new RotateTransform { Angle = 90 };
-            SetLeft(label, (CrossSize - cross) / 2 + (upright ? 0 : cross));
-            SetTop(label, _advance);
-            _advance += advance;
+            var cross = run.Upright ? run.Label.DesiredSize.Width : run.Label.DesiredSize.Height;
+            var left = (CrossSize - cross) / 2 + (run.Upright ? 0 : cross);
+            void Place(TextBlock label)
+            {
+                if (!run.Upright) label.RenderTransform = new RotateTransform { Angle = 90 };
+                SetLeft(label, left);
+                SetTop(label, run.Top);
+            }
+            Place(run.Label);
+            if (dimStyle is not null)
+            {
+                var overlay = MakeLabel(run.Label.Text, style, fontSize);
+                AutomationProperties.SetAccessibilityView(overlay, AccessibilityView.Raw);
+                Place(overlay);
+                _highlight.Children.Add(overlay);
+            }
         }
-        if (runs.Count == 1 && !runs[0].Upright)
+        if (dimStyle is not null)
+        {
+            _highlight.Width = CrossSize;
+            _highlight.Height = Advance;
+            _strip.Children.Add(_highlight);
+        }
+        if (_runs.Count == 1 && !_runs[0].Upright)
         {
             foreach (var rune in text.EnumerateRunes())
             {
@@ -88,23 +106,43 @@ public sealed partial class VerticalLyricColumn : Canvas
         }
     }
 
-    internal void HighlightWord((int Start, int End)? word, Brush normal, Brush emphasized)
+    private static TextBlock MakeLabel(string text, TextBlock style, double fontSize) => new()
     {
-        if (word == _activeWord) return;
-        _activeWord = word;
-        foreach (var (label, start, end) in _textRuns)
+        Text = text, FontSize = fontSize, FontFamily = style.FontFamily, FontWeight = style.FontWeight,
+        FontStyle = style.FontStyle, FontStretch = style.FontStretch, CharacterSpacing = style.CharacterSpacing,
+        Foreground = style.Foreground, Language = style.Language, FlowDirection = style.FlowDirection,
+        TextWrapping = TextWrapping.NoWrap, TextReadingOrder = TextReadingOrder.DetectFromContent,
+        IsTextScaleFactorEnabled = style.IsTextScaleFactorEnabled, UseLayoutRounding = false,
+    };
+
+    internal double PrefixAdvance(int end)
+    {
+        if (end <= 0) return 0;
+        if (end >= Line.Length) return Advance;
+        if (_prefixes.TryGetValue(end, out var cached)) return cached;
+        foreach (var run in _runs)
         {
-            label.TextHighlighters.Clear();
-            label.Foreground = word.HasValue ? normal : emphasized;
-            if (word is not { } range) continue;
-            var from = Math.Max(range.Start, start);
-            var to = Math.Min(range.End, end);
-            if (from >= to) continue;
-            // Apply a native text range without splitting a joining-script run.
-            var highlight = new TextHighlighter { Foreground = emphasized, Background = _transparent };
-            highlight.Ranges.Add(new TextRange { StartIndex = from - start, Length = to - from });
-            label.TextHighlighters.Add(highlight);
+            if (end > run.End) continue;
+            var extent = run.Advance;
+            if (end < run.End)
+            {
+                if (run.Upright) extent = 0; // Keep an upright grapheme intact.
+                else
+                {
+                    var prefix = MakeLabel(run.Label.Text[..(end - run.Start)], run.Label, _fontSize);
+                    prefix.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                    extent = Math.Min(extent, prefix.DesiredSize.Width);
+                }
+            }
+            return _prefixes[end] = run.Top + extent;
         }
+        return Advance;
+    }
+
+    internal void Highlight(double advance)
+    {
+        var length = Math.Clamp(advance, 0, Advance);
+        _highlightClip.Rect = new Rect(0, _reverse ? Advance - length : 0, CrossSize, length);
     }
 
     internal void SetViewport(double length)
@@ -112,12 +150,15 @@ public sealed partial class VerticalLyricColumn : Canvas
         Width = CrossSize;
         Height = length;
         _clip.Rect = new Rect(0, 0, Width, Height);
+        Scroll(_offset);
     }
 
-    internal void Scroll(double progress)
+    internal void Scroll(double offset)
     {
-        _scroll.Y = _advance <= Height ? (Height - _advance) / 2 :
-            -(Math.Max(0, _advance - Height) * (_reverse ? 1 - progress : progress));
+        if (!double.IsFinite(Height)) return;
+        _offset = Math.Clamp(offset, 0, Math.Max(0, Advance - Height));
+        _scroll.Y = Advance <= Height ? (Height - Advance) / 2 :
+            -(_reverse ? Advance - Height - _offset : _offset);
     }
 
     private static IEnumerable<(string Text, bool Upright)> Segment(string text)

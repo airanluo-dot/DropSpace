@@ -11,6 +11,18 @@ public sealed partial class MainPage
     private readonly Dictionary<Guid, FileTransferRow> _fileTransferRows = [];
     private TransferPresentation? _transferPresentation;
 
+    private void SyncFileTransferVisibility()
+    {
+        if (!_subscriptionsAttached || !IsLoaded || _dialogLifetime.IsCancellationRequested || !_viewModel.EnableDeviceHandoff)
+        {
+            RetireTransferPresentation();
+            return;
+        }
+
+        AttachTransferPresentation();
+        FileTransfersButton.Visibility = Visibility.Visible;
+    }
+
     private void AttachTransferPresentation()
     {
         if (_transferPresentation is not null) return;
@@ -31,6 +43,7 @@ public sealed partial class MainPage
 
     private void RetireTransferPresentation()
     {
+        FileTransfersButton.Visibility = Visibility.Collapsed;
         var presentation = Interlocked.Exchange(ref _transferPresentation, null);
         if (presentation is null) return;
         _deviceHandoff.SendsChanged -= presentation.Changed;
@@ -39,7 +52,7 @@ public sealed partial class MainPage
 
     private bool IsTransferPresentationCurrent(TransferPresentation presentation) =>
         ReferenceEquals(Volatile.Read(ref _transferPresentation), presentation) &&
-        !_dialogLifetime.IsCancellationRequested && IsLoaded;
+        !_dialogLifetime.IsCancellationRequested && IsLoaded && _viewModel.EnableDeviceHandoff;
 
     private void QueueTransferRefresh(TransferPresentation presentation)
     {
@@ -102,7 +115,11 @@ public sealed partial class MainPage
 
     private void OnFileTransfersOpening(object sender, object args)
     {
-        if (_transferPresentation is not { } presentation || !IsTransferPresentationCurrent(presentation)) return;
+        if (_transferPresentation is not { } presentation || !IsTransferPresentationCurrent(presentation))
+        {
+            FileTransfersFlyout.Hide();
+            return;
+        }
         if (XamlRoot is { } root)
         {
             FileTransfersBody.Width = Math.Max(160, Math.Min(360, root.Size.Width - 64));
