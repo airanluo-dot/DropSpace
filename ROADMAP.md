@@ -1,10 +1,8 @@
 # DropSpace Roadmap
 
-## Release target: v1.3.0-beta.5
+## Release target: v1.3.0
 
-The current Beta target is `v1.3.0-beta.5` (Beta 5). v1.3.0-beta.4 is the immediate upgrade baseline for this release.
-
-Resize the vertical music Island with its lyrics, keep the artwork and spectrum inside its rounded ends, and show File Transfers when Windows device handoff is enabled. [Release notes](.github/release-notes/v1.3.0-beta.5.md)
+Windows 1.3.0 brings the taskbar Island, vertical music layout, idle clock and new ink glass option to Stable. It ships the feature set of v1.3.0-beta.5. The previous Windows Stable release is v1.2.2. [Release notes](.github/release-notes/v1.3.0.md)
 
 ## Previous release v1.2.2
 
@@ -161,7 +159,7 @@ have actual desktop playback, pause/resume, switching and lyrics evidence.
 
 ## Current implementation snapshot
 
-v1.3.0-beta.5 is the current Beta target.
+v1.3.0 is the current Windows Stable release.
 
 v1.2.2 also supports explicit, temporary Agent navigation to hidden optional settings pages. The established Windows producer builds the merged source and inspects the packages and installer payload. The owner authorized unsigned distribution of this version. Optional AI model limitations remain as documented in the release notes.
 

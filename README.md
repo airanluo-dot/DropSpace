@@ -11,9 +11,7 @@ Official website: https://airanluo-dot.github.io/DropSpace/
 
 ## Status
 
-DropSpace **1.2.2** restores explicit Agent navigation to hidden optional settings pages.
-
-The current Beta target is `v1.3.0-beta.5` (Beta 5). The vertical music Island follows the compact length setting and keeps room for the album cover and spectrum. File Transfers appears when Windows device handoff is enabled. [Beta release notes](.github/release-notes/v1.3.0-beta.5.md)
+DropSpace **1.3.0** brings the Dynamic Island to the Windows 11 taskbar. Dock it on any edge, read lyrics vertically, or show the time when the Island is idle. [1.3.0 release notes](.github/release-notes/v1.3.0.md)
 
 Current downloads are listed on the [official Releases page](https://github.com/airanluo-dot/DropSpace/releases). The optional Beta channel receives Stable and prerelease versions, ordered by numeric sequence without downgrading. Historical Preview releases retain their original names.
 
@@ -25,7 +23,7 @@ The unchanged optional CUDA archive is reused from its [independent component re
 
 Beta16 bundled fastText `lid.176.bin` for one offline whole-track prediction. Originals already in the independently selected Chinese/English target language skip AI; any valid target-language provider translation disables AI for the entire track, including gaps. Only Unknown originals without valid target translations enter the existing optional Hy-MT2 progressive flow. Its historical validation remains in the [Beta16 audit](docs/dev/beta16-lyrics-audit.md); it does not establish Beta17 Windows acceptance.
 
-v1.3.0-beta.4 is the immediate upgrade baseline for this release.
+1.3.0 ships the features of [Beta5](https://github.com/airanluo-dot/DropSpace/releases/tag/v1.3.0-beta.5) on the Stable channel.
 
 Original lyrics, provider translations and AI translations share a persistent cache:
 1 GB by default, adjustable from 0 to 10 decimal GB in 1 GB steps. Zero disables
