@@ -159,6 +159,7 @@ public sealed partial class MainPage : Page
         AutomationProperties.SetName(ThemeCombo, _strings.Get("ThemeTitle.Text"));
         AutomationProperties.SetName(OverlayMotionCombo, _strings.Get("MotionTitle.Text"));
         AutomationProperties.SetName(OverlayMonitorCombo, _strings.Get("MonitorTitle.Text"));
+        AutomationProperties.SetName(TaskbarCenterToggle, _strings.Get("IslandTaskbarCenter.Text"));
         AutomationProperties.SetName(IslandTaskbarLeftToggle, _strings.Get("IslandTaskbarLeft.Text"));
         AutomationProperties.SetHelpText(IslandTaskbarLeftToggle, _strings.Get("IslandTaskbarLeftDescription.Text"));
         AutomationProperties.SetName(OverlayPlacementModeCombo, _strings.Get("IslandPlacementTitle.Text"));
@@ -1784,6 +1785,13 @@ public sealed partial class MainPage : Page
         }
     }
 
+    private async void OnTaskbarCenterToggled(object sender, RoutedEventArgs args)
+    {
+        if (_syncingSettings) return;
+        var center = TaskbarCenterToggle.IsOn;
+        await _settingsEditor.UpdateAsync(s => s with { IslandAppearance = s.IslandAppearance with { CenterOnLeftAlignedTaskbar = center } });
+    }
+
     private async void OnIslandTaskbarLeftToggled(object sender, RoutedEventArgs args)
     {
         if (_syncingSettings) return;
@@ -2258,6 +2266,8 @@ public sealed partial class MainPage : Page
             SelectComboItem(OverlayMotionCombo, _viewModel.OverlayMotion.ToString());
             var taskbarLeft = _viewModel.Settings.IslandAppearance.TaskbarLeft;
             var supportsTaskbarLeft = WindowsCompatibilityPolicy.IsWindows11OrLater(_capabilities.Snapshot.OperatingSystem.Build);
+            TaskbarCenterToggle.IsOn = _viewModel.Settings.IslandAppearance.CenterOnLeftAlignedTaskbar;
+            TaskbarCenterRow.Visibility = supportsTaskbarLeft && taskbarLeft ? Visibility.Visible : Visibility.Collapsed;
             IslandTaskbarLeftToggle.IsOn = taskbarLeft;
             IslandTaskbarLeftToggle.IsEnabled = supportsTaskbarLeft || taskbarLeft;
             FloatingPlacementControls.Visibility = supportsTaskbarLeft && taskbarLeft ? Visibility.Collapsed : Visibility.Visible;

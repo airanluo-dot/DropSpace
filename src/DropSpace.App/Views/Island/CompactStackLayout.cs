@@ -7,6 +7,15 @@ namespace DropSpace.App.Views.Island;
 // avoids showing half a label or consuming space reserved for the next item.
 internal sealed class CompactStackLayout(double width, double height, double gap)
 {
+    // Inset the ends far enough for the widest admitted item to clear the arc.
+    // The same gap separates the sides and the content from the circular caps.
+    public static double EndInset(double width, double gap)
+    {
+        var radius = width / 2;
+        var halfContent = Math.Max(0, radius - gap);
+        return radius - Math.Sqrt(Math.Max(0, radius * radius - halfContent * halfContent)) + gap;
+    }
+
     public double UsedHeight { get; private set; }
 
     public void Include(FrameworkElement item, bool enabled)

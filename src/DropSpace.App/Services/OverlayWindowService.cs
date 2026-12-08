@@ -61,6 +61,7 @@ public sealed class OverlayWindowService : IDisposable
     private OverlayWindow? _placementEditingWindow;
     private OverlayWindow? _taskbarProbeWindow;
     private bool _taskbarProbePending;
+    private bool _lastShellPopup;
     private long _taskbarProbeGeneration;
     private long _nextTaskbarProbe;
     private long _firstTaskbarLayoutDeadline;
@@ -717,9 +718,15 @@ public sealed class OverlayWindowService : IDisposable
     {
         if (_disposed || _rebuildingSurfaces || _placementEditingWindow is not null) return;
         foreach (var window in _windows) window.RefreshVisibleIdleClock();
-        RefreshTaskbarLayoutIfDue();
         var previous = _monitorLayout.Foreground;
         var current = _monitorLayout.CaptureForeground(_surfaceMonitors);
+        if (_lastShellPopup != _monitorLayout.ShellPopupVisible)
+        {
+            _lastShellPopup = _monitorLayout.ShellPopupVisible;
+            ++_taskbarProbeGeneration;
+            _nextTaskbarProbe = 0;
+        }
+        RefreshTaskbarLayoutIfDue();
         // Includes PID/start identity plus F11 changes on the same HWND.
         if (current != previous || _windows.Any(window => window.NeedsFullscreenPresentationRecovery)) ApplySnapshot(_viewModel.Snapshot);
         else foreach (var window in _windows) window.MaintainFullscreenVisibility();
@@ -740,6 +747,7 @@ public sealed class OverlayWindowService : IDisposable
     private void RefreshTaskbarLayoutIfDue()
     {
         if (_taskbarProbeWindow is not { } window || _disposed || _placementEditingWindow is not null) return;
+        if (_monitorLayout.ShellPopupVisible && window.TaskbarLayout is { ControlsMeasured: true }) return;
         var now = Environment.TickCount64;
         if (window.TaskbarLayout is not null &&
             (_activeDragOwner != DragTargetOwner.None || _experience.Current.State == OverlayState.Hidden)) return;
@@ -776,7 +784,8 @@ public sealed class OverlayWindowService : IDisposable
         _dispatcher.TryEnqueue(() =>
         {
             _taskbarProbePending = false;
-            if (_disposed || generation != _taskbarProbeGeneration) return;
+            if (_disposed || generation != _taskbarProbeGeneration ||
+                (_monitorLayout.ShellPopupVisible && window.TaskbarLayout is { ControlsMeasured: true })) return;
             _nextTaskbarProbe = Environment.TickCount64 + 1500;
             // Keep an in-progress OLE target under the pointer until Drop/Leave.
             if (_placementEditingWindow is not null ||

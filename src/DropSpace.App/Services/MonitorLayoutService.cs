@@ -43,26 +43,69 @@ public sealed class MonitorLayoutService(
         new Dictionary<string, double>(StringComparer.Ordinal);
 
     private bool _foregroundIsShellFlyout;
+    private readonly IAppVisibility? _appVisibility = OpenAppVisibility();
+    public bool ShellPopupVisible { get; private set; }
+
+    [ComImport, Guid("2246EA2D-CAEA-4444-A3C4-6DE827E44313"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAppVisibility
+    {
+        [PreserveSig] int GetAppVisibilityOnMonitor(nint monitor, out int visibility);
+        [PreserveSig] int IsLauncherVisible(out int visible);
+    }
+
+    private static IAppVisibility? OpenAppVisibility()
+    {
+        try
+        {
+            var type = Type.GetTypeFromCLSID(new Guid("7E5FE3D9-985F-4908-91F9-EE19F9FD1514"));
+            return type is null ? null : Activator.CreateInstance(type) as IAppVisibility;
+        }
+        catch (COMException) { return null; }
+    }
+
+    private bool LauncherVisible() => _appVisibility is { } api && api.IsLauncherVisible(out var visible) >= 0 && visible != 0;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GuiThreadInfo
+    {
+        public uint Size, Flags;
+        public nint Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public NativeRectangle CaretRect;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+
+    private static bool TaskbarMenuVisible(uint thread, MonitorDescriptor? monitor)
+    {
+        if (thread == 0 || monitor is null) return false;
+        var info = new GuiThreadInfo { Size = (uint)Marshal.SizeOf<GuiThreadInfo>() };
+        if (!GetGUIThreadInfo(thread, ref info) || (info.Flags & 0x1c) == 0) return false;
+        var taskbar = TaskbarLayoutProbe.FindTaskbar(monitor);
+        return taskbar != 0 && thread == GetWindowThreadProcessId(taskbar, out _);
+    }
 
     public ForegroundPresentationSnapshot Foreground { get; private set; } = new(0, 0, 0, null, false);
     public ForegroundPresentationSnapshot CaptureForeground(IReadOnlyList<MonitorDescriptor> monitors)
     {
         var window = GetForegroundWindow();
-        _ = GetWindowThreadProcessId(window, out var pid);
+        var thread = GetWindowThreadProcessId(window, out var pid);
         var monitor = monitors.FirstOrDefault(item => item.Handle == MonitorFromWindow(window, MonitorDefaultToNearest));
         long started = 0;
         var shellFlyout = false;
         try
         {
             using var process = System.Diagnostics.Process.GetProcessById(checked((int)pid));
-            started = process.StartTime.ToUniversalTime().Ticks;
-            shellFlyout = Foreground.ProcessId == pid && Foreground.ProcessStarted == started
+            try { started = process.StartTime.ToUniversalTime().Ticks; }
+            catch (System.ComponentModel.Win32Exception) { }
+            shellFlyout = started != 0 && Foreground.ProcessId == pid && Foreground.ProcessStarted == started
                 ? _foregroundIsShellFlyout
                 : IsShellFlyout(process, pid);
         }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or OverflowException) { }
+        ShellPopupVisible = shellFlyout || LauncherVisible() || TaskbarMenuVisible(thread, monitor);
         var snapshot = new ForegroundPresentationSnapshot(window, pid, started, monitor?.Id,
-            monitor is not null && !shellFlyout && IsWindowFullscreen(window, monitor));
+            monitor is not null && !ShellPopupVisible && IsWindowFullscreen(window, monitor));
         if (snapshot != Foreground)
             logger.LogInformation("Foreground {Window}, PID {Pid}/{Started}, monitor {Monitor}, fullscreen {Fullscreen}",
                 window, pid, started, monitor?.Id, snapshot.IsFullscreen);
@@ -80,15 +123,16 @@ public sealed class MonitorLayoutService(
         if (GetPackageFamilyName(handle, ref length, null) == 122 /* ERROR_INSUFFICIENT_BUFFER */)
         {
             var family = new StringBuilder(checked((int)length));
-            if (GetPackageFamilyName(handle, ref length, family) == 0)
-                return family.ToString() is "Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy" or
+            if (GetPackageFamilyName(handle, ref length, family) == 0 && family.ToString() is ( "Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy" or
                     "Microsoft.Windows.ShellExperienceHost_cw5n1h2txyewy" or "Microsoft.Windows.Search_cw5n1h2txyewy" or
                     "MicrosoftWindows.Client.CBS_cw5n1h2txyewy" or "MicrosoftWindows.Client.Core_cw5n1h2txyewy" or
-                    "MicrosoftWindows.Client.WebExperience_cw5n1h2txyewy";
+                    "MicrosoftWindows.Client.WebExperience_cw5n1h2txyewy")) return true;
         }
         // Unpackaged ShellHost on newer builds lives in the system directory.
-        return string.Equals(Path.GetDirectoryName(process.MainModule?.FileName),
-            Environment.SystemDirectory, StringComparison.OrdinalIgnoreCase);
+        var path = process.MainModule?.FileName;
+        var systemApps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "SystemApps") + Path.DirectorySeparatorChar;
+        return path?.StartsWith(systemApps, StringComparison.OrdinalIgnoreCase) == true ||
+            string.Equals(Path.GetDirectoryName(path), Environment.SystemDirectory, StringComparison.OrdinalIgnoreCase);
     }
 
     [DllImport("kernel32.dll")]

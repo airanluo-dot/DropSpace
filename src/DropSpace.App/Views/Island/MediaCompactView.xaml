@@ -15,6 +15,11 @@
       <ColumnDefinition Width="*" />
       <ColumnDefinition Width="Auto" />
     </Grid.ColumnDefinitions>
+    <StackPanel x:Name="VerticalLyrics" Grid.Row="1" Grid.ColumnSpan="3" Orientation="Horizontal"
+                HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" FlowDirection="LeftToRight">
+      <island:VerticalLyricColumn x:Name="VerticalOriginal"/>
+      <island:VerticalLyricColumn x:Name="VerticalSecondary"/>
+    </StackPanel>
     <TextBlock x:Name="VerticalTrackTitle" Grid.Row="2" Grid.ColumnSpan="3" HorizontalAlignment="Center" Visibility="Collapsed"
                FontWeight="SemiBold" Foreground="{ThemeResource DropSpaceOverlayForegroundPrimaryBrush}"/>
     <Border x:Name="ArtworkHost" Width="{StaticResource CompactMusicAccessorySize}" Height="{StaticResource CompactMusicAccessorySize}" CornerRadius="6" Background="{ThemeResource ControlFillColorSecondaryBrush}">

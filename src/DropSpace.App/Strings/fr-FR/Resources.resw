@@ -908,6 +908,7 @@ Le téléchargement n’active pas l’IA et ne modifie ni le modèle sélection
   <data name="IslandContentPriority" xml:space="preserve"><value>Priorité du contenu de Dynamic Island</value></data>
   <data name="IslandContentPriorityMusic" xml:space="preserve"><value>Musique</value></data>
   <data name="IslandContentPriorityTemporarySpace" xml:space="preserve"><value>Espace temporaire</value></data>
+  <data name="IslandTaskbarCenter.Text" xml:space="preserve"><value>Centrer l’îlot lorsque les icônes de la barre des tâches sont alignées à gauche</value></data>
   <data name="IslandIdleDisplay" xml:space="preserve"><value>Affichage au repos</value></data>
   <data name="IslandIdleLogo" xml:space="preserve"><value>Logo</value></data>
   <data name="IslandIdleTime" xml:space="preserve"><value>Heure</value></data>

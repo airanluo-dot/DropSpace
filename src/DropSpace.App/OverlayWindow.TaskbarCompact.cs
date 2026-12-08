@@ -156,13 +156,14 @@ public sealed partial class OverlayWindow
     private double ArrangeSideDetails(IslandPresentationVariant variant, double width, double height,
         double padding, SystemActivityViewModel activity, bool hasModuleText)
     {
-        var stack = new CompactStackLayout(width - 2 * padding, height - 2 * padding, padding);
+        var inset = CompactStackLayout.EndInset(width, padding);
+        var stack = new CompactStackLayout(width - 2 * padding, height - 2 * inset, padding);
         var files = variant is IslandPresentationVariant.SingleFile or IslandPresentationVariant.MultipleFiles;
         var alert = variant == IslandPresentationVariant.Activity;
         var idle = variant is IslandPresentationVariant.Idle or IslandPresentationVariant.EmptyWake;
         SideLogo.Source = FileLogo.Source;
         SideLogo.Width = SideLogo.Height = Math.Max(0, Math.Min(width * 0.6, height - 2 * padding));
-        SideGlyph.FontSize = SideLogo.Width;
+        SideGlyph.FontSize = files ? SideLogo.Width * 2 / 3 : SideLogo.Width;
         SideGlyph.Glyph = files ? FileChevron.Glyph : activity.Glyph;
         var clock = idle && IdleClock.Visibility == Visibility.Visible;
         SideTitle.Text = files ? _viewModel.CompactFileTitle : alert ? activity.Title : clock ? IdleClock.Text : string.Empty;
@@ -181,7 +182,7 @@ public sealed partial class OverlayWindow
         SideMeter.Width = width - 2 * padding;
         SideMeter.Value = activity.Percent;
         stack.Include(SideMeter, alert && activity.IsVolume);
-        return stack.UsedHeight > 0 ? stack.UsedHeight + 2 * padding : width * IslandGeometry.EmptyCompactAspectRatio;
+        return stack.UsedHeight > 0 ? stack.UsedHeight + 2 * inset : width * IslandGeometry.EmptyCompactAspectRatio;
     }
 
     private static double DockedPadding(double width, double height) => Math.Min(height / 4, width / 20);

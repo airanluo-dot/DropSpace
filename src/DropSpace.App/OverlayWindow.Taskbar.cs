@@ -10,15 +10,36 @@ public sealed partial class OverlayWindow
     internal TaskbarLayoutSnapshot? TaskbarLayout { get; private set; }
     private TaskbarDockSlot? _measuredSlot;
 
+    private TaskbarLayoutSnapshot? _unconfirmedOccupancy;
+
     internal bool UpdateTaskbarLayout(TaskbarLayoutSnapshot layout)
     {
-        if (TaskbarLayout is { } previous && (layout == previous || layout.IsInconclusiveAfter(previous)))
-            return false;
+        if (TaskbarLayout is { } previous)
+        {
+            if (layout == previous || layout.IsInconclusiveAfter(previous))
+            {
+                _unconfirmedOccupancy = null;
+                return false;
+            }
+            // Explorer can insert temporary controls under the taskbar HWND.
+            // Only a stable change of occupants displaces an established slot.
+            if (previous.ControlsMeasured && layout.ControlsMeasured && previous.Monitor == layout.Monitor &&
+                previous.Edge == layout.Edge && previous.Band == layout.Band &&
+                previous.ButtonsLeftAligned == layout.ButtonsLeftAligned && previous.Slots != layout.Slots &&
+                _unconfirmedOccupancy != layout)
+            {
+                _unconfirmedOccupancy = layout;
+                return false;
+            }
+        }
+        _unconfirmedOccupancy = null;
         TaskbarLayout = layout;
-        _measuredSlot = layout.GetDockSlot(_measuredSlot);
+        _lastResolvedLayout = null;
         return true;
     }
 
+    private TaskbarLayoutSnapshot? _lastResolvedLayout;
+    private bool _centerPreference;
     private TaskbarDockSlot? _taskbarAnchor;
 
     private OverlayRegionSignature? _directDropBounds;
@@ -35,7 +56,8 @@ public sealed partial class OverlayWindow
     }
 
     private int AvailableContentWidthPixels => _taskbarAnchor is { } slot
-        ? slot.FromRight ? slot.AnchorX - _monitor.EffectiveWorkLeft
+        ? slot.Centered ? Math.Max(1, 2 * Math.Min(slot.AnchorX - _monitor.EffectiveWorkLeft, _monitor.EffectiveWorkLeft + _monitor.EffectiveWorkWidth - slot.AnchorX))
+            : slot.FromRight ? slot.AnchorX - _monitor.EffectiveWorkLeft
             : _monitor.EffectiveWorkLeft + _monitor.EffectiveWorkWidth - slot.AnchorX
         : _monitor.EffectiveWorkWidth;
 
@@ -55,13 +77,20 @@ public sealed partial class OverlayWindow
     // interaction state participates in selecting the screen-space corner.
     private void RefreshTaskbarAnchor()
     {
+        var center = _mediaViewModel.Settings.IslandAppearance.CenterOnLeftAlignedTaskbar;
+        if (TaskbarLayout is { } layout && (!ReferenceEquals(layout, _lastResolvedLayout) || _centerPreference != center))
+        {
+            _measuredSlot = layout.GetDockSlot(_measuredSlot, center);
+            _lastResolvedLayout = layout;
+            _centerPreference = center;
+        }
         _taskbarAnchor = TaskbarPlacementEnabled ? _measuredSlot : null;
     }
 
     private OverlayResolvedPlacement ResolvePresentationPlacement(FileDragWakeMode wakeMode,
         OverlayMonitorPlacement placement) =>
         _taskbarAnchor is { } slot
-            ? new(slot.AnchorX - (slot.FromRight ? ToPixels(HostWidth) : 0),
+            ? new(slot.AnchorX - (slot.Centered ? ToPixels(HostWidth) / 2 : slot.FromRight ? ToPixels(HostWidth) : 0),
                 slot.AnchorY - (slot.FromBottom ? ToPixels(HostHeight) : 0), 0, false)
             : ResolvePlacement(wakeMode, placement);
 
@@ -69,7 +98,7 @@ public sealed partial class OverlayWindow
         _taskbarAnchor is { } slot
             ? OverlayFrameGeometry.CreateAnchored(values, HostWidth, _monitor.Scale,
                 slot.AnchorX - _resolvedPlacement.HostLeftPixels, slot.AnchorY - _resolvedPlacement.HostTopPixels,
-                slot.FromRight, slot.FromBottom)
+                slot.FromRight, slot.FromBottom, slot.Centered)
             : OverlayFrameGeometry.Create(values, HostWidth, _monitor.Scale);
 
     private OverlayRegionSignature CurrentSurfaceRegion() =>

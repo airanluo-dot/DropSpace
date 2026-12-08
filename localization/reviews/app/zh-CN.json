@@ -4262,17 +4262,20 @@
     "IslandGlassInkReversed": [
       "d410cd963dbd2b427eded06b8561274168ddee50c0e6b46724815ca797fcf53a",
       "f47cea22c450de9753c75d4ccf08e631ed388dc1d9121c9c801ea6114aed4b66"
+    ],
+    "IslandTaskbarCenter.Text": [
+      "437b2830ba70a188c1f0bb3a487df8ac0933ffd1f6ff56370a14b2b92801718f",
+      "b9e251d1dc0004ce9663717f74312f719d549b895514e04b1ff5ae689331a183"
     ]
   },
-  "reviewedBy": "Codex: checked edge-independent taskbar setting and opening direction",
-  "reviewedAt": "2026-12-07T15:52:04.143Z",
+  "reviewedBy": "Codex: reviewed the left-aligned taskbar setting in context",
+  "reviewedAt": "2026-12-08T10:22:06.529Z",
   "initialReviewMethod": "app_resources: initial machine-assisted UI translations with regional/context/high-risk review; authored installer custom UI; no automatic semantic certification",
   "latestReviewScope": {
     "ids": [
-      "IslandTaskbarLeft.Text",
-      "IslandTaskbarLeftDescription.Text"
+      "IslandTaskbarCenter.Text"
     ],
-    "reviewedBy": "Codex: checked edge-independent taskbar setting and opening direction",
-    "reviewedAt": "2026-12-07T15:52:04.143Z"
+    "reviewedBy": "Codex: reviewed the left-aligned taskbar setting in context",
+    "reviewedAt": "2026-12-08T10:22:06.529Z"
   }
 }
