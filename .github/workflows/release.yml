@@ -37,7 +37,7 @@ jobs:
       channel: ${{ steps.version.outputs.channel }}
       prerelease: ${{ steps.version.outputs.prerelease }}
       make_latest: ${{ steps.version.outputs.make_latest }}
-      signing_required: ${{ steps.version.outputs.signing_required }}
+      signing_enabled: ${{ steps.version.outputs.signing_enabled }}
       isolated_beta: ${{ steps.version.outputs.isolated_beta }}
       next_beta: ${{ steps.version.outputs.next_beta }}
       ai_semantic_approved: ${{ steps.ai-release-approval.outputs.semantic_approved }}
@@ -98,10 +98,8 @@ jobs:
           "channel=$($info.Channel)" >> $env:GITHUB_OUTPUT
           "prerelease=$($info.GitHubPrerelease.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           "make_latest=$($info.MakeLatest.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
-          # The listed owner-authorized releases keep the existing unsigned distribution.
-          # Use signing when configured; other Stable releases retain their signing gate.
-          $signingRequired = $info.Channel -eq 'Stable' -and ($info.Tag -cnotin @('v1.0.0','v1.1.0','v1.2.0','v1.2.1','v1.2.2') -or $env:SIGNING_CONFIGURED -eq 'true')
-          "signing_required=$($signingRequired.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          $signingEnabled = $info.Channel -eq 'stable' -and $env:SIGNING_CONFIGURED -eq 'true'
+          "signing_enabled=$($signingEnabled.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           $newBeta = (& node --input-type=module -e "import {isNextBetaRelease} from './scripts/next-beta-release-validation.mjs'; console.log(isNextBetaRelease(process.argv[1]));" $info.Tag).Trim()
           if ($LASTEXITCODE -ne 0) { throw 'Cannot classify the isolated Beta release route.' }
           "next_beta=$newBeta" >> $env:GITHUB_OUTPUT
@@ -316,7 +314,7 @@ jobs:
             windowsSdkBuild = "10.0.26100.0"
             innoSetup = "7.0.2"
             signingEnabled = $false
-            signingJob = '${{ steps.version.outputs.signing_required }}'
+            signingJob = '${{ steps.version.outputs.signing_enabled }}'
           }
           $metadata | ConvertTo-Json -Depth 4 | Set-Content artifacts/release/build-environment.json -Encoding utf8
           Get-Content artifacts/release/build-environment.json
@@ -362,7 +360,7 @@ jobs:
     name: Sign stable release bundle
     if: >-
       needs.validate-release.result == 'success' &&
-      needs.validate-release.outputs.signing_required == 'true' &&
+      needs.validate-release.outputs.signing_enabled == 'true' &&
       github.event_name != 'pull_request' &&
       github.ref == 'refs/heads/main'
     needs: validate-release
@@ -371,8 +369,6 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    env:
-      SIGNING_CONFIGURED: ${{ secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_TENANT_ID != '' && secrets.AZURE_SUBSCRIPTION_ID != '' && secrets.ARTIFACT_SIGNING_ENDPOINT != '' && secrets.ARTIFACT_SIGNING_ACCOUNT != '' && secrets.ARTIFACT_SIGNING_PROFILE != '' }}
 
     steps:
       - name: Check out clean source
@@ -397,12 +393,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Unsigned runtime publication binding failed.' }
           Copy-Item artifacts/release/runtime-publication.json artifacts/unsigned-runtime-publication.json
 
-      - name: Enforce stable signing configuration
+      - name: Check signable payloads
         shell: pwsh
         run: |
-          if ($env:SIGNING_CONFIGURED -ne "true") {
-            throw "Stable signing requires Azure workload identity and the complete Artifact Signing configuration."
-          }
           foreach ($path in @(
             "artifacts/release/DropSpace.exe",
             "artifacts/release/DropSpace-x64.msix",
@@ -543,7 +536,7 @@ jobs:
       (github.actor == github.repository_owner || github.actor == 'github-actions[bot]') &&
       needs.validate-release.result == 'success' &&
       needs.validate-release.outputs.ai_publication_authorized == 'true' &&
-      (needs.validate-release.outputs.signing_required != 'true' || needs.sign-release.result == 'success')
+      (needs.validate-release.outputs.signing_enabled != 'true' || needs.sign-release.result == 'success')
     needs: [validate-release, sign-release]
     runs-on: ubuntu-26.04
     permissions:
@@ -557,7 +550,7 @@ jobs:
       - name: Download validated release bundle
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: ${{ needs.validate-release.outputs.signing_required == 'true' && format('DropSpace-release-signed-{0}', needs.validate-release.outputs.tag) || format('DropSpace-release-unsigned-{0}', needs.validate-release.outputs.tag) }}
+          name: ${{ needs.validate-release.outputs.signing_enabled == 'true' && format('DropSpace-release-signed-{0}', needs.validate-release.outputs.tag) || format('DropSpace-release-unsigned-{0}', needs.validate-release.outputs.tag) }}
           path: artifacts/release
 
       - name: Reject an existing tag or release

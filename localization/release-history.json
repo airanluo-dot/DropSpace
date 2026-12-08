@@ -1,5 +1,21 @@
 [
   {
+    "tag": "v1.3.0",
+    "date": "2026-12-08",
+    "en": [
+      "The Windows 11 taskbar Island is now available in Stable.",
+      "The floating Island also supports vertical lyrics and an idle clock."
+    ],
+    "zh-CN": [
+      "Windows 11 任务栏灵动岛现已进入正式版。",
+      "悬浮灵动岛支持竖排歌词，也可在空闲时显示时间。"
+    ],
+    "zh-TW": [
+      "Windows 11 工作列動態島現已推出正式版。",
+      "懸浮動態島支援直排歌詞，也可在閒置時顯示時間。"
+    ]
+  },
+  {
     "tag": "v1.3.0-beta.5",
     "date": "2026-12-08",
     "en": [
