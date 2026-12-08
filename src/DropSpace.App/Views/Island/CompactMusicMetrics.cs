@@ -7,6 +7,16 @@ internal readonly record struct CompactMusicMetrics(double Thickness, double Cap
     double Accessory, double Gap, int AccessoryCount, bool Docked)
 {
     public const double FloatingEndPadding = 14;
+    private const double SideInsetFraction = 0.1;
+    public static double SideInset(double thickness) => thickness * SideInsetFraction;
+
+    public static double FloatingThickness(double primary, double secondary, double available)
+    {
+        // Leave the usual two side insets and a gap between two lyric columns.
+        var insets = secondary > 0 ? 3 : 2;
+        var desired = (primary + secondary) / (1 - insets * SideInsetFraction);
+        return Math.Min(available, Math.Max(IslandGeometry.EmptyCompact.Height, desired));
+    }
     private const double FloatingTextLength = 180;
 
     public static double DockedPadding(double length, double thickness) => Math.Min(thickness / 4, length / 20);

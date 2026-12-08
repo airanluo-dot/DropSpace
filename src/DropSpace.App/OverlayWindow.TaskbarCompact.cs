@@ -55,20 +55,14 @@ public sealed partial class OverlayWindow
         _mediaViewModel.Settings.IslandAppearance.FloatingVertical;
     private bool VerticalCompact => FloatingVertical || _taskbarAnchor is { Vertical: true };
 
-    private double CompactLayoutWidth(double pixelsPerContentDip)
-    {
-        var width = AvailableCompactWidthPixels / pixelsPerContentDip;
-        return FloatingVertical ? Math.Min(width, IslandGeometry.EmptyCompact.Height) : width;
-    }
-
     private void PrepareCompactMediaLayout()
     {
         var pixelsPerContentDip = _monitor.Scale * _mediaViewModel.Settings.IslandAppearance.CompactScale;
         var docked = _taskbarAnchor.HasValue;
         var bounded = docked || FloatingVertical;
-        var width = CompactLayoutWidth(pixelsPerContentDip);
+        var width = AvailableCompactWidthPixels / pixelsPerContentDip;
         var height = bounded ? AvailableCompactHeightPixels / pixelsPerContentDip : 0;
-        MusicCompact.SetTaskbarLayout(height, VerticalCompact ? width / 10 : docked ? DockedPadding(width, height) : 0,
+        MusicCompact.SetTaskbarLayout(height, docked && !VerticalCompact ? DockedPadding(width, height) : 0,
             VerticalCompact, FloatingVertical);
         MusicCompact.SetAvailableWidth(width - (bounded ? 0 : 36));
     }
@@ -78,11 +72,12 @@ public sealed partial class OverlayWindow
         var docked = _taskbarAnchor.HasValue;
         var scale = _mediaViewModel.Settings.IslandAppearance.CompactScale;
         var pixelsPerContentDip = _monitor.Scale * scale;
-        var slotWidth = CompactLayoutWidth(pixelsPerContentDip);
+        var slotWidth = AvailableCompactWidthPixels / pixelsPerContentDip;
+        if (FloatingVertical) slotWidth = Math.Min(slotWidth, mediaCompact ? MusicCompact.FloatingMusicThickness : IslandGeometry.EmptyCompact.Height);
         var slotHeight = AvailableCompactHeightPixels / pixelsPerContentDip;
         var vertical = VerticalCompact;
         var bounded = docked || vertical;
-        var padding = vertical ? slotWidth / 10 : docked ? DockedPadding(slotWidth, slotHeight) : mediaCompact ? CompactMusicMetrics.FloatingEndPadding : 18d;
+        var padding = vertical ? CompactMusicMetrics.SideInset(slotWidth) : docked ? DockedPadding(slotWidth, slotHeight) : mediaCompact ? CompactMusicMetrics.FloatingEndPadding : 18d;
         var activity = (SystemActivityViewModel)ActivityCompact.DataContext;
         ArrangeCompactAccessories(docked, slotWidth, slotHeight, hasModuleText, activity.IsVolume);
 
