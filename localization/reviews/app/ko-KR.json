@@ -4262,17 +4262,30 @@
     "IslandGlassInkReversed": [
       "d410cd963dbd2b427eded06b8561274168ddee50c0e6b46724815ca797fcf53a",
       "3e8024e828594f0f265f1b29eca8d2f4b25c77d25d0594e1702971e8abae8e16"
+    ],
+    "IslandTaskbarCenter.Text": [
+      "437b2830ba70a188c1f0bb3a487df8ac0933ffd1f6ff56370a14b2b92801718f",
+      "2b35e4f26f4f1d1201b6f562889a8ca5da2814a894f97b1713c79066bb8869ef"
+    ],
+    "VerticalTaskbarLyrics.Text": [
+      "9e6892c3516cb1c355b944d7e591b5f796fff1f32c8d883a51faa14771838426",
+      "4a8da77c00163d3858d477102f410089e3b86f264dcf9e7aa8e896e5dfd70635"
+    ],
+    "FloatingVertical.Text": [
+      "c58299171a2d32633af80b350e6846fefe08961660585ef7ef49d0daa1ac4b87",
+      "ffc580dc73f3e5767e0eebd82af44e91b1cf3c229c4f185d542422f930167da7"
     ]
   },
-  "reviewedBy": "Codex: checked edge-independent taskbar setting and opening direction",
-  "reviewedAt": "2026-12-07T15:52:06.404Z",
+  "reviewedBy": "Codex: reviewed taskbar centering, the vertical lyrics Beta label and floating orientation in context",
+  "reviewedAt": "2026-12-08T10:34:01.134Z",
   "initialReviewMethod": "app_resources: initial machine-assisted UI translations with regional/context/high-risk review; authored installer custom UI; no automatic semantic certification",
   "latestReviewScope": {
     "ids": [
-      "IslandTaskbarLeft.Text",
-      "IslandTaskbarLeftDescription.Text"
+      "IslandTaskbarCenter.Text",
+      "VerticalTaskbarLyrics.Text",
+      "FloatingVertical.Text"
     ],
-    "reviewedBy": "Codex: checked edge-independent taskbar setting and opening direction",
-    "reviewedAt": "2026-12-07T15:52:06.404Z"
+    "reviewedBy": "Codex: reviewed taskbar centering, the vertical lyrics Beta label and floating orientation in context",
+    "reviewedAt": "2026-12-08T10:34:01.134Z"
   }
 }

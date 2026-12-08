@@ -24,6 +24,7 @@ internal readonly record struct TaskbarBand(int Start, int End, int Inner, int O
 internal readonly record struct TaskbarDockSlot(TaskbarEdge Edge, int Along, int Across, int Length,
     int Thickness, bool ReverseAlong, bool InTaskbar)
 {
+    public bool Centered { get; init; }
     public bool Vertical => Edge is TaskbarEdge.Left or TaskbarEdge.Right;
     public int AnchorX => Vertical ? Edge == TaskbarEdge.Left ? -Across : Across : Along;
     public int AnchorY => Vertical ? Along : Edge == TaskbarEdge.Top ? -Across : Across;
@@ -38,6 +39,7 @@ internal sealed record TaskbarLayoutSnapshot(MonitorDescriptor Monitor, TaskbarE
     int ControlThickness, int AlongGap, int AcrossGap)
 {
     internal sealed record TaskbarSlot(int Left, int Right, TaskbarSlot? Next);
+    public bool ButtonsLeftAligned { get; init; }
     public bool ControlsMeasured { get; init; }
 
     internal static readonly TaskbarEdge[] Edges = [TaskbarEdge.Bottom, TaskbarEdge.Top, TaskbarEdge.Left, TaskbarEdge.Right];
@@ -60,7 +62,7 @@ internal sealed record TaskbarLayoutSnapshot(MonitorDescriptor Monitor, TaskbarE
         previous.ControlsMeasured && !ControlsMeasured && !IsAutoHide && Monitor == previous.Monitor &&
         (!IsAvailable || Edge == previous.Edge && Band == previous.Band);
 
-    public TaskbarDockSlot GetDockSlot(TaskbarDockSlot? previous = null)
+    public TaskbarDockSlot GetDockSlot(TaskbarDockSlot? previous = null, bool centerWhenLeftAligned = false)
     {
         var work = TaskbarBand.Work(Edge, Monitor);
         var barThickness = Band.Outer - Band.Inner;
@@ -69,14 +71,33 @@ internal sealed record TaskbarLayoutSnapshot(MonitorDescriptor Monitor, TaskbarE
         if (IsAvailable && !IsAutoHide && barThickness > 0)
         {
             var across = Band.Inner + (barThickness + thickness) / 2;
-            var middle = work.Start + (work.End - work.Start) / 2;
+            var middle = Band.Start + (Band.End - Band.Start) / 2;
             TaskbarSlot? best = null;
             var bestScore = 0;
+            var center = centerWhenLeftAligned && ButtonsLeftAligned && Edge is TaskbarEdge.Top or TaskbarEdge.Bottom;
+            TaskbarDockSlot? centered = null;
+            var nearest = int.MaxValue;
             for (var slot = Slots; slot is not null; slot = slot.Next)
             {
                 var length = slot.Right - slot.Left;
                 if (length < thickness) continue;
-                if (previous is { InTaskbar: true } old && old.Edge == Edge &&
+                if (center)
+                {
+                    // Use the physical taskbar midpoint wherever possible. A blocked
+                    // midpoint uses the nearest gap with room on both sides.
+                    var half = thickness / 2;
+                    var nearestCenter = Math.Clamp(middle, slot.Left + half, slot.Right - (thickness - half));
+                    var distance = Math.Abs(nearestCenter - middle);
+                    var x = distance == 0 ? middle : slot.Left + length / 2;
+                    var span = Math.Min((x - slot.Left) * 2 + 1, (slot.Right - x) * 2);
+                    if (distance < nearest || distance == nearest && span > centered?.Length)
+                    {
+                        nearest = distance;
+                        centered = new TaskbarDockSlot(Edge, x, across, span, thickness, false, true) { Centered = true };
+                    }
+                    continue;
+                }
+                if (previous is { InTaskbar: true, Centered: false } old && old.Edge == Edge &&
                     old.Along >= slot.Left && old.Along <= slot.Right)
                 {
                     var retained = old.ReverseAlong ? old.Along - slot.Left : slot.Right - old.Along;
@@ -89,6 +110,7 @@ internal sealed record TaskbarLayoutSnapshot(MonitorDescriptor Monitor, TaskbarE
                 var score = leadingSpace > 0 ? work.End - work.Start + leadingSpace : length;
                 if (score > bestScore) { best = slot; bestScore = score; }
             }
+            if (centered.HasValue) return centered.Value;
             if (best is not null)
             {
                 var reverse = best.Left >= middle;
@@ -151,7 +173,8 @@ internal static class TaskbarLayoutProbe
             band.Outer < screen.Outer - fallback.AcrossGap) return fallback;
         var autoHide = hiddenEdge.HasValue || (fallback.Band.Inner == screen.Outer &&
             (SHAppBarMessage(AppBarGetState, ref data) & 1) != 0);
-        if (autoHide || band.Inner >= screen.Outer - fallback.AcrossGap || !IsWindowVisible(bar))
+        if (!autoHide && (!IsWindowVisible(bar) || band.Inner >= screen.Outer - fallback.AcrossGap)) return fallback;
+        if (autoHide)
         {
             var reserved = thickness;
             if (reserved <= fallback.AcrossGap)
@@ -182,7 +205,9 @@ internal static class TaskbarLayoutProbe
             controls.Intervals.Add((trayBand.Start, trayBand.End));
         }
         var work = TaskbarBand.Work(edgeOfBar, monitor);
-        return measured with { ControlsMeasured = true, Slots = GetFreeSlots(controls.Intervals,
+        var leftAligned = Microsoft.Win32.Registry.GetValue(
+            @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "TaskbarAl", null) is int alignment && alignment == 0;
+        return measured with { ControlsMeasured = true, ButtonsLeftAligned = leftAligned, Slots = GetFreeSlots(controls.Intervals,
             Math.Max(band.Start, work.Start), Math.Min(band.End, work.End), measured.AlongGap) };
     }
 
@@ -275,12 +300,11 @@ internal static class TaskbarLayoutProbe
                 if (center < band.Inner || center >= band.Outer) continue;
                 if (!isStart && !isWidget && (control.Outer - control.Inner > band.Outer - band.Inner ||
                     (type == 50025 && control.End - control.Start >= band.End - band.Start))) continue;
-                // Ignore layout containers, whose rect can span the entire taskbar.
-                // Buttons, list items, search, images/text, custom controls and tray
-                // elements all reserve their measured width.
-                if (!isStart && !isWidget && (rows[i, 6] is false || type is
-                    50008 or 50009 or 50010 or 50011 or 50018 or 50021 or 50023 or 50026 or 50032 or 50033))
-                    continue;
+                // Reserve actionable taskbar controls. Layout containers, focus indicators,
+                // text, popup menus and decorative XAML elements do not own taskbar slots.
+                var taskButton = className is "Taskbar.TaskListButton" or "TaskListButton" or "SystemTray.NormalButton";
+                if (!isStart && !isWidget && !taskButton && (rows[i, 6] is false ||
+                    type is not (50000 or 50002 or 50004 or 50007 or 50019 or 50031))) continue;
                 var left = Math.Max(band.Start, control.Start);
                 var right = Math.Min(band.End, control.End);
                 if (right <= left) continue;

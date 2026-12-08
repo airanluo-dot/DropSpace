@@ -62,7 +62,7 @@ public readonly record struct OverlayFrameGeometry(
         OverlayMotionValues values,
         double hostWidthDips,
         double dpiScale,
-        int anchorX, int anchorY, bool fromRight, bool fromBottom)
+        int anchorX, int anchorY, bool fromRight, bool fromBottom, bool centered = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(anchorX);
         ArgumentOutOfRangeException.ThrowIfNegative(anchorY);
@@ -71,7 +71,7 @@ public readonly record struct OverlayFrameGeometry(
         {
             Region = frame.Region with
             {
-                LeftPixels = fromRight ? anchorX - frame.Region.WidthPixels : anchorX,
+                LeftPixels = centered ? anchorX - frame.Region.WidthPixels / 2 : fromRight ? anchorX - frame.Region.WidthPixels : anchorX,
                 TopPixels = fromBottom ? anchorY - frame.Region.HeightPixels : anchorY,
             },
         };

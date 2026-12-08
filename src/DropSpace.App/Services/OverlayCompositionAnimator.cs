@@ -84,7 +84,7 @@ internal sealed class OverlayCompositionAnimator : IDisposable
     {
         var pose = OverlayContentPose.FromProgress(progress, _reducedMotion, _contentIncomingOffsetDip);
         visual.CenterPoint = slot is { } anchor
-            ? new Vector3(anchor.FromRight ? visual.Size.X : 0, anchor.FromBottom ? visual.Size.Y : 0, 0)
+            ? new Vector3(anchor.Centered ? visual.Size.X / 2 : anchor.FromRight ? visual.Size.X : 0, anchor.FromBottom ? visual.Size.Y : 0, 0)
             : new Vector3(visual.Size.X / 2, 0, 0);
         var offset = (float)pose.OffsetY;
         var translation = slot?.Edge switch

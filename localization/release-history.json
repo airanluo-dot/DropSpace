@@ -1,5 +1,27 @@
 [
   {
+    "tag": "v1.3.0-beta.4",
+    "date": "2026-12-08",
+    "en": [
+      "Choose a vertical layout for the floating Island.",
+      "Center the Island when your taskbar icons are aligned to the left.",
+      "Choose whether lyrics appear vertically on side taskbars, with more room around the cover and controls.",
+      "Fixed the Island disappearing when Start opens."
+    ],
+    "zh-CN": [
+      "悬浮灵动岛可切换为竖向。",
+      "任务栏图标靠左时，可将灵动岛居中。",
+      "侧边灵动岛可开关竖排歌词，封面和控件的边缘留白更均匀。",
+      "修复打开开始菜单时灵动岛消失的问题。"
+    ],
+    "zh-TW": [
+      "懸浮動態島可切換為直向。",
+      "工作列圖示靠左時，可將動態島置中。",
+      "側邊動態島可開關直排歌詞，封面與控制項的邊緣留白更均勻。",
+      "修正開啟開始功能表時動態島消失的問題。"
+    ]
+  },
+  {
     "tag": "v1.3.0-beta.3",
     "date": "2026-12-07",
     "en": [

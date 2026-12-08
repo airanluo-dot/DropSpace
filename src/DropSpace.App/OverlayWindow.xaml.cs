@@ -958,8 +958,8 @@ public sealed partial class OverlayWindow : Window
         var values = _motion.Current.ProjectToSafeRange();
         var settings = _mediaViewModel.Settings;
         var presentation = _mediaViewModel.LyricPresentation;
-        // A side taskbar intentionally omits compact lyric text. Its simplified AI
-        // light may still follow the same translated line while music is visible.
+        // A narrow side taskbar can show just the original lyric. Its simplified
+        // light can still follow the same translated line while music is visible.
         var sideMusicLight = _taskbarAnchor is { Vertical: true } && settings.Lyrics.SimplifiedGlow &&
             MusicCompact.Visibility == Visibility.Visible && _experience.Current.CompactContent == IslandContentKind.Music;
         var compactLyricsVisible = (MusicCompact.IsTranslationVisibleWithin(Surface) || sideMusicLight) &&
@@ -1116,7 +1116,7 @@ public sealed partial class OverlayWindow : Window
 
         OverlayNativeFailure? failure;
         bool maintained;
-        if (_forceFullscreenPresentation || !_taskbarAnchor.HasValue)
+        if (_forceFullscreenPresentation || !_taskbarAnchor.HasValue || _monitorLayout.ShellPopupVisible)
             maintained = OverlayWindowInterop.MaintainTopmostNoActivate(_windowHandle, out failure);
         else if (_nativeRegionController.LastApplied is { IsEmpty: false })
             maintained = OverlayWindowInterop.RestoreTaskbarStacking(_windowHandle, _monitor, out failure);
@@ -1344,7 +1344,8 @@ public sealed partial class OverlayWindow : Window
                 _monitor.EffectiveWorkHeight,
                 _monitor.Scale,
                 wakeMode,
-                HostContentScale, HostWidth, Math.Max(ExpandedNaturalWidth * ExpandedScale, _compactSurface.Width), ExpandedNaturalHeight * ExpandedScale),
+                HostContentScale, HostWidth, Math.Max(ExpandedNaturalWidth * ExpandedScale, _compactSurface.Width),
+                FloatingVertical ? Math.Max(ExpandedNaturalHeight * ExpandedScale, _compactSurface.Height) : ExpandedNaturalHeight * ExpandedScale),
             placement);
 
     internal void RefreshAnimationRefreshRate()
@@ -1773,7 +1774,7 @@ public sealed partial class OverlayWindow : Window
         var height = values.Height * scale * _monitor.Scale;
         if (_taskbarAnchor is { } anchor)
         {
-            return new IslandMotionGeometry(anchor.AnchorX - _resolvedPlacement.HostLeftPixels - (anchor.FromRight ? width : 0),
+            return new IslandMotionGeometry(anchor.AnchorX - _resolvedPlacement.HostLeftPixels - (anchor.Centered ? width / 2 : anchor.FromRight ? width : 0),
                 anchor.AnchorY - _resolvedPlacement.HostTopPixels - (anchor.FromBottom ? height : 0), width, height);
         }
         return new IslandMotionGeometry(

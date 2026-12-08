@@ -89,6 +89,10 @@ public static class SettingsChangePolicy
         HideDelayMilliseconds = Pick(baseline.HideDelayMilliseconds, requested.HideDelayMilliseconds, latest.HideDelayMilliseconds),
         CompactScale = Pick(baseline.CompactScale, requested.CompactScale, latest.CompactScale),
         ExpandedScale = Pick(baseline.ExpandedScale, requested.ExpandedScale, latest.ExpandedScale),
+        FloatingVertical = !Pick(baseline.TaskbarLeft, requested.TaskbarLeft, latest.TaskbarLeft) &&
+            Pick(baseline.FloatingVertical, requested.FloatingVertical, latest.FloatingVertical),
+        ShowVerticalTaskbarLyrics = Pick(baseline.ShowVerticalTaskbarLyrics, requested.ShowVerticalTaskbarLyrics, latest.ShowVerticalTaskbarLyrics),
+        CenterOnLeftAlignedTaskbar = Pick(baseline.CenterOnLeftAlignedTaskbar, requested.CenterOnLeftAlignedTaskbar, latest.CenterOnLeftAlignedTaskbar),
         TaskbarLeft = Pick(baseline.TaskbarLeft, requested.TaskbarLeft, latest.TaskbarLeft),
         RightClickHoldToMove = Pick(baseline.RightClickHoldToMove, requested.RightClickHoldToMove, latest.RightClickHoldToMove),
     };

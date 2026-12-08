@@ -31,7 +31,7 @@ public sealed partial class OverlayWindow
     {
         // Bindings can update after the coordinator presented the activity or file.
         // Coalesce their measurements with the existing media geometry refresh.
-        if (_taskbarAnchor.HasValue && _isVisible && CompactPanel.Visibility == Visibility.Visible)
+        if ((_taskbarAnchor.HasValue || FloatingVertical) && _isVisible && CompactPanel.Visibility == Visibility.Visible)
             OnMediaGeometryChanged(sender, EventArgs.Empty);
     }
 
@@ -51,15 +51,26 @@ public sealed partial class OverlayWindow
         return true;
     }
 
+    private bool FloatingVertical => !_mediaViewModel.Settings.IslandAppearance.TaskbarLeft &&
+        _mediaViewModel.Settings.IslandAppearance.FloatingVertical;
+    private bool VerticalCompact => FloatingVertical || _taskbarAnchor is { Vertical: true };
+
+    private double CompactLayoutWidth(double pixelsPerContentDip)
+    {
+        var width = AvailableCompactWidthPixels / pixelsPerContentDip;
+        return FloatingVertical ? Math.Min(width, IslandGeometry.EmptyCompact.Height) : width;
+    }
+
     private void PrepareCompactMediaLayout()
     {
         var pixelsPerContentDip = _monitor.Scale * _mediaViewModel.Settings.IslandAppearance.CompactScale;
         var docked = _taskbarAnchor.HasValue;
-        var width = AvailableCompactWidthPixels / pixelsPerContentDip;
-        var height = docked ? AvailableCompactHeightPixels / pixelsPerContentDip : 0;
-        var vertical = _taskbarAnchor is { Vertical: true };
-        MusicCompact.SetTaskbarLayout(height, vertical ? width / 10 : docked ? DockedPadding(width, height) : 0, vertical);
-        MusicCompact.SetAvailableWidth(width - (docked ? 0 : 36));
+        var bounded = docked || FloatingVertical;
+        var width = CompactLayoutWidth(pixelsPerContentDip);
+        var height = bounded ? AvailableCompactHeightPixels / pixelsPerContentDip : 0;
+        MusicCompact.SetTaskbarLayout(height, VerticalCompact ? width / 10 : docked ? DockedPadding(width, height) : 0,
+            VerticalCompact, FloatingVertical);
+        MusicCompact.SetAvailableWidth(width - (bounded ? 0 : 36));
     }
 
     private void ApplyCompactContentLayout(IslandPresentationVariant variant, bool hasModuleText, bool mediaCompact)
@@ -67,9 +78,10 @@ public sealed partial class OverlayWindow
         var docked = _taskbarAnchor.HasValue;
         var scale = _mediaViewModel.Settings.IslandAppearance.CompactScale;
         var pixelsPerContentDip = _monitor.Scale * scale;
-        var slotWidth = AvailableCompactWidthPixels / pixelsPerContentDip;
+        var slotWidth = CompactLayoutWidth(pixelsPerContentDip);
         var slotHeight = AvailableCompactHeightPixels / pixelsPerContentDip;
-        var vertical = _taskbarAnchor is { Vertical: true };
+        var vertical = VerticalCompact;
+        var bounded = docked || vertical;
         var padding = vertical ? slotWidth / 10 : docked ? DockedPadding(slotWidth, slotHeight) : mediaCompact ? 14d : 18d;
         var activity = (SystemActivityViewModel)ActivityCompact.DataContext;
         ArrangeCompactAccessories(docked, slotWidth, slotHeight, hasModuleText, activity.IsVolume);
@@ -81,7 +93,8 @@ public sealed partial class OverlayWindow
         {
             var contentHeight = mediaCompact ? MusicCompact.IdealIslandHeight :
                 ArrangeSideDetails(variant, slotWidth, slotHeight, padding, activity, hasModuleText);
-            var height = Math.Min(slotHeight, Math.Max(slotWidth, contentHeight));
+            var minimumHeight = FloatingVertical ? slotWidth * IslandGeometry.EmptyCompactAspectRatio : slotWidth;
+            var height = Math.Min(slotHeight, Math.Max(minimumHeight, contentHeight));
             geometry = new(slotWidth, height, Math.Min(slotWidth, height) / 2);
         }
         else if (docked)
@@ -112,7 +125,7 @@ public sealed partial class OverlayWindow
         _compactSurface = new(geometry.Width * scale, geometry.Height * scale, geometry.Radius * scale);
         // The theme's minimum button dimensions can exceed a short or narrow taskbar.
         // Restore the theme values as soon as the window returns to floating placement.
-        if (docked)
+        if (bounded)
         {
             CompactPanel.MinWidth = 0;
             CompactPanel.MinHeight = 0;
@@ -126,20 +139,20 @@ public sealed partial class OverlayWindow
         // Preserve fractional glyph advances and apply only the selected content scale in the slot.
         CompactContentRoot.UseLayoutRounding = !mediaCompact;
         CompactContentScaleHost.UseLayoutRounding = !mediaCompact;
-        CompactContentScaleHost.Stretch = docked && scale == 1 ? Stretch.None : Stretch.Uniform;
+        CompactContentScaleHost.Stretch = bounded && scale == 1 ? Stretch.None : Stretch.Uniform;
         CompactContentRoot.Width = geometry.Width;
         CompactContentRoot.Height = geometry.Height;
         CompactContentRoot.Padding = new Thickness(padding, 0, padding, 0);
         CompactContentScaleHost.Width = _compactSurface.Width;
         CompactContentScaleHost.Height = _compactSurface.Height;
-        MusicCompact.Width = docked ? Math.Max(1, geometry.Width - padding * 2) : MusicCompact.IdealIslandWidth - 28;
-        MusicCompact.Height = docked ? geometry.Height : MusicCompact.IdealIslandHeight;
+        MusicCompact.Width = bounded ? Math.Max(1, geometry.Width - padding * 2) : MusicCompact.IdealIslandWidth - 28;
+        MusicCompact.Height = bounded ? geometry.Height : MusicCompact.IdealIslandHeight;
         MusicCompact.HorizontalAlignment = HorizontalAlignment.Center;
         MusicCompact.RenderTransform = null;
 
         // The expanded page and assistive technology can still present text longer
         // than a narrow slot. A pointer user can read the untrimmed label in place.
-        var fullText = docked ? variant switch
+        var fullText = bounded ? variant switch
         {
             IslandPresentationVariant.Activity => string.Concat(activity.Title, Environment.NewLine, activity.Detail),
             IslandPresentationVariant.SingleFile or IslandPresentationVariant.MultipleFiles => _viewModel.CompactFileTitle,
@@ -156,13 +169,14 @@ public sealed partial class OverlayWindow
     private double ArrangeSideDetails(IslandPresentationVariant variant, double width, double height,
         double padding, SystemActivityViewModel activity, bool hasModuleText)
     {
-        var stack = new CompactStackLayout(width - 2 * padding, height - 2 * padding, padding);
+        var inset = CompactStackLayout.EndInset(width, padding);
+        var stack = new CompactStackLayout(width - 2 * padding, height - 2 * inset, padding);
         var files = variant is IslandPresentationVariant.SingleFile or IslandPresentationVariant.MultipleFiles;
         var alert = variant == IslandPresentationVariant.Activity;
         var idle = variant is IslandPresentationVariant.Idle or IslandPresentationVariant.EmptyWake;
         SideLogo.Source = FileLogo.Source;
         SideLogo.Width = SideLogo.Height = Math.Max(0, Math.Min(width * 0.6, height - 2 * padding));
-        SideGlyph.FontSize = SideLogo.Width;
+        SideGlyph.FontSize = files ? SideLogo.Width * 2 / 3 : SideLogo.Width;
         SideGlyph.Glyph = files ? FileChevron.Glyph : activity.Glyph;
         var clock = idle && IdleClock.Visibility == Visibility.Visible;
         SideTitle.Text = files ? _viewModel.CompactFileTitle : alert ? activity.Title : clock ? IdleClock.Text : string.Empty;
@@ -181,7 +195,7 @@ public sealed partial class OverlayWindow
         SideMeter.Width = width - 2 * padding;
         SideMeter.Value = activity.Percent;
         stack.Include(SideMeter, alert && activity.IsVolume);
-        return stack.UsedHeight > 0 ? stack.UsedHeight + 2 * padding : width * IslandGeometry.EmptyCompactAspectRatio;
+        return stack.UsedHeight > 0 ? stack.UsedHeight + 2 * inset : width * IslandGeometry.EmptyCompactAspectRatio;
     }
 
     private static double DockedPadding(double width, double height) => Math.Min(height / 4, width / 20);

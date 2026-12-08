@@ -55,6 +55,7 @@ public static class NativeIslandSettingsPolicy
             IslandContentPriority = Enum.IsDefined(settings.IslandContentPriority) ? settings.IslandContentPriority : IslandContentPriority.Music,
             IslandAppearance = appearance with
             {
+                FloatingVertical = appearance.FloatingVertical && !appearance.TaskbarLeft,
                 IdleDisplay = Enum.IsDefined(appearance.IdleDisplay) ? appearance.IdleDisplay : IslandIdleDisplay.None,
                 GlassTint = Enum.IsDefined(appearance.GlassTint) ? appearance.GlassTint : IslandGlassTint.Ink,
                 MaterialStyle = Enum.IsDefined(appearance.MaterialStyle) ? appearance.MaterialStyle : IslandMaterialStyle.LiquidGlass,

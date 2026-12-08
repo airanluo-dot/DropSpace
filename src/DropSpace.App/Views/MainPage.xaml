@@ -711,6 +711,21 @@
                   </StackPanel>
                   <ToggleSwitch x:Name="IslandTaskbarLeftToggle" Grid.Column="1" VerticalAlignment="Center" Toggled="OnIslandTaskbarLeftToggled" />
                 </Grid>
+                <Grid ColumnSpacing="20">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <TextBlock x:Name="FloatingVerticalLabel" services:XamlResourceOverride.Uid="FloatingVertical" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                  <ToggleSwitch x:Name="FloatingVerticalToggle" Grid.Column="1" Toggled="OnFloatingVerticalToggled"/>
+                </Grid>
+                <Grid x:Name="TaskbarCenterRow" ColumnSpacing="20">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <TextBlock services:XamlResourceOverride.Uid="IslandTaskbarCenter" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                  <ToggleSwitch x:Name="TaskbarCenterToggle" Grid.Column="1" Toggled="OnTaskbarCenterToggled"/>
+                </Grid>
+                <Grid x:Name="VerticalTaskbarLyricsRow" ColumnSpacing="20">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <TextBlock services:XamlResourceOverride.Uid="VerticalTaskbarLyrics" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                  <ToggleSwitch x:Name="VerticalTaskbarLyricsToggle" Grid.Column="1" Toggled="OnVerticalTaskbarLyricsToggled"/>
+                </Grid>
                 <StackPanel x:Name="FloatingPlacementControls" Spacing="10">
                   <TextBlock x:Name="OverlayPlacementPersistenceWarningText" services:XamlResourceOverride.Uid="OverlayPlacementPersistenceWarning" Foreground="{ThemeResource SystemFillColorCautionBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
                   <ComboBox x:Name="OverlayPlacementModeCombo" SelectionChanged="OnOverlayPlacementModeChanged">
