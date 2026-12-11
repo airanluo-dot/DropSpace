@@ -77,7 +77,8 @@ public sealed class WindowsProcessLoopbackService(ILogger<WindowsProcessLoopback
             Publish(new(AudioCaptureMode.ProcessLoopback, new double[6], Current.Revision + 1));
             ready.TrySetResult();
             var analyzer = new SpectrumAnalyzer(SampleRate);
-            var samples = new short[SampleRate * 2];
+            short[] samples = [];
+            Action<SpectrumFrame> publish = Publish;
             WaitHandle[] events = [token.WaitHandle, available];
             while (WaitHandle.WaitAny(events) == 1)
             {
@@ -100,15 +101,18 @@ public sealed class WindowsProcessLoopbackService(ILogger<WindowsProcessLoopback
                     // AUDCLNT_S_BUFFER_EMPTY succeeds with zero frames; no buffer is held.
                     if (frames == 0) break;
                     stage = "read-buffer";
+                    var silent = (flags & 2) != 0;
                     try
                     {
                         if (frames > SampleRate) throw new InvalidDataException("Audio packet exceeds capture budget.");
-                        var silent = (flags & 2) != 0;
-                        if (!silent) Marshal.Copy(pointer, samples, 0, checked((int)frames * 2));
-                        for (var index = 0; index < frames; index++)
+                        if (!silent)
                         {
-                            var sample = silent ? 0 : (samples[index * 2] + samples[index * 2 + 1]) / 65536.0;
-                            if (analyzer.AddSample(sample) is { } frame) Publish(frame);
+                            var count = (int)frames * 2;
+                            // Normal engine packets are much shorter than the one-second
+                            // safety limit. Grow only for a larger packet, never for silence.
+                            if (samples.Length < count)
+                                samples = new short[Math.Min(SampleRate * 2, Math.Max(count, Math.Max(2048, samples.Length * 2)))];
+                            Marshal.Copy(pointer, samples, 0, count);
                         }
                     }
                     finally
@@ -117,6 +121,10 @@ public sealed class WindowsProcessLoopbackService(ILogger<WindowsProcessLoopback
                         stage = "release-buffer"; capture.ReleaseBuffer(frames);
                         stage = readStage;
                     }
+                    // The packet is now ours. Never hold the native buffer during
+                    // the FFT or while notifying subscribers.
+                    stage = "analyze";
+                    analyzer.AddStereoPacket(silent ? default : samples.AsSpan(0, (int)frames * 2), (int)frames, publish);
                     stage = "packet-size";
                     capture.GetNextPacketSize(out next);
                 }

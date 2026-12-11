@@ -77,7 +77,7 @@ public sealed partial class MediaExpandedView : UserControl
     }
     private void OnChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (!MediaTimeline.IsFrameChange(args.PropertyName)) _contentDirty = true;
+        if (!MediaViewModel.IsFrameChange(args.PropertyName)) _contentDirty = true;
         if (args.PropertyName == nameof(MediaViewModel.CurrentLyricIndex) && CanRender)
         {
             CancelRender();

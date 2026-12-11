@@ -402,6 +402,13 @@ public sealed class MediaViewModel : ObservableObject
         return -1;
     }
 
+    // The view model raises a separate content notification when a frame
+    // changes the visible text, selected line, spectrum availability or status.
+    internal static bool IsFrameChange(string? name) => name is nameof(Position)
+        or nameof(PositionSeconds) or nameof(ElapsedText)
+        or nameof(RemainingText) or nameof(Spectrum)
+        or nameof(SpectrumBarLevels) or nameof(Lyrics);
+
     private void NotifyLyricTextChanges()
     {
         SetProperty(ref _notifiedCurrentLyricText, CurrentLyricText, nameof(CurrentLyricText));

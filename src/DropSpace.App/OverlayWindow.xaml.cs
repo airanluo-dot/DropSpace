@@ -917,6 +917,11 @@ public sealed partial class OverlayWindow : Window
     {
         if (_closing) return;
         if (args.PropertyName == nameof(MediaViewModel.IsIslandGlowActive)) return;
+        // Settings, ownership and track changes still run immediately. Pure
+        // clock/audio frames cannot light an inactive window or an off target.
+        if (_glowTransfer is null && (!_isActiveWindow || !_isVisible ||
+            _mediaViewModel.Settings.Lyrics.GlowMode == LyricsGlowMode.Off) &&
+            MediaViewModel.IsFrameChange(args.PropertyName)) return;
         if (_lastGlowSession is { } previous && !previous.IsSameTrack(_mediaViewModel.Session))
             _glow.InvalidateFrameCapture();
         // Observe invalidations immediately, so Off→On or A→B→A in one queued
@@ -958,25 +963,33 @@ public sealed partial class OverlayWindow : Window
 
         var values = _motion.Current.ProjectToSafeRange();
         var settings = _mediaViewModel.Settings;
-        var presentation = _mediaViewModel.LyricPresentation;
-        // A narrow side taskbar can show just the original lyric. Its simplified
-        // light can still follow the same translated line while music is visible.
-        var sideMusicLight = _taskbarAnchor is { Vertical: true } && settings.Lyrics.SimplifiedGlow &&
-            MusicCompact.Visibility == Visibility.Visible && _experience.Current.CompactContent == IslandContentKind.Music;
-        var compactLyricsVisible = (MusicCompact.IsTranslationVisibleWithin(Surface) || sideMusicLight) &&
-            CompactPanel.Visibility == Visibility.Visible && values.CompactContent > 0.01 &&
-            settings.IslandActivity.ShowLyricsInCompact;
-        var expandedLyricsVisible = !_historyVisible && MusicExpanded.IsTranslationActuallyVisible &&
-            ExpandedPanel.Visibility == Visibility.Visible && values.ExpandedContent > 0.01 &&
-            _pageTransition.Progress(IslandPage.Music) > 0.01;
-        var secondary = _mediaViewModel.SecondaryLyricText;
-        var translationVisible = (compactLyricsVisible || expandedLyricsVisible) &&
-            settings.Lyrics.Enabled && settings.Lyrics.SecondaryLyrics &&
-            !string.IsNullOrWhiteSpace(secondary);
-        var eligible = _glow.IsAvailable && LyricsGlowPolicy.IsEligible(settings.Lyrics.GlowMode,
-            _mediaViewModel.IsPlaying && !string.IsNullOrWhiteSpace(_mediaViewModel.Title),
-            eligibleSurface && values.Opacity > 0.01, translationVisible,
-            presentation.Line?.TranslationOrigin ?? LyricsTranslationOrigin.None, secondary);
+        var playing = _mediaViewModel.IsPlaying && !string.IsNullOrWhiteSpace(_mediaViewModel.Title);
+        var onScreen = eligibleSurface && values.Opacity > 0.01;
+        var translationVisible = false;
+        var origin = LyricsTranslationOrigin.None;
+        string? secondary = null;
+        // Only the AI-lyrics mode depends on native text and viewport bounds.
+        // Check the inexpensive conditions before crossing into WinUI.
+        if (_glow.IsAvailable && playing && onScreen && settings.Lyrics.GlowMode == LyricsGlowMode.AiLyrics &&
+            settings.Lyrics.Enabled && settings.Lyrics.SecondaryLyrics)
+        {
+            origin = _mediaViewModel.LyricPresentation.Line?.TranslationOrigin ?? LyricsTranslationOrigin.None;
+            secondary = _mediaViewModel.SecondaryLyricText;
+            if (origin == LyricsTranslationOrigin.LocalAi && !string.IsNullOrWhiteSpace(secondary))
+            {
+                // A narrow side taskbar may only show the original. Its simplified
+                // light can still follow the same translated line.
+                var compact = settings.IslandActivity.ShowLyricsInCompact && values.CompactContent > 0.01 &&
+                    CompactPanel.Visibility == Visibility.Visible;
+                var sideMusicLight = compact && _taskbarAnchor is { Vertical: true } && settings.Lyrics.SimplifiedGlow &&
+                    MusicCompact.Visibility == Visibility.Visible && _experience.Current.CompactContent == IslandContentKind.Music;
+                translationVisible = sideMusicLight || (compact && MusicCompact.IsTranslationVisibleWithin(Surface)) ||
+                    (!_historyVisible && values.ExpandedContent > 0.01 && ExpandedPanel.Visibility == Visibility.Visible &&
+                     _pageTransition.Progress(IslandPage.Music) > 0.01 && MusicExpanded.IsTranslationActuallyVisible);
+            }
+        }
+        var eligible = _glow.IsAvailable && LyricsGlowPolicy.IsEligible(settings.Lyrics.GlowMode, playing,
+            onScreen, translationVisible, origin, secondary);
         if (_glowTransfer is { } pending)
         {
             var layoutReady = eligible || values.Opacity > 0.01 && Surface.ActualHeight > 0 &&
@@ -992,11 +1005,13 @@ public sealed partial class OverlayWindow : Window
         // or an endpoint meter. Unavailable capture leaves only the quiet baseline.
         var spectrum = _mediaViewModel.Spectrum;
         var energy = 0d;
-        if (spectrum.CaptureMode == AudioCaptureMode.ProcessLoopback && spectrum.ResponseBands.Count > 0)
+        if (eligible && spectrum.CaptureMode == AudioCaptureMode.ProcessLoopback && spectrum.ResponseBands.Count > 0)
         {
             var peak = 0d;
-            foreach (var band in spectrum.ResponseBands)
+            var bands = spectrum.ResponseBands;
+            for (var i = 0; i < bands.Count; i++)
             {
+                var band = bands[i];
                 var level = double.IsFinite(band) ? Math.Clamp(band, 0, 1) : 0;
                 energy += level * level;
                 peak = Math.Max(peak, level);

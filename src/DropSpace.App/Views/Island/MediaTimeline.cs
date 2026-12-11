@@ -44,11 +44,4 @@ internal sealed class MediaTimeline
         var time = TimeSpan.FromSeconds(Math.Max(0, seconds));
         return time.TotalHours >= 1 ? $"{(int)time.TotalHours}:{time.Minutes:00}:{time.Seconds:00}" : $"{(int)time.TotalMinutes}:{time.Seconds:00}";
     }
-
-    // The view model raises a separate content notification when a frame
-    // changes the visible text, selected line, spectrum availability or status.
-    internal static bool IsFrameChange(string? name) => name is nameof(MediaViewModel.Position)
-        or nameof(MediaViewModel.PositionSeconds) or nameof(MediaViewModel.ElapsedText)
-        or nameof(MediaViewModel.RemainingText) or nameof(MediaViewModel.Spectrum)
-        or nameof(MediaViewModel.SpectrumBarLevels) or nameof(MediaViewModel.Lyrics);
 }

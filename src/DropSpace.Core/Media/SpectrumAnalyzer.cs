@@ -152,7 +152,53 @@ public sealed class SpectrumAnalyzer
         if (pcm != 0) _silentSamples = 0;
         else if (_silentSamples < SampleCount) _silentSamples++;
         _write = (_write + 1) & (SampleCount - 1);
-        if (++_pending < _hop) return null;
+        return ++_pending < _hop ? null : AnalyzeWindow();
+    }
+
+    /// <summary>
+    /// Consume interleaved signed 16-bit stereo. An empty buffer represents a
+    /// silent packet from the capture client. Emit every hop, even during silence.
+    /// </summary>
+    public void AddStereoPacket(ReadOnlySpan<short> samples, int frames, Action<SpectrumFrame> publish)
+    {
+        ArgumentNullException.ThrowIfNull(publish);
+        ArgumentOutOfRangeException.ThrowIfNegative(frames);
+        if (!samples.IsEmpty && samples.Length != (long)frames * 2)
+            throw new ArgumentException("Expected two samples per stereo frame.", nameof(samples));
+
+        // Never cross the ring end or a spectrum boundary with a single write.
+        // A 16-bit pair sums exactly in float and its scale is a power of two.
+        var silent = samples.IsEmpty;
+        while (frames > 0)
+        {
+            var count = Math.Min(frames, Math.Min(SampleCount - _write, _hop - _pending));
+            var output = _pcm.AsSpan(_write, count);
+            if (silent)
+            {
+                if (_silentSamples < SampleCount) output.Clear();
+                _silentSamples = Math.Min(SampleCount, _silentSamples + count);
+            }
+            else
+            {
+                var trailingZeros = _silentSamples;
+                for (var i = 0; i < count; i++)
+                {
+                    var sum = samples[2 * i] + samples[2 * i + 1];
+                    output[i] = sum * (1f / 65536);
+                    trailingZeros = sum == 0 ? trailingZeros + 1 : 0;
+                }
+                _silentSamples = Math.Min(SampleCount, trailingZeros);
+                samples = samples[(count * 2)..];
+            }
+            _write = (_write + count) & (SampleCount - 1);
+            frames -= count;
+            _pending += count;
+            if (_pending == _hop) publish(AnalyzeWindow());
+        }
+    }
+
+    private SpectrumFrame AnalyzeWindow()
+    {
         _pending = 0;
         // A completely silent window has a known transform. Keep emitting
         // every hop and advancing the same release and punch histories.
