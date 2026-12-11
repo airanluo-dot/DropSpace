@@ -1649,34 +1649,27 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
 
         var candidates = new List<FileCandidate>(snapshot.FilePaths.Count);
         long knownTotalBytes = 0;
-        foreach (var path in snapshot.FilePaths)
+        var inspected = await _fileReferences.InspectBatchAsync(snapshot.FilePaths, cancellationToken).ConfigureAwait(false);
+        foreach (var candidate in inspected)
         {
-            try
+            if (candidate.EntryKind == FileEntryKind.Folder && !_settings.CaptureFolders)
             {
-                var candidate = await _fileReferences.InspectAsync(path, cancellationToken).ConfigureAwait(false);
-                if (candidate.EntryKind == FileEntryKind.Folder && !_settings.CaptureFolders)
+                continue;
+            }
+
+            if (candidate.KnownSize is long size)
+            {
+                if (size > _settings.MaxClipboardFileBytes ||
+                    size > _settings.MaxClipboardFileTotalBytes - knownTotalBytes)
                 {
+                    _logger.LogWarning("A clipboard file reference was skipped by configured byte limits.");
                     continue;
                 }
 
-                if (candidate.KnownSize is long size)
-                {
-                    if (size > _settings.MaxClipboardFileBytes ||
-                        size > _settings.MaxClipboardFileTotalBytes - knownTotalBytes)
-                    {
-                        _logger.LogWarning("A clipboard file reference was skipped by configured byte limits.");
-                        continue;
-                    }
-
-                    knownTotalBytes += size;
-                }
-
-                candidates.Add(candidate);
+                knownTotalBytes += size;
             }
-            catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
-            {
-                _logger.LogWarning(exception, "A clipboard file reference could not be inspected.");
-            }
+
+            candidates.Add(candidate);
         }
 
         // Keep clipboard file batches on the same metadata contract as explicit file

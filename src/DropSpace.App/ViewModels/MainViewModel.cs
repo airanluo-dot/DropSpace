@@ -765,19 +765,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         var accepted = 0;
         var rejected = Math.Max(0, uniquePaths.Length - MaximumManualBatchItems);
         if (rejected > 0) uniquePaths = uniquePaths[..MaximumManualBatchItems];
-        var candidates = new List<FileCandidate>(uniquePaths.Length);
-        foreach (var path in uniquePaths)
-        {
-            try
-            {
-                candidates.Add(await _fileReferences.InspectAsync(path, cancellationToken));
-            }
-            catch (Exception exception) when (exception is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
-            {
-                rejected++;
-                _logger.LogWarning(exception, "A dropped file reference was rejected.");
-            }
-        }
+        var candidates = await _fileReferences.InspectBatchAsync(uniquePaths, cancellationToken);
+        rejected += uniquePaths.Length - candidates.Count;
 
         try
         {

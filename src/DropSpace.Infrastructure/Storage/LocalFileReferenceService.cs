@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using DropSpace.Core.Abstractions;
 using DropSpace.Core.Models;
 using Microsoft.Extensions.Logging;
@@ -13,8 +14,10 @@ public sealed class LocalFileReferenceService(
     private static readonly TimeSpan RemoteGateAcquisitionTimeout = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan AvailabilityCacheLifetime = TimeSpan.FromSeconds(2);
     private const int MaximumAvailabilityCacheEntries = 1_024;
-    private readonly SemaphoreSlim _localGate = new(8, 8);
-    private readonly SemaphoreSlim _remoteGate = new(2, 2);
+    private const int LocalConcurrency = 8;
+    private const int RemoteConcurrency = 2;
+    private readonly SemaphoreSlim _localGate = new(LocalConcurrency, LocalConcurrency);
+    private readonly SemaphoreSlim _remoteGate = new(RemoteConcurrency, RemoteConcurrency);
     private readonly object _availabilityCacheGate = new();
     private readonly Dictionary<string, CachedAvailability> _availabilityCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly ILogger<LocalFileReferenceService>? _logger = logger;
@@ -26,10 +29,14 @@ public sealed class LocalFileReferenceService(
         get { lock (_availabilityCacheGate) return _availabilityCache.Count; }
     }
 
-    public async Task<FileCandidate> InspectAsync(string path, CancellationToken cancellationToken = default)
+    public Task<FileCandidate> InspectAsync(string path, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        var remote = IsRemotePath(path);
+        return InspectCoreAsync(path, IsRemotePath(path), cancellationToken);
+    }
+
+    private async Task<FileCandidate> InspectCoreAsync(string path, bool remote, CancellationToken cancellationToken)
+    {
         var gate = remote ? _remoteGate : _localGate;
         await WaitForGateAsync(gate, remote, cancellationToken).ConfigureAwait(false);
         var result = await ExecuteMetadataAsync(
@@ -41,6 +48,65 @@ public sealed class LocalFileReferenceService(
         cancellationToken.ThrowIfCancellationRequested();
         return result;
     }
+
+    public async Task<IReadOnlyList<FileCandidate>> InspectBatchAsync(
+        IReadOnlyList<string> paths, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (paths.Count == 0) return [];
+        if (paths.Count == 1)
+        {
+            try { return [await InspectAsync(paths[0], cancellationToken).ConfigureAwait(false)]; }
+            catch (Exception exception) when (IsRejectedPath(exception))
+            {
+                _logger?.LogWarning(exception, "A file reference could not be inspected.");
+                return [];
+            }
+        }
+
+        var input = paths.ToArray();
+        var results = new FileCandidate?[input.Length];
+        // A drive can be remapped between drops. Share its type only within
+        // this inspection. Never cache the files' own metadata or permissions.
+        var drives = new ConcurrentDictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        using var remoteSlots = new SemaphoreSlim(RemoteConcurrency, RemoteConcurrency);
+        var options = new ParallelOptions { CancellationToken = cancellationToken, MaxDegreeOfParallelism = LocalConcurrency };
+        await Parallel.ForAsync(0, input.Length, options, async (index, token) =>
+        {
+            try
+            {
+                var path = input[index];
+                ArgumentException.ThrowIfNullOrWhiteSpace(path);
+                if (IsRemotePath(path, drives))
+                {
+                    // Do not consume the remote admission timeout while queued
+                    // behind siblings. Native work retains the shared gate.
+                    await remoteSlots.WaitAsync(token).ConfigureAwait(false);
+                    try { results[index] = await InspectCoreAsync(path, true, token).ConfigureAwait(false); }
+                    finally { remoteSlots.Release(); }
+                }
+                else
+                {
+                    // Parallel.ForAsync already runs on a worker. Keep the same
+                    // admission limit without scheduling another task per file.
+                    await _localGate.WaitAsync(token).ConfigureAwait(false);
+                    try { results[index] = _inspectOperation(path); }
+                    finally { _localGate.Release(); }
+                }
+            }
+            catch (Exception exception) when (IsRejectedPath(exception))
+            {
+                _logger?.LogWarning(exception, "A file reference could not be inspected.");
+            }
+        }).ConfigureAwait(false);
+
+        // Completion order must not affect group indices or clipboard byte limits.
+        return results.OfType<FileCandidate>().ToArray();
+    }
+
+    private static bool IsRejectedPath(Exception exception) =>
+        exception is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException;
 
     public async Task<FileAvailabilityCheck> CheckAvailabilityAsync(
         FileReference reference,
@@ -198,22 +264,18 @@ public sealed class LocalFileReferenceService(
 
         try
         {
-            var attributes = File.GetAttributes(fullPath);
-            var isDirectory = attributes.HasFlag(FileAttributes.Directory);
-            entryKind = isDirectory ? FileEntryKind.Folder : entryKind;
-            if (isDirectory)
+            // FileSystemInfo caches all three fields from one metadata read.
+            // Its missing-path sentinel is -1 (which also has Directory set).
+            var info = new FileInfo(fullPath);
+            var attributes = info.Attributes;
+            if (attributes != (FileAttributes)(-1))
             {
-                modified = new DirectoryInfo(fullPath).LastWriteTimeUtc;
-            }
-            else
-            {
-                var info = new FileInfo(fullPath);
-                size = info.Length;
+                if ((attributes & FileAttributes.Directory) != 0) entryKind = FileEntryKind.Folder;
+                else size = info.Length;
                 modified = info.LastWriteTimeUtc;
+                status = ItemStatus.Available;
+                reason = null;
             }
-
-            status = ItemStatus.Available;
-            reason = null;
         }
         catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -286,7 +348,7 @@ public sealed class LocalFileReferenceService(
         return string.IsNullOrWhiteSpace(title) ? fullPath : title;
     }
 
-    private static bool IsRemotePath(string path)
+    private static bool IsRemotePath(string path, ConcurrentDictionary<string, bool>? drives = null)
     {
         var fullPath = Path.GetFullPath(path);
         if (fullPath.StartsWith("\\\\", StringComparison.Ordinal))
@@ -296,6 +358,11 @@ public sealed class LocalFileReferenceService(
 
         var root = Path.GetPathRoot(fullPath);
         if (string.IsNullOrWhiteSpace(root)) return false;
+        return drives is null ? IsNetworkDrive(root) : drives.GetOrAdd(root, static drive => IsNetworkDrive(drive));
+    }
+
+    private static bool IsNetworkDrive(string root)
+    {
         try
         {
             return new DriveInfo(root).DriveType == DriveType.Network;
