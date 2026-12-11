@@ -35,11 +35,10 @@ Common local commands are:
 ```powershell
 Set-Location website/_source
 npm ci
-npm run sync-releases
 npm run build
 ```
 
-Use `npm run sync-releases` when current GitHub Release metadata is needed. For layout or copy work
+Run `npm run sync-releases` before building only when current GitHub Release metadata is needed. For layout or copy work
 that should stay offline, the committed `data/releases.json` is the local fixture consumed by the
 build.
 
@@ -67,7 +66,9 @@ GitHub Releases
 
 The changelog and homepage highlights use the hand-edited `localization/release-history.json`.
 The Island embeds the same file. Follow the [release history guide](../../../../docs/dev/interface-localization.md#release-history). Evergreen product copy
-belongs in the localized website source and `scripts/i18n.mjs`.
+belongs in the localized website source and `scripts/i18n.mjs`. Write highlights for people
+deciding whether to update. Describe the visible change and any action they need to take.
+Reserve build logs and validation notes for maintainers.
 
 ## How the Windows app consumes the release API
 

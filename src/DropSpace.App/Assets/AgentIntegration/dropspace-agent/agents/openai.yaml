@@ -1,4 +1,4 @@
 interface:
   display_name: "DropSpace"
   short_description: "Use your paired local DropSpace Windows app"
-  default_prompt: "Use $dropspace-agent to discover commands in my paired local DropSpace app and complete my request."
+  default_prompt: "Use $dropspace-agent to carry out my request in the paired app and verify the result using its live commands."
