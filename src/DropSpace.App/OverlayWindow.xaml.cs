@@ -34,7 +34,20 @@ public sealed partial class OverlayWindow : Window
 {
     private bool _pageReducedMotion;
     private readonly IslandPageTransition _pageTransition = new();
-    private readonly Dictionary<FrameworkElement, TranslateTransform> _pageOffsets = [];
+    private readonly PagePresentation[] _pageVisuals = new PagePresentation[Enum.GetValues<IslandPage>().Length];
+    private OverlayFrameGeometry? _appliedSurface;
+    private (double X, double Y)? _appliedTranslation;
+
+    // The overlay owns these page properties. A geometry tick does not
+    // necessarily change a crossfade or the selected hit-test target.
+    private struct PagePresentation
+    {
+        public TranslateTransform? Offset;
+        public double? Opacity, OffsetY;
+        public Visibility? Visibility;
+        public bool? HitTest;
+    }
+
     private double HistoryWidth => Math.Clamp(AvailableContentWidthPixels / _monitor.Scale - 48, 1, 920);
     private double HistoryHeight => Math.Clamp(AvailableContentHeightPixels / _monitor.Scale - 64, 1, 640);
     private bool _historyVisible;
@@ -1666,17 +1679,39 @@ public sealed partial class OverlayWindow : Window
 
     private void ApplyPage(FrameworkElement element, IslandPage page)
     {
-        if (_retrievalVisible || _historyVisible) { element.Visibility = Visibility.Collapsed; element.IsHitTestVisible = false; return; }
+        ref var last = ref _pageVisuals[(int)page];
+        var hidden = _retrievalVisible || _historyVisible;
         var progress = _pageTransition.Progress(page);
-        element.Opacity = progress;
-        element.Visibility = progress > 0 || page == _pageTransition.Target ? Visibility.Visible : Visibility.Collapsed;
-        element.IsHitTestVisible = page == _pageTransition.Target;
-        if (!_pageOffsets.TryGetValue(element, out var offset))
+        var target = !hidden && page == _pageTransition.Target;
+        var visibility = !hidden && (progress > 0 || target) ? Visibility.Visible : Visibility.Collapsed;
+        if (!hidden && last.Opacity != progress)
         {
-            offset = new TranslateTransform(); _pageOffsets[element] = offset;
-            element.RenderTransform = offset;
+            element.Opacity = progress;
+            last.Opacity = progress;
         }
-        offset.Y = _pageReducedMotion ? 0 : 4 * (1 - progress);
+        if (last.Visibility != visibility)
+        {
+            element.Visibility = visibility;
+            last.Visibility = visibility;
+        }
+        if (last.HitTest != target)
+        {
+            element.IsHitTestVisible = target;
+            last.HitTest = target;
+        }
+        if (hidden) return;
+        if (last.Offset is null)
+        {
+            var offset = new TranslateTransform();
+            element.RenderTransform = offset;
+            last.Offset = offset;
+        }
+        var offsetY = _pageReducedMotion ? 0 : 4 * (1 - progress);
+        if (last.OffsetY != offsetY)
+        {
+            last.Offset.Y = offsetY;
+            last.OffsetY = offsetY;
+        }
     }
 
     private bool ApplyMotionFrame(OverlayMotionValues values, bool updateGlowTarget = true)
@@ -1685,29 +1720,47 @@ public sealed partial class OverlayWindow : Window
         _compositionAnimator.ApplyMotion(values, _taskbarAnchor);
         var geometry = ProjectFrame(values);
         var signature = geometry.Region;
-        Surface.Width = geometry.WidthDips;
-        Surface.Height = geometry.HeightDips;
+        var previous = _appliedSurface;
+        _appliedSurface = null;
+        var widthDips = geometry.WidthDips;
+        var heightDips = geometry.HeightDips;
+        if (previous?.WidthDips != widthDips) Surface.Width = widthDips;
+        if (previous?.HeightDips != heightDips) Surface.Height = heightDips;
         FitVerticalMusicToFrame(geometry);
-        var radius = new CornerRadius(geometry.TopRadiusDips,
-            geometry.TopRadiusDips, geometry.BottomRadiusDips, geometry.BottomRadiusDips);
-        Surface.CornerRadius = new CornerRadius(0);
-        _materialController.SetCornerRadius(radius);
-        InteractionTintOverlay.CornerRadius = radius;
-        SurfaceTransform.ScaleX = geometry.SurfaceScale;
-        SurfaceTransform.ScaleY = geometry.SurfaceScale;
+        if (previous?.TopRadiusDips != geometry.TopRadiusDips ||
+            previous?.BottomRadiusDips != geometry.BottomRadiusDips)
+        {
+            var radius = new CornerRadius(geometry.TopRadiusDips,
+                geometry.TopRadiusDips, geometry.BottomRadiusDips, geometry.BottomRadiusDips);
+            _materialController.SetCornerRadius(radius);
+            InteractionTintOverlay.CornerRadius = radius;
+        }
+        if (previous?.SurfaceScale != geometry.SurfaceScale)
+        {
+            SurfaceTransform.ScaleX = geometry.SurfaceScale;
+            SurfaceTransform.ScaleY = geometry.SurfaceScale;
+        }
+        _appliedSurface = geometry;
         CollapseInvisibleContent(values);
         MusicCompact.SetGeometrySettled(!_motion.IsGeometryAnimating);
 
-        // Width/Height setters invalidate arrange; the native region and mask otherwise
-        // advance ahead of the allocated backdrop during a resize frame. Resolve only
-        // a changed allocation before publishing that frame's physical coverage.
-        if (Root.ActualWidth > 0 &&
-            (Math.Abs(Surface.ActualWidth - geometry.WidthDips) > 0.01 ||
-             Math.Abs(Surface.ActualHeight - geometry.HeightDips) > 0.01))
+        // A layout or DPI change can invalidate the allocation even on a
+        // repeated frame. Recheck it before publishing the mask and region.
+        var rootWidth = Root.ActualWidth;
+        if (rootWidth > 0 &&
+            (Math.Abs(Surface.ActualWidth - widthDips) > 0.01 ||
+             Math.Abs(Surface.ActualHeight - heightDips) > 0.01))
+        {
             Surface.UpdateLayout();
-        var rootWidth = Root.ActualWidth > 0 ? Root.ActualWidth : HostWidth;
-        SurfaceTransform.TranslateX = geometry.TranslationXDips(rootWidth);
-        SurfaceTransform.TranslateY = geometry.TranslationYDips;
+            rootWidth = Root.ActualWidth;
+        }
+        var x = geometry.TranslationXDips(rootWidth > 0 ? rootWidth : HostWidth);
+        var y = geometry.TranslationYDips;
+        var lastTranslation = _appliedTranslation;
+        _appliedTranslation = null;
+        if (lastTranslation?.X != x) SurfaceTransform.TranslateX = x;
+        if (lastTranslation?.Y != y) SurfaceTransform.TranslateY = y;
+        _appliedTranslation = (x, y);
         _materialController.SetGeometry(signature, _monitor.Scale, values.ExpandedContent);
 
         var width = signature.WidthPixels;
