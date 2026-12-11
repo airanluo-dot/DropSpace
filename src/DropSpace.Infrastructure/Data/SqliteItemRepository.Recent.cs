@@ -48,12 +48,9 @@ public sealed partial class SqliteItemRepository
             await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
             if (existing is null)
             {
-                await InsertBaseItemAsync(connection, transaction, id, ItemSource.Recent,
-                    candidate.EntryKind == FileEntryKind.Folder ? ItemKind.Folder : ItemKind.File,
-                    candidate.Title, now, candidate.Status,
-                    ContentClassifier.BuildSearchText(candidate.Title, candidate.OriginalPath),
-                    null, null, cancellationToken, merged).ConfigureAwait(false);
-                await InsertFileReferenceAsync(connection, transaction, id, candidate, now, cancellationToken).ConfigureAwait(false);
+                await using var insert = CreateFileInsert(connection, transaction);
+                await InsertFileAsync(insert, id, ItemSource.Recent, candidate, now, null, null, merged,
+                    cancellationToken).ConfigureAwait(false);
             }
             else
             {

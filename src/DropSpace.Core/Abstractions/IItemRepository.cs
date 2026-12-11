@@ -25,6 +25,15 @@ public interface IItemRepository
         string? metadataJson,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Accepts one batch of inspected external references. Existing
+    /// Space rows retain their group, pin and identity.</summary>
+    Task AddSpaceFilesAsync(
+        IReadOnlyList<FileCandidate> candidates,
+        Guid batchId,
+        long? dropSessionId,
+        string acquisitionKind,
+        CancellationToken cancellationToken = default);
+
     Task<DropItem> AddOwnedSpaceFileAsync(
         FileCandidate candidate,
         PayloadRecord payload,

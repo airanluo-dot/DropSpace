@@ -779,24 +779,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             }
         }
 
-        foreach (var candidate in candidates)
+        try
         {
-            try
-            {
-                var metadata = JsonSerializer.Serialize(new DropBatchMetadata(
-                    batchId,
-                    dropSessionId,
-                    accepted,
-                    candidates.Count,
-                    acquisitionKind));
-                await _repository.AddSpaceFileAsync(candidate, metadata, cancellationToken);
-                accepted++;
-            }
-            catch (Exception exception) when (exception is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
-            {
-                rejected++;
-                _logger.LogWarning(exception, "A dropped file reference was rejected.");
-            }
+            await _repository.AddSpaceFilesAsync(candidates, batchId, dropSessionId, acquisitionKind, cancellationToken);
+            accepted = candidates.Count;
+        }
+        catch (Exception exception) when (exception is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
+        {
+            rejected += candidates.Count;
+            _logger.LogWarning(exception, "The dropped references could not be stored.");
         }
 
         Status = rejected == 0

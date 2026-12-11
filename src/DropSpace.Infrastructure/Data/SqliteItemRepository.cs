@@ -26,6 +26,60 @@ public sealed partial class SqliteItemRepository(
         CancellationToken cancellationToken = default) =>
         AddFileCoreAsync(candidate, ItemSource.Space, null, metadataJson, null, cancellationToken);
 
+    public async Task AddSpaceFilesAsync(
+        IReadOnlyList<FileCandidate> candidates,
+        Guid batchId,
+        long? dropSessionId,
+        string acquisitionKind,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(candidates);
+        ArgumentException.ThrowIfNullOrWhiteSpace(acquisitionKind);
+        if (candidates.Count == 0) return;
+        var snapshot = candidates.ToArray();
+        await database.WriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await Task.Run(() => AddSpaceFilesCoreAsync(snapshot, batchId, dropSessionId, acquisitionKind, cancellationToken),
+                CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            database.WriteGate.Release();
+        }
+    }
+
+    private async Task AddSpaceFilesCoreAsync(FileCandidate[] candidates, Guid batchId, long? dropSessionId,
+        string acquisitionKind, CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await using var lookup = CreateSpaceLookup(connection, transaction);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var additions = new List<FileCandidate>(candidates.Length);
+        foreach (var candidate in candidates)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ArgumentNullException.ThrowIfNull(candidate);
+            if (!seen.Add(candidate.NormalizedPath)) continue;
+            if (await ReuseSpaceFileAsync(lookup, candidate.NormalizedPath, cancellationToken).ConfigureAwait(false) is null)
+                additions.Add(candidate);
+        }
+
+        // Only newly inserted rows belong to this drop. Number them in their
+        // original order after excluding restored and already-present references.
+        await using var insert = CreateFileInsert(connection, transaction);
+        for (var index = 0; index < additions.Count; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var metadata = JsonSerializer.Serialize(new DropBatchMetadata(batchId, dropSessionId, index, additions.Count, acquisitionKind));
+            await InsertFileAsync(insert, Guid.NewGuid(), ItemSource.Space, additions[index], DateTimeOffset.UtcNow,
+                null, null, metadata, cancellationToken).ConfigureAwait(false);
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+    }
+
     public Task<DropItem> AddOwnedSpaceFileAsync(
         FileCandidate candidate,
         PayloadRecord payload,
@@ -59,6 +113,7 @@ public sealed partial class SqliteItemRepository(
             await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
             await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
             var itemIds = new List<Guid>(candidates.Count);
+            await using var insert = CreateFileInsert(connection, (SqliteTransaction)transaction);
             foreach (var entry in candidates)
             {
                 ArgumentNullException.ThrowIfNull(entry);
@@ -66,29 +121,8 @@ public sealed partial class SqliteItemRepository(
                 ArgumentException.ThrowIfNullOrWhiteSpace(entry.Fingerprint);
                 var itemId = Guid.NewGuid();
                 var now = DateTimeOffset.UtcNow;
-                await InsertBaseItemAsync(
-                        connection,
-                        transaction,
-                        itemId,
-                        ItemSource.Clipboard,
-                        entry.Candidate.EntryKind == FileEntryKind.Folder ? ItemKind.Folder : ItemKind.File,
-                        entry.Candidate.Title,
-                        now,
-                        entry.Candidate.Status,
-                        ContentClassifier.BuildSearchText(entry.Candidate.Title, entry.Candidate.OriginalPath),
-                        entry.Fingerprint,
-                        null,
-                        cancellationToken,
-                        entry.MetadataJson)
-                    .ConfigureAwait(false);
-                await InsertFileReferenceAsync(
-                        connection,
-                        transaction,
-                        itemId,
-                        entry.Candidate,
-                        now,
-                        cancellationToken)
-                    .ConfigureAwait(false);
+                await InsertFileAsync(insert, itemId, ItemSource.Clipboard, entry.Candidate, now,
+                    entry.Fingerprint, null, entry.MetadataJson, cancellationToken).ConfigureAwait(false);
                 itemIds.Add(itemId);
             }
 
@@ -160,26 +194,14 @@ public sealed partial class SqliteItemRepository(
         CancellationToken cancellationToken)
     {
         await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        var duplicate = source == ItemSource.Space
-            ? await FindFileDuplicateAsync(connection, source, candidate.NormalizedPath, cancellationToken)
-                .ConfigureAwait(false)
-            : null;
-        if (duplicate is { } existing)
+        if (source == ItemSource.Space)
         {
-            // Re-adding during Undo restores this reference now. The rest of a pending
-            // batch still belongs to its original token and keeps its original deadline.
-            if (existing.Pending)
+            await using var lookup = CreateSpaceLookup(connection, null);
+            if (await ReuseSpaceFileAsync(lookup, candidate.NormalizedPath, cancellationToken).ConfigureAwait(false) is { } existingId)
             {
-                await using var restore = connection.CreateCommand();
-                restore.CommandText = """
-                    UPDATE items SET pending_delete_token = NULL, pending_delete_expires_at_utc = NULL,
-                        revision = revision + 1 WHERE id = @id AND pending_delete_token IS NOT NULL;
-                    """;
-                restore.Parameters.AddWithValue("@id", ToBytes(existing.Id));
-                await restore.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+                logger.LogInformation("An existing Space reference was reused instead of creating a duplicate.");
+                return (await GetWithConnectionAsync(connection, existingId, CancellationToken.None).ConfigureAwait(false))!;
             }
-            logger.LogInformation("An existing Space reference was reused instead of creating a duplicate.");
-            return (await GetWithConnectionAsync(connection, existing.Id, CancellationToken.None).ConfigureAwait(false))!;
         }
 
         var now = DateTimeOffset.UtcNow;
@@ -189,24 +211,9 @@ public sealed partial class SqliteItemRepository(
         {
             await InsertPayloadAsync(connection, transaction, payload, cancellationToken).ConfigureAwait(false);
         }
-        await InsertBaseItemAsync(
-                connection,
-                transaction,
-                itemId,
-                source,
-                candidate.EntryKind == FileEntryKind.Folder ? ItemKind.Folder : ItemKind.File,
-                candidate.Title,
-                now,
-                candidate.Status,
-                ContentClassifier.BuildSearchText(candidate.Title, candidate.OriginalPath),
-                fingerprint,
-                payload?.Id,
-                cancellationToken,
-                metadataJson)
-            .ConfigureAwait(false);
-
-        await InsertFileReferenceAsync(connection, transaction, itemId, candidate, now, cancellationToken)
-            .ConfigureAwait(false);
+        await using var insert = CreateFileInsert(connection, (SqliteTransaction)transaction);
+        await InsertFileAsync(insert, itemId, source, candidate, now, fingerprint, payload?.Id, metadataJson,
+            cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
         return (await GetWithConnectionAsync(connection, itemId, CancellationToken.None).ConfigureAwait(false))!;
     }
@@ -1426,13 +1433,10 @@ public sealed partial class SqliteItemRepository(
         return changed;
     }
 
-    private static async Task<(Guid Id, bool Pending)?> FindFileDuplicateAsync(
-        SqliteConnection connection,
-        ItemSource source,
-        string normalizedPath,
-        CancellationToken cancellationToken)
+    private static SqliteCommand CreateSpaceLookup(SqliteConnection connection, SqliteTransaction? transaction)
     {
-        await using var command = connection.CreateCommand();
+        var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             SELECT f.item_id, i.pending_delete_token IS NOT NULL AS pending
             FROM file_references f
@@ -1443,14 +1447,45 @@ public sealed partial class SqliteItemRepository(
             ORDER BY pending, i.created_at_utc DESC, i.id
             LIMIT 1;
             """;
-        command.Parameters.AddWithValue("@source", (int)source);
-        command.Parameters.AddWithValue("@path", normalizedPath);
+        command.Parameters.AddWithValue("@source", (int)ItemSource.Space);
+        command.Parameters.Add("@path", SqliteType.Text);
         command.Parameters.AddWithValue("@now", ToTimestamp(DateTimeOffset.UtcNow));
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-        return await reader.ReadAsync(cancellationToken).ConfigureAwait(false)
-            ? (ReadGuid(reader, 0), reader.GetBoolean(1))
-            : null;
+        return command;
     }
+
+    private static async Task<Guid?> ReuseSpaceFileAsync(SqliteCommand lookup, string normalizedPath,
+        CancellationToken cancellationToken)
+    {
+        lookup.Parameters["@path"].Value = normalizedPath;
+        Guid id;
+        await using (var reader = await lookup.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false)) return null;
+            id = ReadGuid(reader, 0);
+            if (!reader.GetBoolean(1)) return id;
+        }
+
+        // Re-adding during Undo restores only this reference. Its siblings
+        // retain their existing removal token and deadline.
+        await using var restore = lookup.Connection!.CreateCommand();
+        restore.Transaction = lookup.Transaction;
+        restore.CommandText = """
+            UPDATE items SET pending_delete_token = NULL, pending_delete_expires_at_utc = NULL,
+                revision = revision + 1 WHERE id = @id AND pending_delete_token IS NOT NULL;
+            """;
+        restore.Parameters.AddWithValue("@id", ToBytes(id));
+        await restore.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        return id;
+    }
+
+    private const string InsertBaseItemSql = """
+        INSERT INTO items (
+            id, source, kind, title, created_at_utc, last_used_at_utc, is_pinned, status,
+            fingerprint, search_text, payload_id, metadata_json, revision)
+        VALUES (
+            @id, @source, @kind, @title, @created_at_utc, NULL, 0, @status,
+            @fingerprint, @search_text, @payload_id, @metadata_json, 1);
+        """;
 
     private static async Task InsertBaseItemAsync(
         SqliteConnection connection,
@@ -1469,14 +1504,24 @@ public sealed partial class SqliteItemRepository(
     {
         await using var command = connection.CreateCommand();
         command.Transaction = (SqliteTransaction)transaction;
-        command.CommandText = """
-            INSERT INTO items (
-                id, source, kind, title, created_at_utc, last_used_at_utc, is_pinned, status,
-                fingerprint, search_text, payload_id, metadata_json, revision)
-            VALUES (
-                @id, @source, @kind, @title, @created_at_utc, NULL, 0, @status,
-                @fingerprint, @search_text, @payload_id, @metadata_json, 1);
-            """;
+        command.CommandText = InsertBaseItemSql;
+        BindItem(command, itemId, source, kind, title, createdAtUtc, status, searchText, fingerprint, payloadId, metadataJson);
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static void BindItem(
+        SqliteCommand command,
+        Guid itemId,
+        ItemSource source,
+        ItemKind kind,
+        string title,
+        DateTimeOffset createdAtUtc,
+        ItemStatus status,
+        string searchText,
+        string? fingerprint,
+        Guid? payloadId,
+        string? metadataJson = null)
+    {
         command.Parameters.AddWithValue("@id", ToBytes(itemId));
         command.Parameters.AddWithValue("@source", (int)source);
         command.Parameters.AddWithValue("@kind", (int)kind);
@@ -1487,7 +1532,6 @@ public sealed partial class SqliteItemRepository(
         command.Parameters.AddWithValue("@search_text", searchText);
         command.Parameters.AddWithValue("@payload_id", payloadId is null ? DBNull.Value : ToBytes(payloadId.Value));
         command.Parameters.AddWithValue("@metadata_json", DbValue(metadataJson));
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task InsertPayloadAsync(
@@ -1514,34 +1558,39 @@ public sealed partial class SqliteItemRepository(
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task InsertFileReferenceAsync(
-        SqliteConnection connection,
-        System.Data.Common.DbTransaction transaction,
-        Guid itemId,
-        FileCandidate candidate,
-        DateTimeOffset now,
-        CancellationToken cancellationToken)
+    private static SqliteCommand CreateFileInsert(SqliteConnection connection, SqliteTransaction transaction)
     {
-        await using var command = connection.CreateCommand();
-        command.Transaction = (SqliteTransaction)transaction;
-        command.CommandText = """
+        var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = InsertBaseItemSql + """
             INSERT INTO file_references (
                 item_id, original_path, normalized_path, entry_kind, extension, known_size,
                 known_modified_at_utc, volume_hint, last_checked_at_utc, availability_reason)
             VALUES (
-                @item_id, @original_path, @normalized_path, @entry_kind, @extension, @known_size,
-                @known_modified_at_utc, NULL, @last_checked_at_utc, @availability_reason);
+                @id, @original_path, @normalized_path, @entry_kind, @extension, @known_size,
+                @known_modified_at_utc, NULL, @created_at_utc, @availability_reason);
             """;
-        command.Parameters.AddWithValue("@item_id", ToBytes(itemId));
+        return command;
+    }
+
+    private static Task<int> InsertFileAsync(
+        SqliteCommand command, Guid itemId, ItemSource source, FileCandidate candidate, DateTimeOffset now,
+        string? fingerprint, Guid? payloadId, string? metadata, CancellationToken cancellationToken)
+    {
+        // One reusable pair of statements for every row in this transaction.
+        // The base item and its reference share identity and observation time.
+        command.Parameters.Clear();
+        BindItem(command, itemId, source, candidate.EntryKind == FileEntryKind.Folder ? ItemKind.Folder : ItemKind.File,
+            candidate.Title, now, candidate.Status, ContentClassifier.BuildSearchText(candidate.Title, candidate.OriginalPath),
+            fingerprint, payloadId, metadata);
         command.Parameters.AddWithValue("@original_path", candidate.OriginalPath);
         command.Parameters.AddWithValue("@normalized_path", candidate.NormalizedPath);
         command.Parameters.AddWithValue("@entry_kind", (int)candidate.EntryKind);
         command.Parameters.AddWithValue("@extension", DbValue(candidate.Extension));
         command.Parameters.AddWithValue("@known_size", DbValue(candidate.KnownSize));
         command.Parameters.AddWithValue("@known_modified_at_utc", DbTimestamp(candidate.KnownModifiedAtUtc));
-        command.Parameters.AddWithValue("@last_checked_at_utc", ToTimestamp(now));
         command.Parameters.AddWithValue("@availability_reason", DbValue(candidate.AvailabilityReason));
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        return command.ExecuteNonQueryAsync(cancellationToken);
     }
 
     private static async Task<DropItem?> GetWithConnectionAsync(
