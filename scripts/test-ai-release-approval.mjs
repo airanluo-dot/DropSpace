@@ -968,7 +968,7 @@ export function validateApproval(root, { now = Date.now(), runtimeManifestPath, 
 
 // A new host version can carry the already published experimental component.
 // A pending/replaced decision or changed native/model inputs use the normal review path.
-function carriedRuntime(root) {
+function carriedRuntime(root, {prCompilation = false} = {}) {
   const pin = readJson(root, 'scripts/reviewed-windows-runtime.json');
   const approval = readJson(root, approvalPath);
   if (approval.status !== stableHostExperimentalModelsStatus ||
@@ -993,8 +993,16 @@ function carriedRuntime(root) {
   // for native producers, shipping models and the code which invokes them.
   const affectsModels = ({path: name}) => /(?:^tools\/|\/Lyrics\/|AiLyrics|AiModel|PlainHy|Cuda|Vulkan|^scripts\/build-dependencies\/|^scripts\/ai-model-qa\/)/i.test(name)
     || name === 'scripts/Collect-AiRuntimeNotices.ps1';
-  if (JSON.stringify(sources.files.filter(affectsModels)) !==
-      JSON.stringify(reviewedSources.files.filter(affectsModels))) return null;
+  // The PR compiles the host against the pinned binary. Prompt edits need a
+  // new publication review, but do not change the binary used for compilation.
+  const hostPrompts = new Set([
+    'src/DropSpace.Core/Lyrics/LyricsTranslationPrompt.cs',
+    'src/DropSpace.Core/Lyrics/LyricsCandidateSelection.cs',
+    'src/DropSpace.Infrastructure/Lyrics/LyricsTranslationCoordinator.cs',
+  ]);
+  const required = file => affectsModels(file) && !(prCompilation && hostPrompts.has(file.path));
+  if (JSON.stringify(sources.files.filter(required)) !==
+      JSON.stringify(reviewedSources.files.filter(required))) return null;
   return validateArtifactContract(report.runtimeArtifact);
 }
 
@@ -1031,6 +1039,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (args.length === 1 && args[0] === '--print-scope') {
       // Read-only preparation aid. It never writes or approves a manifest.
       console.log(JSON.stringify(readScope(rootDirectory), null, 2));
+    } else if (args.length === 2 && args[0] === '--export-pr-compile-contract') {
+      assert.equal(process.env.GITHUB_EVENT_NAME, 'pull_request');
+      const contract = carriedRuntime(rootDirectory, {prCompilation: true}) ?? readApprovedRuntimeContract(rootDirectory);
+      fs.writeFileSync(args[1], JSON.stringify(contract, null, 2) + '\n');
+      console.log('Verified CPU runtime for PR compilation only. Publication requires a separate review.');
     } else {
       assert.ok(args.length === 0 || (args.length === 2 && ['--runtime-manifest', '--release-bundle', '--export-runtime-contract', '--github-output'].includes(args[0])), 'Usage: node scripts/test-ai-release-approval.mjs [--runtime-manifest PATH | --release-bundle DIRECTORY | --export-runtime-contract PATH | --github-output PATH | --print-scope]');
       if (args[0] === '--export-runtime-contract') {
