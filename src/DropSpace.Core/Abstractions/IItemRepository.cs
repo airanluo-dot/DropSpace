@@ -6,7 +6,11 @@ public interface IItemRepository
 {
     Task InitializeAsync(CancellationToken cancellationToken = default);
 
-    Task<(DropItem Item, int? PreviousRevision)> UpsertRecentFileAsync(FileCandidate candidate, RecentItemMetadata metadata, CancellationToken cancellationToken = default) =>
+    /// <summary>After a relay path has been admitted, update only that same
+    /// visible file. A superseded observation returns no item.</summary>
+    Task<(DropItem? Item, int? PreviousRevision)> UpsertRecentFileAsync(
+        FileCandidate candidate, RecentItemMetadata metadata, Guid? expectedItemId = null,
+        CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 
     Task<DropItem?> FindRecentFileByPathAsync(string normalizedPath, CancellationToken cancellationToken = default) =>

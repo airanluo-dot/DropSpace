@@ -259,7 +259,7 @@ public sealed class RecentItemsService(
         // Changed is not a discovery event: modifying a file that predated subscription
         // cannot import it. Created/Renamed are the only external admission boundaries.
         var known = await repository.FindRecentFileByPathAsync(path, cancellationToken).ConfigureAwait(false);
-        if (!notice.IsNew && known is null) return;
+        if ((!notice.IsNew && known is null) || known?.File?.EntryKind == FileEntryKind.Folder) return;
         if (_pending.Count >= MaximumPending)
         {
             if (subscription.Reason != "EventsOverflow")
@@ -280,10 +280,11 @@ public sealed class RecentItemsService(
         if (candidate.EntryKind == FileEntryKind.Folder || IsReparseFile(path))
         {
             _pending.Remove(path);
-            var existing = pending.ExistingId is { } id
+            var existing = pending.AdmittedId is { } id
                 ? await repository.GetAsync(id, cancellationToken).ConfigureAwait(false)
                 : await repository.FindRecentFileByPathAsync(path, cancellationToken).ConfigureAwait(false);
-            if (existing is not null) await MarkUnavailableAsync(existing, "Entry type changed", cancellationToken).ConfigureAwait(false);
+            if (existing?.File is { EntryKind: not FileEntryKind.Folder } file && SamePath(file.NormalizedPath, path))
+                await MarkUnavailableAsync(existing, "Entry type changed", cancellationToken).ConfigureAwait(false);
             return;
         }
         if (candidate.Status == ItemStatus.Missing)
@@ -322,8 +323,10 @@ public sealed class RecentItemsService(
     {
         if (pending.ExistingId is not { } id)
         {
-            var saved = await UpdateCandidateAsync(candidate, new(pending.Directory, null, false, false), cancellationToken).ConfigureAwait(false);
-            pending.AdmittedId = saved.Id;
+            var saved = await UpdateCandidateAsync(candidate, new(pending.Directory, null, false, false),
+                pending.AdmittedId, cancellationToken).ConfigureAwait(false);
+            if (saved is null) _pending.Remove(candidate.NormalizedPath);
+            else pending.AdmittedId = saved.Id;
             return;
         }
         var item = await repository.GetAsync(id, cancellationToken).ConfigureAwait(false);
@@ -354,7 +357,9 @@ public sealed class RecentItemsService(
             var checkedAt = DateTimeOffset.UtcNow;
             var directory = _subscriptions.Values.FirstOrDefault(subscription => !subscription.Setting.IsPaused &&
                 SamePath(subscription.Setting.Path, Path.GetDirectoryName(normalized)))?.Setting.Path;
-            var item = await UpdateCandidateAsync(candidate, new(directory, operation, true, partial), cancellationToken).ConfigureAwait(false);
+            var item = await UpdateCandidateAsync(candidate, new(directory, operation, true, partial),
+                null, cancellationToken).ConfigureAwait(false);
+            if (item is null) return null;
             _committedOutputs[normalized] = checkedAt;
             if (_committedOutputs.Count > MaximumPending)
                 _committedOutputs.Remove(_committedOutputs.MinBy(entry => entry.Value).Key);
@@ -364,9 +369,12 @@ public sealed class RecentItemsService(
         finally { _gate.Release(); }
     }
 
-    private async Task<DropItem> UpdateCandidateAsync(FileCandidate candidate, RecentItemMetadata metadata, CancellationToken cancellationToken)
+    private async Task<DropItem?> UpdateCandidateAsync(
+        FileCandidate candidate, RecentItemMetadata metadata, Guid? expectedItemId, CancellationToken cancellationToken)
     {
-        var (current, previousRevision) = await repository.UpsertRecentFileAsync(candidate, metadata, cancellationToken).ConfigureAwait(false);
+        var (current, previousRevision) = await repository.UpsertRecentFileAsync(
+            candidate, metadata, expectedItemId, cancellationToken).ConfigureAwait(false);
+        if (current is null) return null;
         if (previousRevision is null) _retentionNeeded = true;
         if (previousRevision != current.Revision) RecordChange();
         return current;

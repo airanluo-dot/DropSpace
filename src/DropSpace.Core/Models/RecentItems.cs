@@ -1,5 +1,6 @@
+using System.Buffers;
+using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace DropSpace.Core.Models;
 
@@ -31,27 +32,64 @@ public sealed record RecentItemMetadata(string? WatchDirectory, string? Operatio
 {
     public static RecentItemMetadata? Read(string? metadataJson)
     {
+        using var document = Parse(metadataJson);
+        return ReadRecent(document);
+    }
+
+    private static JsonDocument? Parse(string? metadataJson)
+    {
         if (string.IsNullOrWhiteSpace(metadataJson)) return null;
-        try
-        {
-            return JsonNode.Parse(metadataJson)?["recent"]?.Deserialize<RecentItemMetadata>();
-        }
+        try { return JsonDocument.Parse(metadataJson); }
+        catch (JsonException) { return null; }
+    }
+
+    private static RecentItemMetadata? ReadRecent(JsonDocument? document)
+    {
+        if (document?.RootElement is not { ValueKind: JsonValueKind.Object } root ||
+            !root.TryGetProperty("recent"u8, out var value) || value.ValueKind != JsonValueKind.Object) return null;
+        try { return value.Deserialize<RecentItemMetadata>(); }
         catch (JsonException) { return null; }
         catch (InvalidOperationException) { return null; }
     }
 
     public static string Merge(string? metadataJson, RecentItemMetadata incoming)
     {
-        JsonObject metadata;
-        try { metadata = JsonNode.Parse(metadataJson ?? "{}") as JsonObject ?? new JsonObject(); }
-        catch (JsonException) { metadata = new JsonObject(); }
-        var existing = Read(metadataJson);
+        using var document = Parse(metadataJson);
+        var existing = ReadRecent(document);
         var merged = new RecentItemMetadata(
             incoming.WatchDirectory ?? existing?.WatchDirectory,
             incoming.Operation ?? existing?.Operation,
             incoming.IsOutput || existing?.IsOutput == true,
             incoming.IsOutput ? incoming.IsPartial : existing?.IsPartial == true);
-        metadata["recent"] = JsonSerializer.SerializeToNode(merged);
-        return metadata.ToJsonString();
+        if (merged == existing) return metadataJson!;
+        if (document?.RootElement is not { ValueKind: JsonValueKind.Object } root)
+            return JsonSerializer.Serialize(new { recent = merged });
+
+        // Preserve unrelated properties, including duplicate keys in legacy
+        // metadata. TryGetProperty reads the last recent value. Replace all
+        // its occurrences with a single entry at the original position.
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            var written = false;
+            foreach (var property in root.EnumerateObject())
+            {
+                if (!property.NameEquals("recent"u8)) property.WriteTo(writer);
+                else if (!written)
+                {
+                    writer.WritePropertyName("recent"u8);
+                    JsonSerializer.Serialize(writer, merged);
+                    written = true;
+                }
+            }
+            if (!written)
+            {
+                writer.WritePropertyName("recent"u8);
+                JsonSerializer.Serialize(writer, merged);
+            }
+            writer.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
     }
 }

@@ -27,7 +27,9 @@ public sealed partial class SqliteItemRepository
         return await reader.ReadAsync(cancellationToken).ConfigureAwait(false) ? ReadItem(reader) : null;
     }
 
-    public async Task<(DropItem Item, int? PreviousRevision)> UpsertRecentFileAsync(FileCandidate candidate, RecentItemMetadata metadata, CancellationToken cancellationToken = default)
+    public async Task<(DropItem? Item, int? PreviousRevision)> UpsertRecentFileAsync(
+        FileCandidate candidate, RecentItemMetadata metadata, Guid? expectedItemId = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(candidate);
         ArgumentNullException.ThrowIfNull(metadata);
@@ -36,6 +38,12 @@ public sealed partial class SqliteItemRepository
         {
             await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
             var existing = await FindRecentFileWithConnectionAsync(connection, candidate.NormalizedPath, cancellationToken).ConfigureAwait(false);
+            // Check under the same write gate as the update. A relay stability
+            // sample cannot recreate an item after Remove or Locate, overwrite
+            // another item at that path, or turn a manual folder into a file.
+            if ((expectedItemId.HasValue && existing?.Id != expectedItemId) ||
+                existing?.File?.EntryKind == FileEntryKind.Folder) return (null, null);
+
             var now = DateTimeOffset.UtcNow;
             var id = existing?.Id ?? Guid.NewGuid();
             var merged = RecentItemMetadata.Merge(existing?.MetadataJson, metadata);
