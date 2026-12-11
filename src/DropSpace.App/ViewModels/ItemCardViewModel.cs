@@ -21,6 +21,10 @@ public sealed class ItemCardViewModel : ObservableObject
     private bool _isPinActionEnabled = true;
     private long _presentationGeneration;
     private bool _presentationRetired;
+    private ObservableCollection<QuickActionButtonViewModel>? _primaryQuickActions;
+    private string? _batchJson, _recentJson;
+    private DropBatchMetadata? _batchMetadata;
+    private RecentItemMetadata? _recentMetadata;
 
     public ItemCardViewModel(DropItem item, IAppStringLocalizer strings)
     {
@@ -28,7 +32,7 @@ public sealed class ItemCardViewModel : ObservableObject
         _strings = strings;
     }
 
-    public ObservableCollection<QuickActionButtonViewModel> PrimaryQuickActions { get; } = [];
+    public ObservableCollection<QuickActionButtonViewModel> PrimaryQuickActions => _primaryQuickActions ??= [];
 
     public DropItem Item
     {
@@ -55,7 +59,7 @@ public sealed class ItemCardViewModel : ObservableObject
             ? string.Empty
             : _strings.Format("ImagePreview", Item.Image.PixelWidth, Item.Image.PixelHeight, FormatBytes(Item.Image.EncodedBytes)));
 
-    public string SourceLabel => RecentItemMetadata.Read(Item.MetadataJson) is { IsOutput: true } output
+    public string SourceLabel => RecentMetadata is { IsOutput: true } output
         ? _strings.Get(output.IsPartial ? "ItemSourcePartialOutput" : "ItemSourceOutput")
         : _strings.Get(Item.Source switch
         {
@@ -81,7 +85,7 @@ public sealed class ItemCardViewModel : ObservableObject
         ItemStatus.Available => Item.Source == ItemSource.Recent ? _strings.Get("ItemStatusCurrent") : string.Empty,
         ItemStatus.Missing => _strings.Get("ItemStatusMissing"),
         ItemStatus.Unavailable => _strings.Get("ItemStatusUnavailable"),
-        ItemStatus.Processing => _strings.Get(Item.Source == ItemSource.Recent || RecentItemMetadata.Read(Item.MetadataJson) is not null
+        ItemStatus.Processing => _strings.Get(Item.Source == ItemSource.Recent || RecentMetadata is not null
             ? "ItemStatusWaiting" : "ItemStatusProcessing"),
         ItemStatus.Error => _strings.Get("ItemStatusError"),
         _ => string.Empty,
@@ -125,7 +129,31 @@ public sealed class ItemCardViewModel : ObservableObject
         OnPropertyChanged(nameof(PinActionLabel));
     }
 
-    public DropBatchMetadata? BatchMetadata => TryReadBatchMetadata(Item.MetadataJson);
+    // Bindings and grouping ask about the same immutable JSON repeatedly.
+    // Cache both successful and absent results, independently of pin/usage revisions.
+    public DropBatchMetadata? BatchMetadata
+    {
+        get
+        {
+            var json = Item.MetadataJson;
+            if (_batchJson == json) return _batchMetadata;
+            _batchMetadata = TryReadBatchMetadata(json);
+            _batchJson = json;
+            return _batchMetadata;
+        }
+    }
+
+    internal RecentItemMetadata? RecentMetadata
+    {
+        get
+        {
+            var json = Item.MetadataJson;
+            if (_recentJson == json) return _recentMetadata;
+            _recentMetadata = RecentItemMetadata.Read(json);
+            _recentJson = json;
+            return _recentMetadata;
+        }
+    }
 
     public Guid? DropBatchId => BatchMetadata?.DropBatchId;
 
@@ -256,7 +284,10 @@ public sealed class ItemCardViewModel : ObservableObject
         }
         try
         {
-            return JsonSerializer.Deserialize<DropBatchMetadata>(json);
+            var batch = JsonSerializer.Deserialize<DropBatchMetadata>(json);
+            // Unrelated metadata (including relay-only JSON) deserializes
+            // with a default Guid. It does not describe a shared batch.
+            return batch is null || batch.DropBatchId == Guid.Empty ? null : batch;
         }
         catch (JsonException)
         {

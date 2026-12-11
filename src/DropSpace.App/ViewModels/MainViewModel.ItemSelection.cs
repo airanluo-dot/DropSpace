@@ -29,15 +29,14 @@ public sealed partial class MainViewModel
         foreach (var group in Items.Where(item => item.IsGrouped && item.DropBatchId is not null)
                      .GroupBy(item => item.DropBatchId))
         {
-            var ordered = group.OrderBy(item => item.BatchMetadata?.ItemIndex ?? int.MaxValue).ToArray();
             // Filters, removal, and paging can omit ItemIndex=0. Keep one loaded member
             // actionable until the persisted header is available in this projection.
             // Reevaluate the complete loaded group so later pages never add a second header.
-            var header = ordered.FirstOrDefault(item => item.BatchMetadata?.ItemIndex == 0) ?? ordered[0];
+            var header = group.FirstOrDefault(item => item.BatchMetadata?.ItemIndex == 0)
+                ?? group.MinBy(item => item.BatchMetadata?.ItemIndex ?? int.MaxValue);
             var expanded = _batchExpansion.TryGetValue(group.Key!.Value, out var value) && value;
-            for (var index = 0; index < ordered.Length; index++)
+            foreach (var card in group)
             {
-                var card = ordered[index];
                 var isHeader = ReferenceEquals(card, header);
 
                 card.IsBatchHeader = isHeader;

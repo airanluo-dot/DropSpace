@@ -24,12 +24,9 @@ public sealed record QuickActionPreference(
 
     public void Validate()
     {
-        var selected = Slots
-            .Where(action => action is not null)
-            .Select(action => action!.Value)
-            .ToArray();
-
-        if (selected.Any(action => !Enum.IsDefined(action)) || selected.Distinct().Count() != selected.Length)
+        static bool Invalid(ItemActionId? id) => id.HasValue && !Enum.IsDefined(id.Value);
+        if (Invalid(First) || Invalid(Second) || Invalid(Third) ||
+            (First.HasValue && (First == Second || First == Third)) || (Second.HasValue && Second == Third))
         {
             throw new ArgumentOutOfRangeException(nameof(QuickActionPreference), "Quick Action slots must contain unique defined action IDs.");
         }
@@ -96,12 +93,10 @@ public static class QuickActionPreferencePolicy
             return null;
         }
 
-        var profiles = selection.Items
-            .Select(GetProfile)
-            .Distinct()
-            .ToArray();
-
-        return profiles.Length == 1 ? profiles[0] : null;
+        var profile = GetProfile(selection.Items[0]);
+        for (var index = 1; index < selection.Items.Count; index++)
+            if (GetProfile(selection.Items[index]) != profile) return null;
+        return profile;
     }
 
     public static QuickActionPartition Partition(
@@ -112,11 +107,22 @@ public static class QuickActionPreferencePolicy
         ArgumentNullException.ThrowIfNull(available);
         ArgumentNullException.ThrowIfNull(selection);
 
-        var distinctAvailable = available
-            .Where(capability => capability.IsAvailable)
-            .GroupBy(capability => capability.Descriptor.Id)
-            .Select(group => group.First())
-            .ToArray();
+        // The registry is already ordered. Keep the first available entry
+        // for each ID and take at most three slots without sorting every card.
+        var more = new List<ItemActionCapability>(available.Count);
+        for (var index = 0; index < available.Count; index++)
+        {
+            var capability = available[index];
+            if (!capability.IsAvailable) continue;
+            var duplicate = false;
+            foreach (var existing in more)
+            {
+                if (existing.Descriptor.Id != capability.Descriptor.Id) continue;
+                duplicate = true;
+                break;
+            }
+            if (!duplicate) more.Add(capability);
+        }
 
         var profile = ResolveProfile(selection);
         var preference = profile is { } resolvedProfile &&
@@ -128,39 +134,39 @@ public static class QuickActionPreferencePolicy
         preference ??= QuickActionPreference.Automatic;
         preference.Validate();
 
-        if (preference.IsAutomatic)
-        {
-            // Keep the registry as the capability source. Prefer common image work
-            // over a technical hash operation; custom profiles retain their exact slots.
-            ItemActionId[] preferred = profile == QuickActionProfile.Image
-                ? [ItemActionId.ResizeImage, ItemActionId.ConvertImage, ItemActionId.StripMetadata]
-                : [];
-            var ordered = distinctAvailable.OrderBy(capability =>
-            {
-                var index = Array.IndexOf(preferred, capability.Descriptor.Id);
-                return index < 0 ? preferred.Length : index;
-            }).ToArray();
-            return new QuickActionPartition(
-                ordered.Take(MaximumPrimaryActions).ToArray(),
-                ordered.Skip(MaximumPrimaryActions).ToArray());
-        }
-
-        var byId = distinctAvailable.ToDictionary(capability => capability.Descriptor.Id);
         var primary = new List<ItemActionCapability>(MaximumPrimaryActions);
-        foreach (var actionId in preference.Slots)
+        void SelectSlot(ItemActionId? id)
         {
-            if (actionId is { } id && byId.TryGetValue(id, out var capability) &&
-                primary.All(existing => existing.Descriptor.Id != id))
+            if (!id.HasValue) return;
+            for (var i = 0; i < more.Count; i++)
             {
-                primary.Add(capability);
+                if (more[i].Descriptor.Id != id) continue;
+                primary.Add(more[i]);
+                more.RemoveAt(i);
+                return;
             }
         }
 
-        var selectedIds = primary.Select(capability => capability.Descriptor.Id).ToHashSet();
-        var more = distinctAvailable
-            .Where(capability => !selectedIds.Contains(capability.Descriptor.Id))
-            .ToArray();
-
+        if (preference.IsAutomatic)
+        {
+            if (profile == QuickActionProfile.Image)
+            {
+                SelectSlot(ItemActionId.ResizeImage);
+                SelectSlot(ItemActionId.ConvertImage);
+                SelectSlot(ItemActionId.StripMetadata);
+            }
+            while (primary.Count < MaximumPrimaryActions && more.Count > 0)
+            {
+                primary.Add(more[0]);
+                more.RemoveAt(0);
+            }
+        }
+        else
+        {
+            SelectSlot(preference.First);
+            SelectSlot(preference.Second);
+            SelectSlot(preference.Third);
+        }
         return new QuickActionPartition(primary, more);
     }
 

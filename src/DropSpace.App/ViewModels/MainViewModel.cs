@@ -299,6 +299,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         private set
         {
             var languageChanged = _settings.Language != value.Language;
+            var actionsChanged = languageChanged || !_settings.QuickActionPreferences.Equals(value.QuickActionPreferences);
             if (languageChanged) _language.Apply(value.Language);
             if (SetProperty(ref _settings, value))
             {
@@ -349,6 +350,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
                 }
                 OnPropertyChanged(nameof(LastUpdateCheckText));
                 OnPropertyChanged(nameof(LastUpdateCheckDisplayText));
+                if (!actionsChanged) return;
                 foreach (var card in Items)
                 {
                     RefreshPrimaryQuickActions(card);
@@ -1378,7 +1380,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         // A relay candidate becomes usable only after the relay's readability and
         // stability checks; metadata/thumbnail inspection is not a completion signal.
         if (item.Status == ItemStatus.Processing &&
-            (item.Source == ItemSource.Recent || RecentItemMetadata.Read(item.MetadataJson) is not null)) return null;
+            (item.Source == ItemSource.Recent || card.RecentMetadata is not null)) return null;
         if (item.File is null)
         {
             return item;
@@ -1419,7 +1421,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             RetireMissingCard(card);
             return null;
         }
-        if (card.TryUpdate(current)) RefreshPrimaryQuickActions(card);
+        var previous = card.Item;
+        if (card.TryUpdate(current) && !ReferenceEquals(previous, card.Item)) RefreshPrimaryQuickActions(card);
         // Updating the display does not authorize opening a different file. A lost
         // compare-and-swap also needs a fresh user operation, never a blind retry.
         return accepted && ItemCardViewModel.HasSamePresentationContent(expected, card.Item)
@@ -1794,11 +1797,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     public void RefreshPrimaryQuickActions(ItemCardViewModel card)
     {
         ArgumentNullException.ThrowIfNull(card);
-        var partition = EvaluateQuickActions(card);
-        card.PrimaryQuickActions.Clear();
-        foreach (var capability in partition.Primary)
+        var primary = EvaluateQuickActions(card).Primary;
+        var buttons = card.PrimaryQuickActions;
+        while (buttons.Count > primary.Count) buttons.RemoveAt(buttons.Count - 1);
+        for (var index = 0; index < primary.Count; index++)
         {
-            card.PrimaryQuickActions.Add(new QuickActionButtonViewModel(card, capability, _strings));
+            var capability = primary[index];
+            if (index < buttons.Count && buttons[index].Matches(capability, _strings.Culture.Name)) continue;
+            var button = new QuickActionButtonViewModel(card, capability, _strings);
+            if (index < buttons.Count) buttons[index] = button;
+            else buttons.Add(button);
         }
     }
 

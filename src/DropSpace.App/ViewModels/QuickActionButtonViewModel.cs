@@ -10,14 +10,21 @@ public sealed class QuickActionButtonViewModel(
 {
     public ItemCardViewModel Card { get; } = card;
 
-    public ItemActionId ActionId => capability.Descriptor.Id;
+    private readonly ItemActionDescriptor _descriptor = capability.Descriptor;
+    private readonly string _language = strings.Culture.Name;
+    private readonly string? _hashDescription = capability.Descriptor.Id == ItemActionId.HashSha256
+        ? strings.Get("HashResultDescription") : null;
+
+    internal bool Matches(ItemActionCapability candidate, string language) =>
+        _descriptor == candidate.Descriptor && _language == language;
+
+    public ItemActionId ActionId => _descriptor.Id;
 
     public string Label { get; } = strings.Get(capability.Descriptor.LabelResourceKey);
 
     public string Icon { get; } = capability.Descriptor.Icon;
 
-    public string Description { get; } = strings.Get(capability.Descriptor.Id == ItemActionId.HashSha256
-        ? "HashResultDescription" : capability.Descriptor.LabelResourceKey);
+    public string Description => _hashDescription ?? Label;
 
     public string Glyph => ActionId switch
     {
@@ -30,5 +37,5 @@ public sealed class QuickActionButtonViewModel(
         _ => "\uE10F",
     };
 
-    public string AutomationName { get; } = strings.Get(capability.Descriptor.LabelResourceKey);
+    public string AutomationName => Label;
 }

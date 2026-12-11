@@ -246,7 +246,7 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
     {
         if (card.Item.Status == ItemStatus.Processing)
         { SetStatus("RetrievalUnavailable"); return null; }
-        if (card.Item.Source == ItemSource.Recent || RecentItemMetadata.Read(card.Item.MetadataJson) is not null)
+        if (card.Item.Source == ItemSource.Recent || card.RecentMetadata is not null)
         {
             var generation = card.PresentationGeneration;
             await _recent.RefreshAsync(card.Id);
