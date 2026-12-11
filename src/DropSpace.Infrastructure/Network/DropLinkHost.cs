@@ -600,8 +600,7 @@ public sealed class DropLinkHost(
                     return Results.Conflict(new { error = "transfer-not-accepted" });
                 }
 
-                var item = receive.Manifest.Items.FirstOrDefault(candidate => candidate.Id == itemId);
-                if (item is null ||
+                if (!receive.ItemsById.TryGetValue(itemId, out var item) ||
                     index < 0 ||
                     item.ChunkCount is null ||
                     index >= item.ChunkCount.Value)
@@ -617,15 +616,12 @@ public sealed class DropLinkHost(
                     return Results.BadRequest(new { error = "chunk-length-invalid" });
                 }
 
-                if (receive.Chunks.TryGet(itemId, index, out var existingLength) &&
-                    File.Exists(Path.Combine(receive.StagingRoot, string.Concat(itemId.ToString("N"), ".", index, ".part"))))
+                var partPath = Path.Combine(receive.StagingRoot, string.Concat(itemId.ToString("N"), ".", index, ".part"));
+                if (receive.Chunks.TryGet(itemId, index, out var existingLength) && File.Exists(partPath))
                 {
                     return Results.Ok(new { accepted = true, duplicate = true, length = existingLength });
                 }
 
-                var partPath = Path.Combine(
-                    receive.StagingRoot,
-                    string.Concat(itemId.ToString("N"), ".", index, ".part"));
                 string? temporaryPartPath = string.Concat(
                     partPath,
                     ".",
@@ -638,10 +634,11 @@ public sealed class DropLinkHost(
                         FileMode.CreateNew,
                         FileAccess.Write,
                         FileShare.None,
-                        81_920,
+                        1,
                         FileOptions.Asynchronous | FileOptions.WriteThrough))
                     {
-                        await context.Request.Body.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
+                        var block = (int)Math.Clamp(expectedLength, 4096, MaximumCopyBlock);
+                        await context.Request.Body.CopyToAsync(output, block, cancellationToken).ConfigureAwait(false);
                         await output.FlushAsync(cancellationToken).ConfigureAwait(false);
                     }
 
@@ -1147,6 +1144,10 @@ public sealed class DropLinkHost(
 
     private static IReadOnlyDictionary<Guid, IReadOnlyList<int>> SnapshotChunks(ReceiveTransfer receive) => receive.Chunks.Snapshot();
 
+    // Larger blocks reduce write-through flushes. Keep both post-write file
+    // checks so a staged chunk and the completed file are verified separately.
+    private const int MaximumCopyBlock = 512 * 1024;
+
     private static async Task CommitItemAsync(ReceiveTransfer receive, TransferItemManifest item, CancellationToken cancellationToken)
     {
         if (item.ChunkCount is null || receive.Chunks.GetItemCount(item.Id) != item.ChunkCount.Value)
@@ -1161,14 +1162,15 @@ public sealed class DropLinkHost(
         var ownsTemporary = false;
         try
         {
-            await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81_920, FileOptions.Asynchronous | FileOptions.WriteThrough))
+            await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.Asynchronous | FileOptions.WriteThrough))
             {
                 ownsTemporary = true;
                 for (var index = 0; index < item.ChunkCount.Value; index++)
                 {
                     var part = Path.Combine(receive.StagingRoot, string.Concat(item.Id.ToString("N"), ".", index, ".part"));
-                    await using var input = ReparseSafeFileOpen.OpenRead(part);
-                    await input.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
+                    await using var input = ReparseSafeFileOpen.OpenRead(part, bufferSize: 1);
+                    var block = (int)Math.Clamp(input.Length, 4096, MaximumCopyBlock);
+                    await input.CopyToAsync(output, block, cancellationToken).ConfigureAwait(false);
                 }
                 await output.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
@@ -1419,6 +1421,7 @@ public sealed class DropLinkHost(
             _peerId = session.PeerId ?? throw new InvalidDataException("A receive transfer peer is required.");
             Session = session;
             Manifest = manifest;
+            ItemsById = manifest.Items.ToDictionary(static item => item.Id);
             StagingRoot = stagingRoot;
             DestinationRoot = destinationRoot;
             Lease = lease;
@@ -1430,6 +1433,8 @@ public sealed class DropLinkHost(
         public Guid PeerId => _peerId;
 
         public TransferManifest Manifest { get; }
+
+        public IReadOnlyDictionary<Guid, TransferItemManifest> ItemsById { get; }
 
         public string StagingRoot { get; }
 

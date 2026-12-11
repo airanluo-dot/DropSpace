@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using DropSpace.Core.Policies;
 using DropSpace.Core.Transfer;
 using DropSpace.Infrastructure.Storage;
 using System.Runtime.Versioning;
@@ -221,13 +222,21 @@ public sealed class DropLinkClient(
             progress?.Report(new TransferProgress(sessionId, Guid.Empty, 0, manifest.TotalBytes));
 
             var transferred = 0L;
-            foreach (var pair in files.Zip(items))
+            // One sequential transfer owns one buffer. Only the current slice
+            // is sent, and its request completes before the next read starts.
+            var buffer = new byte[(int)Math.Min(limits.ChunkBytes, items.Max(static item => item.Size))];
+            try
             {
-                var item = pair.Second;
-                accepted.ReceivedChunks.TryGetValue(item.Id, out var receivedChunks);
-                await SendFileChunksAsync(authenticated, sessionId, item, pair.First.Path, limits, receivedChunks, progress, transferred, manifest.TotalBytes, cancellationToken).ConfigureAwait(false);
-                transferred += item.Size;
+                foreach (var pair in files.Zip(items))
+                {
+                    var item = pair.Second;
+                    accepted.ReceivedChunks.TryGetValue(item.Id, out var receivedChunks);
+                    await SendFileChunksAsync(authenticated, sessionId, item, pair.First.Path, limits, buffer,
+                        receivedChunks, progress, transferred, manifest.TotalBytes, cancellationToken).ConfigureAwait(false);
+                    transferred += item.Size;
+                }
             }
+            finally { CryptographicOperations.ZeroMemory(buffer); }
 
             cancellationToken.ThrowIfCancellationRequested();
             // The receiver can no longer cancel once it begins verifying/committing.
@@ -333,41 +342,33 @@ public sealed class DropLinkClient(
         TransferItemManifest item,
         string path,
         TransferLimits limits,
+        byte[] buffer,
         IReadOnlyList<int>? receivedChunks,
         IProgress<TransferProgress>? progress,
         long alreadyTransferred,
         long totalBytes,
         CancellationToken cancellationToken)
     {
-        await using var source = ReparseSafeFileOpen.OpenRead(path);
+        await using var source = ReparseSafeFileOpen.OpenRead(path, bufferSize: 1);
         if (source.Length != item.Size)
         {
             throw new InvalidDataException("A transfer source changed after manifest creation.");
         }
+        var received = receivedChunks is { Count: > 0 } ? receivedChunks.ToHashSet() : null;
         for (var index = 0; index < item.ChunkCount; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (receivedChunks?.Contains(index) == true)
-            {
-                var receivedLength = (int)Math.Min(limits.ChunkBytes, item.Size - (long)index * limits.ChunkBytes);
-                progress?.Report(new TransferProgress(sessionId, item.Id, alreadyTransferred + (long)index * limits.ChunkBytes + receivedLength, totalBytes));
-                continue;
-            }
             var offset = (long)index * limits.ChunkBytes;
-            source.Position = offset;
             var length = (int)Math.Min(limits.ChunkBytes, item.Size - offset);
-            var bytes = new byte[length];
-            var read = 0;
-            while (read < length)
+            if (received?.Contains(index) != true)
             {
-                var count = await source.ReadAsync(bytes.AsMemory(read, length - read), cancellationToken).ConfigureAwait(false);
-                if (count == 0) throw new EndOfStreamException("The source changed during transfer.");
-                read += count;
+                if (source.Position != offset) source.Position = offset;
+                var read = await source.ReadAtLeastAsync(buffer.AsMemory(0, length), length,
+                    throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
+                if (read != length) throw new EndOfStreamException("The source changed during transfer.");
+                var pathValue = DropLinkProtocolRoutes.TransferChunk(sessionId, item.Id, index);
+                await SendAuthenticatedBytesAsync(authenticated, pathValue, buffer, length, cancellationToken).ConfigureAwait(false);
             }
-
-            var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-            var pathValue = DropLinkProtocolRoutes.TransferChunk(sessionId, item.Id, index);
-            await SendAuthenticatedBytesAsync(authenticated, pathValue, bytes, hash, cancellationToken).ConfigureAwait(false);
             progress?.Report(new TransferProgress(sessionId, item.Id, alreadyTransferred + offset + length, totalBytes));
         }
 
@@ -400,11 +401,13 @@ public sealed class DropLinkClient(
         }
     }
 
-    private async Task SendAuthenticatedBytesAsync(AuthenticatedClient authenticated, string path, byte[] bytes, string chunkHash, CancellationToken cancellationToken)
+    private static async Task SendAuthenticatedBytesAsync(AuthenticatedClient authenticated, string path,
+        byte[] buffer, int length, CancellationToken cancellationToken)
     {
-        var bodyHash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-        using var request = CreateRequest(HttpMethod.Put, path, authenticated.Secret, bodyHash, authenticated.LocalDeviceId, new ByteArrayContent(bytes));
-        request.Headers.Add("X-DropLink-Chunk-SHA256", chunkHash);
+        var hash = FingerprintService.ForBytes(buffer.AsSpan(0, length));
+        using var request = CreateRequest(HttpMethod.Put, path, authenticated.Secret, hash, authenticated.LocalDeviceId,
+            new ByteArrayContent(buffer, 0, length));
+        request.Headers.Add(DropLinkProtocolHeaders.ChunkSha256, hash);
         using var response = await authenticated.Client.SendAsync(request, cancellationToken).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
     }
