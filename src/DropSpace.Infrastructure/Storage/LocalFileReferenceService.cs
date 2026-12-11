@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using DropSpace.Core.Abstractions;
 using DropSpace.Core.Models;
 using Microsoft.Extensions.Logging;
@@ -19,7 +20,8 @@ public sealed class LocalFileReferenceService(
     private readonly SemaphoreSlim _localGate = new(LocalConcurrency, LocalConcurrency);
     private readonly SemaphoreSlim _remoteGate = new(RemoteConcurrency, RemoteConcurrency);
     private readonly object _availabilityCacheGate = new();
-    private readonly Dictionary<string, CachedAvailability> _availabilityCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, LinkedListNode<CachedAvailability>> _availabilityCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly LinkedList<CachedAvailability> _availabilityOrder = [];
     private readonly ILogger<LocalFileReferenceService>? _logger = logger;
     private readonly Func<string, FileCandidate> _inspectOperation = inspectOverride ?? Inspect;
     private readonly Func<FileReference, FileAvailabilityCheck> _availabilityOperation = availabilityOverride ?? CheckAvailability;
@@ -32,7 +34,9 @@ public sealed class LocalFileReferenceService(
     public Task<FileCandidate> InspectAsync(string path, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        return InspectCoreAsync(path, IsRemotePath(path), cancellationToken);
+        // Drive type queries are synchronous too. Resolve them on the same
+        // worker as local file metadata, outside the UI dispatcher.
+        return Task.Run(() => InspectCoreAsync(path, IsRemotePath(path), cancellationToken), cancellationToken);
     }
 
     private async Task<FileCandidate> InspectCoreAsync(string path, bool remote, CancellationToken cancellationToken)
@@ -69,7 +73,7 @@ public sealed class LocalFileReferenceService(
         var results = new FileCandidate?[input.Length];
         // A drive can be remapped between drops. Share its type only within
         // this inspection. Never cache the files' own metadata or permissions.
-        var drives = new ConcurrentDictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        var drives = new DriveTypes();
         using var remoteSlots = new SemaphoreSlim(RemoteConcurrency, RemoteConcurrency);
         var options = new ParallelOptions { CancellationToken = cancellationToken, MaxDegreeOfParallelism = LocalConcurrency };
         await Parallel.ForAsync(0, input.Length, options, async (index, token) =>
@@ -108,28 +112,48 @@ public sealed class LocalFileReferenceService(
     private static bool IsRejectedPath(Exception exception) =>
         exception is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException;
 
-    public async Task<FileAvailabilityCheck> CheckAvailabilityAsync(
-        FileReference reference,
-        CancellationToken cancellationToken = default)
+    public IFileAvailabilityChecker CreateAvailabilityBatch() => new AvailabilityBatch(this);
+
+    private sealed class AvailabilityBatch(LocalFileReferenceService files) : IFileAvailabilityChecker
+    {
+        private readonly DriveTypes _drives = new();
+
+        public Task<FileAvailabilityCheck> CheckAvailabilityAsync(
+            FileReference reference, CancellationToken cancellationToken = default) =>
+            files.StartAvailabilityCheck(reference, _drives, cancellationToken);
+    }
+
+    public Task<FileAvailabilityCheck> CheckAvailabilityAsync(
+        FileReference reference, CancellationToken cancellationToken = default) =>
+        StartAvailabilityCheck(reference, null, cancellationToken);
+
+    private Task<FileAvailabilityCheck> StartAvailabilityCheck(
+        FileReference reference, DriveTypes? drives, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(reference);
-        var key = NormalizeForComparison(reference.OriginalPath);
-        var remote = IsRemotePath(reference.OriginalPath);
+        return Task.Run(() => CheckAvailabilityCoreAsync(reference, drives, cancellationToken), cancellationToken);
+    }
+
+    private async Task<FileAvailabilityCheck> CheckAvailabilityCoreAsync(
+        FileReference reference, DriveTypes? drives, CancellationToken cancellationToken)
+    {
+        var remote = IsRemotePath(reference.OriginalPath, drives);
+        var key = remote ? NormalizeForComparison(reference.OriginalPath) : null;
         var expectedDirectory = reference.EntryKind == FileEntryKind.Folder;
-        if (remote)
+        if (key is not null)
         {
             lock (_availabilityCacheGate)
             {
                 if (_availabilityCache.TryGetValue(key, out var cached))
                 {
-                    if (cached.ExpectedDirectory == expectedDirectory &&
-                        DateTimeOffset.UtcNow - cached.CreatedAtUtc <= AvailabilityCacheLifetime)
+                    if (cached.Value.ExpectedDirectory == expectedDirectory &&
+                        Stopwatch.GetElapsedTime(cached.Value.Timestamp) <= AvailabilityCacheLifetime)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
-                        return cached.Result;
+                        return cached.Value.Result;
                     }
-
                     _availabilityCache.Remove(key);
+                    _availabilityOrder.Remove(cached);
                 }
             }
         }
@@ -143,14 +167,23 @@ public sealed class LocalFileReferenceService(
                 cancellationToken)
             .ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        if (remote)
+        if (key is not null)
         {
-            // The metadata gate is released before publication. Serialize prune/write
-            // together so concurrent completions cannot exceed the cache's hard cap.
+            // Completion order under the lock is monotonic. Expire only the
+            // oldest nodes instead of scanning and sorting the cache per file.
             lock (_availabilityCacheGate)
             {
-                PruneAvailabilityCache(key);
-                _availabilityCache[key] = new CachedAvailability(DateTimeOffset.UtcNow, expectedDirectory, result);
+                var now = Stopwatch.GetTimestamp();
+                if (_availabilityCache.Remove(key, out var previous)) _availabilityOrder.Remove(previous);
+                while (_availabilityOrder.First is { } oldest &&
+                       (_availabilityCache.Count >= MaximumAvailabilityCacheEntries ||
+                        Stopwatch.GetElapsedTime(oldest.Value.Timestamp, now) > AvailabilityCacheLifetime))
+                {
+                    _availabilityOrder.RemoveFirst();
+                    _availabilityCache.Remove(oldest.Value.Key);
+                }
+                _availabilityCache[key] = _availabilityOrder.AddLast(
+                    new CachedAvailability(key, now, expectedDirectory, result));
             }
         }
         return result;
@@ -175,31 +208,6 @@ public sealed class LocalFileReferenceService(
         }
     }
 
-    private void PruneAvailabilityCache(string currentKey)
-    {
-        var now = DateTimeOffset.UtcNow;
-        foreach (var key in _availabilityCache
-                     .Where(pair => now - pair.Value.CreatedAtUtc > AvailabilityCacheLifetime)
-                     .Select(pair => pair.Key).ToArray())
-        {
-            _availabilityCache.Remove(key);
-        }
-
-        if (_availabilityCache.Count < MaximumAvailabilityCacheEntries || _availabilityCache.ContainsKey(currentKey))
-        {
-            return;
-        }
-
-        var removeCount = _availabilityCache.Count - MaximumAvailabilityCacheEntries + 1;
-        foreach (var key in _availabilityCache
-                     .OrderBy(pair => pair.Value.CreatedAtUtc)
-                     .Take(removeCount)
-                     .Select(pair => pair.Key).ToArray())
-        {
-            _availabilityCache.Remove(key);
-        }
-    }
-
     private static async Task<T> ExecuteMetadataAsync<T>(
         Func<T> operation,
         bool remote,
@@ -210,7 +218,9 @@ public sealed class LocalFileReferenceService(
         {
             try
             {
-                return await Task.Run(operation, cancellationToken).ConfigureAwait(false);
+                // Both single and page requests entered on a worker.
+                cancellationToken.ThrowIfCancellationRequested();
+                return operation();
             }
             finally
             {
@@ -348,7 +358,18 @@ public sealed class LocalFileReferenceService(
         return string.IsNullOrWhiteSpace(title) ? fullPath : title;
     }
 
-    private static bool IsRemotePath(string path, ConcurrentDictionary<string, bool>? drives = null)
+    private sealed class DriveTypes
+    {
+        // One instance per inspection or list page. Mapped drives can change
+        // between pages, and distinct roots must not wait on each other.
+        private readonly ConcurrentDictionary<string, Lazy<bool>> _drives = new(
+            LocalConcurrency, 4, StringComparer.OrdinalIgnoreCase);
+
+        public bool IsRemote(string root) =>
+            _drives.GetOrAdd(root, static drive => new Lazy<bool>(() => IsNetworkDrive(drive))).Value;
+    }
+
+    private static bool IsRemotePath(string path, DriveTypes? drives = null)
     {
         var fullPath = Path.GetFullPath(path);
         if (fullPath.StartsWith("\\\\", StringComparison.Ordinal))
@@ -358,7 +379,7 @@ public sealed class LocalFileReferenceService(
 
         var root = Path.GetPathRoot(fullPath);
         if (string.IsNullOrWhiteSpace(root)) return false;
-        return drives is null ? IsNetworkDrive(root) : drives.GetOrAdd(root, static drive => IsNetworkDrive(drive));
+        return drives?.IsRemote(root) ?? IsNetworkDrive(root);
     }
 
     private static bool IsNetworkDrive(string root)
@@ -373,7 +394,8 @@ public sealed class LocalFileReferenceService(
     }
 
     private sealed record CachedAvailability(
-        DateTimeOffset CreatedAtUtc,
+        string Key,
+        long Timestamp,
         bool ExpectedDirectory,
         FileAvailabilityCheck Result);
 }

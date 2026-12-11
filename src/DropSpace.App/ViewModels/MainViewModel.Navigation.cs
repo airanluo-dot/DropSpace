@@ -1,4 +1,5 @@
 using DropSpace.App.Services;
+using DropSpace.Core.Abstractions;
 using DropSpace.Core.Models;
 using Microsoft.Extensions.Logging;
 
@@ -215,13 +216,15 @@ public sealed partial class MainViewModel
 
     private void AppendProjectionItems(IEnumerable<DropItem> items)
     {
+        IFileAvailabilityChecker? checks = null;
         foreach (var item in items)
         {
             if (_projectedCards.ContainsKey(item.Id)) continue;
             var card = new ItemCardViewModel(item, _strings);
             RefreshPrimaryQuickActions(card);
             Items.Add(card);
-            _ = LoadMainCardAssetsAsync(card);
+            if (item.File is not null) checks ??= _fileReferences.CreateAvailabilityBatch();
+            _ = LoadMainCardAssetsAsync(card, checks: checks);
         }
     }
 

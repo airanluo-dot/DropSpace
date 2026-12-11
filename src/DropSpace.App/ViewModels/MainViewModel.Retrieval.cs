@@ -13,8 +13,9 @@ public sealed partial class MainViewModel
             new ItemQuery(Source: source, PinnedOnly: pinnedOnly, Search: query, Limit: 100) { IncludeInlineSearchText = false },
             cancellationToken), cancellationToken);
         var cards = items.Select(item => new ItemCardViewModel(item, _strings)).ToArray();
+        var checks = _fileReferences.CreateAvailabilityBatch();
         await Task.WhenAll(cards.Where(card => card.Item.Status != ItemStatus.Processing && NeedsStorageAssets(card.Item))
-            .Select(card => LoadThumbnailSafelyAsync(card, cancellationToken)));
+            .Select(card => LoadThumbnailSafelyAsync(card, cancellationToken, checks)));
         return cards.Where(card => !card.IsPresentationRetired).ToArray();
     }
 

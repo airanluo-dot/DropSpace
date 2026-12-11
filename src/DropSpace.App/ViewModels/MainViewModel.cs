@@ -998,8 +998,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             RefreshPrimaryQuickActions(card);
             return card;
         }).ToArray();
+        var checks = _fileReferences.CreateAvailabilityBatch();
         await Task.WhenAll(cards.Where(card => NeedsStorageAssets(card.Item))
-            .Select(card => LoadThumbnailSafelyAsync(card, cancellationToken)));
+            .Select(card => LoadThumbnailSafelyAsync(card, cancellationToken, checks)));
         return cards.Where(card => !card.IsPresentationRetired).ToArray();
     }
 
@@ -1360,7 +1361,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             TaskScheduler.Default);
     }
 
-    private async Task<DropItem?> RefreshFileAvailabilityAsync(ItemCardViewModel card, CancellationToken cancellationToken)
+    private async Task<DropItem?> RefreshFileAvailabilityAsync(ItemCardViewModel card, CancellationToken cancellationToken,
+        IFileAvailabilityChecker? checks = null)
     {
         var item = card.Item;
         var generation = card.PresentationGeneration;
@@ -1374,7 +1376,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             return item;
         }
 
-        var availability = await _fileReferences.CheckAvailabilityAsync(item.File, cancellationToken);
+        var availability = await (checks ?? _fileReferences).CheckAvailabilityAsync(item.File, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         if (_disposed || !card.IsPresentationCurrent(generation)) return null;
         var expected = item;
@@ -1431,14 +1433,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     private static bool NeedsStorageAssets(DropItem item) =>
         item.File is not null || (item.Kind == ItemKind.Image && item.Payload is not null);
 
-    private async Task LoadThumbnailSafelyAsync(ItemCardViewModel card, CancellationToken cancellationToken)
+    private async Task LoadThumbnailSafelyAsync(ItemCardViewModel card, CancellationToken cancellationToken,
+        IFileAvailabilityChecker? checks = null)
     {
         try
         {
             if (_disposed || card.IsPresentationRetired || !NeedsStorageAssets(card.Item)) return;
             if (card.Item.File is not null)
             {
-                if (await RefreshFileAvailabilityAsync(card, cancellationToken) is null) return;
+                if (await RefreshFileAvailabilityAsync(card, cancellationToken, checks) is null) return;
             }
 
             var item = card.Item;
@@ -1467,7 +1470,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         }
     }
 
-    private Task LoadMainCardAssetsAsync(ItemCardViewModel card, CancellationToken cancellationToken = default)
+    private Task LoadMainCardAssetsAsync(ItemCardViewModel card, CancellationToken cancellationToken = default,
+        IFileAvailabilityChecker? checks = null)
     {
         // Text, links, code and colors do not need an asset worker, native
         // semaphore, cancellation owner or tracked background task.
@@ -1481,18 +1485,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             owner = new ItemAssetWorkLifetime(_lifetimeCancellation.Token, cancellationToken);
             _mainCardAssetWork.TryGetValue(card, out previous);
             _mainCardAssetWork[card] = owner;
-            work = LoadOwnedMainCardAssetsAsync(card, owner);
+            work = LoadOwnedMainCardAssetsAsync(card, owner, checks);
             TrackBackgroundTask(work, "thumbnail load");
         }
         previous?.Cancel();
         return work;
     }
 
-    private async Task LoadOwnedMainCardAssetsAsync(ItemCardViewModel card, ItemAssetWorkLifetime owner)
+    private async Task LoadOwnedMainCardAssetsAsync(ItemCardViewModel card, ItemAssetWorkLifetime owner,
+        IFileAvailabilityChecker? checks)
     {
         try
         {
-            await LoadThumbnailSafelyAsync(card, owner.Token);
+            await LoadThumbnailSafelyAsync(card, owner.Token, checks);
         }
         finally
         {
