@@ -120,36 +120,17 @@ public sealed partial class SqliteItemRepository
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(countLimit);
         ArgumentNullException.ThrowIfNull(protectedIds);
-        var protectedJson = IdsJson(protectedIds.Distinct());
-        await database.WriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        var protectedKeys = protectedIds.Distinct().ToArray();
+        return await RunRemovalAsync<IReadOnlySet<Guid>>(async command =>
         {
-            await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-            await using var command = connection.CreateCommand();
-            // Recent rows reference external files and never own payloads. Refuse to collect any
-            // unexpected owned row; cleanup cannot turn a future schema mistake into lost content.
-            command.CommandText = """
-                WITH ranked AS (
-                    SELECT id, created_at_utc, ROW_NUMBER() OVER (ORDER BY created_at_utc DESC, id DESC) AS n
-                    FROM items WHERE source=@recent AND is_pinned=0 AND payload_id IS NULL
-                      AND pending_delete_token IS NULL
-                      AND id NOT IN (SELECT unhex(value) FROM json_each(@protected))
-                )
-                DELETE FROM items WHERE id IN (SELECT id FROM ranked WHERE created_at_utc<@cutoff OR n>@count)
-                  AND source=@recent AND is_pinned=0 AND payload_id IS NULL AND pending_delete_token IS NULL
-                RETURNING id;
-                """;
-            command.Parameters.AddWithValue("@recent", (int)ItemSource.Recent);
-            command.Parameters.AddWithValue("@protected", protectedJson);
-            command.Parameters.AddWithValue("@cutoff", ToTimestamp(ageCutoffUtc));
-            command.Parameters.AddWithValue("@count", countLimit);
+            // Recent only owns external references. Leave unexpected owned rows intact.
+            PrepareRetention(command, ItemSource.Recent, ageCutoffUtc, countLimit, protectedKeys);
+            command.CommandText += " RETURNING id;";
             var removed = new HashSet<Guid>();
             await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-            // Once DELETE has run, drain its IDs even if cancellation arrives mid-read.
-            while (await reader.ReadAsync(CancellationToken.None).ConfigureAwait(false))
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
                 removed.Add(ReadGuid(reader, 0));
             return removed;
-        }
-        finally { database.WriteGate.Release(); }
+        }, cancellationToken).ConfigureAwait(false);
     }
 }
