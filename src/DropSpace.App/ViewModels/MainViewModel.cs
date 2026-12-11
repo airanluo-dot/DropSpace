@@ -135,6 +135,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         _pageDescription = _strings.Get("PageDescriptionSpace");
         _clipboardStatusText = _strings.Get("ClipboardStarting");
         _storageSummary = AppUiMessage.Resource("StorageCalculating");
+        Items.CollectionChanged += OnProjectionChanged;
         _clipboard.ItemCaptured += OnItemCaptured;
         _clipboard.ItemImported += OnItemCaptured;
         _clipboard.StatusChanged += OnClipboardStatusChanged;
@@ -843,11 +844,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         var nextState = !previousState;
         await _pinItems.SetAsync([card.Id], nextState, cancellationToken);
         var refreshed = await _repository.GetAsync(card.Id, cancellationToken);
+        if (_disposed) return;
         if (refreshed is not null)
         {
             card.Update(refreshed);
             RefreshPrimaryQuickActions(card);
-            var projectedCard = Items.FirstOrDefault(item => item.Id == refreshed.Id);
+            var projectedCard = _projectedCards.GetValueOrDefault(refreshed.Id);
             if (projectedCard is not null && !ReferenceEquals(projectedCard, card))
             {
                 projectedCard.Update(refreshed);
@@ -855,10 +857,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             }
         }
 
-        if (CurrentSection == "Pinned" && !card.IsPinned)
+        // Search spans all sources even when it was opened from Pinned.
+        // Only the actual pinned-only projection loses an unpinned row.
+        if (_acceptedProjection is { Section: "Pinned" } visible && string.IsNullOrWhiteSpace(visible.SearchText) &&
+            _projectedCards.TryGetValue(card.Id, out var pinnedCard) && !pinnedCard.IsPinned)
         {
-            if (Items.FirstOrDefault(item => item.Id == card.Id) is { } projectedCard)
-                RemoveMainProjectionCard(projectedCard);
+            RemoveMainProjectionCard(pinnedCard);
             ApplyBatchProjectionState();
 
             ItemCount = Items.Count;
@@ -952,9 +956,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         foreach (var journal in _projectionLoads) journal.RemovedIds.Add(card.Id);
         card.RetirePresentation();
         CancelMainCardAssets(card);
-        if (Items.FirstOrDefault(item => item.Id == card.Id) is { } projectedCard)
+        if (_projectedCards.GetValueOrDefault(card.Id) is { } projectedCard)
         {
-            projectedCard.RetirePresentation();
+            if (!ReferenceEquals(projectedCard, card)) projectedCard.RetirePresentation();
             RemoveMainProjectionCard(projectedCard);
         }
         ApplyBatchProjectionState();
@@ -1066,7 +1070,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         cancellationToken.ThrowIfCancellationRequested();
         if (_disposed) return;
 
-        var projectedCard = Items.FirstOrDefault(value => value.Id == item.Id);
+        var projectedCard = _projectedCards.GetValueOrDefault(item.Id);
         var projectedGeneration = projectedCard?.PresentationGeneration ?? -1;
         var refreshed = await _repository.GetAsync(item.Id, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
@@ -1086,7 +1090,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         // Island card. Refresh it independently, without reviving a retired caller
         // or applying this read to a projection replaced while the read was pending.
         if (projectedCard is not null && !ReferenceEquals(projectedCard, card) &&
-            Items.Contains(projectedCard) && projectedCard.IsPresentationCurrent(projectedGeneration))
+            IsProjectedCard(projectedCard) && projectedCard.IsPresentationCurrent(projectedGeneration))
         {
             if (refreshed is null) RetireMissingCard(projectedCard);
             else if (projectedCard.TryUpdate(refreshed))
@@ -1099,7 +1103,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         var feedbackGeneration = card.PresentationGeneration;
         if (originalStillCurrent && refreshed is null)
             Status = AppUiMessage.Resource("ActionSourceUnavailable");
-        await Task.WhenAll(cardsToLoad.Select(value => Items.Contains(value)
+        await Task.WhenAll(cardsToLoad.Select(value => IsProjectedCard(value)
             ? LoadMainCardAssetsAsync(value, cancellationToken)
             : LoadThumbnailSafelyAsync(value, cancellationToken)));
         cancellationToken.ThrowIfCancellationRequested();
@@ -1275,6 +1279,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             _disposed = true;
         }
 
+        Items.CollectionChanged -= OnProjectionChanged;
         _clipboard.ItemCaptured -= OnItemCaptured;
         _clipboard.ItemImported -= OnItemCaptured;
         _clipboard.StatusChanged -= OnClipboardStatusChanged;
@@ -1521,7 +1526,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     private bool RemoveMainProjectionCard(ItemCardViewModel card)
     {
         CancelMainCardAssets(card);
-        return Items.Remove(card);
+        if (!IsProjectedCard(card)) return false;
+        if (!ReferenceEquals(Items[^1], card)) return Items.Remove(card);
+        Items.RemoveAt(Items.Count - 1);
+        return true;
     }
 
     private async Task RefreshSpaceItemCountAsync(CancellationToken cancellationToken)
@@ -1566,12 +1574,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
                     captures.Captures.RemoveAt(captures.Captures.Count - 1);
                 }
             }
-            var existing = Items.FirstOrDefault(card => card.Id == item.Id);
+            // Keep a live arrival in the new reload's journal without mixing
+            // it into an old search page still on screen after clearing the box.
+            if (_acceptedProjection is { } accepted && !ProjectionRequestStillCurrent(accepted)) return;
+            var existing = _projectedCards.GetValueOrDefault(item.Id);
             if (existing is not null)
             {
-                existing.Update(item);
+                var generation = existing.PresentationGeneration;
+                if (!existing.TryUpdate(item)) return;
                 RefreshPrimaryQuickActions(existing);
-                Items.Move(Items.IndexOf(existing), 0);
+                if (!ReferenceEquals(Items[0], existing)) Items.Move(Items.IndexOf(existing), 0);
+                if (!existing.IsPresentationCurrent(generation)) _ = LoadMainCardAssetsAsync(existing);
             }
             else
             {

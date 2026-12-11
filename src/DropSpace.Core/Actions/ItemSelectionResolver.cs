@@ -10,16 +10,16 @@ public static class ItemSelectionResolver
     {
         ArgumentNullException.ThrowIfNull(clickedItem);
 
-        var selected = selectedItems?
-            .Where(item => item is not null)
-            .GroupBy(item => item.Id)
-            .Select(group => group.First())
-            .ToArray() ?? [];
-        if (selected.Length == 0 || selected.All(item => item.Id != clickedItem.Id))
-        {
-            return new ItemSelectionSnapshot([clickedItem]);
-        }
+        if (selectedItems is null) return new ItemSelectionSnapshot([clickedItem]);
 
-        return new ItemSelectionSnapshot(selected);
+        var seen = new HashSet<Guid>();
+        var selected = new List<DropItemSnapshot>();
+        foreach (var item in selectedItems)
+        {
+            if (item is not null && seen.Add(item.Id)) selected.Add(item);
+        }
+        return seen.Contains(clickedItem.Id)
+            ? new ItemSelectionSnapshot(selected.ToArray())
+            : new ItemSelectionSnapshot([clickedItem]);
     }
 }

@@ -7,6 +7,7 @@ namespace DropSpace.App.ViewModels;
 public sealed partial class MainViewModel
 {
     private long _navigationOwnershipRevision;
+    private ItemProjectionRequest? _acceptedProjection;
 
     internal long NavigationRevision => Volatile.Read(ref _navigationOwnershipRevision);
 
@@ -104,7 +105,9 @@ public sealed partial class MainViewModel
                 return;
             }
 
-            IReadOnlyList<DropItem> projectedItems = page.Items.Where(item => !journal.RemovedIds.Contains(item.Id)).ToArray();
+            IReadOnlyList<DropItem> projectedItems = journal.RemovedIds.Count == 0
+                ? page.Items
+                : page.Items.Where(item => !journal.RemovedIds.Contains(item.Id)).ToArray();
             var liveOverflow = journal.CaptureOverflow;
             if (journal.Captures.Count > 0)
             {
@@ -117,6 +120,7 @@ public sealed partial class MainViewModel
 
             ClearMainProjection();
             AppendProjectionItems(projectedItems);
+            _acceptedProjection = request;
             ApplyBatchProjectionState();
             _projectionCursor = page.NextCursor;
             HasMoreItems = page.HasMore;
@@ -162,7 +166,10 @@ public sealed partial class MainViewModel
     public async Task LoadMoreItemsAsync(CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (IsBusy || !HasMoreItems || IsSettingsVisible || _projectionCursor is null)
+        // During debounce (and after a failed replacement), the visible page
+        // may still belong to another search. Its cursor is valid only there.
+        if (IsBusy || !HasMoreItems || !IsCollectionVisible || _projectionCursor is null ||
+            _acceptedProjection is not { } request || !ProjectionRequestStillCurrent(request))
         {
             return;
         }
@@ -177,7 +184,6 @@ public sealed partial class MainViewModel
         try
         {
             var revision = Volatile.Read(ref _reloadRevision);
-            var request = new ItemProjectionRequest(CurrentSection, SearchText);
             var cursor = _projectionCursor;
             if (cursor is null) return;
 
@@ -209,10 +215,9 @@ public sealed partial class MainViewModel
 
     private void AppendProjectionItems(IEnumerable<DropItem> items)
     {
-        var knownIds = Items.Select(card => card.Id).ToHashSet();
         foreach (var item in items)
         {
-            if (!knownIds.Add(item.Id)) continue;
+            if (_projectedCards.ContainsKey(item.Id)) continue;
             var card = new ItemCardViewModel(item, _strings);
             RefreshPrimaryQuickActions(card);
             Items.Add(card);
@@ -225,6 +230,7 @@ public sealed partial class MainViewModel
         // Retire accepted cards when a replacement page arrives or the destination changes.
         // Failed/stale same-section refreshes retain the visible cards and their work.
         CancelAllMainCardAssets();
+        _acceptedProjection = null;
         Items.Clear();
     }
 
