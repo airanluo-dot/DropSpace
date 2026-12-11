@@ -7,6 +7,9 @@ public static class FileFingerprint
 {
     /// <summary>Hashes exactly the checked file length from a newly opened read handle.</summary>
     public static async Task<string> ComputeAsync(FileStream file, long length, CancellationToken cancellationToken)
+        => Convert.ToHexStringLower(await ComputeHashAsync(file, length, cancellationToken).ConfigureAwait(false));
+
+    internal static async Task<byte[]> ComputeHashAsync(FileStream file, long length, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentOutOfRangeException.ThrowIfNegative(length);
@@ -24,7 +27,7 @@ public static class FileFingerprint
             }
             if (file.Length != length)
                 throw new InvalidDataException("The file changed while it was being hashed.");
-            return Convert.ToHexStringLower(sha.GetHashAndReset());
+            return sha.GetHashAndReset();
         }
         finally
         {

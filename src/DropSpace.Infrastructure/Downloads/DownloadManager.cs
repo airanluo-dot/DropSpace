@@ -1,8 +1,8 @@
 // File-only adaptation of NovaClip Beta8 DownloadManager: durable admission, per-run ownership,
 // cancellation settlement, reservations and checkpoint persistence. No media resolver or FFmpeg.
-using System.Security.Cryptography;
-using DropSpace.Core.Downloads;
 using DropSpace.Core.Abstractions;
+using DropSpace.Core.Downloads;
+using DropSpace.Infrastructure.Storage;
 using Microsoft.Extensions.Logging;
 
 namespace DropSpace.Infrastructure.Downloads;
@@ -226,9 +226,9 @@ public sealed class DownloadManager : IAsyncDisposable
         if (snapshot.State is not (DownloadTaskState.Finalizing or DownloadTaskState.Failed) ||
             snapshot.FinalSha256 is not { Length: 64 } hash || !File.Exists(snapshot.OutputPath)) return false;
         DownloadStorage.Safe(snapshot.Request.OutputDirectory, snapshot.OutputPath);
-        await using var file = new FileStream(snapshot.OutputPath, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, true);
+        await using var file = new FileStream(snapshot.OutputPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
         if (snapshot.TotalBytes != file.Length ||
-            !string.Equals(Convert.ToHexString(await SHA256.HashDataAsync(file, token).ConfigureAwait(false)), hash, StringComparison.OrdinalIgnoreCase)) return false;
+            !string.Equals(Convert.ToHexString(await FileFingerprint.ComputeHashAsync(file, file.Length, token).ConfigureAwait(false)), hash, StringComparison.OrdinalIgnoreCase)) return false;
         await SetAsync(item, DownloadTaskState.Completed).ConfigureAwait(false);
         await TryCleanupAsync(item).ConfigureAwait(false);
         return true;
@@ -402,9 +402,9 @@ public sealed class DownloadManager : IAsyncDisposable
             });
             await _engine.DownloadAsync(new Uri(request.Url), staging, _engine.OrdinaryPolicy, progress, token).ConfigureAwait(false);
             await SetAsync(item, DownloadTaskState.Finalizing).ConfigureAwait(false);
-            await using (var file = new FileStream(staging, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, true))
+            await using (var file = new FileStream(staging, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
-                var hash = Convert.ToHexString(await SHA256.HashDataAsync(file, token).ConfigureAwait(false));
+                var hash = Convert.ToHexString(await FileFingerprint.ComputeHashAsync(file, file.Length, token).ConfigureAwait(false));
                 lock (_sync) item.Snapshot = item.Snapshot with { FinalSha256 = hash, DownloadedBytes = file.Length, TotalBytes = file.Length };
             }
             await SetAsync(item, DownloadTaskState.Finalizing).ConfigureAwait(false);

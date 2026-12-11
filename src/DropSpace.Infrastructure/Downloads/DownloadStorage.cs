@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -17,6 +18,15 @@ internal static class DownloadStorage
         root = NormalizeDirectory(root);
         return ReparseSafePathPolicy.PrepareContainedFileDestination(root, Path.GetRelativePath(root, path));
     }
+    internal static string PartName(int index) => $"part-{index:D2}.bin";
+
+    // Keep deletion restricted to canonical engine names, even if a directory
+    // holds unrelated files. Enumerate the directory once instead of issuing
+    // a separate file probe for every possible connection.
+    private static readonly FrozenSet<string> RangeArtifacts = Enumerable.Range(0, DownloadConnectionBudget.Maximum)
+        .Select(PartName).Append("identity.json").Append("identity.json.tmp")
+        .ToFrozenSet(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
     public static IEnumerable<string> Artifacts(string staging)
     {
         var root = Path.GetDirectoryName(staging)!;
@@ -28,8 +38,9 @@ internal static class DownloadStorage
         var ranges = staging + ".ranges";
         if (!Directory.Exists(ranges)) yield break;
         ReparseSafePathPolicy.ResolveExistingContainedPath(root, ranges);
-        foreach (var name in new[] { "identity.json", "identity.json.tmp" }.Concat(Enumerable.Range(0, 256).Select(i => $"part-{i:D2}.bin")))
+        foreach (var entry in Directory.EnumerateFiles(ranges))
         {
+            if (!RangeArtifacts.TryGetValue(Path.GetFileName(entry), out var name)) continue;
             var path = Path.Combine(ranges, name);
             if (File.Exists(path)) yield return ReparseSafePathPolicy.ResolveExistingContainedPath(root, path);
         }

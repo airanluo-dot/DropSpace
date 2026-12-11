@@ -78,7 +78,10 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
         if (!sameIdentity)
         {
             // Only known part files in this task's private staging directory are touched.
-            for (var index = 0; index < DownloadConnectionBudget.Maximum; index++) File.Delete(PartPath(cache, index));
+            if (Directory.EnumerateFileSystemEntries(cache).Any())
+            {
+                for (var index = 0; index < DownloadConnectionBudget.Maximum; index++) File.Delete(PartPath(cache, index));
+            }
             await DownloadStorage.WriteAsync(metadataPath, identity, cancellationToken).ConfigureAwait(false);
         }
         var completed = new long[ranges.Count];
@@ -92,6 +95,7 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
             else completed[index] = size;
         }
         var resumedBytes = completed.Sum();
+        var transferred = resumedBytes;
         // Remaining fragments and the full assembly may coexist. Existing assembly bytes
         // can be reclaimed, but do not assume unrelated files can be deleted for space.
         // Reclaim only our own previous assembly, before measuring free space. Parts
@@ -103,7 +107,7 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
         progress?.Report(new TrackProgress(TrackType.File, resumedBytes, length));
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var rejected = 0;
-        long CompletedBytes() { lock (gate) return completed.Sum(); }
+        long CompletedBytes() { lock (gate) return transferred; }
         try
         {
             await AdaptiveDownloadScheduler.RunAsync(ranges.Count, connections,
@@ -118,13 +122,13 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
         // A continuous sidecar must never describe a partially assembled range output.
         File.Delete(DownloadStorage.Safe(Path.GetDirectoryName(stagingPath)!, stagingPath + ".resume.json"));
         progress?.Report(new(TrackType.File, length, length, Stage: DownloadStage.Merging));
-        await using (var output = new FileStream(stagingPath, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize, FileOptions.Asynchronous))
+        await using (var output = new FileStream(stagingPath, FileMode.Create, FileAccess.Write, FileShare.None, 1, FileOptions.Asynchronous))
         {
             for (var index = 0; index < ranges.Count; index++)
             {
-                await using var input = new FileStream(PartPath(cache, index), FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.Asynchronous);
+                await using var input = new FileStream(PartPath(cache, index), FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
                 if (input.Length != ranges[index].Length) throw new InvalidDataException("Incomplete file part.");
-                await input.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
+                await input.CopyToAsync(output, BufferSize, cancellationToken).ConfigureAwait(false);
             }
             await output.FlushAsync(cancellationToken).ConfigureAwait(false);
             if (output.Length != length) throw new InvalidDataException("File assembly length mismatch.");
@@ -157,18 +161,21 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
                         throw new RangeRejectedException();
                     await using var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
                     await using var output = new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.Read, BufferSize, FileOptions.Asynchronous);
-                    var buffer = new byte[BufferSize];
+                    using var body = _deadline.OpenBody(input, token);
                     int count;
-                    while ((count = await _deadline.RunAsync(readToken => input.ReadAsync(buffer.AsMemory(), readToken).AsTask(), token).ConfigureAwait(false)) > 0)
+                    while ((count = await body.ReadAsync().ConfigureAwait(false)) > 0)
                     {
                         if (count > part.Length - existing) throw new RangeRejectedException();
                         await _bandwidth.ConsumeAsync(count, token).ConfigureAwait(false);
-                        await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
+                        await output.WriteAsync(body.Buffer[..count], token).ConfigureAwait(false);
                         existing += count;
                         lock (gate)
                         {
+                            // Reconcile the absolute offset on retries. A failed
+                            // flush can leave fewer bytes on disk than reported.
+                            transferred += existing - completed[index];
                             completed[index] = existing;
-                            var total = completed.Sum();
+                            var total = transferred;
                             var speed = transferClock.Elapsed.TotalSeconds > 0
                                 ? (total - resumedBytes) / transferClock.Elapsed.TotalSeconds : 0;
                             progress?.Report(new TrackProgress(TrackType.File, total, length, speed, Volatile.Read(ref active), LastByteAt: DateTimeOffset.UtcNow));
@@ -183,7 +190,7 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
                         Interlocked.Decrement(ref active);
                         lock (gate)
                         {
-                            var total = completed.Sum();
+                            var total = transferred;
                             progress?.Report(new TrackProgress(TrackType.File, total, length,
                                 (total - resumedBytes) / Math.Max(.001, transferClock.Elapsed.TotalSeconds), Volatile.Read(ref active)));
                         }
@@ -205,7 +212,7 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
         }
     }
 
-    private static string PartPath(string directory, int index) => DownloadStorage.Safe(directory, Path.Combine(directory, $"part-{index:D2}.bin"));
+    private static string PartPath(string directory, int index) => DownloadStorage.Safe(directory, Path.Combine(directory, DownloadStorage.PartName(index)));
     private static bool HasEncoding(HttpResponseMessage response) =>
         response.Content.Headers.ContentEncoding.Any(value => !value.Equals("identity", StringComparison.OrdinalIgnoreCase));
     private static bool IsTransient(Exception exception) => exception is IOException or TimeoutException ||
