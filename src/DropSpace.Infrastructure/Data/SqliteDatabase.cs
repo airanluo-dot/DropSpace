@@ -15,7 +15,10 @@ public sealed class SqliteDatabase(
     {
         DataSource = paths.Database,
         Mode = SqliteOpenMode.ReadWriteCreate,
-        Cache = SqliteCacheMode.Shared,
+        // WAL readers need independent snapshots. Shared-cache table locks
+        // serialize writes behind readers and can re-enter the same mutex when
+        // FTS5 checks its shadow tables on another pooled connection.
+        Cache = SqliteCacheMode.Private,
         Pooling = true,
     }.ToString();
     private readonly SemaphoreSlim _initializeGate = new(1, 1);
@@ -139,6 +142,7 @@ public sealed class SqliteDatabase(
     [
         new("items", "ix_items_source_created", false, ["source", "pending_delete_token", "created_at_utc", "id"]),
         new("items", "ix_items_active_created", false, ["created_at_utc", "id"]),
+        new("items", "ix_items_active_search_head", false, [string.Empty]),
         new("items", "ix_items_active_status", false, ["status"]),
         new("items", "ix_items_payload", false, ["payload_id"]),
         new("items", "ix_items_drop_batch", false, [string.Empty, "created_at_utc", "id"]),
@@ -583,6 +587,8 @@ public sealed class SqliteDatabase(
               ON items(source, pending_delete_token, created_at_utc DESC, id DESC);
             CREATE INDEX ix_items_active_created
               ON items(created_at_utc DESC, id DESC) WHERE pending_delete_token IS NULL;
+            CREATE INDEX ix_items_active_search_head
+              ON items(substr(search_text, 1, 8) COLLATE NOCASE) WHERE pending_delete_token IS NULL;
             CREATE INDEX ix_items_active_status
               ON items(status) WHERE pending_delete_token IS NULL;
             CREATE INDEX ix_items_payload

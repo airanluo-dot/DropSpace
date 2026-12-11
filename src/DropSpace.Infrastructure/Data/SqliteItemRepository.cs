@@ -371,8 +371,6 @@ public sealed partial class SqliteItemRepository(
         var normalizedSearch = string.IsNullOrWhiteSpace(query.Search)
             ? null
             : SearchNormalizer.Normalize(query.Search);
-        // SQLite's trigram tokenizer counts Unicode characters, not UTF-16 code units.
-        var useTrigramIndex = normalizedSearch is not null && normalizedSearch.EnumerateRunes().Take(3).Count() == 3;
         var clauses = new List<string> { "i.pending_delete_token IS NULL" };
         await using var command = connection.CreateCommand();
 
@@ -399,42 +397,75 @@ public sealed partial class SqliteItemRepository(
             command.Parameters.AddWithValue("@status", (int)query.Status.Value);
         }
 
-        const string rankExpression =
-            "CASE WHEN i.search_text = @exact THEN 0 WHEN i.search_text LIKE @prefix ESCAPE '\\' THEN 1 ELSE 2 END";
+        var requestedLimit = Math.Clamp(query.Limit, 1, 100_000);
+        command.Parameters.AddWithValue("@limit", requestedLimit + 1);
+        var useTrigramIndex = false;
+        var rankExpression = "0";
+        string? windowFilters = null;
         if (normalizedSearch is not null)
         {
-            if (useTrigramIndex)
+            var escaped = EscapeLike(normalizedSearch);
+            command.Parameters.AddWithValue("@exact", normalizedSearch);
+            // MATCH treats NUL as the end of the phrase. SQLite also caps the
+            // escaped LIKE pattern at 50,000 bytes, including the trailing '%'.
+            if (normalizedSearch.Contains('\0') || Encoding.UTF8.GetByteCount(escaped) >= 50_000)
             {
-                clauses.Add("items_search MATCH @fts_query");
-                command.Parameters.AddWithValue("@fts_query", EscapeFtsPhrase(normalizedSearch));
+                clauses.Add("(instr(lower(i.search_text), @exact) > 0 OR instr(lower(i.title), @exact) > 0)");
+                rankExpression = "CASE WHEN i.search_text = @exact THEN 0 WHEN instr(lower(i.search_text), @exact) = 1 THEN 1 ELSE 2 END";
             }
             else
             {
-                clauses.Add("i.search_text LIKE @search ESCAPE '\\'");
-                command.Parameters.AddWithValue("@search", $"%{EscapeLike(normalizedSearch)}%");
+                if (offset == 0 && requestedLimit <= 250 && normalizedSearch.Length is > 0 and < 8)
+                {
+                    windowFilters = string.Join(" AND ", clauses);
+                }
+
+                // The trigram tokenizer counts Unicode characters, not UTF-16 code units.
+                useTrigramIndex = normalizedSearch.EnumerateRunes().Take(3).Count() == 3;
+                if (useTrigramIndex)
+                {
+                    clauses.Add("items_search MATCH @fts_query");
+                    command.Parameters.AddWithValue("@fts_query", EscapeFtsPhrase(normalizedSearch));
+                }
+                else
+                {
+                    clauses.Add(ContainsSearch);
+                    command.Parameters.AddWithValue("@search", $"%{escaped}%");
+                }
+                rankExpression = "CASE WHEN i.search_text = @exact THEN 0 WHEN i.search_text LIKE @prefix ESCAPE '\\' THEN 1 ELSE 2 END";
+                command.Parameters.AddWithValue("@prefix", $"{escaped}%");
             }
-            command.Parameters.AddWithValue("@exact", normalizedSearch);
-            command.Parameters.AddWithValue("@prefix", $"{EscapeLike(normalizedSearch)}%");
         }
 
-        const string beforeCursor = "(i.created_at_utc, i.id) < (@cursor_created, @cursor_id)";
         if (cursor is not null)
         {
             if (normalizedSearch is not null)
             {
-                clauses.Add($"({rankExpression} > @cursor_rank OR ({rankExpression} = @cursor_rank AND {beforeCursor}))");
+                clauses.Add($"({rankExpression} > @cursor_rank OR ({rankExpression} = @cursor_rank AND {BeforeCursor}))");
                 command.Parameters.AddWithValue("@cursor_rank", cursor.SearchRank);
             }
             else
             {
-                clauses.Add(beforeCursor);
+                clauses.Add(BeforeCursor);
             }
             command.Parameters.AddWithValue("@cursor_created", ToTimestamp(cursor.CreatedAtUtc));
             command.Parameters.AddWithValue("@cursor_id", ToBytes(cursor.Id));
         }
 
-        var requestedLimit = Math.Clamp(query.Limit, 1, 100_000);
-        command.Parameters.AddWithValue("@limit", requestedLimit + 1);
+        if (windowFilters is not null && useTrigramIndex)
+        {
+            // Avoid preparing the timeline query for sparse FTS terms. This
+            // estimate only selects a plan. Each page uses one fresh snapshot.
+            command.CommandText = "SELECT 1 FROM items_search WHERE items_search MATCH @fts_query LIMIT 1 OFFSET (@limit - 1);";
+            if (await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is null) windowFilters = null;
+        }
+        if (windowFilters is not null)
+        {
+            command.CommandText = RecentSearchSql(windowFilters, rankExpression, useTrigramIndex, cursor is not null);
+            var page = await ReadPageRowsAsync(command, requestedLimit, true, cancellationToken).ConfigureAwait(false);
+            if (page.HasMore) return page;
+        }
+
         var where = string.Join(" AND ", clauses);
         var limit = "LIMIT @limit";
         if (offset > 0)
@@ -454,28 +485,83 @@ public sealed partial class SqliteItemRepository(
             var from = useTrigramIndex
                 ? "items_search CROSS JOIN items i ON i.rowid = items_search.rowid"
                 : "items i";
-            var rank = normalizedSearch is null ? "0" : rankExpression;
             var order = normalizedSearch is null ? "" : "search_rank, ";
             command.CommandText = $"""
                 WITH page AS MATERIALIZED (
-                    SELECT i.rowid AS item_rowid, i.created_at_utc, i.id, {rank} AS search_rank
+                    SELECT i.rowid AS item_rowid, i.created_at_utc, i.id, {rankExpression} AS search_rank
                     FROM {from} WHERE {where}
                     ORDER BY {order}i.created_at_utc DESC, i.id DESC {limit}
                 )
-                {SelectColumns}, page.search_rank
-                FROM page CROSS JOIN items i ON i.rowid = page.item_rowid
-                {ItemJoins}
-                ORDER BY page.search_rank, page.created_at_utc DESC, page.id DESC;
+                {SelectRankedPage} ORDER BY {RankedOrder};
                 """;
         }
 
+        return await ReadPageRowsAsync(command, requestedLimit, normalizedSearch is not null, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private const string BeforeCursor = "(i.created_at_utc, i.id) < (@cursor_created, @cursor_id)";
+    private const string ContainsSearch = "i.search_text LIKE @search ESCAPE '\\'";
+    private const string SelectRankedPage = $"""
+        {SelectColumns}, page.search_rank
+        FROM page CROSS JOIN items i ON i.rowid = page.item_rowid
+        {ItemJoins}
+        """;
+    private const string RankedOrder = "page.search_rank, page.created_at_utc DESC, page.id DESC";
+
+    private static string RecentSearchSql(string filters, string rank, bool useTrigramIndex, bool hasCursor)
+    {
+        // Short, common terms can fill the whole page from a small time window.
+        // The eight-character index gives a conservative lower bound on rank
+        // for shorter queries. An out-of-scope match can only cause a full sort.
+        // After a cursor, its own rank is the best rank still eligible.
+        const string bestRank = """
+            (SELECT CASE
+              WHEN EXISTS (SELECT 1 FROM items WHERE pending_delete_token IS NULL
+                           AND substr(search_text, 1, 8) COLLATE NOCASE = @exact) THEN 0
+              WHEN EXISTS (SELECT 1 FROM items WHERE pending_delete_token IS NULL
+                           AND substr(search_text, 1, 8) COLLATE NOCASE LIKE @prefix ESCAPE '\') THEN 1
+              ELSE 2 END)
+            """;
+        const string matches = """
+            recent.item_rowid IN (
+                SELECT rowid FROM items_search WHERE items_search MATCH @fts_query
+                AND rowid BETWEEN (SELECT MIN(item_rowid) FROM recent) AND (SELECT MAX(item_rowid) FROM recent))
+            """;
+        // The rowid range only bounds FTS work. Actual membership and order
+        // come from the timeline. Return nothing unless the extra row also
+        // fits this rank, so a partial window can never skip a better result.
+        return $"""
+            WITH recent AS MATERIALIZED (
+                SELECT i.rowid AS item_rowid, i.created_at_utc, i.id
+                FROM items i WHERE i.pending_delete_token IS NULL {(hasCursor ? "AND " + BeforeCursor : "")}
+                ORDER BY i.created_at_utc DESC, i.id DESC LIMIT 4 * @limit
+            ), page AS MATERIALIZED (
+                SELECT recent.*, {rank} AS search_rank
+                FROM recent CROSS JOIN items i ON i.rowid = recent.item_rowid
+                WHERE {filters} AND {(useTrigramIndex ? matches : ContainsSearch)}
+                  AND ({rank}) = {(hasCursor ? "@cursor_rank" : bestRank)}
+                ORDER BY recent.created_at_utc DESC, recent.id DESC LIMIT @limit
+            )
+            {SelectRankedPage}
+            WHERE (SELECT COUNT(*) FROM page) = @limit
+            ORDER BY {RankedOrder};
+            """;
+    }
+
+    private static async Task<ItemQueryPage> ReadPageRowsAsync(
+        SqliteCommand command,
+        int requestedLimit,
+        bool isSearch,
+        CancellationToken cancellationToken)
+    {
         var items = new List<DropItem>(Math.Min(requestedLimit + 1, 1_024));
         var lastRank = 0;
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (items.Count < requestedLimit && await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             items.Add(ReadItem(reader));
-            if (normalizedSearch is not null) lastRank = reader.GetInt32(reader.FieldCount - 1);
+            if (isSearch) lastRank = reader.GetInt32(reader.FieldCount - 1);
         }
 
         var hasMore = items.Count == requestedLimit && await reader.ReadAsync(cancellationToken).ConfigureAwait(false);

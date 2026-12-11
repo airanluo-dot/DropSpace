@@ -283,6 +283,12 @@ database. A rollback requires the matching backup and does not include later edi
 - Active timelines order ties by the stored GUID bytes. Source, status, pending
   deletion, non-null payload and drop batch lookups have separate indexes.
   Invalid legacy JSON is excluded from the batch key by the guarded expression.
+- Short searches can use an eight-character, case-insensitive head index
+  to bound the best possible rank. A recent window is sufficient only when it
+  supplies a full page and its continuation row at that rank. Otherwise the
+  repository uses the complete ranked query. Row IDs never determine order.
+- WAL connections use private page caches so active readers hold independent
+  snapshots without taking table locks across pooled connections.
 - Pin changes return only rows whose boolean changed. Bulk requests use the
   same GUID byte order as single-item writes. Recent retention returns the IDs
   it actually removed, so pending arrivals without a row can still finish.
