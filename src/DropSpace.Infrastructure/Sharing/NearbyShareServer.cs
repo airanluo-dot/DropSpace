@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.NetworkInformation;
@@ -296,11 +297,11 @@ public sealed class NearbyShareServer : IAsyncDisposable
             var end = total - 1;
             var partial = false;
             var range = context.Request.Headers.Range.ToString();
-            if (range.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase) && ParseRange(range[6..], total, out start, out end))
+            if (range.StartsWith("bytes=", StringComparison.OrdinalIgnoreCase) && ParseRange(range.AsSpan(6), total, out start, out end))
             {
                 partial = true;
                 if (stream.CanSeek) stream.Position = start;
-                else await SkipExactlyAsync(stream, start, cancellationToken).ConfigureAwait(false);
+                else await CopyExactlyAsync(stream, null, start, cancellationToken).ConfigureAwait(false);
             }
             else if (!string.IsNullOrWhiteSpace(range))
             {
@@ -366,48 +367,49 @@ public sealed class NearbyShareServer : IAsyncDisposable
         return !expired;
     }
 
-    private static async Task CopyExactlyAsync(Stream input, Stream output, long bytes, CancellationToken cancellationToken)
+    // A non-seekable source discards the prefix through the same bounded
+    // reader. A short range must never send stale or out-of-range bytes.
+    private static async Task CopyExactlyAsync(Stream input, Stream? output, long bytes, CancellationToken cancellationToken)
     {
-        var buffer = new byte[81_920];
-        var remaining = bytes;
-        while (remaining > 0)
+        if (bytes == 0) return;
+        var buffer = ArrayPool<byte>.Shared.Rent((int)Math.Min(bytes, 128 * 1024));
+        try
         {
-            var read = await input.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, remaining)), cancellationToken).ConfigureAwait(false);
-            if (read == 0) throw new EndOfStreamException("Nearby share source changed during download.");
-            await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-            remaining -= read;
+            var remaining = bytes;
+            while (remaining > 0)
+            {
+                var read = await input.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, remaining)), cancellationToken).ConfigureAwait(false);
+                if (read == 0) throw new EndOfStreamException(output is null
+                    ? "Nearby share source changed during range download."
+                    : "Nearby share source changed during download.");
+                if (output is not null) await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                remaining -= read;
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
     }
 
-    private static async Task SkipExactlyAsync(Stream input, long bytes, CancellationToken cancellationToken)
-    {
-        var buffer = new byte[81_920];
-        var remaining = bytes;
-        while (remaining > 0)
-        {
-            var read = await input.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, remaining)), cancellationToken).ConfigureAwait(false);
-            if (read == 0) throw new EndOfStreamException("Nearby share source changed during range download.");
-            remaining -= read;
-        }
-    }
-
-    internal static bool ParseRange(string value, long total, out long start, out long end)
+    internal static bool ParseRange(ReadOnlySpan<char> value, long total, out long start, out long end)
     {
         start = 0;
         end = total - 1;
         if (total <= 0) return false;
-        var parts = value.Split('-', 2);
-        if (parts.Length != 2) return false;
-        if (parts[0].Length == 0)
+        var separator = value.IndexOf('-');
+        if (separator < 0) return false;
+        var endText = value[(separator + 1)..];
+        if (separator == 0)
         {
-            if (!long.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var suffix) || suffix <= 0) return false;
+            if (!long.TryParse(endText, NumberStyles.None, CultureInfo.InvariantCulture, out var suffix) || suffix <= 0) return false;
             start = Math.Max(0, total - suffix);
             return true;
         }
-        if (!long.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out start)) return false;
-        if (parts[1].Length > 0)
+        if (!long.TryParse(value[..separator], NumberStyles.None, CultureInfo.InvariantCulture, out start)) return false;
+        if (!endText.IsEmpty)
         {
-            if (!long.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var requestedEnd)) return false;
+            if (!long.TryParse(endText, NumberStyles.None, CultureInfo.InvariantCulture, out var requestedEnd)) return false;
             end = Math.Min(requestedEnd, total - 1);
         }
         return start >= 0 && start < total && end >= start && end < total;
