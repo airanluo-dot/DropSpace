@@ -156,7 +156,7 @@ public sealed class SqliteDatabase(
         new("paired_devices", "ix_paired_devices_last_seen", false, ["last_seen_at_utc"]),
         new("payloads", null, true, ["relative_path"]),
         new("payload_delete_outbox", "ux_payload_delete_outbox_relative_path", true, ["relative_path"]),
-        new("payload_delete_outbox", "ix_payload_delete_outbox_created", false, ["created_at_utc", "id"]),
+        new("payload_delete_outbox", "ix_payload_delete_outbox_retry", false, ["last_attempt_at_utc", "created_at_utc", "id"]),
     ];
 
     private static readonly ForeignKeyDescriptor[] RequiredForeignKeys =
@@ -593,6 +593,9 @@ public sealed class SqliteDatabase(
               ON items(status) WHERE pending_delete_token IS NULL;
             CREATE INDEX ix_items_payload
               ON items(payload_id) WHERE payload_id IS NOT NULL;
+            DROP INDEX ix_payload_delete_outbox_created;
+            CREATE INDEX ix_payload_delete_outbox_retry
+              ON payload_delete_outbox(last_attempt_at_utc, created_at_utc, id);
             CREATE INDEX ix_items_drop_batch
               ON items(CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.DropBatchId') END,
                        created_at_utc, id)

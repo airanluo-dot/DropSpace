@@ -206,8 +206,8 @@ CREATE TABLE payload_delete_outbox (
   last_error_category TEXT NULL
 );
 
-CREATE INDEX ix_payload_delete_outbox_created
-  ON payload_delete_outbox(created_at_utc, id);
+CREATE INDEX ix_payload_delete_outbox_retry
+  ON payload_delete_outbox(last_attempt_at_utc, created_at_utc, id);
 ```
 
 Foreign-key reference from `items.payload_id` is enforced in the final migration SQL after ordering/cycle behavior is verified; deletion uses an application transaction plus deferred physical cleanup.
@@ -287,6 +287,10 @@ database. A rollback requires the matching backup and does not include later edi
   to bound the best possible rank. A recent window is sufficient only when it
   supplies a full page and its continuation row at that rank. Otherwise the
   repository uses the complete ranked query. Row IDs never determine order.
+- Cleanup uses the retry index in last-attempt, creation and ID order. Each
+  bounded pass acknowledges only files successfully deleted or already missing.
+  Other entries stay in the outbox. The separate file journal covers payloads
+  outside a committed removal.
 - WAL connections use private page caches so active readers hold independent
   snapshots without taking table locks across pooled connections.
 - Pin changes return only rows whose boolean changed. Bulk requests use the

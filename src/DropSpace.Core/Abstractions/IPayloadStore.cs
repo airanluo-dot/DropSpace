@@ -21,6 +21,10 @@ public interface IPayloadStore
 
     Task DeleteAsync(string relativePath, CancellationToken cancellationToken = default);
 
+    /// <summary>The durable database outbox already owns retries for this file.</summary>
+    Task DeleteQueuedAsync(string relativePath, CancellationToken cancellationToken = default) =>
+        DeleteAsync(relativePath, cancellationToken);
+
     Task ExportAsync(
         string relativePath,
         string destinationPath,

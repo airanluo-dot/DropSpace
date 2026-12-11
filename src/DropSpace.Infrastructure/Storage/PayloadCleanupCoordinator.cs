@@ -15,27 +15,23 @@ public sealed class PayloadCleanupCoordinator(
     private const int BatchSize = 256;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    public async Task<int> DrainAsync(CancellationToken cancellationToken = default)
-    {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            return await DrainCoreAsync(cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
+    public Task<int> DrainAsync(CancellationToken cancellationToken = default) =>
+        RunPassAsync(recover: false, cancellationToken);
 
-    public async Task<int> RecoverAsync(CancellationToken cancellationToken = default)
+    public Task<int> RecoverAsync(CancellationToken cancellationToken = default) =>
+        RunPassAsync(recover: true, cancellationToken);
+
+    private async Task<int> RunPassAsync(bool recover, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var completed = await DrainCoreAsync(cancellationToken).ConfigureAwait(false);
-            var reconciled = await reconciler.ReconcileAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
-            return completed + reconciled;
+            return await Task.Run(async () =>
+            {
+                var completed = await DrainCoreAsync(cancellationToken).ConfigureAwait(false);
+                if (!recover) return completed;
+                return completed + await reconciler.ReconcileAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            }, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -46,17 +42,25 @@ public sealed class PayloadCleanupCoordinator(
     private async Task<int> DrainCoreAsync(CancellationToken cancellationToken)
     {
         var entries = await repository.GetPendingPayloadDeletesAsync(BatchSize, cancellationToken).ConfigureAwait(false);
-        var completed = 0;
-        foreach (var entry in entries)
+        if (entries.Count == 0) return 0;
+        var completed = new List<string>(entries.Count);
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (await TryDeleteAsync(entry, cancellationToken).ConfigureAwait(false))
+            foreach (var entry in entries)
             {
-                completed++;
+                cancellationToken.ThrowIfCancellationRequested();
+                if (await TryDeleteAsync(entry, cancellationToken).ConfigureAwait(false))
+                    completed.Add(entry.Id);
             }
         }
-
-        return completed;
+        finally
+        {
+            // Acknowledge only completed deletes, including the successful prefix
+            // of a canceled pass. A crash before this write leaves safe retries.
+            if (completed.Count != 0)
+                await repository.CompletePayloadDeletesAsync(completed, CancellationToken.None).ConfigureAwait(false);
+        }
+        return completed.Count;
     }
 
     private async Task<bool> TryDeleteAsync(
@@ -66,11 +70,10 @@ public sealed class PayloadCleanupCoordinator(
         try
         {
             var path = ReparseSafePathPolicy.ResolveOwnedFilePathForDeletion(paths.Payloads, entry.RelativePath);
-            await payloads.DeleteAsync(
+            await payloads.DeleteQueuedAsync(
                     Path.GetRelativePath(paths.Payloads, path),
                     cancellationToken)
                 .ConfigureAwait(false);
-            await repository.CompletePayloadDeleteAsync(entry.Id, cancellationToken).ConfigureAwait(false);
             return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException)

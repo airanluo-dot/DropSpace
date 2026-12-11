@@ -1074,7 +1074,7 @@ public sealed partial class SqliteItemRepository(
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT relative_path FROM payloads
-            UNION
+            UNION ALL
             SELECT relative_path FROM payload_delete_outbox;
             """;
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1087,18 +1087,23 @@ public sealed partial class SqliteItemRepository(
         return paths;
     }
 
-    public async Task CompletePayloadDeleteAsync(
-        string entryId,
+    public Task CompletePayloadDeleteAsync(string entryId, CancellationToken cancellationToken = default) =>
+        CompletePayloadDeletesAsync([entryId], cancellationToken);
+
+    public async Task CompletePayloadDeletesAsync(
+        IReadOnlyList<string> entryIds,
         CancellationToken cancellationToken = default)
     {
-        ValidateOutboxId(entryId);
+        if (entryIds.Count == 0) return;
+        foreach (var id in entryIds) ValidateOutboxId(id);
+        var keys = JsonSerializer.Serialize(entryIds);
         await database.WriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
             await using var command = connection.CreateCommand();
-            command.CommandText = "DELETE FROM payload_delete_outbox WHERE id = @id;";
-            command.Parameters.AddWithValue("@id", entryId);
+            command.CommandText = "DELETE FROM payload_delete_outbox WHERE id IN (SELECT value FROM json_each(@ids));";
+            command.Parameters.AddWithValue("@ids", keys);
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
