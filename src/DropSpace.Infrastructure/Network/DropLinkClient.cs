@@ -478,13 +478,9 @@ public sealed class DropLinkClient(
 
     private static async Task<FileSnapshot> HashFileAsync(string path, CancellationToken cancellationToken)
     {
-        await using var stream = ReparseSafeFileOpen.OpenRead(path);
+        await using var stream = ReparseSafeFileOpen.OpenRead(path, bufferSize: 1);
         var length = stream.Length;
-        var hash = Convert.ToHexString(await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false)).ToLowerInvariant();
-        if (stream.Length != length)
-        {
-            throw new InvalidDataException("A transfer source changed while it was hashed.");
-        }
+        var hash = await FileFingerprint.ComputeAsync(stream, length, cancellationToken).ConfigureAwait(false);
         return new FileSnapshot(hash, length);
     }
 

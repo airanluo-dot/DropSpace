@@ -5,6 +5,7 @@ using DropSpace.Core.Diagnostics;
 using DropSpace.Core.Models;
 using DropSpace.Core.Transfer;
 using DropSpace.Infrastructure.Sharing;
+using DropSpace.Infrastructure.Storage;
 using Microsoft.Extensions.Logging;
 
 namespace DropSpace.App.Services;
@@ -122,7 +123,7 @@ public sealed class ItemSharingService(
                     SafeName(string.Concat(item.Title, ".txt")),
                     item.Url is null ? "text/plain" : "text/uri-list",
                     bytes.LongLength,
-                    Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(),
+                    Convert.ToHexStringLower(SHA256.HashData(bytes)),
                     token => OpenBytesAsync(copy, token)));
             }
         }
@@ -149,21 +150,16 @@ public sealed class ItemSharingService(
     private static async Task AddFileAsync(List<ShareSource> result, string path, string displayName, CancellationToken cancellationToken)
     {
         var fullPath = Path.GetFullPath(path);
-        var info = new FileInfo(fullPath);
-        if (!info.Exists) throw new FileNotFoundException("The selected file is unavailable.");
-        var hash = await HashFileAsync(fullPath, cancellationToken).ConfigureAwait(false);
+        await using var input = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        var length = input.Length;
+        var hash = await FileFingerprint.ComputeAsync(input, length, cancellationToken).ConfigureAwait(false);
         result.Add(new ShareSource(
             SafeName(displayName),
             GuessMime(fullPath),
-            info.Length,
+            length,
             hash,
             token => OpenFileAsync(fullPath, token)));
-    }
-
-    private static async Task<string> HashFileAsync(string path, CancellationToken cancellationToken)
-    {
-        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81_920, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        return Convert.ToHexString(await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false)).ToLowerInvariant();
     }
 
     private static Task<Stream> OpenFileAsync(string path, CancellationToken cancellationToken)

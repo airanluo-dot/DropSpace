@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using DropSpace.Core.Actions;
 using DropSpace.Core.Content;
 using DropSpace.Infrastructure.Content;
@@ -29,8 +28,8 @@ public sealed class HashActionService(AppStoragePaths paths, IItemContentResolve
         if (!content.HasReadablePath || content.Type == ItemContentType.Folder)
             return ItemActionResult.Failure("source-unavailable", "ActionSourceUnavailable");
         var path = content.ReadablePath!;
-        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81_920, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        var hash = await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false);
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        var hash = await FileFingerprint.ComputeAsync(stream, stream.Length, cancellationToken).ConfigureAwait(false);
         var outputDirectory = ActionOutputPolicy.ResolveDirectory(paths, context.DestinationDirectory);
         Directory.CreateDirectory(outputDirectory);
         var outputPath = string.Empty;
@@ -42,7 +41,7 @@ public sealed class HashActionService(AppStoragePaths paths, IItemContentResolve
                 ".txt",
                 out outputPath);
             var contents = string.Concat(
-                Convert.ToHexString(hash).ToLowerInvariant(),
+                hash,
                 "  ",
                 Path.GetFileName(path),
                 Environment.NewLine);
@@ -57,7 +56,7 @@ public sealed class HashActionService(AppStoragePaths paths, IItemContentResolve
         }
 
         return ItemActionResult.Success([outputPath], messageResourceKey: "ActionCompleted") with
-        { ResultText = Convert.ToHexString(hash).ToLowerInvariant() };
+        { ResultText = hash };
     }
 
 }

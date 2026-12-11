@@ -7,6 +7,7 @@ using DropSpace.Core.Abstractions;
 using DropSpace.Core.Models;
 using DropSpace.Core.Policies;
 using DropSpace.Core.Transfer;
+using DropSpace.Infrastructure.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Dispatching;
 using Windows.ApplicationModel.DataTransfer;
@@ -527,13 +528,12 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
     {
         ThrowIfDisposing();
         var absolutePath = _payloadStore.ResolvePath(relativePath);
-        var fileInfo = new FileInfo(absolutePath);
-        if (!fileInfo.Exists || fileInfo.Length is <= 0 or > int.MaxValue || fileInfo.Length > _settings.MaxImageBytes)
-        {
+        await using var input = new FileStream(absolutePath, FileMode.Open, FileAccess.Read, FileShare.Read, 1,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        var length = input.Length;
+        if (length is <= 0 or > int.MaxValue || length > _settings.MaxImageBytes)
             throw new InvalidDataException("Clipboard image exceeds the configured copy budget.");
-        }
-        var bytes = await File.ReadAllBytesAsync(absolutePath, cancellationToken).ConfigureAwait(false);
-        var fingerprint = FingerprintService.ForBytes(bytes);
+        var fingerprint = await FileFingerprint.ComputeAsync(input, length, cancellationToken).ConfigureAwait(false);
         await _clipboardWriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         SelfWriteMarker? selfWrite = null;
         try
