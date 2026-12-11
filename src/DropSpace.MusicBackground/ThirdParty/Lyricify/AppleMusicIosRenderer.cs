@@ -53,7 +53,7 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
 
         private bool _disposed, _reducedMotion;
         private float _spectrumAmplitude, _smoothedAmplitude;
-        private long _spectrumTimestamp, _nextRecoveryTimestamp;
+        private long _spectrumTimestamp;
         private double _motionTime, _lastMotionTime;
         private int _recoveryAttempts;
         public event EventHandler<Exception> Faulted;
@@ -70,10 +70,7 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
         private bool _reloading;
         private bool _forceNextRender = true;
         private bool _deviceRecoveryPending;
-        private bool _deviceRecoveryScheduled;
         private long _nextRenderTimestamp;
-        private int _artworkGeneration;
-        private string _currentTrackId = string.Empty;
         private double _transitionStartTime;
         private bool _transitioning;
 
@@ -179,18 +176,6 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
                     : _settings.LandscapeSubdivisionLevels);
         }
 
-        public async Task SetArtworkAsync(Bitmap source, string trackId, CancellationToken cancellationToken)
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            ArgumentNullException.ThrowIfNull(source);
-            if (string.Equals(_currentTrackId, trackId, StringComparison.Ordinal) && _currentArtworkData != null) return;
-            _currentTrackId = trackId ?? string.Empty;
-            int generation = ++_artworkGeneration;
-            ArtworkData artwork = await Task.Run(() => ArtworkData.FromBitmap(source), cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!_disposed) ApplyArtwork(artwork, generation);
-        }
-
         // DropSpace supplies its existing process-loopback signal. No audio endpoint,
         // capture device, network artwork loader, or synthetic beat is created here.
         public void UpdateSpectrum(float amplitude, bool hasData)
@@ -274,17 +259,14 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
             _nextRenderTimestamp = 0;
         }
 
-        private void ApplyArtwork(ArtworkData artwork, int generation)
+        internal void ApplyArtwork(ArtworkData artwork)
         {
-            if (generation != _artworkGeneration)
-            {
-                return;
-            }
+            ObjectDisposedException.ThrowIf(_disposed, this);
 
             _previousArtworkData = _currentArtworkData;
             _currentArtworkData = artwork;
 
-            if (_device != null)
+            if (_device != null && !_deviceRecoveryPending)
             {
                 try
                 {
@@ -335,7 +317,7 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
 
             _forceNextRender = true;
             _nextRenderTimestamp = 0;
-            if (!_isActive) return;
+            if (!_isActive || _deviceRecoveryPending) return;
 
             try
             {
@@ -392,24 +374,9 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
 
         public void Render()
         {
-            if (_reloading || !_isActive || !_presentationVisible)
+            // Initialization, resize, settings and recovery already size the surfaces.
+            if (_reloading || !_isActive || !_presentationVisible || _deviceRecoveryPending)
             {
-                return;
-            }
-
-            if (_deviceRecoveryPending)
-            {
-                TryRecoverDevice();
-                return;
-            }
-
-            try
-            {
-                EnsureSurfaceSize();
-            }
-            catch (Exception ex)
-            {
-                QueueDeviceRecovery(ex);
                 return;
             }
 
@@ -1104,7 +1071,6 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
         {
             Debug.WriteLine(exception);
             _deviceRecoveryPending = true;
-            _nextRecoveryTimestamp = Stopwatch.GetTimestamp() + Stopwatch.Frequency;
             if (++_recoveryAttempts >= 3)
             {
                 _presentationVisible = false;
@@ -1112,14 +1078,11 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
             }
         }
 
-        private void TryRecoverDevice()
-        {
-            if (_deviceRecoveryScheduled || !_deviceRecoveryPending || !_isActive || Stopwatch.GetTimestamp() < _nextRecoveryTimestamp)
-            {
-                return;
-            }
+        internal bool DeviceRecoveryPending => _deviceRecoveryPending;
 
-            _deviceRecoveryScheduled = true;
+        internal void TryRecoverDevice()
+        {
+            if (!_deviceRecoveryPending || !_isActive || !_presentationVisible) return;
             try
             {
                 ReleaseDirectXResources();
@@ -1218,7 +1181,6 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
             }
             finally
             {
-                _deviceRecoveryScheduled = false;
                 _reloading = false;
             }
         }
@@ -1301,7 +1263,7 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
             public readonly Vector2 TextureCoordinate;
         }
 
-        private sealed class ArtworkData
+        internal sealed class ArtworkData
         {
             private const int ResizePixelThreshold = 100_000;
             private const int MaximumArtworkDimension = 300;
@@ -1365,13 +1327,14 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
                 {
                     int rowBytes = converted.Width * 4;
                     var pixels = new byte[rowBytes * converted.Height];
-                    for (int row = 0; row < converted.Height; row++)
+                    if (data.Stride == rowBytes)
                     {
-                        Marshal.Copy(
-                            IntPtr.Add(data.Scan0, row * data.Stride),
-                            pixels,
-                            row * rowBytes,
-                            rowBytes);
+                        Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
+                    }
+                    else
+                    {
+                        for (int row = 0; row < converted.Height; row++)
+                            Marshal.Copy(IntPtr.Add(data.Scan0, row * data.Stride), pixels, row * rowBytes, rowBytes);
                     }
 
                     return new ArtworkData(
@@ -1438,7 +1401,6 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
         {
             if (_disposed) return;
             _disposed = true;
-            ++_artworkGeneration;
             _isActive = false;
             _animationClock.Stop();
             _currentArtworkData = _previousArtworkData = null;

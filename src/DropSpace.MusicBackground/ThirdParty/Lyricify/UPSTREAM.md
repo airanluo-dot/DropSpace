@@ -61,6 +61,11 @@ DropSpace modifications for 1.4 Beta 1 (2026-12-12)
 - Precompile the twelve unchanged music shaders when FXC is available. The shared
   loader caches bytecode across windows and uses the original shader profiles and
   compiler flags in development builds without FXC.
+- Pass the same bitmap conversion result from a single background worker to the
+  renderer. Only commit artwork for the current request. Copy tightly packed rows
+  together, retaining row-wise copies for other strides.
+- Let the host schedule device recovery even when motion is disabled. Size the render
+  surfaces on layout, settings and device changes.
 
 The local `MusicFlowBackground.cs` control, its lifecycle adaptation, and the
 `LiquidGlass/` capture/renderer/shader are DropSpace code.
