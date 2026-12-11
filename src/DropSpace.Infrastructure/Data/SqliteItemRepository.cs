@@ -302,10 +302,10 @@ public sealed partial class SqliteItemRepository(
                 textCommand.CommandText = """
                     INSERT INTO text_payloads (
                         item_id, inline_text, character_count, detected_subtype, detection_confidence, language_hint)
-                    VALUES (@item_id, @inline_text, @character_count, @detected_subtype, @detection_confidence, NULL);
+                    VALUES (@item_id, CAST(@inline_text AS TEXT), @character_count, @detected_subtype, @detection_confidence, NULL);
                     """;
                 textCommand.Parameters.AddWithValue("@item_id", ToBytes(itemId));
-                textCommand.Parameters.AddWithValue("@inline_text", candidate.Text);
+                textCommand.Parameters.AddWithValue("@inline_text", DbText(candidate.Text));
                 textCommand.Parameters.AddWithValue("@character_count", candidate.Text.Length);
                 textCommand.Parameters.AddWithValue("@detected_subtype", (int)candidate.Subtype);
                 textCommand.Parameters.AddWithValue("@detection_confidence", (int)candidate.Confidence);
@@ -318,11 +318,11 @@ public sealed partial class SqliteItemRepository(
                 urlCommand.Transaction = (SqliteTransaction)transaction;
                 urlCommand.CommandText = """
                     INSERT INTO url_metadata (item_id, normalized_url, display_url, host, scheme)
-                    VALUES (@item_id, @normalized_url, @display_url, @host, @scheme);
+                    VALUES (@item_id, @normalized_url, CAST(@display_url AS TEXT), @host, @scheme);
                     """;
                 urlCommand.Parameters.AddWithValue("@item_id", ToBytes(itemId));
                 urlCommand.Parameters.AddWithValue("@normalized_url", candidate.Url.NormalizedUrl);
-                urlCommand.Parameters.AddWithValue("@display_url", candidate.Url.DisplayUrl);
+                urlCommand.Parameters.AddWithValue("@display_url", DbText(candidate.Url.DisplayUrl));
                 urlCommand.Parameters.AddWithValue("@host", candidate.Url.Host);
                 urlCommand.Parameters.AddWithValue("@scheme", candidate.Url.Scheme);
                 await urlCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
@@ -453,18 +453,20 @@ public sealed partial class SqliteItemRepository(
         var requestedLimit = Math.Clamp(query.Limit, 1, 100_000);
         command.Parameters.AddWithValue("@limit", requestedLimit + 1);
         var useTrigramIndex = false;
+        var containsSearch = "instr(i.search_text, @exact) > 0";
         var rankExpression = "0";
         string? windowFilters = null;
         if (normalizedSearch is not null)
         {
             var escaped = EscapeLike(normalizedSearch);
-            command.Parameters.AddWithValue("@exact", normalizedSearch);
+            command.Parameters.AddWithValue("@exact", DbText(normalizedSearch));
             // MATCH treats NUL as the end of the phrase. SQLite also caps the
             // escaped LIKE pattern at 50,000 bytes, including the trailing '%'.
             if (normalizedSearch.Contains('\0') || Encoding.UTF8.GetByteCount(escaped) >= 50_000)
             {
-                clauses.Add("(instr(lower(i.search_text), @exact) > 0 OR instr(lower(i.title), @exact) > 0)");
-                rankExpression = "CASE WHEN i.search_text = @exact THEN 0 WHEN instr(lower(i.search_text), @exact) = 1 THEN 1 ELSE 2 END";
+                const string term = "CAST(@exact AS TEXT)";
+                clauses.Add($"(instr(lower(i.search_text), {term}) > 0 OR instr(lower(i.title), {term}) > 0)");
+                rankExpression = $"CASE WHEN i.search_text = {term} THEN 0 WHEN instr(lower(i.search_text), {term}) = 1 THEN 1 ELSE 2 END";
             }
             else
             {
@@ -482,8 +484,17 @@ public sealed partial class SqliteItemRepository(
                 }
                 else
                 {
-                    clauses.Add(ContainsSearch);
-                    command.Parameters.AddWithValue("@search", $"%{escaped}%");
+                    // LIKE stops at embedded NULs and only folds ASCII case.
+                    // For other scripts a literal search covers the entire value.
+                    if (normalizedSearch.AsSpan().IndexOfAnyInRange('a', 'z') >= 0)
+                    {
+                        containsSearch = """
+                            (i.search_text LIKE @search ESCAPE '\' OR
+                                (instr(i.search_text, char(0)) > 0 AND instr(lower(i.search_text), @exact) > 0))
+                            """;
+                        command.Parameters.AddWithValue("@search", $"%{escaped}%");
+                    }
+                    clauses.Add(containsSearch);
                 }
                 rankExpression = "CASE WHEN i.search_text = @exact THEN 0 WHEN i.search_text LIKE @prefix ESCAPE '\\' THEN 1 ELSE 2 END";
                 command.Parameters.AddWithValue("@prefix", $"{escaped}%");
@@ -514,7 +525,7 @@ public sealed partial class SqliteItemRepository(
         }
         if (windowFilters is not null)
         {
-            command.CommandText = RecentSearchSql(windowFilters, rankExpression, useTrigramIndex, cursor is not null);
+            command.CommandText = RecentSearchSql(windowFilters, rankExpression, useTrigramIndex, containsSearch, cursor is not null);
             var page = await ReadPageRowsAsync(command, requestedLimit, true, cancellationToken).ConfigureAwait(false);
             if (page.HasMore) return page;
         }
@@ -554,7 +565,6 @@ public sealed partial class SqliteItemRepository(
     }
 
     private const string BeforeCursor = "(i.created_at_utc, i.id) < (@cursor_created, @cursor_id)";
-    private const string ContainsSearch = "i.search_text LIKE @search ESCAPE '\\'";
     private const string SelectRankedPage = $"""
         {SelectColumns}, page.search_rank
         FROM page CROSS JOIN items i ON i.rowid = page.item_rowid
@@ -562,7 +572,8 @@ public sealed partial class SqliteItemRepository(
         """;
     private const string RankedOrder = "page.search_rank, page.created_at_utc DESC, page.id DESC";
 
-    private static string RecentSearchSql(string filters, string rank, bool useTrigramIndex, bool hasCursor)
+    private static string RecentSearchSql(string filters, string rank, bool useTrigramIndex,
+        string containsSearch, bool hasCursor)
     {
         // Short, common terms can fill the whole page from a small time window.
         // The eight-character index gives a conservative lower bound on rank
@@ -592,7 +603,7 @@ public sealed partial class SqliteItemRepository(
             ), page AS MATERIALIZED (
                 SELECT recent.*, {rank} AS search_rank
                 FROM recent CROSS JOIN items i ON i.rowid = recent.item_rowid
-                WHERE {filters} AND {(useTrigramIndex ? matches : ContainsSearch)}
+                WHERE {filters} AND {(useTrigramIndex ? matches : containsSearch)}
                   AND ({rank}) = {(hasCursor ? "@cursor_rank" : bestRank)}
                 ORDER BY recent.created_at_utc DESC, recent.id DESC LIMIT @limit
             )
@@ -1611,8 +1622,8 @@ public sealed partial class SqliteItemRepository(
             id, source, kind, title, created_at_utc, last_used_at_utc, is_pinned, status,
             fingerprint, search_text, payload_id, metadata_json, revision)
         VALUES (
-            @id, @source, @kind, @title, @created_at_utc, NULL, 0, @status,
-            @fingerprint, @search_text, @payload_id, @metadata_json, 1);
+            @id, @source, @kind, CAST(@title AS TEXT), @created_at_utc, NULL, 0, @status,
+            @fingerprint, CAST(@search_text AS TEXT), @payload_id, @metadata_json, 1);
         """;
 
     private static async Task InsertBaseItemAsync(
@@ -1653,11 +1664,11 @@ public sealed partial class SqliteItemRepository(
         command.Parameters.AddWithValue("@id", ToBytes(itemId));
         command.Parameters.AddWithValue("@source", (int)source);
         command.Parameters.AddWithValue("@kind", (int)kind);
-        command.Parameters.AddWithValue("@title", ContentClassifier.Truncate(title, 512));
+        command.Parameters.AddWithValue("@title", DbText(ContentClassifier.Truncate(title, 512)));
         command.Parameters.AddWithValue("@created_at_utc", ToTimestamp(createdAtUtc));
         command.Parameters.AddWithValue("@status", (int)status);
         command.Parameters.AddWithValue("@fingerprint", DbValue(fingerprint));
-        command.Parameters.AddWithValue("@search_text", searchText);
+        command.Parameters.AddWithValue("@search_text", DbText(searchText));
         command.Parameters.AddWithValue("@payload_id", payloadId is null ? DBNull.Value : ToBytes(payloadId.Value));
         command.Parameters.AddWithValue("@metadata_json", DbValue(metadataJson));
     }
@@ -2069,6 +2080,12 @@ public sealed partial class SqliteItemRepository(
     private static byte[] ToBytes(Guid id) => id.ToByteArray();
 
     private static Guid ReadGuid(SqliteDataReader reader, int ordinal) => new((byte[])reader.GetValue(ordinal));
+
+    // The provider's large-string binder treats an embedded NUL as a
+    // terminator. Bind these values with a byte count and CAST back to TEXT
+    // in SQL so the stored value still matches its length and fingerprint.
+    private static object DbText(string value) =>
+        value.Contains('\0') ? Encoding.UTF8.GetBytes(value) : value;
 
     private static object DbValue(object? value) => value ?? DBNull.Value;
 
