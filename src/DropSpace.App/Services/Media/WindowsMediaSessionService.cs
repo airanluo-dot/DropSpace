@@ -61,6 +61,7 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
     private bool _disposed;
     private MediaSessionSnapshot _current = MediaSessionSnapshot.Empty;
     private string[] _allowedSources = [];
+    private string[] _availableSources = [];
     private long _metadataRevision;
     private long _generation;
     private long _artworkRevision = -1;
@@ -71,7 +72,13 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
     public MediaSessionSnapshot Current => Volatile.Read(ref _current);
     public bool IsAvailable { get; private set; }
     public string AvailabilityReason { get; private set; } = "NotInitialized";
-    public IReadOnlyList<string> AvailableSources { get; private set; } = [];
+    public IReadOnlyList<string> AvailableSources => Volatile.Read(ref _availableSources);
+
+    private void SetAvailableSources(string[] sources)
+    {
+        // Keep an immutable ordered snapshot until the displayed IDs actually change.
+        if (!_availableSources.AsSpan().SequenceEqual(sources)) Volatile.Write(ref _availableSources, sources);
+    }
 
     public Task SetEnabledAsync(bool enabled, CancellationToken cancellationToken = default) =>
         dispatcher is not null && !dispatcher.HasThreadAccess
@@ -229,9 +236,14 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
                     timeout.CancelAfter(OperationTimeout);
                     var snapshot = await readSnapshot(timeout.Token);
                     token.ThrowIfCancellationRequested();
+                    var recovered = !IsAvailable;
                     IsAvailable = true;
                     AvailabilityReason = "Available";
-                    Publish(snapshot);
+                    // Metadata was published before optional artwork. Cached covers
+                    // need no second trip through the coordinator. Empty sessions can
+                    // still announce a new set of discovered players or a recovery.
+                    if (recovered || ReferenceEquals(snapshot, MediaSessionSnapshot.Empty) || !ReferenceEquals(snapshot, Current))
+                        Publish(snapshot);
                     firstRefresh?.TrySetResult();
                     consecutiveFailures = 0;
                 }
@@ -302,7 +314,7 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
             TimeSpan.FromSeconds(1), token);
         var sources = descriptors.Where(value => value.Value.Source is not null)
             .ToDictionary(value => value.Candidate, value => value.Value.Source!, new SessionReferenceComparer());
-        AvailableSources = sources.Values.Distinct(StringComparer.OrdinalIgnoreCase).Take(512).ToArray();
+        SetAvailableSources(sources.Values.Distinct(StringComparer.OrdinalIgnoreCase).Take(512).ToArray());
         string? Source(GlobalSystemMediaTransportControlsSession value) => sources.GetValueOrDefault(value);
         var candidates = descriptors.Where(value => value.Value.Source is { } source &&
                 (!restrict || allowed.Contains(source, StringComparer.OrdinalIgnoreCase)))
@@ -493,10 +505,17 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
             RequestRefresh();
             return Current;
         }
-        if (snapshot.IsSameTrack(previous) && artwork is not null && previous.Artwork is not null && artwork.AsSpan().SequenceEqual(previous.Artwork))
-            artwork = previous.Artwork;
         _artworkRevision = metadataRevision;
-        return snapshot with { Artwork = artwork };
+        if (ReferenceEquals(artwork, snapshot.Artwork)) return snapshot;
+        if (artwork is not null && previous.Artwork is not null && snapshot.IsSameTrack(previous) &&
+            artwork.AsSpan().SequenceEqual(previous.Artwork)) artwork = previous.Artwork;
+        // Comparing two covers can take long enough for a track change. Commit
+        // against the same revision as the title, before leaving the session gate.
+        if (token.IsCancellationRequested) return snapshot; // The consumer checks its lifetime separately.
+        var completed = snapshot with { Artwork = artwork };
+        if (TryPublishMetadata(completed, metadataRevision)) return completed;
+        RequestRefresh();
+        return Current;
     }
 
     // Only metadata notifications invalidate an in-flight metadata read. Continuous
@@ -727,7 +746,7 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
             InvalidateMetadata();
             IsAvailable = false;
             AvailabilityReason = "Disabled";
-            AvailableSources = [];
+            SetAvailableSources([]);
             Publish(MediaSessionSnapshot.Empty);
         }
         finally { _sessionGate.Release(); }
@@ -874,8 +893,12 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
     private void OnRecoveryTimelinePropertiesChanged(GlobalSystemMediaTransportControlsSession sender, TimelinePropertiesChangedEventArgs args)
     { if (IsRecoverySession(sender) && (!ReferenceEquals(sender, _session) || _sessionSubscription?.IsActive != true)) RequestRefresh(); }
 
-    private bool IsRecoverySession(GlobalSystemMediaTransportControlsSession session) =>
-        Volatile.Read(ref _recoverySessions).Any(value => ReferenceEquals(value, session));
+    private bool IsRecoverySession(GlobalSystemMediaTransportControlsSession session)
+    {
+        foreach (var candidate in Volatile.Read(ref _recoverySessions))
+            if (ReferenceEquals(candidate, session)) return true;
+        return false;
+    }
 
     private void RequestRefresh() => _refresh?.Writer.TryWrite(true);
     private void OnCurrentSessionChanged(GlobalSystemMediaTransportControlsSessionManager sender, CurrentSessionChangedEventArgs args) => OnManagerChanged(sender);
@@ -957,9 +980,12 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
         if (identity.Equals("cloudmusic.exe", StringComparison.OrdinalIgnoreCase)) return strings?.Get("LyricsProviderNetEase") ?? "NetEase Cloud Music";
         if (identity.Contains("AppleMusic", StringComparison.OrdinalIgnoreCase)) return "Apple Music";
         if (identity.Contains("QQMusic", StringComparison.OrdinalIgnoreCase)) return "QQ Music";
-        var name = identity.Split('!')[0].Split('_')[0];
+        var name = identity.AsSpan();
+        var delimiter = name.IndexOfAny('!', '_');
+        if (delimiter >= 0) name = name[..delimiter];
         if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
-        return name[(name.LastIndexOf('.') + 1)..];
+        name = name[(name.LastIndexOf('.') + 1)..];
+        return name.Length == identity.Length ? identity : name.ToString();
     }
 
     private bool TryPublishMetadata(MediaSessionSnapshot snapshot, long revision)
@@ -1000,7 +1026,7 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
             }
         }
         if (Changed is not { } handlers) return;
-        foreach (EventHandler<MediaSessionSnapshot> handler in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
         {
             try { handler(this, snapshot); }
             catch (Exception exception) { logger.LogWarning("Media subscriber failed ({Category}).", exception.GetType().Name); }

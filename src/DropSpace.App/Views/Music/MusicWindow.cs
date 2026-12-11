@@ -95,7 +95,7 @@ public sealed partial class MusicWindow : Window
     private Task _volumeLeaseTask = Task.CompletedTask;
     private byte[]? _backgroundArtwork;
     private string _trackIdentity = string.Empty;
-    private string _lyricsOptions = string.Empty;
+    private LyricsRowOptions _lyricsOptions;
     private bool _loaded, _closed, _minimized, _lyricsVisible = true, _updating, _lyricsDirty = true, _metadataDirty = true;
     private bool _volumeDesiredActive, _volumeWriting, _volumeWriteFailed, _keyboardControlsIntent;
     private readonly HashSet<uint> _interactingPointers = [];
@@ -790,7 +790,7 @@ public sealed partial class MusicWindow : Window
             !_media.Settings.Lyrics.Enabled ? _strings.Get("MusicWindowLyricsDisabled") :
             _media.LyricsStatusText;
         var target = LyricsTranslationTargetPolicy.ToLanguageTag(_media.Settings.LyricsTranslationTarget);
-        var options = $"{target}|{_media.Settings.Lyrics.Enabled}|{_media.Settings.Lyrics.SecondaryLyrics}|{_media.Settings.Lyrics.ShowAiLyricsLabel}|{_media.Settings.Lyrics.OriginalFontSize}|{_media.Settings.Lyrics.TranslationFontSize}";
+        var options = LyricsRowOptions.From(_media.Settings);
         if (_lyricsOptions != options) { _lyricsOptions = options; _lastCentered = -1; }
         if (_rows.Update(lines, _media.Session.TrackIdentity, options, _firstLyric))
         {
