@@ -162,7 +162,7 @@ public sealed class WindowsProcessLoopbackService(ILogger<WindowsProcessLoopback
     {
         Current = frame;
         if (Changed is not { } handlers) return;
-        foreach (EventHandler<SpectrumFrame> handler in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
             try { handler(this, frame); } catch (Exception exception) { logger.LogDebug("Spectrum subscriber failed ({Category}).", exception.GetType().Name); }
     }
 
