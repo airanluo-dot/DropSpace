@@ -85,6 +85,11 @@ public sealed partial class MusicWindow : Window
     private bool _lyricsIdle, _lyricFocusDirty = true;
     private long _controlsInteractionAt = Stopwatch.GetTimestamp(), _lyricInteractionAt = Stopwatch.GetTimestamp();
     private readonly MediaRenderQueue _renderQueue = new();
+    private readonly MediaTimeline _timeline = new();
+    private string? _displayedError, _seekHint, _volumeHint;
+    private (string? Label, string? Text)? _displayedNext;
+    private bool? _volumeEnabled, _showSpectrum;
+    private bool _muted;
     private readonly MediaSeekInteraction _seekInteraction = new();
     private readonly DispatcherQueueTimer _seekCommit, _volumeCommit, _manualFollowTimer, _idleTimer;
     private Task _volumeLeaseTask = Task.CompletedTask;
@@ -406,16 +411,21 @@ public sealed partial class MusicWindow : Window
 
     private void UpdateLayoutGeometry(bool viewportChanged = false)
     {
-        if (_closed || _body.ActualWidth <= 0 || _body.ActualHeight <= 0) return;
-        var portrait = MusicWindowLayout.IsPortrait(_body.ActualWidth, _body.ActualHeight);
+        if (_closed) return;
+        var width = _body.ActualWidth;
+        var height = _body.ActualHeight;
+        if (width <= 0 || height <= 0) return;
+        var portrait = MusicWindowLayout.IsPortrait(width, height);
         var modeChanged = _portrait != portrait;
         if (modeChanged)
         {
             _portrait = portrait;
             _controlsVisible = true; RefreshLanguage();
         }
-        _body.Clip = new RectangleGeometry { Rect = new Rect(0, 0, _body.ActualWidth, _body.ActualHeight) };
-        var next = MusicWindowLayout.Create(_body.ActualWidth, _body.ActualHeight, _portrait, _lyricsVisible, _controlsVisible, _media.IsPlaying,
+        var bounds = new Rect(0, 0, width, height);
+        if (_body.Clip is not RectangleGeometry clip) _body.Clip = new RectangleGeometry { Rect = bounds };
+        else if (clip.Rect != bounds) clip.Rect = bounds;
+        var next = MusicWindowLayout.Create(width, height, _portrait, _lyricsVisible, _controlsVisible, _media.IsPlaying,
             _error.Visibility == Visibility.Visible);
         if (Equals(next, _transitionTarget)) return;
         if (viewportChanged && !modeChanged && _presented is not null)
@@ -592,7 +602,12 @@ public sealed partial class MusicWindow : Window
     {
         if (_closed) return;
         var property = args.PropertyName;
-        if (string.IsNullOrEmpty(property) || property is nameof(MediaViewModel.Settings) or nameof(MediaViewModel.Session) or nameof(MediaViewModel.Artwork) or nameof(MediaViewModel.IsPlaying) or nameof(MediaViewModel.IsReducedMotion))
+        // Session also changes for clock samples. Other metadata has its own
+        // notification, while raw background artwork can arrive independently.
+        if (string.IsNullOrEmpty(property) || property is nameof(MediaViewModel.Settings)
+            or nameof(MediaViewModel.Title) or nameof(MediaViewModel.ArtistAlbum) or nameof(MediaViewModel.SourceDisplayName)
+            or nameof(MediaViewModel.Artwork) or nameof(MediaViewModel.IsPlaying) or nameof(MediaViewModel.IsReducedMotion)
+            || (property == nameof(MediaViewModel.Session) && !ReferenceEquals(_backgroundArtwork, _media.Session.Artwork)))
             _metadataDirty = true;
         if (string.IsNullOrEmpty(property) || property is nameof(MediaViewModel.Settings) or nameof(MediaViewModel.LyricsLines) or nameof(MediaViewModel.LyricsStatusText))
             _lyricsDirty = true;
@@ -632,8 +647,9 @@ public sealed partial class MusicWindow : Window
                 _metadataDirty = false; RefreshLanguage();
                 _lyricFocusDirty = true;
                 _title.Text = string.IsNullOrWhiteSpace(_media.Title) ? _strings.Get("MediaNoSession.Text") : _media.Title;
-                _artist.Text = string.Join(" · ", new[] { _media.ArtistAlbum, _media.SourceDisplayName }.Where(part => !string.IsNullOrWhiteSpace(part)));
-                ToolTipService.SetToolTip(_artist, _artist.Text);
+                var details = MediaViewModel.JoinMetadata(_media.ArtistAlbum, _media.SourceDisplayName);
+                _artist.Text = details;
+                ToolTipService.SetToolTip(_artist, details);
                 _artwork.Source = _media.Artwork;
                 _artworkSlot.Visibility = _media.Settings.IslandActivity.ShowArtwork ? Visibility.Visible : Visibility.Collapsed;
                 _seek.Visibility = _media.Settings.IslandActivity.ShowProgress ? Visibility.Visible : Visibility.Collapsed;
@@ -649,31 +665,51 @@ public sealed partial class MusicWindow : Window
             }
             var seekEnabled = _media.Session.CanSeek && !_media.PositionEstimated;
             if (!seekEnabled && (_seekInteraction.IsDragging || _seekInteraction.IsPreviewing)) CancelSeek();
-            _seek.IsEnabled = seekEnabled; _seek.Maximum = _media.DurationSeconds;
-            var playback = _media.ProgressSliderSeconds;
-            if (_seekInteraction.ShouldApplyPlayback(seekEnabled)) _seek.Value = playback;
-            ToolTipService.SetToolTip(_seek, seekEnabled ? null : _strings.Get("MusicWindowSeekUnavailable"));
+            _timeline.SetRange(_seek, seekEnabled, _media.DurationSeconds);
+            if (_seekInteraction.ShouldApplyPlayback(seekEnabled)) _seek.Value = _media.ProgressSliderSeconds;
+            var hint = seekEnabled ? null : _strings.Get("MusicWindowSeekUnavailable");
+            if (_seekHint != hint) ToolTipService.SetToolTip(_seek, _seekHint = hint);
             UpdateTimeLabels(); RefreshVolume();
-            _error.Text = _media.ControlError.Length > 0 ? _media.ControlError :
-                _volumeWriteFailed ? _strings.Get("MusicWindowVolumeUnavailable") :
-                !string.IsNullOrWhiteSpace(_editor.Error) ? _editor.Error : _media.TimelineStatus;
-            ToolTipService.SetToolTip(_error, _error.Text);
-            var statusVisibility = string.IsNullOrWhiteSpace(_error.Text) ? Visibility.Collapsed : Visibility.Visible;
-            if (_error.Visibility != statusVisibility)
+            var error = _media.ControlError;
+            if (error.Length == 0)
             {
-                _error.Visibility = statusVisibility;
-                UpdateLayoutGeometry();
+                error = _volumeWriteFailed ? _strings.Get("MusicWindowVolumeUnavailable") : _editor.Error;
+                if (string.IsNullOrWhiteSpace(error)) error = _media.TimelineStatus;
+            }
+            if (_displayedError != error)
+            {
+                _error.Text = _displayedError = error;
+                ToolTipService.SetToolTip(_error, error);
+                var statusVisibility = string.IsNullOrWhiteSpace(error) ? Visibility.Collapsed : Visibility.Visible;
+                if (_error.Visibility != statusVisibility)
+                {
+                    _error.Visibility = statusVisibility;
+                    UpdateLayoutGeometry();
+                }
             }
             var spectrum = _media.Spectrum;
             var showSpectrum = _media.Settings.IslandActivity.ShowSpectrum && _media.HasSpectrumPresentation;
-            _spectrumBars.Visibility = showSpectrum ? Visibility.Visible : Visibility.Collapsed;
+            if (showSpectrum != _showSpectrum)
+            {
+                _showSpectrum = showSpectrum;
+                _spectrumBars.Visibility = showSpectrum ? Visibility.Visible : Visibility.Collapsed;
+            }
             if (showSpectrum) _spectrumBars.Present(_media.SpectrumBarLevels);
             var realAudio = _media.IsPlaying && spectrum.CaptureMode == AudioCaptureMode.ProcessLoopback && spectrum.ResponseBands.Count > 0;
             var now = Stopwatch.GetTimestamp();
             var elapsed = _audioResponseTick == 0 ? TimeSpan.FromMilliseconds(33) : Stopwatch.GetElapsedTime(_audioResponseTick, now);
             _audioResponseTick = now;
             if (realAudio)
-                _audioResponse.Advance(spectrum.ResponseBands.Where(double.IsFinite).DefaultIfEmpty().Max(), spectrum.ResponseBands, elapsed);
+            {
+                var bands = spectrum.ResponseBands;
+                var peak = double.NegativeInfinity;
+                for (var i = 0; i < bands.Count; i++)
+                {
+                    var band = bands[i];
+                    if (double.IsFinite(band) && band > peak) peak = band;
+                }
+                _audioResponse.Advance(double.IsFinite(peak) ? peak : 0, bands, elapsed);
+            }
             else _audioResponse.Reset();
             // The background uses measured band energy, independent of capsule spring motion.
             _background.UpdateSpectrum((float)_audioResponse.Energy, realAudio);
@@ -705,7 +741,6 @@ public sealed partial class MusicWindow : Window
         AutomationProperties.SetName(_next, _strings.Get("MediaNext.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"));
         AutomationProperties.SetName(_seek, _strings.Get("MediaSeek.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"));
         AutomationProperties.SetName(_volumeSlider, _strings.Get("MusicWindowSystemVolume"));
-        ToolTipService.SetToolTip(_volumeSlider, _strings.Get("MusicWindowSystemVolume"));
     }
 
     private static Microsoft.UI.Composition.CubicBezierEasingFunction Ease(Microsoft.UI.Composition.Compositor compositor) =>
@@ -755,7 +790,7 @@ public sealed partial class MusicWindow : Window
             !_media.Settings.Lyrics.Enabled ? _strings.Get("MusicWindowLyricsDisabled") :
             _media.LyricsStatusText;
         var target = LyricsTranslationTargetPolicy.ToLanguageTag(_media.Settings.LyricsTranslationTarget);
-        var options = $"{target}|{_media.Settings.Lyrics.SecondaryLyrics}|{_media.Settings.Lyrics.ShowAiLyricsLabel}|{_media.Settings.Lyrics.OriginalFontSize}|{_media.Settings.Lyrics.TranslationFontSize}";
+        var options = $"{target}|{_media.Settings.Lyrics.Enabled}|{_media.Settings.Lyrics.SecondaryLyrics}|{_media.Settings.Lyrics.ShowAiLyricsLabel}|{_media.Settings.Lyrics.OriginalFontSize}|{_media.Settings.Lyrics.TranslationFontSize}";
         if (_lyricsOptions != options) { _lyricsOptions = options; _lastCentered = -1; }
         if (_rows.Update(lines, _media.Session.TrackIdentity, options, _firstLyric))
         {
@@ -767,8 +802,8 @@ public sealed partial class MusicWindow : Window
             _activeLyric = -1; _lastCentered = -1;
         }
         _lyricFocusDirty = true;
-        var hasTranslation = lines.Any(line => !string.IsNullOrWhiteSpace(LyricsDisplayPolicy.SecondaryPresentation(line, target, true, _media.Settings.Lyrics.ShowAiLyricsLabel)));
-        var noTranslation = _media.Settings.Lyrics.SecondaryLyrics && !hasTranslation && _media.CanReportMissingTranslation(target);
+        var noTranslation = hasLyrics && _media.Settings.Lyrics.SecondaryLyrics && _media.CanReportMissingTranslation(target)
+            && !lines.Any(line => !string.IsNullOrWhiteSpace(LyricsDisplayPolicy.SecondaryPresentation(line, target, true, _media.Settings.Lyrics.ShowAiLyricsLabel)));
         var timingStatus = _media.LyricsStatus == LyricsQueryStatus.Found ? _media.LyricsStatusText : string.Empty;
         _translationStatus.Text = string.Join(Environment.NewLine, new[] { timingStatus,
             noTranslation ? _strings.Get("MusicWindowNoTranslation") : string.Empty }.Where(text => text.Length > 0));
@@ -802,8 +837,11 @@ public sealed partial class MusicWindow : Window
             _rows[row].Highlight(_media.Lyrics, !presentation.IsWaiting,
                 _media.Settings.Lyrics.WordSyncedHighlighting, presentation.BeforeLine);
         var next = _media.Settings.Lyrics.ShowMusicWindowNextLyric ? _media.NextLyricText : null;
-        _nextLyric.Visibility = string.IsNullOrWhiteSpace(next) ? Visibility.Collapsed : Visibility.Visible;
-        _nextLyric.Text = string.IsNullOrWhiteSpace(next) ? string.Empty : $"{_media.NextLyricLabel} · {next}";
+        var label = string.IsNullOrWhiteSpace(next) ? null : _media.NextLyricLabel;
+        if (_displayedNext is { } displayed && displayed.Text == next && displayed.Label == label) return;
+        _displayedNext = (label, next);
+        _nextLyric.Visibility = label is null ? Visibility.Collapsed : Visibility.Visible;
+        _nextLyric.Text = label is null ? string.Empty : $"{label} · {next}";
     }
 
     private MusicLyricRow CreateLyricRow(LyricsLine line)
@@ -907,11 +945,17 @@ public sealed partial class MusicWindow : Window
     private void OnVolumeChanged(object? sender, EventArgs args) => DispatcherQueue.TryEnqueue(() => { if (!_closed) RequestRender(); });
     private void RefreshVolume()
     {
-        _volumeSlider.IsEnabled = _volume.IsAvailable && _volume.Current is not null;
-        ToolTipService.SetToolTip(_volumeSlider, _strings.Get(_volumeSlider.IsEnabled ? "MusicWindowSystemVolume" : "MusicWindowVolumeUnavailable"));
-        if (_volume.Current is not { } state) return;
-        if (_queuedVolume is null && !_volumeWriting) _volumeSlider.Value = state.Percent;
-        _volumeIcon.Glyph = state.Muted ? "\uE74F" : "\uE994";
+        var state = _volume.Current;
+        var enabled = _volume.IsAvailable && state is not null;
+        if (_volumeEnabled != enabled) { _volumeEnabled = enabled; _volumeSlider.IsEnabled = enabled; }
+        var hint = _strings.Get(enabled ? "MusicWindowSystemVolume" : "MusicWindowVolumeUnavailable");
+        if (_volumeHint != hint) ToolTipService.SetToolTip(_volumeSlider, _volumeHint = hint);
+        if (state is null) return;
+        if (_queuedVolume is null && !_volumeWriting && _volumeSlider.Value != state.Percent)
+            _volumeSlider.Value = state.Percent;
+        if (_muted == state.Muted) return;
+        _muted = state.Muted;
+        _volumeIcon.Glyph = _muted ? "\uE74F" : "\uE994";
     }
     private async Task WriteVolumeAsync()
     {
@@ -979,19 +1023,9 @@ public sealed partial class MusicWindow : Window
     {
         _seekCommit.Stop(); _queuedSeek = null; _seekPointer = null; _seekInteraction.Reset();
     }
-    private void UpdateTimeLabels()
-    {
-        if (_seekInteraction.HeldSeconds is { } seconds)
-        {
-            _elapsed.Text = FormatSeconds(seconds); _remaining.Text = "−" + FormatSeconds(Math.Max(0, _seek.Maximum - seconds));
-        }
-        else { _elapsed.Text = _media.ElapsedText; _remaining.Text = _media.RemainingText; }
-    }
-    private static string FormatSeconds(double seconds)
-    {
-        var time = TimeSpan.FromSeconds(Math.Max(0, seconds));
-        return time.TotalHours >= 1 ? $"{(int)time.TotalHours}:{time.Minutes:00}:{time.Seconds:00}" : $"{(int)time.TotalMinutes}:{time.Seconds:00}";
-    }
+    private void UpdateTimeLabels() =>
+        _timeline.UpdateLabels(_elapsed, _remaining, _media, _seek, _seekInteraction.HeldSeconds, "−");
+
     private void OnClosed(object sender, WindowEventArgs args)
     {
         if (_closed) return;

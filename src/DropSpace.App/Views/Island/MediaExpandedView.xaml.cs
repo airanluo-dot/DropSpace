@@ -26,6 +26,8 @@ public sealed partial class MediaExpandedView : UserControl
     private double? _queuedSeekSeconds;
     private string _trackIdentity = string.Empty;
     private string _lyricViewportText = string.Empty;
+    private readonly MediaTimeline _timeline = new();
+    private bool _contentDirty = true;
     private bool _updating;
     private bool _presentationActive = true;
     public MediaExpandedView()
@@ -50,6 +52,8 @@ public sealed partial class MediaExpandedView : UserControl
         set
         {
             if (_view is not null) _view.PropertyChanged -= OnChanged;
+            if (!ReferenceEquals(value, _view)) CancelSeekInteraction();
+            _contentDirty = true;
             _view = value; DataContext = value;
             if (IsLoaded && _view is not null) _view.PropertyChanged += OnChanged;
             RequestRender();
@@ -57,6 +61,7 @@ public sealed partial class MediaExpandedView : UserControl
     }
     private void OnLoaded(object sender, RoutedEventArgs args)
     {
+        _contentDirty = true;
         if (_view is not null)
         {
             _view.PropertyChanged -= OnChanged;
@@ -72,6 +77,7 @@ public sealed partial class MediaExpandedView : UserControl
     }
     private void OnChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (!MediaTimeline.IsFrameChange(args.PropertyName)) _contentDirty = true;
         if (args.PropertyName == nameof(MediaViewModel.CurrentLyricIndex) && CanRender)
         {
             CancelRender();
@@ -82,6 +88,7 @@ public sealed partial class MediaExpandedView : UserControl
     internal void SetActive(bool active)
     {
         _presentationActive = active;
+        if (active) _contentDirty = true;
         if (CanRender) RequestRender();
         else
         {
@@ -106,6 +113,7 @@ public sealed partial class MediaExpandedView : UserControl
     }
     private void OnVisibilityChanged(DependencyObject sender, DependencyProperty property)
     {
+        _contentDirty = true;
         if (CanRender) RequestRender();
         else
         {
@@ -116,8 +124,6 @@ public sealed partial class MediaExpandedView : UserControl
     private void Render()
     {
         if (_view is null) return;
-        OriginalLyric.FontSize = _view.Settings.Lyrics.OriginalFontSize;
-        TranslatedLyric.FontSize = _view.Settings.Lyrics.TranslationFontSize;
         _updating = true;
         try
         {
@@ -128,55 +134,45 @@ public sealed partial class MediaExpandedView : UserControl
                 _lyricViewportText = string.Empty;
                 CancelSeekInteraction();
             }
+            var canSeek = _view.Session.CanSeek && !_view.PositionEstimated;
+            if (!canSeek && (_seekInteraction.IsDragging || _seekInteraction.IsPreviewing)) CancelSeekInteraction();
             if (!_seekInteraction.IsDragging && !_seekInteraction.IsPreviewing)
-            {
-                Progress.Maximum = _view.DurationSeconds;
-                Progress.IsEnabled = _view.Session.CanSeek && !_view.PositionEstimated;
-            }
+                _timeline.SetRange(Progress, canSeek, _view.DurationSeconds);
             var playbackSeconds = _view.ProgressSliderSeconds;
             if (_seekInteraction.ShouldApplyPlayback(Progress.IsEnabled))
                 Progress.Value = playbackSeconds;
             UpdateTimelineLabels();
-            Progress.Visibility = _view.Settings.IslandActivity.ShowProgress ? Visibility.Visible : Visibility.Collapsed;
-            var empty = string.IsNullOrEmpty(_view.Title);
-            EmptyText.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
-            var showArtwork = !empty && _view.Settings.IslandActivity.ShowArtwork;
-            ArtworkColumn.Width = new GridLength(showArtwork ? 100 : 0);
-            ArtworkHost.Visibility = showArtwork ? Visibility.Visible : Visibility.Collapsed;
-            TimelineRow.Visibility = ControlsRow.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
-            LyricsArea.Visibility = empty || !_view.Settings.Lyrics.Enabled ? Visibility.Collapsed : Visibility.Visible;
-            CurrentLyricsViewport.Visibility = LyricsArea.Visibility;
-            TranslatedLyric.Visibility = string.IsNullOrWhiteSpace(_view.SecondaryLyricText) ? Visibility.Collapsed : Visibility.Visible;
-            if (!string.Equals(_lyricViewportText, _view.CurrentLyricText, StringComparison.Ordinal))
+            if (_contentDirty)
             {
-                _lyricViewportText = _view.CurrentLyricText;
-                CurrentLyricsViewport.ChangeView(null, 0, null, disableAnimation: true);
+                _contentDirty = false;
+                OriginalLyric.FontSize = _view.Settings.Lyrics.OriginalFontSize;
+                TranslatedLyric.FontSize = _view.Settings.Lyrics.TranslationFontSize;
+                Progress.Visibility = _view.Settings.IslandActivity.ShowProgress ? Visibility.Visible : Visibility.Collapsed;
+                var empty = string.IsNullOrEmpty(_view.Title);
+                EmptyText.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+                var showArtwork = !empty && _view.Settings.IslandActivity.ShowArtwork;
+                ArtworkColumn.Width = new GridLength(showArtwork ? 100 : 0);
+                ArtworkHost.Visibility = showArtwork ? Visibility.Visible : Visibility.Collapsed;
+                TimelineRow.Visibility = ControlsRow.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+                LyricsArea.Visibility = empty || !_view.Settings.Lyrics.Enabled ? Visibility.Collapsed : Visibility.Visible;
+                CurrentLyricsViewport.Visibility = LyricsArea.Visibility;
+                TranslatedLyric.Visibility = string.IsNullOrWhiteSpace(_view.SecondaryLyricText) ? Visibility.Collapsed : Visibility.Visible;
+                if (!string.Equals(_lyricViewportText, _view.CurrentLyricText, StringComparison.Ordinal))
+                {
+                    _lyricViewportText = _view.CurrentLyricText;
+                    CurrentLyricsViewport.ChangeView(null, 0, null, disableAnimation: true);
+                }
+                AutomationProperties.SetName(PlayPause, _view.PlayPauseLabel);
+                Spectrum.Visibility = _view.Settings.IslandActivity.ShowSpectrum && _view.HasSpectrumPresentation ? Visibility.Visible : Visibility.Collapsed;
             }
-            AutomationProperties.SetName(PlayPause, _view.PlayPauseLabel);
-            Spectrum.Visibility = _view.Settings.IslandActivity.ShowSpectrum && _view.HasSpectrumPresentation ? Visibility.Visible : Visibility.Collapsed;
             if (Spectrum.Visibility == Visibility.Visible) Spectrum.Present(_view.SpectrumBarLevels);
         }
         finally { _updating = false; }
     }
     private void UpdateTimelineLabels()
     {
-        if (_view is null) return;
-        if (_seekInteraction.HeldSeconds is { } seconds)
-        {
-            ElapsedLabel.Text = FormatSeconds(seconds);
-            RemainingLabel.Text = "-" + FormatSeconds(Math.Max(0, Progress.Maximum - seconds));
-        }
-        else
-        {
-            ElapsedLabel.Text = _view.ElapsedText;
-            RemainingLabel.Text = _view.RemainingText;
-        }
-    }
-
-    private static string FormatSeconds(double seconds)
-    {
-        var time = TimeSpan.FromSeconds(Math.Max(0, seconds));
-        return time.TotalHours >= 1 ? $"{(int)time.TotalHours}:{time.Minutes:00}:{time.Seconds:00}" : $"{(int)time.TotalMinutes}:{time.Seconds:00}";
+        if (_view is not null)
+            _timeline.UpdateLabels(ElapsedLabel, RemainingLabel, _view, Progress, _seekInteraction.HeldSeconds);
     }
 
     private void OnSeekChanged(object sender, RangeBaseValueChangedEventArgs args)

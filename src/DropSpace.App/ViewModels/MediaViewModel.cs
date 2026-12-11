@@ -42,6 +42,8 @@ public sealed class MediaViewModel : ObservableObject
     internal void SetArtworkColor(Color? color) => SetProperty(ref _artworkColor, color, nameof(IslandSpectrumColor));
     internal void SetHighContrast(bool value) => SetProperty(ref _highContrast, value, nameof(IslandSpectrumColor));
     private TimeSpan _position;
+    private (long Seconds, string? Text) _elapsed, _remaining;
+    private (TimeSpan Position, int Delay, LyricsLine? Line, string? Text)? _preview;
     private AppSettings _settings = new();
     private AppUiMessage _controlError = AppUiMessage.Empty;
     private bool _isReducedMotion;
@@ -213,6 +215,7 @@ public sealed class MediaViewModel : ObservableObject
         if (ReferenceEquals(_lyricsDocument, document) &&
             string.Equals(_lyricsDocumentTrackIdentity, Session.TrackIdentity, StringComparison.Ordinal)) return;
         _lyricsDocument = document;
+        _preview = null;
         _presentedLines = null;
         _presentation = NoPresentation;
         _lyricsDocumentTrackIdentity = Session.TrackIdentity;
@@ -287,7 +290,10 @@ public sealed class MediaViewModel : ObservableObject
     public string Title => Session.TrackTitle;
     public string Artist => Session.Artist;
     public string SourceDisplayName => Session.SourceDisplayName;
-    public string ArtistAlbum => string.Join(" · ", new[] { Artist, Session.AlbumTitle }.Where(value => !string.IsNullOrWhiteSpace(value)));
+    public string ArtistAlbum => JoinMetadata(Artist, Session.AlbumTitle);
+    internal static string JoinMetadata(string first, string second) =>
+        string.IsNullOrWhiteSpace(second) ? string.IsNullOrWhiteSpace(first) ? string.Empty : first :
+        string.IsNullOrWhiteSpace(first) ? second : string.Concat(first, " · ", second);
     public string PlayPauseLabel => _strings.Get(IsPlaying ? "MediaPauseLabel" : "MediaPlayLabel");
     internal bool SeekEstimate { get => _seekEstimate; set { if (SetProperty(ref _seekEstimate, value)) OnPropertyChanged(nameof(TimelineStatus)); } }
     public string TimelineStatus => string.IsNullOrEmpty(Title) ? string.Empty : PositionEstimated || SeekEstimate ? _strings.Get("MediaEstimatedTimeline") : string.Empty;
@@ -337,10 +343,22 @@ public sealed class MediaViewModel : ObservableObject
             return _secondaryText;
         }
     }
-    public string? NextLyricText => Settings.Lyrics.Enabled &&
-        string.Equals(_lyricsDocumentTrackIdentity, Session.TrackIdentity, StringComparison.Ordinal)
-            ? LyricsPreviewPolicy.NextLine(LyricsLines, Lyrics, Position - Session.Timeline.Start,
-                Settings.Lyrics.DelayMilliseconds)?.Text : null;
+    public string? NextLyricText
+    {
+        get
+        {
+            if (!Settings.Lyrics.Enabled || _lyricsDocumentTrackIdentity != Session.TrackIdentity) return null;
+            // The clock may move before the new highlight frame arrives during a seek.
+            // Only reuse the preview for the same document, clock and anchor line.
+            var position = Position - Session.Timeline.Start;
+            var delay = Settings.Lyrics.DelayMilliseconds;
+            if (_preview is { } preview && preview.Position == position && preview.Delay == delay &&
+                ReferenceEquals(preview.Line, Lyrics.Line)) return preview.Text;
+            var text = LyricsPreviewPolicy.NextLine(_lyricsDocument.Lines, Lyrics, position, delay)?.Text;
+            _preview = (position, delay, Lyrics.Line, text);
+            return text;
+        }
+    }
     public string NextLyricLabel => _strings.Get("MediaNextLyricLabel");
     public string CurrentLyricsLabel => _strings.Get("MusicLyricsSection");
     public string LyricsStatusText => string.IsNullOrEmpty(Title) || !Settings.Lyrics.Enabled ? string.Empty : LyricsStatus switch
@@ -358,8 +376,9 @@ public sealed class MediaViewModel : ObservableObject
     public double PositionSeconds => Math.Max(0, (Position - Session.Timeline.Start).TotalSeconds);
     public double ProgressSliderSeconds => Math.Min(PositionSeconds, Session.Timeline.Duration.TotalSeconds);
     public double DurationSeconds => Math.Max(1, Session.Timeline.Duration.TotalSeconds);
-    public string ElapsedText => FormatTime(Position - Session.Timeline.Start);
-    public string RemainingText => Session.Timeline.Duration > TimeSpan.Zero ? "-" + FormatTime(Session.Timeline.End - Position) : "—";
+    public string ElapsedText => FormatTime(Position - Session.Timeline.Start, ref _elapsed);
+    public string RemainingText => Session.Timeline.Duration > TimeSpan.Zero
+        ? FormatTime(Session.Timeline.End - Position, ref _remaining, "-") : "—";
     public IAsyncRelayCommand PlayPauseCommand { get; }
     public IAsyncRelayCommand PreviousCommand { get; }
     public IAsyncRelayCommand NextCommand { get; }
@@ -393,9 +412,11 @@ public sealed class MediaViewModel : ObservableObject
     private static bool SameOriginal(LyricsLine left, LyricsLine right) =>
         left.Start == right.Start && left.End == right.End && left.Text == right.Text;
     private static long DisplaySeconds(TimeSpan time) => Math.Max(0, (long)time.TotalSeconds);
-    private static string FormatTime(TimeSpan time)
+    private static string FormatTime(TimeSpan time, ref (long Seconds, string? Text) last, string prefix = "")
     {
         var seconds = DisplaySeconds(time);
-        return $"{seconds / 60}:{seconds % 60:00}";
+        if (last.Seconds != seconds || last.Text is null)
+            last = (seconds, $"{prefix}{seconds / 60}:{seconds % 60:00}");
+        return last.Text;
     }
 }
