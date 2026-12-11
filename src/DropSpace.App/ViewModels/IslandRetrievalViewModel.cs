@@ -23,7 +23,7 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
     private readonly ILogger<IslandRetrievalViewModel> _logger;
     private readonly HashSet<object> _owners = [];
     private CancellationTokenSource? _read;
-    private bool _disposed, _pending, _resetPending;
+    private bool _disposed, _pending, _resetPending, _debouncing;
     private int _interactions;
     private long _revision;
     private string _query = string.Empty;
@@ -93,13 +93,16 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
     {
         if (!_dispatcher.HasThreadAccess) { _dispatcher.TryEnqueue(() => RequestRefresh(reset)); return; }
         if (_disposed) return;
-        _pending = true; _resetPending |= reset;
-        if (_owners.Count == 0 || _interactions > 0) return;
+        _resetPending |= reset;
+        if (_owners.Count == 0 || _interactions > 0) { _pending = true; return; }
+        // A passive arrival before the query starts will already be included.
+        // Only new input should restart the debounce interval.
+        if (!reset && _debouncing && _read is { IsCancellationRequested: false }) return;
         _read?.Cancel(); _read?.Dispose();
         _read = new CancellationTokenSource();
-        var replaceOrder = _resetPending;
-        _resetPending = false; _pending = false;
-        _ = RefreshAsync(++_revision, replaceOrder, _read.Token);
+        _pending = false;
+        _debouncing = true;
+        _ = RefreshAsync(++_revision, _resetPending, _read.Token);
     }
 
     private async Task RefreshAsync(long revision, bool reset, CancellationToken token)
@@ -107,15 +110,19 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
         try
         {
             await Task.Delay(180, token);
-            var items = (await _main.QueryRetrievalItemsAsync(Query,
-                Filter == 1 ? ItemSource.Recent : null, Filter == 2, token)).ToList();
+            if (_disposed || token.IsCancellationRequested || revision != _revision) return;
+            _debouncing = false;
+            var items = await _main.QueryRetrievalItemsAsync(Query,
+                Filter == 1 ? ItemSource.Recent : null, Filter == 2, token);
+            if (_disposed || token.IsCancellationRequested || revision != _revision) return;
             var selectedReadId = SelectedItem?.Id;
             // A passive arrival can push the selected row beyond the bounded
             // query's newest 100. Confirm its identity separately and retain it.
             if (!reset && SelectedItem is { } selected && !items.Any(card => card.Id == selected.Id) &&
                 await _main.ReadRetrievalItemAsync(selected.Id, token) is { } retained &&
-                (Filter != 1 || retained.Item.Source == ItemSource.Recent) && (Filter != 2 || retained.IsPinned))
-                items.Add(retained);
+                SelectedItem?.Id == retained.Id && (Filter != 1 || retained.Item.Source == ItemSource.Recent) &&
+                (Filter != 2 || retained.IsPinned))
+                items = [.. items, retained];
             if (_disposed || token.IsCancellationRequested || revision != _revision || _interactions > 0 || _owners.Count == 0) return;
             if (!reset && SelectedItem is { } latestSelected && !items.Any(card => card.Id == latestSelected.Id) &&
                 Items.Contains(latestSelected) && latestSelected.Id != selectedReadId)
@@ -124,27 +131,10 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
                 // Retry the passive read instead of publishing a different choice.
                 RequestRefresh(); return;
             }
-            var selectedId = SelectedItem?.Id;
-            var byId = items.ToDictionary(card => card.Id);
-            // Preserve live rows and their order on passive arrivals. Search/filter
-            // changes are the only operations allowed to reorder the user's results.
-            for (var index = Items.Count - 1; index >= 0; index--)
-            {
-                var existing = Items[index];
-                if (byId.TryGetValue(existing.Id, out var incoming)) existing.TryMergePresentation(incoming);
-                else { existing.RetirePresentation(); Items.RemoveAt(index); }
-            }
-            foreach (var incoming in items)
-                if (!Items.Any(card => card.Id == incoming.Id)) Items.Add(incoming);
-            if (reset)
-                for (var index = 0; index < items.Count; index++)
-                {
-                    var current = Items.IndexOf(Items.First(card => card.Id == items[index].Id));
-                    if (current != index) Items.Move(current, index);
-                }
-            // A passive refresh must also preserve the deliberate absence of a selection.
-            // Arrow navigation or an explicit click chooses a result; arrival never does.
-            SelectedItem = Items.FirstOrDefault(card => card.Id == selectedId);
+            ApplyResults(items, reset);
+            // An interrupted search (drag, IME, hide or passive arrival)
+            // must still replace the previous order on its next successful read.
+            if (revision == _revision) _resetPending = false;
             // Only this query's previous failure is repaired by a successful read.
             // Passive arrivals must not erase copy/validation/action feedback.
             if (_statusFromRefresh)
@@ -154,6 +144,7 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
                 OnPropertyChanged(nameof(Status));
             }
             OnPropertyChanged(nameof(Empty)); OnPropertyChanged(nameof(CanKeep)); OnPropertyChanged(nameof(CanReference));
+            OnPropertyChanged(nameof(CanCopyPath));
         }
         catch (OperationCanceledException) { }
         catch (Exception exception)
@@ -161,6 +152,43 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
             _logger.LogWarning(exception, "Island retrieval query failed.");
             if (revision == _revision) SetStatus("SearchUnavailable", fromRefresh: true);
         }
+    }
+
+    private void ApplyResults(IReadOnlyList<ItemCardViewModel> items, bool reset)
+    {
+        var selectedId = SelectedItem?.Id;
+        var byId = new Dictionary<Guid, (ItemCardViewModel Card, bool InList)>(items.Count);
+        foreach (var incoming in items) byId.Add(incoming.Id, (incoming, false));
+        for (var index = Items.Count - 1; index >= 0; index--)
+        {
+            var existing = Items[index];
+            if (byId.TryGetValue(existing.Id, out var incoming))
+            {
+                // A newer live projection wins over a late read. A retired
+                // card may return only via a newer revision (for example Undo).
+                if (existing.TryMergePresentation(incoming.Card) || !existing.IsPresentationRetired)
+                {
+                    byId[existing.Id] = (existing, true);
+                    continue;
+                }
+                byId.Remove(existing.Id);
+            }
+            if (!existing.IsPresentationRetired) existing.RetirePresentation();
+            Items.RemoveAt(index);
+        }
+
+        // Passive arrivals append. Search/filter changes alone may reorder live
+        // rows. Only a real move requires a list scan and a collection event.
+        var target = 0;
+        foreach (var incoming in items)
+        {
+            if (!byId.TryGetValue(incoming.Id, out var row)) continue;
+            if (!row.InList) Items.Insert(reset ? target : Items.Count, row.Card);
+            else if (reset && !ReferenceEquals(Items[target], row.Card)) Items.Move(Items.IndexOf(row.Card), target);
+            target++;
+        }
+        // Also preserve a deliberate lack of selection.
+        SelectedItem = selectedId is { } id && byId.TryGetValue(id, out var selected) ? selected.Card : null;
     }
 
     public async Task<bool> CopyAsync(bool pathOnly = false)
@@ -220,10 +248,11 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
         { SetStatus("RetrievalUnavailable"); return null; }
         if (card.Item.Source == ItemSource.Recent || RecentItemMetadata.Read(card.Item.MetadataJson) is not null)
         {
+            var generation = card.PresentationGeneration;
             await _recent.RefreshAsync(card.Id);
-            if (await _main.ReadRetrievalItemAsync(card.Id, CancellationToken.None) is not { } refreshed)
+            if (await _main.ReadRetrievalItemAsync(card.Id, CancellationToken.None) is not { } refreshed ||
+                !card.IsPresentationCurrent(generation) || !card.TryMergePresentation(refreshed))
             { SetStatus("RetrievalUnavailable"); RequestRefresh(); return null; }
-            card.TryMergePresentation(refreshed);
         }
         var item = await _main.ValidateRetrievalItemAsync(card, CancellationToken.None);
         if (item is null || item.Status != ItemStatus.Available)

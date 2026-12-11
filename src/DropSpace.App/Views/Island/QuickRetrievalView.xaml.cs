@@ -135,8 +135,21 @@ public sealed partial class QuickRetrievalView : UserControl
         => BeginComposition();
     private void OnCompositionEnded(TextBox sender, TextCompositionEndedEventArgs args)
         => EndComposition();
-    private void BeginComposition() { _composing = true; _viewModel?.BeginInteraction(); }
-    private void EndComposition() { _composing = false; _compositionEndedAt = Environment.TickCount64; _viewModel?.EndInteraction(); }
+    private void BeginComposition()
+    {
+        if (_composing) return;
+        _composing = true;
+        _viewModel?.BeginInteraction();
+    }
+    private void EndComposition()
+    {
+        // Deactivation may already have released the IME hold. A delayed
+        // completion must not release a simultaneous native drag.
+        if (!_composing) return;
+        _composing = false;
+        _compositionEndedAt = Environment.TickCount64;
+        _viewModel?.EndInteraction();
+    }
     private async void OnKeyDown(object sender, KeyRoutedEventArgs args)
     {
         if (!_active || IsComposing || _viewModel is not { } view) return;
