@@ -23,7 +23,7 @@ internal sealed class LiquidGlassRenderer : IDisposable
     private ID3D11PixelShader _blur = null!, _glass = null!;
     private ID3D11Buffer _constants = null!;
     private ID3D11SamplerState _sampler = null!;
-    private Texture? _crop, _horizontal, _vertical, _output;
+    private Texture? _crop, _horizontal, _vertical;
     private bool _disposed;
     internal long PresentedFrames { get; private set; }
     internal nint DiagnosticSwapChainAddress => _presenter.DiagnosticSwapChainAddress;
@@ -56,7 +56,11 @@ internal sealed class LiquidGlassRenderer : IDisposable
     internal void CopyFrame(ID3D11Texture2D target, ID3D11Texture2D source) => _context.CopyResource(target, source);
 
     internal void Render(ID3D11Texture2D frame, int x, int y, GlassFrame shape, GlassOptions options,
-        float panelScaleX, float panelScaleY)
+        float panelScaleX, float panelScaleY) =>
+        RenderCore(frame, x, y, shape, options, panelScaleX, panelScaleY, readBack: false);
+
+    private byte[]? RenderCore(ID3D11Texture2D frame, int x, int y, GlassFrame shape, GlassOptions options,
+        float panelScaleX, float panelScaleY, bool readBack)
     {
         var desc = frame.Description;
         var padding = (int)Math.Ceiling((options.Blur * 3 + 64) * shape.Dpi);
@@ -65,8 +69,7 @@ internal sealed class LiquidGlassRenderer : IDisposable
         var right = Math.Clamp(x + shape.Width + padding, left + 1, desc.Width);
         var bottom = Math.Clamp(y + shape.Height + padding, top + 1, desc.Height);
         var w = right - left; var h = bottom - top;
-        Ensure(ref _crop, w, h); Ensure(ref _horizontal, w, h); Ensure(ref _vertical, w, h);
-        Ensure(ref _output, shape.Width, shape.Height);
+        Ensure(ref _crop, w, h, renderTarget: false);
         _context.CopySubresourceRegion(_crop!.Image, 0, 0, 0, 0, frame, 0,
             new Vortice.Mathematics.Box(left, top, 0, right, bottom, 1));
         Measurement?.CopiedRegion(w, h);
@@ -80,30 +83,44 @@ internal sealed class LiquidGlassRenderer : IDisposable
         };
         _context.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
         _context.VSSetShader(_vertex); _context.PSSetConstantBuffer(0, _constants); _context.PSSetSampler(0, _sampler);
+        var source = _crop;
         if (options.Blur > 0)
         {
-            Pass(_crop, _horizontal!, _blur, constants);
+            Ensure(ref _horizontal, w, h);
+            Ensure(ref _vertical, w, h);
+            Pass(source, _horizontal!.Target!, w, h, _blur, constants);
             constants.Crop.Z = 0; constants.Crop.W = 1;
-            Pass(_horizontal!, _vertical!, _blur, constants);
+            Pass(_horizontal, _vertical!.Target!, w, h, _blur, constants);
+            source = _vertical;
         }
-        Pass(options.Blur > 0 ? _vertical! : _crop, _output!, _glass, constants);
-        _context.OMSetRenderTargets(0, Array.Empty<ID3D11RenderTargetView>(), null);
+        else
+        {
+            ReleaseBlurTextures();
+        }
+
         _presenter.EnsureSize(shape.Width, shape.Height, panelScaleX, panelScaleY);
+        Pass(source, _presenter.RenderTarget, shape.Width, shape.Height, _glass, constants);
+        _context.UnsetRenderTargets();
+        // A diagnostic comparison must sample the completed output before the
+        // flip advances buffer zero. Normal presentation never reads it back.
+        var pixels = readBack ? ReadDiagnosticOutput() : null;
         var measuredAt = Measurement is null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
-        _presenter.Present(_context, _output!.Image);
+        _presenter.Present();
         if (measuredAt != 0) Measurement?.Present(measuredAt);
         Device.DeviceRemovedReason.CheckError();
         PresentedFrames++;
+        return pixels;
     }
 
-    private void Pass(Texture source, Texture target, ID3D11PixelShader shader, Constants constants)
+    private void Pass(Texture source, ID3D11RenderTargetView target, int width, int height,
+        ID3D11PixelShader shader, Constants constants)
     {
         _context.UpdateSubresource(in constants, _constants);
-        _context.OMSetRenderTargets(1, [target.Target], null);
-        _context.RSSetViewport(0, 0, target.Width, target.Height);
+        _context.OMSetRenderTargets(target, null);
+        _context.RSSetViewport(0, 0, width, height);
         _context.PSSetShader(shader); _context.PSSetShaderResource(0, source.Source);
         _context.Draw(3, 0);
-        _context.PSSetShaderResources(0, 1, new ID3D11ShaderResourceView[] { null! });
+        _context.PSUnsetShaderResource(0);
     }
 
     // Explicit diagnostic only. Compare the old full-copy path with direct region
@@ -115,10 +132,9 @@ internal sealed class LiquidGlassRenderer : IDisposable
         description.BindFlags = BindFlags.None; description.MiscFlags = ResourceOptionFlags.None;
         using var fullCopy = Device.CreateTexture2D(description);
         CopyFrame(fullCopy, frame);
-        Render(fullCopy, x, y, shape, compareWidth ? options with { RefractionWidth = 100 } : options, panelScaleX, panelScaleY);
-        var reference = ReadDiagnosticOutput();
-        Render(frame, x, y, shape, options, panelScaleX, panelScaleY);
-        var direct = ReadDiagnosticOutput();
+        var reference = RenderCore(fullCopy, x, y, shape, compareWidth ? options with { RefractionWidth = 100 } : options,
+            panelScaleX, panelScaleY, readBack: true)!;
+        var direct = RenderCore(frame, x, y, shape, options, panelScaleX, panelScaleY, readBack: true)!;
         var changedPixels = 0;
         for (var offset = 0; offset < direct.Length; offset += 4)
             if (!reference.AsSpan(offset, 4).SequenceEqual(direct.AsSpan(offset, 4))) changedPixels++;
@@ -129,11 +145,13 @@ internal sealed class LiquidGlassRenderer : IDisposable
 
     private byte[] ReadDiagnosticOutput()
     {
-        var description = _output!.Image.Description;
+        using var buffer = _presenter.GetDiagnosticBackBuffer();
+        var description = buffer.Description;
+        description.MiscFlags = ResourceOptionFlags.None;
         description.Usage = ResourceUsage.Staging; description.BindFlags = BindFlags.None;
         description.CPUAccessFlags = CpuAccessFlags.Read;
         using var staging = Device.CreateTexture2D(description);
-        _context.CopyResource(staging, _output.Image);
+        _context.CopyResource(staging, buffer);
         _context.Map(staging, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None, out var mapped).CheckError();
         try
         {
@@ -146,30 +164,35 @@ internal sealed class LiquidGlassRenderer : IDisposable
         finally { _context.Unmap(staging, 0); }
     }
 
-    private void Ensure(ref Texture? texture, int width, int height)
+    private void Ensure(ref Texture? texture, int width, int height, bool renderTarget = true)
     {
         if (texture?.Width == width && texture.Height == height) return;
-        var next = new Texture(Device, width, height);
+        var next = new Texture(Device, width, height, renderTarget);
         texture?.Dispose(); texture = next;
     }
 
     private sealed class Texture : IDisposable
     {
         internal ID3D11Texture2D Image { get; }
-        internal ID3D11RenderTargetView Target { get; } = null!;
+        internal ID3D11RenderTargetView? Target { get; }
         internal ID3D11ShaderResourceView Source { get; } = null!;
         internal int Width { get; }
         internal int Height { get; }
-        internal Texture(ID3D11Device device, int width, int height)
+        internal Texture(ID3D11Device device, int width, int height, bool renderTarget)
         {
             Width = width; Height = height;
             Image = device.CreateTexture2D(new Texture2DDescription
             {
                 Width = width, Height = height, MipLevels = 1, ArraySize = 1,
                 Format = Format.B8G8R8A8_UNorm, SampleDescription = new(1, 0),
-                Usage = ResourceUsage.Default, BindFlags = BindFlags.ShaderResource | BindFlags.RenderTarget,
+                Usage = ResourceUsage.Default,
+                BindFlags = BindFlags.ShaderResource | (renderTarget ? BindFlags.RenderTarget : BindFlags.None),
             });
-            try { Target = device.CreateRenderTargetView(Image); Source = device.CreateShaderResourceView(Image); }
+            try
+            {
+                if (renderTarget) Target = device.CreateRenderTargetView(Image);
+                Source = device.CreateShaderResourceView(Image);
+            }
             catch { Dispose(); throw; }
         }
         public void Dispose() { Source?.Dispose(); Target?.Dispose(); Image.Dispose(); }
@@ -223,13 +246,21 @@ internal sealed class LiquidGlassRenderer : IDisposable
         byte[] source, nuint length, string name, nint defines, nint include, string entry, string target,
         uint flags, uint flags2, out nint code, out nint errors);
 
+    private void ReleaseBlurTextures()
+    {
+        _vertical?.Dispose();
+        _horizontal?.Dispose();
+        _vertical = _horizontal = null;
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
         _context?.ClearState();
-        _output?.Dispose(); _vertical?.Dispose(); _horizontal?.Dispose(); _crop?.Dispose();
-        _output = _vertical = _horizontal = _crop = null;
+        ReleaseBlurTextures();
+        _crop?.Dispose();
+        _crop = null;
         for (var i = _owned.Count - 1; i >= 0; i--) _owned[i].Dispose();
         _owned.Clear();
     }

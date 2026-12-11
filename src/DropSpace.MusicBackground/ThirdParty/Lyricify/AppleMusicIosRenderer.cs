@@ -92,7 +92,6 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
         private RenderSurface _horizontalBlurSurface;
         private RenderSurface _verticalBlurSurface;
         private RenderSurface _ordinaryBlurSurface;
-        private RenderSurface _outputSurface;
 
         private ID3D11VertexShader _rotationVertexShader;
         private ID3D11VertexShader _artworkFillVertexShader;
@@ -113,9 +112,8 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
         private ID3D11Buffer _pinchVertexBuffer;
         private ID3D11Buffer _pinchIndexBuffer;
         private ID3D11Buffer _frameConstantBuffer;
-        private ID3D11Query _frameCompletionQuery;
-        private ID3D11SamplerState _linearClampSampler;
-        private ID3D11SamplerState _linearZeroBorderSampler;
+        private readonly ID3D11SamplerState[] _samplers = new ID3D11SamplerState[2];
+        private readonly ID3D11ShaderResourceView[] _resourcePair = new ID3D11ShaderResourceView[2];
         private ID3D11RasterizerState _rasterizerState;
 
         public AppleMusicIosRenderer(
@@ -217,30 +215,15 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
 
         public void SetVerticalLayout(bool isVertical, bool animate = true)
         {
-            bool orientationChanged = _isVerticalLayout != isVertical;
-            if (orientationChanged)
-            {
-                _isVerticalLayout = isVertical;
-                (_meshVertices, _meshIndices) = CreateMesh(_isVerticalLayout);
-            }
-
+            if (_isVerticalLayout == isVertical) return;
+            _isVerticalLayout = isVertical;
+            (_meshVertices, _meshIndices) = CreateMesh(_isVerticalLayout);
             _forceNextRender = true;
             _nextRenderTimestamp = 0;
-            if (_isActive)
-            {
-                try
-                {
-                    if (orientationChanged)
-                    {
-                        RecreatePinchMeshBuffers();
-                    }
-                    EnsureSurfaceSize();
-                }
-                catch (Exception ex)
-                {
-                    QueueDeviceRecovery(ex);
-                }
-            }
+            // Resize supplies the new dimensions immediately afterwards.
+            if (!_isActive || _deviceRecoveryPending) return;
+            try { RecreatePinchMeshBuffers(); }
+            catch (Exception error) { QueueDeviceRecovery(error); }
         }
 
         public void SetPresentationVisible(bool visible)
@@ -401,7 +384,9 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
             _compositionScaleX = Math.Max(0.001d, compositionScaleX);
             _compositionScaleY = Math.Max(0.001d, compositionScaleY);
             _forceNextRender = true;
-            if (_isActive && _device != null) EnsureSurfaceSize();
+            if (!_isActive || _device == null || _deviceRecoveryPending) return;
+            try { EnsureSurfaceSize(); }
+            catch (Exception error) { QueueDeviceRecovery(error); }
         }
 
         public void Render()
@@ -427,7 +412,7 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
                 return;
             }
 
-            if (_device == null || _context == null || _outputSurface == null ||
+            if (_device == null || _context == null || _rotationSurface == null ||
                 _currentArtwork == null || _frameConstantBuffer == null)
             {
                 return;
@@ -488,7 +473,7 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
             if (!_reducedMotion) _motionTime += motionElapsed * ((_isPlayingProvider?.Invoke() ?? false) ? 1.8d : 0.30d);
             float transitionMix = GetTransitionMix(time);
             float lyricsModeMix = GetLyricsModeMix(time);
-            float viewAspectRatio = _outputSurface.Width / (float)_outputSurface.Height;
+            float viewAspectRatio = _compositionPresenter.Width / (float)_compositionPresenter.Height;
             Vector2 viewScale = viewAspectRatio >= 1f
                 ? new Vector2(1f, viewAspectRatio)
                 : new Vector2(1f / viewAspectRatio, 1f);
@@ -524,62 +509,53 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
                 RotationScale = GetSettingScale(_settings.RotationScale),
             };
 
-            try
+            BindConstantBuffer();
+            BindSampler();
+            _context.RSSetState(_rasterizerState);
+
+            ID3D11ShaderResourceView lyricsBackdrop;
+            ID3D11ShaderResourceView ordinaryBackdrop;
+            bool needsOrdinaryBackdrop = lyricsModeMix < 0.9999f;
+            bool needsLyricsBackdrop = lyricsModeMix > 0.0001f;
+
+            if (needsOrdinaryBackdrop && needsLyricsBackdrop)
             {
-                BindConstantBuffer();
-                BindSampler();
-                _context.RSSetState(_rasterizerState);
+                // Only a transition needs two simultaneous blur outputs.
+                _ordinaryBlurSurface ??= CreateBlurSurface(_rotationSurface.Width, _rotationSurface.Height);
+                constants.ImageScales = Vector4.One;
+                _context.UpdateSubresource(in constants, _frameConstantBuffer);
+                RenderBackdropPass(_ordinaryBlurSurface);
+                ordinaryBackdrop = _ordinaryBlurSurface.ShaderResourceView;
 
-                ID3D11ShaderResourceView lyricsBackdrop;
-                ID3D11ShaderResourceView ordinaryBackdrop;
-                bool needsOrdinaryBackdrop = lyricsModeMix < 0.9999f;
-                bool needsLyricsBackdrop = lyricsModeMix > 0.0001f;
-
-                if (needsOrdinaryBackdrop && needsLyricsBackdrop)
-                {
-                    // Both modes keep the treated artwork while transitioning.
-                    constants.ImageScales = Vector4.One;
-                    _context.UpdateSubresource(in constants, _frameConstantBuffer);
-                    RenderBackdropPass(_ordinaryBlurSurface);
-                    ordinaryBackdrop = _ordinaryBlurSurface.ShaderResourceView;
-
-                    constants.ImageScales = lyricsImageScales;
-                    _context.UpdateSubresource(in constants, _frameConstantBuffer);
-                    RenderBackdropPass(_verticalBlurSurface);
-                    lyricsBackdrop = _verticalBlurSurface.ShaderResourceView;
-                }
-                else
-                {
-                    constants.ImageScales = needsLyricsBackdrop
-                        ? lyricsImageScales
-                        : Vector4.One;
-                    _context.UpdateSubresource(in constants, _frameConstantBuffer);
-                    RenderBackdropPass(_verticalBlurSurface);
-                    lyricsBackdrop = _verticalBlurSurface.ShaderResourceView;
-                    ordinaryBackdrop = lyricsBackdrop;
-                }
-
-                RenderCompositePass(
-                    lyricsBackdrop,
-                    ordinaryBackdrop,
-                    lyricsModeMix);
-
-                UnbindPixelShaderResources(2);
-                SetRenderTarget(null);
-                WaitForFrameCompletion();
-                Result removedReason = _device.DeviceRemovedReason;
-                if (removedReason.Failure)
-                {
-                    removedReason.CheckError();
-                }
-
-                _compositionPresenter.Present(_context, _outputSurface.Texture);
-                PresentedFrameCount++;
-                _recoveryAttempts = 0;
+                constants.ImageScales = lyricsImageScales;
+                _context.UpdateSubresource(in constants, _frameConstantBuffer);
+                RenderBackdropPass(_verticalBlurSurface);
+                lyricsBackdrop = _verticalBlurSurface.ShaderResourceView;
             }
-            finally
+            else
             {
+                constants.ImageScales = needsLyricsBackdrop
+                    ? lyricsImageScales
+                    : Vector4.One;
+                _context.UpdateSubresource(in constants, _frameConstantBuffer);
+                RenderBackdropPass(_verticalBlurSurface);
+                lyricsBackdrop = _verticalBlurSurface.ShaderResourceView;
+                ordinaryBackdrop = lyricsBackdrop;
             }
+
+            RenderCompositePass(
+                lyricsBackdrop,
+                ordinaryBackdrop,
+                lyricsModeMix);
+
+            UnbindPixelShaderResources(2);
+            SetRenderTarget(null);
+            // The final draw and flip use one D3D11 immediate context.
+            // No readback or second device needs a CPU/GPU rendezvous.
+            _compositionPresenter.Present();
+            _device.DeviceRemovedReason.CheckError();
+            PresentedFrameCount++;
+            _recoveryAttempts = 0;
         }
 
         private static float GetSettingScale(double value)
@@ -596,9 +572,9 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
                 sigma * BlurSurfaceDownsample * settingScale * (float)_renderScale;
             return new Vector2(
                 targetOutputSigma * _rotationSurface.Width /
-                    (_outputSurface.Width * GaussianKernelSigma),
+                    (_compositionPresenter.Width * GaussianKernelSigma),
                 targetOutputSigma * _rotationSurface.Height /
-                    (_outputSurface.Height * GaussianKernelSigma));
+                    (_compositionPresenter.Height * GaussianKernelSigma));
         }
 
         private float GetLyricsModeMix(double time)
@@ -745,10 +721,11 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
             ID3D11ShaderResourceView ordinaryBackdrop,
             float lyricsModeMix)
         {
-            SetViewport(_outputSurface.Width, _outputSurface.Height);
-            SetRenderTarget(_outputSurface.RenderTargetView);
+            SetViewport(_compositionPresenter.Width, _compositionPresenter.Height);
+            var target = _compositionPresenter.RenderTarget;
+            SetRenderTarget(target);
             _context.ClearRenderTargetView(
-                _outputSurface.RenderTargetView,
+                target,
                 new Color4(0f, 0f, 0f, 1f));
 
             if (lyricsModeMix <= 0f)
@@ -804,7 +781,7 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
                 DriverType.Hardware,
                 DeviceCreationFlags.BgraSupport,
                 [D3D11.GetSupportedFeatureLevel()],
-                out ID3D11Device device);
+                out ID3D11Device device).CheckError();
             _device = device;
             _context = device.ImmediateContext;
             _compositionPresenter.Initialize(device);
@@ -887,12 +864,7 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
                 CpuAccessFlags.None,
                 ResourceOptionFlags.None,
                 0);
-            _frameCompletionQuery = _device.CreateQuery(
-                new QueryDescription(
-                    Vortice.Direct3D11.QueryType.Event,
-                    Vortice.Direct3D11.QueryFlags.None));
-
-            _linearClampSampler = _device.CreateSamplerState(new SamplerDescription(
+            _samplers[0] = _device.CreateSamplerState(new SamplerDescription(
                 Filter.MinMagMipLinear,
                 TextureAddressMode.Clamp,
                 0f,
@@ -900,7 +872,7 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
                 ComparisonFunction.Never,
                 0f,
                 float.MaxValue));
-            _linearZeroBorderSampler = _device.CreateSamplerState(
+            _samplers[1] = _device.CreateSamplerState(
                 new SamplerDescription
                 {
                     Filter = Filter.MinMagMipLinear,
@@ -1037,10 +1009,13 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
             }
 
             var size = GetPhysicalPixelSize();
-            if (_outputSurface != null &&
-                _outputSurface.Width == size.Width &&
-                _outputSurface.Height == size.Height)
+            if (_rotationSurface != null &&
+                _compositionPresenter.Width == size.Width &&
+                _compositionPresenter.Height == size.Height)
             {
+                // Fractional layout changes can keep the same pixel count.
+                _compositionPresenter.EnsureSize(size.Width, size.Height,
+                    (float)(size.Width / _logicalWidth), (float)(size.Height / _logicalHeight));
                 return;
             }
             CreateRenderSurfaces(size.Width, size.Height);
@@ -1051,8 +1026,6 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
             RenderSurface newRotation = null;
             RenderSurface newHorizontalBlur = null;
             RenderSurface newVerticalBlur = null;
-            RenderSurface newOrdinaryBlur = null;
-            RenderSurface newOutput = null;
             _reloading = true;
             try
             {
@@ -1068,32 +1041,21 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
                 int backdropHeight =
                     Math.Max(1, (int)Math.Floor(height / backdropDownsample));
 
+                // Several adjacent panel sizes can round to the same blur
+                // surface. Only the final target needs resizing in that case.
+                if (_rotationSurface?.Width == backdropWidth && _rotationSurface.Height == backdropHeight)
+                {
+                    _compositionPresenter.EnsureSize(width, height,
+                        (float)(width / _logicalWidth), (float)(height / _logicalHeight));
+                    _forceNextRender = true;
+                    _nextRenderTimestamp = 0;
+                    return;
+                }
+
                 // Preserve the extended color range until the BGRA8 output pass.
-                newRotation = CreateSurface(
-                    backdropWidth,
-                    backdropHeight,
-                    Format.R16G16B16A16_Float,
-                    true);
-                newHorizontalBlur = CreateSurface(
-                    backdropWidth,
-                    backdropHeight,
-                    Format.R16G16B16A16_Float,
-                    true);
-                newVerticalBlur = CreateSurface(
-                    backdropWidth,
-                    backdropHeight,
-                    Format.R16G16B16A16_Float,
-                    true);
-                newOrdinaryBlur = CreateSurface(
-                    backdropWidth,
-                    backdropHeight,
-                    Format.R16G16B16A16_Float,
-                    true);
-                newOutput = CreateSurface(
-                    width,
-                    height,
-                    Format.B8G8R8A8_UNorm,
-                    false);
+                newRotation = CreateBlurSurface(backdropWidth, backdropHeight);
+                newHorizontalBlur = CreateBlurSurface(backdropWidth, backdropHeight);
+                newVerticalBlur = CreateBlurSurface(backdropWidth, backdropHeight);
                 _compositionPresenter.EnsureSize(
                     width,
                     height,
@@ -1104,19 +1066,14 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
                 RenderSurface oldHorizontalBlur = _horizontalBlurSurface;
                 RenderSurface oldVerticalBlur = _verticalBlurSurface;
                 RenderSurface oldOrdinaryBlur = _ordinaryBlurSurface;
-                RenderSurface oldOutput = _outputSurface;
 
                 _rotationSurface = newRotation;
                 _horizontalBlurSurface = newHorizontalBlur;
                 _verticalBlurSurface = newVerticalBlur;
-                _ordinaryBlurSurface = newOrdinaryBlur;
-                _outputSurface = newOutput;
+                _ordinaryBlurSurface = null;
                 newRotation = null;
                 newHorizontalBlur = null;
                 newVerticalBlur = null;
-                newOrdinaryBlur = null;
-                newOutput = null;
-                oldOutput?.Dispose();
                 oldOrdinaryBlur?.Dispose();
                 oldVerticalBlur?.Dispose();
                 oldHorizontalBlur?.Dispose();
@@ -1126,8 +1083,6 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
             }
             finally
             {
-                newOutput?.Dispose();
-                newOrdinaryBlur?.Dispose();
                 newVerticalBlur?.Dispose();
                 newHorizontalBlur?.Dispose();
                 newRotation?.Dispose();
@@ -1135,12 +1090,7 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
             }
         }
 
-        private RenderSurface CreateSurface(
-            int width,
-            int height,
-            Format format,
-            bool createShaderResource,
-            bool shared = false)
+        private RenderSurface CreateBlurSurface(int width, int height)
         {
             var description = new Texture2DDescription
             {
@@ -1148,13 +1098,12 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
                 Height = height,
                 MipLevels = 1,
                 ArraySize = 1,
-                Format = format,
+                Format = Format.R16G16B16A16_Float,
                 SampleDescription = new SampleDescription(1, 0),
                 Usage = ResourceUsage.Default,
-                BindFlags = BindFlags.RenderTarget |
-                    (createShaderResource ? BindFlags.ShaderResource : BindFlags.None),
+                BindFlags = BindFlags.RenderTarget | BindFlags.ShaderResource,
                 CPUAccessFlags = CpuAccessFlags.None,
-                MiscFlags = shared ? ResourceOptionFlags.Shared : ResourceOptionFlags.None,
+                MiscFlags = ResourceOptionFlags.None,
             };
             ID3D11Texture2D texture = _device.CreateTexture2D(description);
             ID3D11RenderTargetView renderTarget = null;
@@ -1162,10 +1111,7 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
             try
             {
                 renderTarget = _device.CreateRenderTargetView(texture);
-                if (createShaderResource)
-                {
-                    shaderResource = _device.CreateShaderResourceView(texture);
-                }
+                shaderResource = _device.CreateShaderResourceView(texture);
                 return new RenderSurface(texture, renderTarget, shaderResource, width, height);
             }
             catch
@@ -1233,8 +1179,6 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
                 _previousArtwork?.Dispose();
                 _previousArtwork = null;
 
-                _outputSurface?.Dispose();
-                _outputSurface = null;
                 _ordinaryBlurSurface?.Dispose();
                 _ordinaryBlurSurface = null;
                 _verticalBlurSurface?.Dispose();
@@ -1246,12 +1190,11 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
 
                 _rasterizerState?.Dispose();
                 _rasterizerState = null;
-                _linearZeroBorderSampler?.Dispose();
-                _linearZeroBorderSampler = null;
-                _linearClampSampler?.Dispose();
-                _linearClampSampler = null;
-                _frameCompletionQuery?.Dispose();
-                _frameCompletionQuery = null;
+                for (var i = 0; i < _samplers.Length; i++)
+                {
+                    _samplers[i]?.Dispose();
+                    _samplers[i] = null;
+                }
                 _frameConstantBuffer?.Dispose();
                 _frameConstantBuffer = null;
                 _pinchIndexBuffer?.Dispose();
@@ -1321,82 +1264,36 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
 
         private void SetRenderTarget(ID3D11RenderTargetView renderTarget)
         {
-            if (renderTarget == null)
-            {
-                _context.OMSetRenderTargets(
-                    0,
-                    Array.Empty<ID3D11RenderTargetView>(),
-                    null);
-                return;
-            }
-            _context.OMSetRenderTargets(1, [renderTarget], null);
+            if (renderTarget == null) _context.UnsetRenderTargets();
+            else _context.OMSetRenderTargets(renderTarget, null);
         }
 
-        private void WaitForFrameCompletion()
-        {
-            // Ensure the off-screen render target is complete before copying
-            // it into the SwapChainPanel back buffer.
-            _context.End(_frameCompletionQuery);
-            _context.Flush();
-            long deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency / 10;
-            while (true)
-            {
-                Result result = _context.GetData(
-                    _frameCompletionQuery,
-                    IntPtr.Zero,
-                    0,
-                    AsyncGetDataFlags.DoNotFlush);
-                if (result == Result.Ok)
-                {
-                    return;
-                }
-                if (result.Failure)
-                {
-                    result.CheckError();
-                }
-                // A lost/stalled device must never spin forever on the window dispatcher.
-                if (Stopwatch.GetTimestamp() >= deadline) throw new TimeoutException("Background GPU frame did not complete within its bounded wait.");
-                Thread.Yield();
-            }
-        }
+        private void SetViewport(int width, int height) =>
+            _context.RSSetViewport(0, 0, width, height);
 
-        private void SetViewport(int width, int height)
-        {
-            var viewport = new Vortice.Mathematics.Viewport(width, height);
-            _context.RSSetViewports([viewport]);
-        }
-
-        private void BindVertexBuffer(ID3D11Buffer buffer, int stride)
-        {
-            _context.IASetVertexBuffers(0, 1, [buffer], [stride], [0]);
-        }
+        private void BindVertexBuffer(ID3D11Buffer buffer, int stride) =>
+            _context.IASetVertexBuffer(0, buffer, stride, 0);
 
         private void BindConstantBuffer()
         {
-            _context.VSSetConstantBuffers(0, 1, [_frameConstantBuffer]);
-            _context.PSSetConstantBuffers(0, 1, [_frameConstantBuffer]);
+            _context.VSSetConstantBuffer(0, _frameConstantBuffer);
+            _context.PSSetConstantBuffer(0, _frameConstantBuffer);
         }
 
-        private void BindSampler()
+        private void BindSampler() => _context.PSSetSamplers(0, _samplers.Length, _samplers);
+
+        private void BindPixelShaderResources(ID3D11ShaderResourceView source) =>
+            _context.PSSetShaderResource(0, source);
+
+        private void BindPixelShaderResources(ID3D11ShaderResourceView first, ID3D11ShaderResourceView second)
         {
-            _context.PSSetSamplers(
-                0,
-                2,
-                [_linearClampSampler, _linearZeroBorderSampler]);
+            _resourcePair[0] = first;
+            _resourcePair[1] = second;
+            try { _context.PSSetShaderResources(0, _resourcePair.Length, _resourcePair); }
+            finally { _resourcePair[0] = _resourcePair[1] = null; }
         }
 
-        private void BindPixelShaderResources(params ID3D11ShaderResourceView[] resources)
-        {
-            _context.PSSetShaderResources(0, resources.Length, resources);
-        }
-
-        private void UnbindPixelShaderResources(int count)
-        {
-            _context.PSSetShaderResources(
-                0,
-                count,
-                new ID3D11ShaderResourceView[count]);
-        }
+        private void UnbindPixelShaderResources(int count) => _context.PSUnsetShaderResources(0, count);
 
         private static string ReadShaderSource()
         {

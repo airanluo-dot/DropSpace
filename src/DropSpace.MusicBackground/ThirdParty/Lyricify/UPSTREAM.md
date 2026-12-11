@@ -49,5 +49,15 @@ DropSpace modifications (2026-10-29):
 On 2026-11-12 DropSpace exposed the native swap-chain address to its explicit island
 diagnostic so PresentMon events can be matched to the glass surface.
 
+DropSpace modifications for 1.4 Beta 1 (2026-12-12)
+
+- Render the final BGRA8 pass into the Direct3D 11 swap chain. Release its view before
+  resize, reuse the transform while scale and size are unchanged, and read diagnostic
+  pixels before presenting. Both the mesh and pixel calculations are unchanged.
+- Remove per-frame event queries, flushes and CPU polling. Keep synchronized presentation
+  and device recovery, including recovery from resize failures.
+- Reuse binding storage and matching blur textures. Create the additional blur output
+  only during a transition between lyrics and ordinary backgrounds.
+
 The local `MusicFlowBackground.cs` control, its lifecycle adaptation, and the
 `LiquidGlass/` capture/renderer/shader are DropSpace code.
