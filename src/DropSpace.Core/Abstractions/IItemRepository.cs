@@ -94,6 +94,8 @@ public interface IItemRepository
 
     Task<DropItem?> GetAsync(Guid id, CancellationToken cancellationToken = default);
 
+    Task<ItemContentPage?> GetContentPageAsync(Guid id, InlineContentRange range, CancellationToken cancellationToken = default);
+
     Task SetPinnedAsync(Guid id, bool isPinned, CancellationToken cancellationToken = default);
 
     Task<BatchPinResult> SetPinnedManyAsync(

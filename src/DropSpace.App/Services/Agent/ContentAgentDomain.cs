@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text.Json;
 using DropSpace.App.ViewModels;
 using DropSpace.Core.Abstractions;
@@ -15,16 +16,28 @@ public sealed class ContentAgentDomain : AppAgentDomain
         IRecentItemsService recent, IItemActionRegistry actions, PinItemsUseCase pins, QuickPreviewService previews,
         ReferenceWindowService reference, AppAgentDesktopControl desktop)
     {
-        async Task<DropItem> Read(JsonElement args, CancellationToken token, bool validate = false)
+        async Task<ItemContentPage> ReadPage(Guid id, CancellationToken token, InlineContentRange? range, bool validate)
         {
-            var item = await repository.GetAsync(Id(args), token) ?? throw new AppAgentCommandException("not_found", "The content record does not exist.");
-            if (!validate) return item;
-            if (item.Source == ItemSource.Recent || RecentItemMetadata.Read(item.MetadataJson) is not null)
-            { await recent.RefreshAsync(item.Id, token); item = await repository.GetAsync(item.Id, token) ?? throw new AppAgentCommandException("not_found", "The content record no longer exists."); }
-            var card = new ItemCardViewModel(item, strings);
-            var current=await main.ValidateRetrievalItemAsync(card, token);
-            return current?.Status==ItemStatus.Available ? current : throw new AppAgentCommandException("content_unavailable", "The content is waiting, missing or unavailable.");
+            async Task<ItemContentPage?> LoadAsync()
+            {
+                if (range is not null) return await repository.GetContentPageAsync(id, range, token);
+                var item = await repository.GetAsync(id, token);
+                return item is null ? null : new ItemContentPage(item);
+            }
+            var page = await LoadAsync() ?? throw new AppAgentCommandException("not_found", "The content record does not exist.");
+            if (!validate) return page;
+            if (page.Item.Source == ItemSource.Recent || RecentItemMetadata.Read(page.Item.MetadataJson) is not null)
+            {
+                await recent.RefreshAsync(id, token);
+                page = await LoadAsync() ?? throw new AppAgentCommandException("not_found", "The content record no longer exists.");
+            }
+            var current = await main.ValidateRetrievalItemAsync(new ItemCardViewModel(page.Item, strings), token);
+            if (current?.Status != ItemStatus.Available)
+                throw new AppAgentCommandException("content_unavailable", "The content is waiting, missing or unavailable.");
+            return ReferenceEquals(current, page.Item) ? page : page with { Item = current };
         }
+        async Task<DropItem> Read(JsonElement args, CancellationToken token, bool validate = false) =>
+            (await ReadPage(Id(args), token, null, validate)).Item;
         ItemCardViewModel Card(DropItem item) => new(item, strings);
 
         Add("items.query", "Search stored names and text across Space, Clipboard, pinned, Recent and successful outputs; no disk indexing. Sources: Space, Clipboard, Recent. Limit 1..250, offset 0..100000.", false,
@@ -37,31 +50,58 @@ public sealed class ContentAgentDomain : AppAgentDomain
                 { IncludeInlineSearchText = false, InlineTextLimit = 500 },t)).Select(item => new
                 { item.Id,item.Source,item.Kind,item.Title,item.CreatedAtUtc,item.LastUsedAtUtc,item.IsPinned,item.Status,item.Revision, item.File,
                     textSummary = item.Text?.InlineText is { } text ? ContentClassifier.Truncate(text, 500) : null, recent = RecentItemMetadata.Read(item.MetadataJson) })));
-        Add("items.get", "Read a stored content object and metadata without activating windows. Inline text is capped at 65536 characters; text.characterCount reports total. Use items.read_text/read_bytes for complete paginated content.",false,"id!:string",async(a,t)=>{var item=await Read(a,t);if(item.Text?.InlineText is { Length:>65536 } text)item=item with { Text=item.Text with { InlineText=ContentClassifier.Truncate(text, 65536) } };return Result(item);});
-        Add("items.read_text", "Read a page of original stored plain text by UTF-16 character offset (count 1..65536). File objects use items.read_bytes or items.preview.",false,"id!:string,offset:integer,count:integer",async(a,t)=>{var item=await Read(a,t,true);var text=item.Text?.InlineText??throw Invalid("The object has no inline text.");var offset=Integer(a,"offset",0,0,text.Length);var count=Math.Min(Integer(a,"count",65536,1,65536),text.Length-offset);return Result(new { item.Id,item.Revision,offset,totalCharacters=text.Length,text=text.Substring(offset,count),eof=offset+count==text.Length });});
+        Add("items.get", "Read a stored content object and metadata without activating windows. Inline text is capped at 65536 characters; text.characterCount reports total. Use items.read_text/read_bytes for complete paginated content.",false,"id!:string",async (a, t) =>
+            Result((await ReadPage(Id(a), t, new InlineContentRange(0, 65536, IncludeSearchText: true), false)).Item));
+        Add("items.read_text", "Read original text by UTF-16 offset (count 1..65536). Start on a character boundary and advance by the returned UTF-16 length. File objects use items.read_bytes or items.preview.", false, "id!:string,offset:integer,count:integer", async (a, t) =>
+        {
+            var offset = Integer(a, "offset", 0, 0, int.MaxValue);
+            var count = Integer(a, "count", 65536, 1, 65536);
+            var item = (await ReadPage(Id(a), t, new InlineContentRange(offset, count), true)).Item;
+            if (item.Text?.InlineText is not { } text) throw Invalid("The object has no inline text.");
+            var totalCharacters = item.Text.CharacterCount;
+            if (offset > totalCharacters) throw Invalid("Offset exceeds content length.");
+            if (text.Length > 0 && char.IsLowSurrogate(text[0])) throw Invalid("Offset splits a UTF-16 surrogate pair.");
+            if (text.Length == 0 && offset < totalCharacters) throw Invalid("Use a count of at least two for a surrogate pair.");
+            return Result(new { item.Id, item.Revision, offset, totalCharacters, text, eof = offset + text.Length == totalCharacters });
+        });
         Add("items.read_bytes", "Read original content bytes from an existing item only. count 1..524288, offset in bytes. Returns base64; no arbitrary path reads. External active writers are rejected.",false,"id!:string,offset:integer,count:integer",async(a,t)=>
         {
-            var item=await Read(a,t,true);var count=Integer(a,"count",65536,1,524288);
-            var offset=a.TryGetProperty("offset",out var offsetValue)?offsetValue.GetInt64():0;
-            if(offset<0)throw Invalid("Offset must be nonnegative.");
-            if(item.Text?.InlineText is { } text && item.File is null)
+            var count = Integer(a, "count", 65536, 1, 524288);
+            var offset = a.TryGetProperty("offset", out var offsetValue) ? offsetValue.GetInt64() : 0;
+            if (offset < 0) throw Invalid("Offset must be nonnegative.");
+            var page = await ReadPage(Id(a), t, new InlineContentRange(offset, count, AsBytes: true), true);
+            var item = page.Item;
+            if (page.Bytes is { } segment && item.File is null)
             {
-                var content=System.Text.Encoding.UTF8.GetBytes(text);
-                if(offset>content.LongLength)throw Invalid("Offset exceeds content length.");
-                var segment=content.AsSpan((int)offset,Math.Min(count,content.Length-(int)offset)).ToArray();
-                return Result(new { item.Id,item.Revision,offset,totalBytes=content.LongLength,dataBase64=Convert.ToBase64String(segment),eof=offset+segment.Length==content.LongLength });
+                if (offset > page.ByteLength) throw Invalid("Offset exceeds content length.");
+                return Result(new { item.Id, item.Revision, offset, totalBytes = page.ByteLength,
+                    dataBase64 = Convert.ToBase64String(segment), eof = offset + segment.Length == page.ByteLength });
             }
-            var path=previews.ResolveSourcePath(item) ?? throw Invalid("The item has no byte content.");
-            if(item.File?.EntryKind==FileEntryKind.Folder)throw Invalid("A folder is not a byte stream.");
-            await using var input=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,65536,FileOptions.Asynchronous|FileOptions.RandomAccess);
-            var length=input.Length;var modified=File.GetLastWriteTimeUtc(path);
-            if(item.File is { } file && (file.KnownSize is { } size && size!=length || file.KnownModifiedAtUtc is { } time && time.UtcDateTime!=modified))
-                throw new AppAgentCommandException("content_changed","The source changed; refresh and read the current object again.");
-            if(offset>length)throw Invalid("Offset exceeds content length.");
-            input.Position=offset;var bytes=new byte[(int)Math.Min(count,length-offset)];var read=0;
-            while(read<bytes.Length){var n=await input.ReadAsync(bytes.AsMemory(read),t);if(n==0)break;read+=n;}
-            if(File.GetLastWriteTimeUtc(path)!=modified || input.Length!=length)throw new AppAgentCommandException("content_changed","The source changed while reading.");
-            return Result(new { item.Id,item.Revision,offset,totalBytes=length,modifiedAtUtc=modified,dataBase64=Convert.ToBase64String(bytes,0,read),eof=offset+read==length });
+            var path = previews.ResolveSourcePath(item) ?? throw Invalid("The item has no byte content.");
+            if (item.File?.EntryKind == FileEntryKind.Folder) throw Invalid("A folder is not a byte stream.");
+            await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1,
+                FileOptions.Asynchronous | FileOptions.RandomAccess);
+            var length = input.Length;
+            var modified = File.GetLastWriteTimeUtc(path);
+            if (item.File is { } file && (file.KnownSize is { } size && size != length ||
+                file.KnownModifiedAtUtc is { } time && time.UtcDateTime != modified))
+                throw new AppAgentCommandException("content_changed", "The source changed; refresh and read the current object again.");
+            if (offset > length) throw Invalid("Offset exceeds content length.");
+            input.Position = offset;
+            var available = (int)Math.Min(count, length - offset);
+            var buffer = ArrayPool<byte>.Shared.Rent(available);
+            try
+            {
+                var read = await input.ReadAtLeastAsync(buffer.AsMemory(0, available), available, throwOnEndOfStream: false, cancellationToken: t);
+                if (read != available || File.GetLastWriteTimeUtc(path) != modified || input.Length != length)
+                    throw new AppAgentCommandException("content_changed", "The source changed while reading.");
+                return Result(new { item.Id, item.Revision, offset, totalBytes = length, modifiedAtUtc = modified,
+                    dataBase64 = Convert.ToBase64String(buffer, 0, read), eof = offset + read == length });
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            }
         });
         Add("space.add_text", "Add text to Space through its existing content classifier. Maximum follows the configured text limit.",true,"text!:string",async(a,t)=>Result(await main.AddTextToSpaceAsync(String(a,"text",max:2*1024*1024),"agent",cancellationToken:t)));
         Add("space.add_paths", "Add existing file or directory references to Space. Originals remain in place. Returns the accepted count.",true,"paths!:array",async(a,t)=>Result(new { accepted = await main.AddPathsAsync(Strings(a,"paths"),t) }));
@@ -105,7 +145,12 @@ public sealed class ContentAgentDomain : AppAgentDomain
             if(a.TryGetProperty("ids",out _))
             {
                 if(a.TryGetProperty("id",out _))throw Invalid("Supply id or ids, not both.");
-                foreach(var id in Strings(a,"ids",100,40).Distinct())selected.Add(await Read(Result(new { id }),t,true));
+                var seen = new HashSet<Guid>();
+                foreach (var value in Strings(a, "ids", 100, 40))
+                {
+                    if (!Guid.TryParse(value, out var id)) throw Invalid("Invalid item identifier.");
+                    if (seen.Add(id)) selected.Add((await ReadPage(id, t, null, true)).Item);
+                }
             }
             else selected.Add(await Read(a,t,true));
             var item=selected[0];var selection=new ItemSelectionSnapshot(selected.Select(DropItemSnapshot.FromItem).ToArray());

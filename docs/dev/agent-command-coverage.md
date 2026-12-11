@@ -39,7 +39,7 @@ Parameters marked `!` are required. Parameters use JSON types; descriptions iden
 | --- | --- | --- | --- |
 | `items.query` | `search:string,source:string,pinnedOnly:boolean,kind:string,status:string,limit:integer,offset:integer` | false | Search stored names and text across Space, Clipboard, pinned, Recent and successful outputs; no disk indexing. Sources: Space, Clipboard, Recent. Limit 1..250, offset 0..100000. |
 | `items.get` | `id!:string` | false | Read a stored content object and metadata without activating windows. Inline text is capped at 65536 characters; text.characterCount reports total. Use items.read_text/read_bytes for complete paginated content. |
-| `items.read_text` | `id!:string,offset:integer,count:integer` | false | Read a page of original stored plain text by UTF-16 character offset (count 1..65536). File objects use items.read_bytes or items.preview. |
+| `items.read_text` | `id!:string,offset:integer,count:integer` | false | Read original text by UTF-16 offset (count 1..65536). Start on a character boundary and advance by the returned UTF-16 length. File objects use items.read_bytes or items.preview. |
 | `items.read_bytes` | `id!:string,offset:integer,count:integer` | false | Read original content bytes from an existing item only. count 1..524288, offset in bytes. Returns base64; no arbitrary path reads. External active writers are rejected. |
 | `space.add_text` | `text!:string` | true | Add text to Space through its existing content classifier. Maximum follows the configured text limit. |
 | `space.add_paths` | `paths!:array` | true | Add existing file or directory references to Space. Originals remain in place. Returns the accepted count. |

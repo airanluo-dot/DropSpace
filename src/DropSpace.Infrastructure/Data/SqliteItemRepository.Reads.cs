@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Text;
 using DropSpace.Core.Models;
 using Microsoft.Data.Sqlite;
 
@@ -26,6 +28,85 @@ public sealed partial class SqliteItemRepository
             _collectingReads.Add(new ItemRead(id, result));
         }
         return await result.Task.ConfigureAwait(false);
+    }
+
+    public Task<ItemContentPage?> GetContentPageAsync(Guid id, InlineContentRange range,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(range.Offset);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(range.Count);
+        return Task.Run(async () =>
+        {
+            await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"""
+                {ItemColumns}, CASE WHEN @include_search OR t.item_id IS NULL THEN i.search_text ELSE '' END,
+                {FileColumns}, CASE WHEN t.inline_text IS NOT NULL THEN '' END, {PayloadColumns}, t.rowid
+                FROM items i {ItemJoins}
+                WHERE i.pending_delete_token IS NULL AND i.id = @id;
+                """;
+            command.Parameters.AddWithValue("@id", ToBytes(id));
+            command.Parameters.AddWithValue("@include_search", range.IncludeSearchText);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false)) return null;
+            var item = ReadItem(reader);
+            if (item.Text is null) return new ItemContentPage(item);
+
+            // Keep the reader open so rowid, revision and the UTF-8 text share a
+            // single snapshot, even during a concurrent change or cleanup.
+            using var content = new SqliteBlob(connection, "text_payloads", "inline_text",
+                reader.GetInt64(reader.FieldCount - 1), readOnly: true);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!range.AsBytes)
+            {
+                var text = ReadTextPage(content, item.Text, range, cancellationToken);
+                return new ItemContentPage(item with { Text = text });
+            }
+
+            var bytes = new byte[(int)Math.Clamp(content.Length - range.Offset, 0, range.Count)];
+            if (bytes.Length > 0)
+            {
+                content.Position = range.Offset;
+                content.ReadExactly(bytes, 0, bytes.Length);
+            }
+            return new ItemContentPage(item with { Text = item.Text with { InlineText = null } }, bytes, content.Length);
+        }, cancellationToken);
+    }
+
+    private static readonly Encoding InlineTextEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+
+    private static TextPayload ReadTextPage(SqliteBlob content, TextPayload text, InlineContentRange range,
+        CancellationToken cancellationToken)
+    {
+        if (range.Offset > text.CharacterCount) return text;
+        var offset = (int)range.Offset;
+        // In ASCII the byte and UTF-16 offsets coincide. Otherwise skip decoded
+        // units, without allocating the prefix or interpreting NUL or a leading BOM.
+        var skipped = 0;
+        if (content.Length == text.CharacterCount) content.Position = skipped = offset;
+        using var reader = new StreamReader(content, InlineTextEncoding, detectEncodingFromByteOrderMarks: false,
+            bufferSize: 16384, leaveOpen: true);
+        var count = Math.Min(range.Count, text.CharacterCount - offset);
+        var buffer = ArrayPool<char>.Shared.Rent(Math.Max(count, Math.Min(offset - skipped, 16384)));
+        try
+        {
+            while (skipped < offset)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var read = reader.Read(buffer, 0, Math.Min(buffer.Length, offset - skipped));
+                if (read == 0) return text with { CharacterCount = skipped };
+                skipped += read;
+            }
+            var length = reader.ReadBlock(buffer, 0, count);
+            // Older rows can have a truncated body after an embedded NUL.
+            var total = length < count || reader.Peek() < 0 ? offset + length : text.CharacterCount;
+            if (length > 0 && char.IsHighSurrogate(buffer[length - 1])) length--;
+            return text with { InlineText = new string(buffer, 0, length), CharacterCount = total };
+        }
+        finally
+        {
+            ArrayPool<char>.Shared.Return(buffer, clearArray: true);
+        }
     }
 
     private async Task ReadBatchAsync(List<ItemRead> batch)

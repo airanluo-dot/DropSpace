@@ -159,6 +159,13 @@ public sealed record ImageCandidate(
     bool? HasAlpha,
     PayloadRecord Payload);
 
+public sealed record InlineContentRange(long Offset, int Count, bool AsBytes = false, bool IncludeSearchText = false);
+
+/// <summary>Data from one item revision. For inline text the requested range is in
+/// Text.InlineText (UTF-16) or Bytes (UTF-8), and the counts describe the whole value.
+/// File references and other items retain their regular metadata.</summary>
+public sealed record ItemContentPage(DropItem Item, byte[]? Bytes = null, long ByteLength = 0);
+
 public sealed record ItemQuery(
     ItemSource? Source = null,
     bool PinnedOnly = false,
