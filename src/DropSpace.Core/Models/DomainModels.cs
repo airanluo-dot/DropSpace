@@ -166,7 +166,15 @@ public sealed record ItemQuery(
     ItemStatus? Status = null,
     string? Search = null,
     int Limit = 250,
-    int Offset = 0);
+    int Offset = 0)
+{
+    // Search still uses the complete index. Card lists can omit the duplicate
+    // search string for text payloads. File cards must remain equal to their
+    // subsequent availability read. Only summaries should limit the inline
+    // UTF-16 prefix. CharacterCount always describes the original text.
+    public bool IncludeInlineSearchText { get; init; } = true;
+    public int? InlineTextLimit { get; init; }
+}
 
 public sealed record ItemQueryCursor(
     int SearchRank,

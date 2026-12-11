@@ -15,7 +15,7 @@ public sealed class ItemProjectionService(IItemRepository repository)
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var query = BuildQuery(request);
+        var query = BuildQuery(request) with { IncludeInlineSearchText = false };
         // Microsoft.Data.Sqlite executes its async APIs synchronously. Move the whole
         // query invocation off the UI caller; awaiting an already-created task would
         // leave connection setup, SQL execution and row materialization on that caller.

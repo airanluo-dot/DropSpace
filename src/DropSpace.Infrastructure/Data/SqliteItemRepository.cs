@@ -450,6 +450,9 @@ public sealed partial class SqliteItemRepository(
             command.Parameters.AddWithValue("@status", (int)query.Status.Value);
         }
 
+        if (query.InlineTextLimit is < 0) throw new ArgumentOutOfRangeException(nameof(query.InlineTextLimit));
+        command.Parameters.AddWithValue("@include_search_text", query.IncludeInlineSearchText);
+        command.Parameters.AddWithValue("@inline_limit", DbValue(query.InlineTextLimit));
         var requestedLimit = Math.Clamp(query.Limit, 1, 100_000);
         command.Parameters.AddWithValue("@limit", requestedLimit + 1);
         var useTrigramIndex = false;
@@ -526,7 +529,7 @@ public sealed partial class SqliteItemRepository(
         if (windowFilters is not null)
         {
             command.CommandText = RecentSearchSql(windowFilters, rankExpression, useTrigramIndex, containsSearch, cursor is not null);
-            var page = await ReadPageRowsAsync(command, requestedLimit, true, cancellationToken).ConfigureAwait(false);
+            var page = await ReadPageRowsAsync(command, requestedLimit, true, query.InlineTextLimit, cancellationToken).ConfigureAwait(false);
             if (page.HasMore) return page;
         }
 
@@ -540,7 +543,7 @@ public sealed partial class SqliteItemRepository(
 
         if (normalizedSearch is null && offset == 0)
         {
-            command.CommandText = $"{SelectSql} WHERE {where} ORDER BY i.created_at_utc DESC, i.id DESC {limit};";
+            command.CommandText = $"{SelectPageColumns} FROM items i {ItemJoins} WHERE {where} ORDER BY i.created_at_utc DESC, i.id DESC {limit};";
         }
         else
         {
@@ -560,13 +563,13 @@ public sealed partial class SqliteItemRepository(
                 """;
         }
 
-        return await ReadPageRowsAsync(command, requestedLimit, normalizedSearch is not null, cancellationToken)
+        return await ReadPageRowsAsync(command, requestedLimit, normalizedSearch is not null, query.InlineTextLimit, cancellationToken)
             .ConfigureAwait(false);
     }
 
     private const string BeforeCursor = "(i.created_at_utc, i.id) < (@cursor_created, @cursor_id)";
     private const string SelectRankedPage = $"""
-        {SelectColumns}, page.search_rank
+        {SelectPageColumns}, page.search_rank
         FROM page CROSS JOIN items i ON i.rowid = page.item_rowid
         {ItemJoins}
         """;
@@ -617,6 +620,7 @@ public sealed partial class SqliteItemRepository(
         SqliteCommand command,
         int requestedLimit,
         bool isSearch,
+        int? inlineLimit,
         CancellationToken cancellationToken)
     {
         var items = new List<DropItem>(Math.Min(requestedLimit + 1, 1_024));
@@ -624,7 +628,7 @@ public sealed partial class SqliteItemRepository(
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (items.Count < requestedLimit && await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            items.Add(ReadItem(reader));
+            items.Add(ReadItem(reader, inlineLimit));
             if (isSearch) lastRank = reader.GetInt32(reader.FieldCount - 1);
         }
 
@@ -1983,7 +1987,7 @@ public sealed partial class SqliteItemRepository(
         }
     }
 
-    private static DropItem ReadItem(SqliteDataReader reader)
+    private static DropItem ReadItem(SqliteDataReader reader, int? inlineLimit = null)
     {
         var file = reader.IsDBNull(13)
             ? null
@@ -2000,7 +2004,9 @@ public sealed partial class SqliteItemRepository(
         var text = reader.IsDBNull(21)
             ? null
             : new TextPayload(
-                GetNullableString(reader, 21),
+                inlineLimit.HasValue
+                    ? ContentClassifier.Truncate(reader.GetString(21), inlineLimit.Value)
+                    : reader.GetString(21),
                 reader.GetInt32(22),
                 (DetectedSubtype)reader.GetInt32(23),
                 (DetectionConfidence)reader.GetInt32(24),
@@ -2057,13 +2063,34 @@ public sealed partial class SqliteItemRepository(
 
     private const string SelectSql = SelectColumns + " FROM items i " + ItemJoins;
 
-    private const string SelectColumns = """
+    private const string SelectColumns = $"""
+        {ItemColumns}, i.search_text, {FileColumns}, t.inline_text, {PayloadColumns}
+        """;
+
+    // SQLite substr(TEXT) counts scalars and stops at NUL. Read a byte prefix
+    // large enough for every requested UTF-16 unit and the next scalar, then
+    // trim once in ReadItem. Interactive cards always request the full body.
+    private const string SelectPageColumns = $"""
+        {ItemColumns}, CASE WHEN @include_search_text OR t.item_id IS NULL THEN i.search_text ELSE '' END, {FileColumns},
+        CASE WHEN @inline_limit IS NULL OR t.character_count <= @inline_limit THEN t.inline_text
+             ELSE CAST(substr(CAST(t.inline_text AS BLOB), 1, 3 * @inline_limit + 4) AS TEXT) END,
+        {PayloadColumns}
+        """;
+
+    private const string ItemColumns = """
         SELECT
             i.id, i.source, i.kind, i.title, i.created_at_utc, i.last_used_at_utc,
-            i.is_pinned, i.status, i.search_text, i.revision, i.fingerprint, i.metadata_json, i.payload_id,
+            i.is_pinned, i.status
+        """;
+
+    private const string FileColumns = """
+            i.revision, i.fingerprint, i.metadata_json, i.payload_id,
             f.original_path, f.normalized_path, f.entry_kind, f.extension, f.known_size,
-            f.known_modified_at_utc, f.last_checked_at_utc, f.availability_reason,
-            t.inline_text, t.character_count, t.detected_subtype, t.detection_confidence, t.language_hint,
+            f.known_modified_at_utc, f.last_checked_at_utc, f.availability_reason
+        """;
+
+    private const string PayloadColumns = """
+            t.character_count, t.detected_subtype, t.detection_confidence, t.language_hint,
             im.pixel_width, im.pixel_height, im.encoded_bytes, im.mime_type, im.has_alpha, im.thumbnail_revision,
             u.normalized_url, u.display_url, u.host, u.scheme,
             p.id, p.kind, p.relative_path, p.byte_length, p.content_hash, p.created_at_utc, p.storage_version

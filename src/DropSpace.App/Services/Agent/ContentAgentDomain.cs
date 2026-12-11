@@ -4,6 +4,7 @@ using DropSpace.Core.Abstractions;
 using DropSpace.Core.Actions;
 using DropSpace.Core.Agent;
 using DropSpace.Core.Models;
+using DropSpace.Core.Policies;
 using DropSpace.Core.Preview;
 
 namespace DropSpace.App.Services.Agent;
@@ -32,10 +33,11 @@ public sealed class ContentAgentDomain : AppAgentDomain
                 Source: a.TryGetProperty("source", out _) ? EnumValue<ItemSource>(a,"source") : null,
                 PinnedOnly: Boolean(a,"pinnedOnly"), Kind: a.TryGetProperty("kind", out _) ? EnumValue<ItemKind>(a,"kind") : null,
                 Status: a.TryGetProperty("status", out _) ? EnumValue<ItemStatus>(a,"status") : null,
-                Search: OptionalString(a,"search", 4096), Limit: Integer(a,"limit",100,1,250), Offset: Integer(a,"offset",0,0,100000)),t)).Select(item => new
+                Search: OptionalString(a,"search", 4096), Limit: Integer(a,"limit",100,1,250), Offset: Integer(a,"offset",0,0,100000))
+                { IncludeInlineSearchText = false, InlineTextLimit = 500 },t)).Select(item => new
                 { item.Id,item.Source,item.Kind,item.Title,item.CreatedAtUtc,item.LastUsedAtUtc,item.IsPinned,item.Status,item.Revision, item.File,
-                    textSummary = item.Text?.InlineText is { } text ? text[..Math.Min(text.Length,500)] : null, recent = RecentItemMetadata.Read(item.MetadataJson) })));
-        Add("items.get", "Read a stored content object and metadata without activating windows. Inline text is capped at 65536 characters; text.characterCount reports total. Use items.read_text/read_bytes for complete paginated content.",false,"id!:string",async(a,t)=>{var item=await Read(a,t);if(item.Text?.InlineText is { Length:>65536 } text)item=item with { Text=item.Text with { InlineText=text[..65536] } };return Result(item);});
+                    textSummary = item.Text?.InlineText is { } text ? ContentClassifier.Truncate(text, 500) : null, recent = RecentItemMetadata.Read(item.MetadataJson) })));
+        Add("items.get", "Read a stored content object and metadata without activating windows. Inline text is capped at 65536 characters; text.characterCount reports total. Use items.read_text/read_bytes for complete paginated content.",false,"id!:string",async(a,t)=>{var item=await Read(a,t);if(item.Text?.InlineText is { Length:>65536 } text)item=item with { Text=item.Text with { InlineText=ContentClassifier.Truncate(text, 65536) } };return Result(item);});
         Add("items.read_text", "Read a page of original stored plain text by UTF-16 character offset (count 1..65536). File objects use items.read_bytes or items.preview.",false,"id!:string,offset:integer,count:integer",async(a,t)=>{var item=await Read(a,t,true);var text=item.Text?.InlineText??throw Invalid("The object has no inline text.");var offset=Integer(a,"offset",0,0,text.Length);var count=Math.Min(Integer(a,"count",65536,1,65536),text.Length-offset);return Result(new { item.Id,item.Revision,offset,totalCharacters=text.Length,text=text.Substring(offset,count),eof=offset+count==text.Length });});
         Add("items.read_bytes", "Read original content bytes from an existing item only. count 1..524288, offset in bytes. Returns base64; no arbitrary path reads. External active writers are rejected.",false,"id!:string,offset:integer,count:integer",async(a,t)=>
         {

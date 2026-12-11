@@ -10,7 +10,7 @@ public sealed partial class MainViewModel
         string query, ItemSource? source, bool pinnedOnly, CancellationToken cancellationToken)
     {
         var items = await Task.Run(() => _repository.QueryAsync(
-            new ItemQuery(Source: source, PinnedOnly: pinnedOnly, Search: query, Limit: 100),
+            new ItemQuery(Source: source, PinnedOnly: pinnedOnly, Search: query, Limit: 100) { IncludeInlineSearchText = false },
             cancellationToken), cancellationToken);
         var cards = items.Select(item => new ItemCardViewModel(item, _strings)).ToArray();
         await Task.WhenAll(cards.Where(card => card.Item.Status != ItemStatus.Processing && NeedsStorageAssets(card.Item))

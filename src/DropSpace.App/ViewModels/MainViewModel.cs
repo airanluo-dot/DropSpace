@@ -990,7 +990,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         // SQLite's async methods execute synchronously, including on a warmed database.
         // Keep recent-item reads off the overlay/UI caller and build cards on its context.
         var items = await Task.Run(() => _repository.QueryAsync(
-            new ItemQuery(Source: source, Limit: limit),
+            new ItemQuery(Source: source, Limit: limit) { IncludeInlineSearchText = false },
             cancellationToken), cancellationToken);
         var cards = items.Select(item =>
         {
