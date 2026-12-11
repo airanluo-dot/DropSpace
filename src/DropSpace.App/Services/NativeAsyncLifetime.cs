@@ -15,6 +15,12 @@ internal static class NativeAsyncLifetime
             ? AwaitCompletionAsync(operation.AsTask(CancellationToken.None), operation.Cancel, token, cancelNative)
             : operation.AsTask(CancellationToken.None);
 
+    internal static Task<T> AwaitAsync<T, TProgress>(IAsyncOperationWithProgress<T, TProgress> operation,
+        CancellationToken token) =>
+        token.CanBeCanceled
+            ? AwaitCompletionAsync(operation.AsTask(CancellationToken.None), operation.Cancel, token, null)
+            : operation.AsTask(CancellationToken.None);
+
     internal static Task AwaitAsync(IAsyncAction operation, CancellationToken token,
         Func<Action, Task>? cancelNative = null) =>
         token.CanBeCanceled

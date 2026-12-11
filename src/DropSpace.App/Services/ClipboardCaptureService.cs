@@ -496,33 +496,24 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
         }
     }
 
-    private Task<(int Width, int Height, bool HasAlpha, string Extension, string MimeType)> ReadImageDimensionsAsync(
-        byte[] bytes, long maximumBytes, long maximumPixels, CancellationToken cancellationToken) =>
-        _dispatcher.EnqueueAsync(async () =>
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            using var stream = new InMemoryRandomAccessStream();
-            using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
-            {
-                writer.WriteBytes(bytes);
-                await writer.StoreAsync();
-                await writer.FlushAsync();
-                writer.DetachStream();
-            }
-
-            stream.Seek(0);
-            var decoder = await ImageDecoderPreflight.ValidateAsync(stream, maximumBytes, maximumPixels, cancellationToken);
-            // The peer's MIME label is not a file-format authority. Keep the original
-            // validated bytes and derive both their extension and MIME from the decoder.
-            var codec = decoder.DecoderInformation;
-            var extension = codec.FileExtensions.FirstOrDefault(value => value.Length is > 1 and <= 16 &&
-                value[0] == '.' && value.AsSpan(1).ToArray().All(char.IsAsciiLetterOrDigit))
-                ?? throw new InvalidDataException("The clipboard image decoder has no safe file extension.");
-            var mimeType = codec.MimeTypes.FirstOrDefault(value => value.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
-                ?? throw new InvalidDataException("The clipboard image decoder has no image MIME type.");
-            return (checked((int)decoder.PixelWidth), checked((int)decoder.PixelHeight),
-                decoder.BitmapAlphaMode != BitmapAlphaMode.Ignore, extension, mimeType);
-        });
+    private static async Task<(int Width, int Height, bool HasAlpha, string Extension, string MimeType)> ReadImageDimensionsAsync(
+        byte[] bytes, long maximumBytes, long maximumPixels, CancellationToken cancellationToken)
+    {
+        // ClipboardImageReadLifetime already owns a worker for this decoder.
+        using var stream = await NativeBufferStream.CreateAsync(bytes, cancellationToken).ConfigureAwait(false);
+        var decoder = await ImageDecoderPreflight.ValidateAsync(stream, maximumBytes, maximumPixels, cancellationToken)
+            .ConfigureAwait(false);
+        // The peer's MIME label is not a file-format authority. Keep the original
+        // validated bytes and derive both their extension and MIME from the decoder.
+        var codec = decoder.DecoderInformation;
+        var extension = codec.FileExtensions.FirstOrDefault(value => value.Length is > 1 and <= 16 &&
+            value[0] == '.' && !value.AsSpan(1).ContainsAnyExcept("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"))
+            ?? throw new InvalidDataException("The clipboard image decoder has no safe file extension.");
+        var mimeType = codec.MimeTypes.FirstOrDefault(value => value.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidDataException("The clipboard image decoder has no image MIME type.");
+        return (checked((int)decoder.PixelWidth), checked((int)decoder.PixelHeight),
+            decoder.BitmapAlphaMode != BitmapAlphaMode.Ignore, extension, mimeType);
+    }
 
     public async Task CopyImageAsync(string relativePath, CancellationToken cancellationToken = default)
     {
@@ -1498,17 +1489,11 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
             _settings.MaxImageBytes,
             _settings.MaxImagePixels);
 
-        using var stream = new InMemoryRandomAccessStream();
-        using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
-        {
-            writer.WriteBytes(sourceBytes);
-            await writer.StoreAsync();
-            await writer.FlushAsync();
-            writer.DetachStream();
-        }
-
-        stream.Seek(0);
-        var decoder = await BitmapDecoder.CreateAsync(stream);
+        if (sourceBytes.LongLength > budget.MaxCompressedBytes)
+            return CreateRejectedSnapshot(signal, "image-byte-limit");
+        using var stream = await NativeBufferStream.CreateAsync(sourceBytes, cancellationToken).ConfigureAwait(false);
+        var decoder = await NativeAsyncLifetime.AwaitAsync(BitmapDecoder.CreateAsync(stream), cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         var sourceAssessment = budget.Assess(
             sourceBytes.LongLength,
             decoder.PixelWidth,
@@ -1518,16 +1503,18 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
             return CreateRejectedSnapshot(signal, sourceAssessment.ErrorCategory ?? "image-budget-limit");
         }
 
-        using var bitmap = await decoder.GetSoftwareBitmapAsync(
+        using var bitmap = await NativeAsyncLifetime.AwaitAsync(decoder.GetSoftwareBitmapAsync(
             BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
             new BitmapTransform(), ExifOrientationMode.RespectExifOrientation,
-            ColorManagementMode.ColorManageToSRgb);
+            ColorManagementMode.ColorManageToSRgb), cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         using var encodedStream = new InMemoryRandomAccessStream();
-        var encoder = await BitmapEncoder.CreateAsync(
-            BitmapEncoder.PngEncoderId,
-            encodedStream);
+        var encoder = await NativeAsyncLifetime.AwaitAsync(
+            BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, encodedStream), cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         encoder.SetSoftwareBitmap(bitmap);
-        await encoder.FlushAsync();
+        await NativeAsyncLifetime.AwaitAsync(encoder.FlushAsync(), cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
 
         if (encodedStream.Size == 0 || encodedStream.Size > int.MaxValue)
         {
@@ -1543,10 +1530,8 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
             return CreateRejectedSnapshot(signal, "encoded-image-budget-limit");
         }
 
-        var bytes = new byte[checked((int)encodedStream.Size)];
-        using var reader = new DataReader(encodedStream.GetInputStreamAt(0));
-        await reader.LoadAsync(checked((uint)bytes.Length));
-        reader.ReadBytes(bytes);
+        var bytes = await NativeBufferStream.ReadExactlyAsync(encodedStream, checked((int)encodedStream.Size),
+            cancellationToken).ConfigureAwait(false);
         return new ClipboardSnapshot(
             null,
             bytes,

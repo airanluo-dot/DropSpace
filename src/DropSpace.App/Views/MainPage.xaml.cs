@@ -976,14 +976,7 @@ public sealed partial class MainPage : Page
 
     private async Task<Image> CreateImageElementAsync(byte[] bytes, double maxWidth, double maxHeight)
     {
-        using var stream = new InMemoryRandomAccessStream();
-        using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
-        {
-            writer.WriteBytes(bytes);
-            await writer.StoreAsync();
-            await writer.FlushAsync();
-            writer.DetachStream();
-        }
+        using var stream = await NativeBufferStream.CreateAsync(bytes);
         await ImageDecoderPreflight.ValidateAsync(stream, _viewModel.Settings.MaxImageBytes, _viewModel.Settings.MaxImagePixels);
         stream.Seek(0);
         var bitmap = new BitmapImage { DecodePixelWidth = checked((int)Math.Ceiling(maxWidth)) };
@@ -1055,31 +1048,6 @@ public sealed partial class MainPage : Page
             MaxHeight = maxHeight,
             Stretch = Stretch.Uniform,
         };
-    }
-
-    private static async Task<InMemoryRandomAccessStream> CreatePdfInputAsync(byte[] bytes,
-        CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        var input = new InMemoryRandomAccessStream();
-        try
-        {
-            using var output = input.GetOutputStreamAt(0);
-            using var writer = new DataWriter(output);
-            writer.WriteBytes(bytes);
-            await NativeAsyncLifetime.AwaitAsync(writer.StoreAsync(), cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            await NativeAsyncLifetime.AwaitAsync(writer.FlushAsync(), cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            writer.DetachStream();
-            input.Seek(0);
-            return input;
-        }
-        catch
-        {
-            input.Dispose();
-            throw;
-        }
     }
 
     private sealed class PdfPreviewHost : Grid, IDisposable
@@ -1154,7 +1122,7 @@ public sealed partial class MainPage : Page
         {
             if (!_lifetime.TryRun(async token =>
                 {
-                    _input = await CreatePdfInputAsync(_bytes, token);
+                    _input = await NativeBufferStream.CreateAsync(_bytes, token);
                     token.ThrowIfCancellationRequested();
                     _document = await NativeAsyncLifetime.AwaitAsync(PdfDocument.LoadFromStreamAsync(_input), token);
                     token.ThrowIfCancellationRequested();

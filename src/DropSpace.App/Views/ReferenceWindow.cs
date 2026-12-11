@@ -8,7 +8,6 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
-using Windows.Storage.Streams;
 using WinRT.Interop;
 
 namespace DropSpace.App.Views;
@@ -161,12 +160,7 @@ public sealed class ReferenceWindow : Window
 
     public async Task ShowImageAsync(byte[] bytes, bool resetPosition, CancellationToken cancellationToken)
     {
-        using var stream = new InMemoryRandomAccessStream();
-        using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
-        {
-            writer.WriteBytes(bytes);
-            await writer.StoreAsync(); await writer.FlushAsync(); writer.DetachStream();
-        }
+        using var stream = await NativeBufferStream.CreateAsync(bytes, cancellationToken);
         var decoder = await ImageDecoderPreflight.ValidateAsync(stream, 25L * 1024 * 1024,
             DropSpace.Core.Preview.PreviewLimits.DefaultImagePixels, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();

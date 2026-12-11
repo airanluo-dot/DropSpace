@@ -1,3 +1,4 @@
+using DropSpace.App.Services;
 using DropSpace.Core.Transfer;
 using DropSpace.Infrastructure.Actions;
 using DropSpace.Infrastructure.Sharing;
@@ -7,7 +8,6 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
-using Windows.Storage.Streams;
 
 namespace DropSpace.App.Views;
 
@@ -238,15 +238,7 @@ public sealed partial class MainPage
         {
             var descriptor = _sharing.GetNearbyShareDescriptor(shareId);
             if (descriptor is null) return false;
-            using var stream = new InMemoryRandomAccessStream();
-            using (var output = stream.GetOutputStreamAt(0))
-            using (var writer = new DataWriter(output))
-            {
-                writer.WriteBytes(QrCodeActionService.RenderPng(descriptor.Url.ToString()));
-                await writer.StoreAsync();
-                writer.DetachStream();
-            }
-            stream.Seek(0);
+            using var stream = await NativeBufferStream.CreateAsync(QrCodeActionService.RenderPng(descriptor.Url.ToString()));
             var bitmap = new BitmapImage();
             await bitmap.SetSourceAsync(stream);
             pageToken.ThrowIfCancellationRequested();
@@ -338,14 +330,7 @@ public sealed partial class MainPage
         }
         else if (result == ContentDialogResult.Secondary)
         {
-            using var stream = new InMemoryRandomAccessStream();
-            using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
-            {
-                writer.WriteBytes(QrCodeActionService.RenderPng(descriptor.Url.ToString()));
-                await writer.StoreAsync();
-                writer.DetachStream();
-            }
-            stream.Seek(0);
+            using var stream = await NativeBufferStream.CreateAsync(QrCodeActionService.RenderPng(descriptor.Url.ToString()));
             var bitmap = new BitmapImage();
             await bitmap.SetSourceAsync(stream);
             var qr = new Image { Source = bitmap, MaxWidth = 320, MaxHeight = 320 };

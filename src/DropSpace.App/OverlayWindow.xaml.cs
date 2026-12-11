@@ -2421,13 +2421,9 @@ public sealed partial class OverlayWindow : Window
         {
             using var resource = typeof(OverlayWindow).Assembly.GetManifestResourceStream("DropSpace.Brand.TransparentLogo.png")
                 ?? throw new InvalidDataException("Embedded transparent logo is missing.");
-            using var bytes = new MemoryStream(); resource.CopyTo(bytes);
-            using var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
-            using (var writer = new Windows.Storage.Streams.DataWriter(stream.GetOutputStreamAt(0)))
-            {
-                writer.WriteBytes(bytes.ToArray()); await writer.StoreAsync(); writer.DetachStream();
-            }
-            stream.Seek(0);
+            var bytes = new byte[checked((int)resource.Length)];
+            resource.ReadExactly(bytes);
+            using var stream = await NativeBufferStream.CreateAsync(bytes);
             var image = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
             await image.SetSourceAsync(stream);
             if (_closing) return;
