@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 using DropSpace.Core.Abstractions;
@@ -22,12 +23,12 @@ public sealed class FilePayloadStore : IPayloadStore
         _deferredDeletePath = Path.Combine(paths.Data, "payload-delete.queue");
         TryDrainDeferredDeletes();
     }
-    public async Task<PayloadRecord> WriteAsync(
+    public Task<PayloadRecord> WriteAsync(
         string kind,
         Stream source,
         long maximumBytes,
         CancellationToken cancellationToken = default) =>
-        await WriteFileAsync(kind, null, source, maximumBytes, cancellationToken).ConfigureAwait(false);
+        WriteFileAsync(kind, null, source, maximumBytes, cancellationToken);
 
     public async Task<PayloadRecord> WriteFileAsync(
         string kind,
@@ -40,71 +41,62 @@ public sealed class FilePayloadStore : IPayloadStore
         ArgumentNullException.ThrowIfNull(source);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumBytes);
 
-        paths.EnsureCreated();
+        cancellationToken.ThrowIfCancellationRequested();
         TryDrainDeferredDeletes();
         var id = Guid.NewGuid();
         var storedExtension = string.IsNullOrWhiteSpace(extension)
             ? string.Equals(kind, "images", StringComparison.OrdinalIgnoreCase) ? ".png" : ".txt"
             : extension;
         var relativePath = PayloadPathPolicy.CreateRelativePath(kind, id, storedExtension);
-        var destinationPath = ResolvePath(relativePath);
-        Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
+        var destinationPath = ReparseSafePathPolicy.PrepareContainedFileDestination(paths.Payloads, relativePath);
 
         var temporaryPath = string.Concat(destinationPath, ".", Guid.NewGuid().ToString("N"), ".tmp");
+        // Keep write-through durability while avoiding an OS flush per small
+        // provider read. Size the rented block to the known input when possible.
+        const int maximumBlock = 1024 * 1024;
+        var block = source is FileStream or MemoryStream && source.CanSeek
+            ? (int)Math.Clamp(source.Length - source.Position, 4096L, maximumBlock)
+            : 64 * 1024;
+        var buffer = ArrayPool<byte>.Shared.Rent(block);
+        var created = false;
         long total = 0;
-        byte[] hash;
-
         try
         {
             using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            await using (var destination = new FileStream(
-                             temporaryPath,
-                             FileMode.CreateNew,
-                             FileAccess.Write,
-                             FileShare.None,
-                             81_920,
-                             FileOptions.Asynchronous | FileOptions.WriteThrough))
+            await using (var destination = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write,
+                             FileShare.None, 1, FileOptions.Asynchronous | FileOptions.WriteThrough))
             {
-                var buffer = new byte[81_920];
+                created = true;
                 while (true)
                 {
-                    var read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
-                    if (read == 0)
-                    {
-                        break;
-                    }
-
+                    var remaining = maximumBytes - total;
+                    var count = remaining < buffer.Length ? (int)remaining + 1 : buffer.Length;
+                    var read = await source.ReadAtLeastAsync(buffer.AsMemory(0, count), count,
+                        throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
+                    if (read > remaining) throw new InvalidDataException($"Payload exceeded the {maximumBytes} byte limit.");
+                    if (read == 0) break;
                     total += read;
-                    if (total > maximumBytes)
-                    {
-                        throw new InvalidDataException($"Payload exceeded the {maximumBytes} byte limit.");
-                    }
-
                     hasher.AppendData(buffer, 0, read);
                     await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                    if (read < count) break;
                 }
-
                 await destination.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            hash = hasher.GetHashAndReset();
+            var hash = Convert.ToHexStringLower(hasher.GetHashAndReset());
+            cancellationToken.ThrowIfCancellationRequested();
+            ReparseSafePathPolicy.RevalidatePreparedDestination(paths.Payloads, destinationPath);
             File.Move(temporaryPath, destinationPath);
+            return new PayloadRecord(id, kind, relativePath, total, hash, DateTimeOffset.UtcNow, 1);
         }
         catch
         {
-            TryDelete(temporaryPath);
-            TryDelete(destinationPath);
+            // A failed non-overwriting rename does not grant ownership of an
+            // existing destination. Only the temporary file was created here.
+            if (created) TryDelete(temporaryPath);
             throw;
         }
-
-        return new PayloadRecord(
-            id,
-            kind,
-            relativePath,
-            total,
-            Convert.ToHexString(hash).ToLowerInvariant(),
-            DateTimeOffset.UtcNow,
-            1);
+        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
     }
 
     public Task<Stream> OpenReadAsync(string relativePath, CancellationToken cancellationToken = default)

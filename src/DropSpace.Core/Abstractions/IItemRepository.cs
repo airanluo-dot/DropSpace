@@ -44,6 +44,15 @@ public interface IItemRepository
         string? metadataJson,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Commits prepared payloads and their file rows together. The
+    /// importer owns cleanup until the whole transaction succeeds.</summary>
+    Task AddOwnedSpaceFilesAsync(
+        IReadOnlyList<OwnedFileCandidate> files,
+        Guid batchId,
+        long? dropSessionId,
+        string acquisitionKind,
+        CancellationToken cancellationToken = default);
+
     Task<DropItem> AddClipboardFileAsync(
         FileCandidate candidate,
         string fingerprint,

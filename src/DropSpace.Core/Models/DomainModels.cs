@@ -134,6 +134,8 @@ public sealed record FileCandidate(
 
 public sealed record FileAvailabilityCheck(ItemStatus Status, string? Reason);
 
+public sealed record OwnedFileCandidate(FileCandidate Candidate, PayloadRecord Payload);
+
 public sealed record ClipboardFileCandidate(
     FileCandidate Candidate,
     string Fingerprint,

@@ -87,6 +87,43 @@ public sealed partial class SqliteItemRepository(
         CancellationToken cancellationToken = default) =>
         AddFileCoreAsync(candidate, ItemSource.Space, null, metadataJson, payload, cancellationToken);
 
+    public async Task AddOwnedSpaceFilesAsync(
+        IReadOnlyList<OwnedFileCandidate> files, Guid batchId, long? dropSessionId, string acquisitionKind,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        ArgumentException.ThrowIfNullOrWhiteSpace(acquisitionKind);
+        if (files.Count == 0) return;
+
+        // The staging worker has already finished every payload copy. Hold
+        // the database writer only for the metadata transaction. Each copy has
+        // its own generated path and must retain its own payload identity.
+        var entries = files.ToArray();
+        await database.WriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+            await using var payload = CreatePayloadInsert(connection, transaction);
+            await using var insert = CreateFileInsert(connection, transaction);
+            for (var index = 0; index < entries.Length; index++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var entry = entries[index];
+                await InsertPayloadAsync(payload, entry.Payload, cancellationToken).ConfigureAwait(false);
+                var metadata = JsonSerializer.Serialize(new DropBatchMetadata(batchId, dropSessionId, index, entries.Length, acquisitionKind));
+                await InsertFileAsync(insert, Guid.NewGuid(), ItemSource.Space, entry.Candidate, DateTimeOffset.UtcNow,
+                    null, entry.Payload.Id, metadata, cancellationToken).ConfigureAwait(false);
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            database.WriteGate.Release();
+        }
+    }
+
     public Task<DropItem> AddClipboardFileAsync(
         FileCandidate candidate,
         string fingerprint,
@@ -1615,14 +1652,26 @@ public sealed partial class SqliteItemRepository(
         PayloadRecord payload,
         CancellationToken cancellationToken)
     {
-        await using var command = connection.CreateCommand();
-        command.Transaction = (SqliteTransaction)transaction;
+        await using var command = CreatePayloadInsert(connection, (SqliteTransaction)transaction);
+        await InsertPayloadAsync(command, payload, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static SqliteCommand CreatePayloadInsert(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO payloads (
                 id, kind, relative_path, byte_length, content_hash, created_at_utc, storage_version)
             VALUES (
                 @id, @kind, @relative_path, @byte_length, @content_hash, @created_at_utc, @storage_version);
             """;
+        return command;
+    }
+
+    private static Task<int> InsertPayloadAsync(SqliteCommand command, PayloadRecord payload, CancellationToken cancellationToken)
+    {
+        command.Parameters.Clear();
         command.Parameters.AddWithValue("@id", ToBytes(payload.Id));
         command.Parameters.AddWithValue("@kind", payload.Kind);
         command.Parameters.AddWithValue("@relative_path", payload.RelativePath);
@@ -1630,7 +1679,7 @@ public sealed partial class SqliteItemRepository(
         command.Parameters.AddWithValue("@content_hash", Convert.FromHexString(payload.ContentHash));
         command.Parameters.AddWithValue("@created_at_utc", ToTimestamp(payload.CreatedAtUtc));
         command.Parameters.AddWithValue("@storage_version", payload.StorageVersion);
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        return command.ExecuteNonQueryAsync(cancellationToken);
     }
 
     private static SqliteCommand CreateFileInsert(SqliteConnection connection, SqliteTransaction transaction)
