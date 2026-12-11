@@ -592,17 +592,6 @@ public sealed partial class SqliteItemRepository(
         return items;
     }
 
-    public async Task<DropItem?> GetAsync(Guid id, CancellationToken cancellationToken = default)
-    {
-        return await Task.Run(() => GetCoreAsync(id, cancellationToken), cancellationToken).ConfigureAwait(false);
-    }
-
-    private async Task<DropItem?> GetCoreAsync(Guid id, CancellationToken cancellationToken)
-    {
-        await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        return await GetWithConnectionAsync(connection, id, cancellationToken).ConfigureAwait(false);
-    }
-
     public async Task SetPinnedAsync(Guid id, bool isPinned, CancellationToken cancellationToken = default)
     {
         await ExecuteItemUpdateAsync(
