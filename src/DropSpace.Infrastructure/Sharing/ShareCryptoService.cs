@@ -41,17 +41,40 @@ public sealed class ShareCryptoService
         ReadOnlySpan<byte> plaintext,
         ReadOnlySpan<byte> noncePrefix)
     {
-        ValidateMasterKey(masterKey);
-        if (shareId == Guid.Empty || fileId == Guid.Empty || noncePrefix.Length != 8 || index < 0) throw new ArgumentOutOfRangeException(nameof(index));
+        ValidateChunk(masterKey, shareId, fileId, index, noncePrefix);
         var ciphertext = new byte[plaintext.Length];
         var tag = new byte[AuthenticationTagBytes];
+        EncryptValidatedChunk(masterKey, shareId, fileId, index, plaintext, noncePrefix, ciphertext, tag);
+        return new EncryptedShareChunk(index, plaintext.Length, ciphertext, tag);
+    }
+
+    // Write the same ciphertext | tag layout as PackChunkWire directly into
+    // the caller's transfer buffer, without a second full-sized copy.
+    internal static void EncryptChunkWire(
+        ReadOnlySpan<byte> masterKey, Guid shareId, Guid fileId, int index,
+        ReadOnlySpan<byte> plaintext, ReadOnlySpan<byte> noncePrefix, Span<byte> wire)
+    {
+        ValidateChunk(masterKey, shareId, fileId, index, noncePrefix);
+        EncryptValidatedChunk(masterKey, shareId, fileId, index, plaintext, noncePrefix,
+            wire[..plaintext.Length], wire[plaintext.Length..]);
+    }
+
+    private static void ValidateChunk(ReadOnlySpan<byte> masterKey, Guid shareId, Guid fileId, int index, ReadOnlySpan<byte> noncePrefix)
+    {
+        ValidateMasterKey(masterKey);
+        if (shareId == Guid.Empty || fileId == Guid.Empty || noncePrefix.Length != 8 || index < 0) throw new ArgumentOutOfRangeException(nameof(index));
+    }
+
+    private static void EncryptValidatedChunk(
+        ReadOnlySpan<byte> masterKey, Guid shareId, Guid fileId, int index,
+        ReadOnlySpan<byte> plaintext, ReadOnlySpan<byte> noncePrefix, Span<byte> ciphertext, Span<byte> tag)
+    {
         var fileKey = DeriveFileKey(masterKey, shareId, fileId);
         try
         {
             using var aes = new AesGcm(fileKey, tagSizeInBytes: AuthenticationTagBytes);
             var nonce = CreateNonce(noncePrefix, index);
             aes.Encrypt(nonce, plaintext, ciphertext, tag, CreateAad(shareId, fileId, index, plaintext.Length));
-            return new EncryptedShareChunk(index, plaintext.Length, ciphertext, tag);
         }
         finally
         {
