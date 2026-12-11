@@ -9,8 +9,15 @@ public sealed class SqliteDatabase(
     AppStoragePaths paths,
     ILogger<SqliteDatabase> logger)
 {
-    public const int CurrentSchemaVersion = 6;
+    public const int CurrentSchemaVersion = 7;
 
+    private readonly string _connectionString = new SqliteConnectionStringBuilder
+    {
+        DataSource = paths.Database,
+        Mode = SqliteOpenMode.ReadWriteCreate,
+        Cache = SqliteCacheMode.Shared,
+        Pooling = true,
+    }.ToString();
     private readonly SemaphoreSlim _initializeGate = new(1, 1);
     private volatile bool _initialized;
 
@@ -130,12 +137,16 @@ public sealed class SqliteDatabase(
 
     private static readonly IndexDescriptor[] RequiredIndexes =
     [
-        new("items", "ix_items_source_created", false, ["source", "created_at_utc"]),
+        new("items", "ix_items_source_created", false, ["source", "pending_delete_token", "created_at_utc", "id"]),
+        new("items", "ix_items_active_created", false, ["created_at_utc", "id"]),
+        new("items", "ix_items_active_status", false, ["status"]),
+        new("items", "ix_items_payload", false, ["payload_id"]),
+        new("items", "ix_items_drop_batch", false, [string.Empty, "created_at_utc", "id"]),
         new("items", "ix_items_pinned_created", false, ["is_pinned", "created_at_utc"]),
         new("items", "ix_items_kind_created", false, ["kind", "created_at_utc"]),
         new("items", "ix_items_fingerprint_source_created", false, ["fingerprint", "source", "created_at_utc"]),
         new("items", "ix_items_pending_delete", false, ["pending_delete_token", "pending_delete_expires_at_utc"]),
-        new("file_references", "ix_file_references_normalized_path", false, ["normalized_path"]),
+        new("file_references", "ix_file_references_path", false, ["normalized_path", "item_id"]),
         new("url_metadata", "ix_url_metadata_host", false, ["host"]),
         new("transfer_sessions", "ix_transfer_sessions_peer_created", false, ["peer_id", "created_at_utc"]),
         new("paired_devices", "ix_paired_devices_last_seen", false, ["last_seen_at_utc"]),
@@ -214,15 +225,7 @@ public sealed class SqliteDatabase(
 
     private async Task<SqliteConnection> OpenConnectionCoreAsync(CancellationToken cancellationToken)
     {
-        var builder = new SqliteConnectionStringBuilder
-        {
-            DataSource = paths.Database,
-            Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Shared,
-            Pooling = true,
-        };
-
-        var connection = new SqliteConnection(builder.ToString());
+        var connection = new SqliteConnection(_connectionString);
         try
         {
             await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
@@ -281,6 +284,11 @@ public sealed class SqliteDatabase(
             if (fromVersion < 6)
             {
                 await ApplyV6Async(connection, transaction, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (fromVersion < 7)
+            {
+                await ApplyV7Async(connection, transaction, cancellationToken).ConfigureAwait(false);
             }
 
             await using var versionCommand = connection.CreateCommand();
@@ -551,6 +559,46 @@ public sealed class SqliteDatabase(
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    private static async Task ApplyV7Async(
+        SqliteConnection connection,
+        System.Data.Common.DbTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        // NOCASE only folds ASCII. The index must use the same ordinal Unicode
+        // comparison as both Space deduplication and Recent file observation.
+        // CASE keeps legacy, non-JSON metadata out of json_extract.
+        const string sql = """
+            DROP INDEX ix_file_references_normalized_path;
+            CREATE INDEX ix_file_references_path
+              ON file_references(normalized_path COLLATE DROPSPACE_PATH, item_id);
+
+            -- Keep the pending index small. Indexing every NULL token makes SQLite
+            -- choose a token scan plus a full sort over the active timeline.
+            DROP INDEX ix_items_pending_delete;
+            CREATE INDEX ix_items_pending_delete
+              ON items(pending_delete_token, pending_delete_expires_at_utc)
+              WHERE pending_delete_token IS NOT NULL;
+            DROP INDEX ix_items_source_created;
+            CREATE INDEX ix_items_source_created
+              ON items(source, pending_delete_token, created_at_utc DESC, id DESC);
+            CREATE INDEX ix_items_active_created
+              ON items(created_at_utc DESC, id DESC) WHERE pending_delete_token IS NULL;
+            CREATE INDEX ix_items_active_status
+              ON items(status) WHERE pending_delete_token IS NULL;
+            CREATE INDEX ix_items_payload
+              ON items(payload_id) WHERE payload_id IS NOT NULL;
+            CREATE INDEX ix_items_drop_batch
+              ON items(CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.DropBatchId') END,
+                       created_at_utc, id)
+              WHERE pending_delete_token IS NULL AND metadata_json IS NOT NULL;
+            """;
+
+        await using var command = connection.CreateCommand();
+        command.Transaction = (SqliteTransaction)transaction;
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     private static async Task ValidateSchemaAsync(
         SqliteConnection connection,
         CancellationToken cancellationToken)
@@ -615,16 +663,18 @@ public sealed class SqliteDatabase(
             }
         }
 
-        foreach (var requiredIndex in RequiredIndexes)
+        foreach (var group in RequiredIndexes.GroupBy(index => index.Table))
         {
-            var indexes = await ReadIndexesAsync(connection, requiredIndex.Table, cancellationToken)
-                .ConfigureAwait(false);
-            if (!indexes.Any(index =>
-                    (requiredIndex.Name is null || string.Equals(index.Name, requiredIndex.Name, StringComparison.Ordinal)) &&
-                    index.IsUnique == requiredIndex.IsUnique &&
-                    index.Columns.SequenceEqual(requiredIndex.Columns, StringComparer.OrdinalIgnoreCase)))
+            var indexes = await ReadIndexesAsync(connection, group.Key, cancellationToken).ConfigureAwait(false);
+            foreach (var requiredIndex in group)
             {
-                throw new InvalidDataException($"Required database index on '{requiredIndex.Table}' is missing.");
+                if (!indexes.Any(index =>
+                        (requiredIndex.Name is null || string.Equals(index.Name, requiredIndex.Name, StringComparison.Ordinal)) &&
+                        index.IsUnique == requiredIndex.IsUnique &&
+                        index.Columns.SequenceEqual(requiredIndex.Columns, StringComparer.OrdinalIgnoreCase)))
+                {
+                    throw new InvalidDataException($"Required database index on '{group.Key}' is missing.");
+                }
             }
         }
 

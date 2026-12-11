@@ -6,7 +6,7 @@ public interface IItemRepository
 {
     Task InitializeAsync(CancellationToken cancellationToken = default);
 
-    Task<DropItem> UpsertRecentFileAsync(FileCandidate candidate, RecentItemMetadata metadata, CancellationToken cancellationToken = default) =>
+    Task<(DropItem Item, int? PreviousRevision)> UpsertRecentFileAsync(FileCandidate candidate, RecentItemMetadata metadata, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 
     Task<DropItem?> FindRecentFileByPathAsync(string normalizedPath, CancellationToken cancellationToken = default) =>
@@ -15,7 +15,7 @@ public interface IItemRepository
     Task RetainRecentAsync(Guid id, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 
-    Task<int> ApplyRecentRetentionAsync(DateTimeOffset ageCutoffUtc, int countLimit, IReadOnlyCollection<Guid> protectedIds, CancellationToken cancellationToken = default) =>
+    Task<IReadOnlySet<Guid>> ApplyRecentRetentionAsync(DateTimeOffset ageCutoffUtc, int countLimit, IReadOnlyCollection<Guid> protectedIds, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 
     Task<DropItem> AddFileAsync(FileCandidate candidate, CancellationToken cancellationToken = default);

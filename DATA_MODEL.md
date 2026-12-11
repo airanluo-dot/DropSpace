@@ -270,6 +270,23 @@ and clear-on-startup behavior are covered by migration tests.
 
 Migrations are forward-only in production. Downgrade means restoring a compatible backup, not reverse-running SQL.
 
+## SQLite schema v7
+
+Windows 1.4 Beta 1 rebuilds indexes inside the existing migration transaction.
+The v6 backup is created before the first change. No tables, item IDs, payloads,
+search text, settings or retention limits are rewritten. The first upgrade needs
+space for that backup and the new indexes. Earlier Windows releases reject a v7
+database. A rollback requires the matching backup and does not include later edits.
+
+- File reference lookup and its index share the registered `DROPSPACE_PATH`
+  ordinal case-insensitive comparison. All writers must register that collation.
+- Active timelines order ties by the stored GUID bytes. Source, status, pending
+  deletion, non-null payload and drop batch lookups have separate indexes.
+  Invalid legacy JSON is excluded from the batch key by the guarded expression.
+- Pin changes return only rows whose boolean changed. Bulk requests use the
+  same GUID byte order as single-item writes. Recent retention returns the IDs
+  it actually removed, so pending arrivals without a row can still finish.
+
 ## Cache and payload consistency
 
 - Database commit happens after durable payload write.
