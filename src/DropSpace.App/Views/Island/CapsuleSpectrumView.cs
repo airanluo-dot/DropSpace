@@ -11,6 +11,9 @@ namespace DropSpace.App.Views.Island;
 public sealed partial class CapsuleSpectrumView : UserControl
 {
     private Color? _artworkColor;
+    private readonly double[] _presented = new double[SpectrumAnalyzer.BandCount];
+    private double _presentedWidth = double.NaN;
+    private double _presentedHeight = double.NaN;
     private readonly Canvas _canvas = new() { UseLayoutRounding = false };
     internal IReadOnlyList<Rectangle> Bars { get; }
 
@@ -50,17 +53,26 @@ public sealed partial class CapsuleSpectrumView : UserControl
     {
         // Scale the upstream 4:3 bar/space geometry to the existing accessory slot.
         const double expansion = .145;
-        var unit = Width / (4 * Bars.Count + 3 * (Bars.Count - 1) + 4 * expansion);
+        var width = Width;
+        var height = Height;
+        var resized = width != _presentedWidth || height != _presentedHeight;
+        _presentedWidth = width;
+        _presentedHeight = height;
+        var unit = width / (4 * Bars.Count + 3 * (Bars.Count - 1) + 4 * expansion);
         var minimum = 4 * unit;
         for (var i = 0; i < Bars.Count; i++)
         {
             var value = Math.Clamp(levels[i], 0, 1);
+            if (!resized && _presented[i] == value) continue;
+            _presented[i] = value;
             var bar = Bars[i];
-            bar.Width = minimum * (1 + expansion * value);
-            bar.Height = minimum + (.9 * Height - minimum) * value;
-            bar.RadiusX = bar.RadiusY = bar.Width / 2;
-            Canvas.SetLeft(bar, minimum * expansion / 2 + i * 7 * unit + (minimum - bar.Width) / 2);
-            Canvas.SetTop(bar, (Height - bar.Height) / 2);
+            var barWidth = minimum * (1 + expansion * value);
+            var barHeight = minimum + (.9 * height - minimum) * value;
+            bar.Width = barWidth;
+            bar.Height = barHeight;
+            bar.RadiusX = bar.RadiusY = barWidth / 2;
+            Canvas.SetLeft(bar, minimum * expansion / 2 + i * 7 * unit + (minimum - barWidth) / 2);
+            Canvas.SetTop(bar, (height - barHeight) / 2);
         }
     }
 }
