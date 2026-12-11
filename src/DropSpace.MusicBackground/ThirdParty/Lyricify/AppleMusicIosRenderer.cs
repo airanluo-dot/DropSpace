@@ -9,7 +9,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.Numerics;
 using System.Runtime.InteropServices;
-using System.Text;
+using DropSpace.Rendering;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
@@ -35,8 +35,9 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
         private const float LightAppearanceBlackScrimAlpha = 1f / 3f;
         private const float PortraitTextureScale = 1f;
         private const float LandscapeTextureScale = 0.8f;
-        private const string ShaderResourceName =
-            "Lyricify.Backgrounds.AppleMusicInspired.Ios.Shared.Resources.AppleMusicIosBackground.hlsl";
+        private static readonly ShaderLibrary Shaders = new("DropSpace.Music",
+            "Lyricify.Backgrounds.AppleMusicInspired.Ios.Shared.Resources.AppleMusicIosBackground.hlsl",
+            "AppleMusicIosBackground.hlsl");
 
         private readonly Stopwatch _animationClock = new();
         private readonly AppleMusicIosBackgroundSettings _settings;
@@ -792,44 +793,20 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
 
         private void CreatePipelineResources()
         {
-            string shaderSource = ReadShaderSource();
-            byte[] rotationVertex = CompileShader(shaderSource, "RotationVertex", "vs_5_0");
-            byte[] artworkFillVertex = CompileShader(shaderSource, "ArtworkFillVertex", "vs_5_0");
-            byte[] fullscreenVertex = CompileShader(shaderSource, "FullscreenVertex", "vs_5_0");
-            byte[] pinchVertex = CompileShader(shaderSource, "PinchVertex", "vs_5_0");
-            byte[] rotationPixel = CompileShader(shaderSource, "RotationPixel", "ps_5_0");
-            byte[] horizontalBlurPixel = CompileShader(shaderSource, "BlurHorizontalPixel", "ps_5_0");
-            byte[] verticalBlurPixel = CompileShader(shaderSource, "BlurVerticalPixel", "ps_5_0");
-            byte[] ordinaryMaterialPixel = CompileShader(
-                shaderSource,
-                "OrdinaryMaterialPixel",
-                "ps_5_0");
-            byte[] materialTreatedPixel = CompileShader(
-                shaderSource,
-                "MaterialTreatedPixel",
-                "ps_5_0");
-            byte[] materialCompositePixel = CompileShader(
-                shaderSource,
-                "MaterialCompositePixel",
-                "ps_5_0");
-            byte[] pinchPixel = CompileShader(shaderSource, "PinchPixel", "ps_5_0");
-            byte[] pinchCompositePixel = CompileShader(
-                shaderSource,
-                "PinchCompositePixel",
-                "ps_5_0");
-
+            var rotationVertex = Shaders.Vertex("RotationVertex");
+            var pinchVertex = Shaders.Vertex("PinchVertex");
             _rotationVertexShader = CreateVertexShader(rotationVertex);
-            _artworkFillVertexShader = CreateVertexShader(artworkFillVertex);
-            _fullscreenVertexShader = CreateVertexShader(fullscreenVertex);
+            _artworkFillVertexShader = CreateVertexShader(Shaders.Vertex("ArtworkFillVertex"));
+            _fullscreenVertexShader = CreateVertexShader(Shaders.Vertex("FullscreenVertex"));
             _pinchVertexShader = CreateVertexShader(pinchVertex);
-            _rotationPixelShader = CreatePixelShader(rotationPixel);
-            _horizontalBlurPixelShader = CreatePixelShader(horizontalBlurPixel);
-            _verticalBlurPixelShader = CreatePixelShader(verticalBlurPixel);
-            _ordinaryMaterialPixelShader = CreatePixelShader(ordinaryMaterialPixel);
-            _materialTreatedPixelShader = CreatePixelShader(materialTreatedPixel);
-            _materialCompositePixelShader = CreatePixelShader(materialCompositePixel);
-            _pinchPixelShader = CreatePixelShader(pinchPixel);
-            _pinchCompositePixelShader = CreatePixelShader(pinchCompositePixel);
+            _rotationPixelShader = CreatePixelShader(Shaders.Pixel("RotationPixel"));
+            _horizontalBlurPixelShader = CreatePixelShader(Shaders.Pixel("BlurHorizontalPixel"));
+            _verticalBlurPixelShader = CreatePixelShader(Shaders.Pixel("BlurVerticalPixel"));
+            _ordinaryMaterialPixelShader = CreatePixelShader(Shaders.Pixel("OrdinaryMaterialPixel"));
+            _materialTreatedPixelShader = CreatePixelShader(Shaders.Pixel("MaterialTreatedPixel"));
+            _materialCompositePixelShader = CreatePixelShader(Shaders.Pixel("MaterialCompositePixel"));
+            _pinchPixelShader = CreatePixelShader(Shaders.Pixel("PinchPixel"));
+            _pinchCompositePixelShader = CreatePixelShader(Shaders.Pixel("PinchCompositePixel"));
 
             _quadInputLayout = _device.CreateInputLayout(
             [
@@ -1294,100 +1271,6 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
         }
 
         private void UnbindPixelShaderResources(int count) => _context.PSUnsetShaderResources(0, count);
-
-        private static string ReadShaderSource()
-        {
-            Stream stream = typeof(AppleMusicIosMesh).Assembly
-                .GetManifestResourceStream(ShaderResourceName);
-            if (stream == null)
-            {
-                throw new FileNotFoundException(ShaderResourceName);
-            }
-            using (stream)
-            using (var reader = new StreamReader(stream, Encoding.UTF8, true))
-            {
-                return reader.ReadToEnd();
-            }
-        }
-
-        private static byte[] CompileShader(string source, string entryPoint, string target)
-        {
-            byte[] sourceBytes = Encoding.UTF8.GetBytes(source);
-            IntPtr code = IntPtr.Zero;
-            IntPtr errors = IntPtr.Zero;
-            int result = D3DCompile(
-                sourceBytes,
-                (nuint)sourceBytes.Length,
-                "AppleMusicIosBackground.hlsl",
-                IntPtr.Zero,
-                IntPtr.Zero,
-                entryPoint,
-                target,
-                0x00000800u | 0x00008000u,
-                0,
-                out code,
-                out errors);
-            try
-            {
-                if (result < 0)
-                {
-                    string message = errors == IntPtr.Zero
-                        ? $"D3DCompile failed for {entryPoint} (0x{result:X8})."
-                        : Encoding.UTF8.GetString(CopyBlob(errors)).TrimEnd('\0');
-                    throw new InvalidOperationException(message);
-                }
-                return CopyBlob(code);
-            }
-            finally
-            {
-                if (errors != IntPtr.Zero)
-                {
-                    Marshal.Release(errors);
-                }
-                if (code != IntPtr.Zero)
-                {
-                    Marshal.Release(code);
-                }
-            }
-        }
-
-        private static byte[] CopyBlob(IntPtr blob)
-        {
-            IntPtr vtable = Marshal.ReadIntPtr(blob);
-            var getPointer = Marshal.GetDelegateForFunctionPointer<BlobGetBufferPointer>(
-                Marshal.ReadIntPtr(vtable, IntPtr.Size * 3));
-            var getSize = Marshal.GetDelegateForFunctionPointer<BlobGetBufferSize>(
-                Marshal.ReadIntPtr(vtable, IntPtr.Size * 4));
-            IntPtr buffer = getPointer(blob);
-            nuint nativeSize = getSize(blob);
-            if (nativeSize > int.MaxValue)
-            {
-                throw new InvalidOperationException("Compiled shader is unexpectedly large.");
-            }
-            var result = new byte[(int)nativeSize];
-            Marshal.Copy(buffer, result, 0, result.Length);
-            return result;
-        }
-
-        [DllImport("d3dcompiler_47.dll", CharSet = CharSet.Ansi)]
-        private static extern int D3DCompile(
-            [In] byte[] sourceData,
-            nuint sourceDataSize,
-            string sourceName,
-            IntPtr defines,
-            IntPtr include,
-            string entryPoint,
-            string target,
-            uint flags1,
-            uint flags2,
-            out IntPtr code,
-            out IntPtr errorMessages);
-
-        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
-        private delegate IntPtr BlobGetBufferPointer(IntPtr blob);
-
-        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
-        private delegate nuint BlobGetBufferSize(IntPtr blob);
 
         [StructLayout(LayoutKind.Sequential)]
         private struct FrameConstants

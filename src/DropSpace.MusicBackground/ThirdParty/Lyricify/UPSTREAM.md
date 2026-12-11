@@ -58,6 +58,9 @@ DropSpace modifications for 1.4 Beta 1 (2026-12-12)
   and device recovery, including recovery from resize failures.
 - Reuse binding storage and matching blur textures. Create the additional blur output
   only during a transition between lyrics and ordinary backgrounds.
+- Precompile the twelve unchanged music shaders when FXC is available. The shared
+  loader caches bytecode across windows and uses the original shader profiles and
+  compiler flags in development builds without FXC.
 
 The local `MusicFlowBackground.cs` control, its lifecycle adaptation, and the
 `LiquidGlass/` capture/renderer/shader are DropSpace code.

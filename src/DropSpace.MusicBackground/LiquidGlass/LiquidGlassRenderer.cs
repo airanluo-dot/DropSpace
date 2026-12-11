@@ -1,6 +1,5 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
-using System.Text;
 using Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI;
 using Microsoft.UI.Xaml.Controls;
 using Vortice.Direct3D;
@@ -12,9 +11,8 @@ namespace DropSpace.Rendering;
 /// <summary>UI-thread-owned GPU crop, separable blur and refractive material. No CPU screen readback.</summary>
 internal sealed class LiquidGlassRenderer : IDisposable
 {
-    private sealed record ShaderBytecode(byte[] Vertex, byte[] Blur, byte[] Glass);
-    private static ShaderBytecode? _shaderBytecode;
-    private static object? _shaderCompileLock;
+    private static readonly ShaderLibrary Shaders = new(
+        "DropSpace.LiquidGlass", "DropSpace.LiquidGlass.hlsl", "LiquidGlass.hlsl");
     private readonly List<IDisposable> _owned = [];
     internal ID3D11Device Device { get; private set; } = null!;
     private ID3D11DeviceContext _context = null!;
@@ -40,10 +38,9 @@ internal sealed class LiquidGlassRenderer : IDisposable
             Device = Own(device); _context = Own(device.ImmediateContext);
             _presenter = Own(new SwapChainPanelPresenter(panel, alphaMode: AlphaMode.Premultiplied));
             _presenter.Initialize(device);
-            var shaders = GetShaderBytecode();
-            _vertex = Own(device.CreateVertexShader(shaders.Vertex));
-            _blur = Own(device.CreatePixelShader(shaders.Blur));
-            _glass = Own(device.CreatePixelShader(shaders.Glass));
+            _vertex = Own(device.CreateVertexShader(Shaders.Vertex("VS")));
+            _blur = Own(device.CreatePixelShader(Shaders.Pixel("Blur")));
+            _glass = Own(device.CreatePixelShader(Shaders.Pixel("Glass")));
             _constants = Own(device.CreateBuffer(Marshal.SizeOf<Constants>(), BindFlags.ConstantBuffer,
                 ResourceUsage.Default, CpuAccessFlags.None, ResourceOptionFlags.None, 0));
             _sampler = Own(device.CreateSamplerState(new SamplerDescription(Filter.MinMagMipLinear,
@@ -199,53 +196,6 @@ internal sealed class LiquidGlassRenderer : IDisposable
     }
 
     // Only device-independent bytecode survives hiding the island. A failed compile can retry.
-    private static ShaderBytecode GetShaderBytecode() =>
-        LazyInitializer.EnsureInitialized(ref _shaderBytecode, ref _shaderCompileLock, static () =>
-        {
-            var assembly = typeof(LiquidGlassRenderer).Assembly;
-            if (assembly.GetManifestResourceInfo("DropSpace.LiquidGlass.VS.cso") is not null)
-            {
-                byte[] ReadBytecode(string entry)
-                {
-                    using var input = assembly.GetManifestResourceStream($"DropSpace.LiquidGlass.{entry}.cso")!;
-                    var bytes = new byte[input.Length];
-                    input.ReadExactly(bytes);
-                    return bytes;
-                }
-                return new ShaderBytecode(ReadBytecode("VS"), ReadBytecode("Blur"), ReadBytecode("Glass"));
-            }
-            // The lightweight .NET / NuGet build environment can lack the Windows SDK FXC tool.
-            using var stream = assembly.GetManifestResourceStream("DropSpace.LiquidGlass.hlsl")!;
-            using var reader = new StreamReader(stream);
-            var shader = reader.ReadToEnd();
-            return new ShaderBytecode(Compile(shader, "VS", "vs_5_0"),
-                Compile(shader, "Blur", "ps_5_0"), Compile(shader, "Glass", "ps_5_0"));
-        });
-
-    private static byte[] Compile(string source, string entry, string target)
-    {
-        var bytes = Encoding.UTF8.GetBytes(source);
-        var result = D3DCompile(bytes, (nuint)bytes.Length, "LiquidGlass.hlsl", 0, 0, entry, target,
-            0x800 | 0x8000, 0, out var code, out var errors);
-        try
-        {
-            if (result < 0) throw new InvalidOperationException(errors != 0
-                ? Encoding.UTF8.GetString(CopyBlob(errors)).TrimEnd('\0') : $"Glass shader compilation failed: 0x{result:X8}");
-            return CopyBlob(code);
-        }
-        finally { if (errors != 0) Marshal.Release(errors); if (code != 0) Marshal.Release(code); }
-    }
-    private static unsafe byte[] CopyBlob(nint blob)
-    {
-        var vtable = *(nint**)blob;
-        var pointer = ((delegate* unmanaged[Stdcall]<nint, nint>)vtable[3])(blob);
-        var length = ((delegate* unmanaged[Stdcall]<nint, nuint>)vtable[4])(blob);
-        var bytes = new byte[checked((int)length)]; Marshal.Copy(pointer, bytes, 0, bytes.Length); return bytes;
-    }
-    [DllImport("d3dcompiler_47.dll", CharSet = CharSet.Ansi)] private static extern int D3DCompile(
-        byte[] source, nuint length, string name, nint defines, nint include, string entry, string target,
-        uint flags, uint flags2, out nint code, out nint errors);
-
     private void ReleaseBlurTextures()
     {
         _vertical?.Dispose();
