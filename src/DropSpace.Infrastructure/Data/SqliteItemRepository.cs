@@ -164,11 +164,11 @@ public sealed partial class SqliteItemRepository(
             }
 
             // A cancellation after all rows are written must not leave the caller unsure
-            // whether the transaction committed. Commit and reload are the durable tail of
-            // this operation and therefore complete with a non-cancelable token.
-            await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+            // whether the transaction committed. Materialize before committing so a
+            // reload failure rolls back the entire batch.
             var result = new List<DropItem>(itemIds.Count);
             await using var reload = connection.CreateCommand();
+            reload.Transaction = (SqliteTransaction)transaction;
             reload.CommandText = $"""
                 {SelectColumns}
                 FROM json_each(@ids) AS batch CROSS JOIN items i ON i.id = unhex(batch.value)
@@ -187,8 +187,9 @@ public sealed partial class SqliteItemRepository(
             }
             if (result.Count != itemIds.Count)
             {
-                throw new InvalidDataException("A committed clipboard file row could not be reloaded.");
+                throw new InvalidDataException("A clipboard file row could not be reloaded.");
             }
+            await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
             return result;
         }
         finally
@@ -251,8 +252,7 @@ public sealed partial class SqliteItemRepository(
         await using var insert = CreateFileInsert(connection, (SqliteTransaction)transaction);
         await InsertFileAsync(insert, itemId, source, candidate, now, fingerprint, payload?.Id, metadataJson,
             cancellationToken).ConfigureAwait(false);
-        await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
-        return (await GetWithConnectionAsync(connection, itemId, CancellationToken.None).ConfigureAwait(false))!;
+        return await ReadAndCommitItemAsync(connection, transaction, itemId).ConfigureAwait(false);
     }
 
     public Task<DropItem> AddTextAsync(TextCandidate candidate, CancellationToken cancellationToken = default) =>
@@ -277,6 +277,8 @@ public sealed partial class SqliteItemRepository(
             await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
             var itemId = Guid.NewGuid();
             var now = DateTimeOffset.UtcNow;
+            var title = ContentClassifier.Truncate(candidate.Title, 512);
+            var searchText = ContentClassifier.BuildSearchText(candidate.Title, candidate.Text);
             await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
             await InsertBaseItemAsync(
                     connection,
@@ -284,10 +286,10 @@ public sealed partial class SqliteItemRepository(
                     itemId,
                     source,
                     candidate.Kind,
-                    candidate.Title,
+                    title,
                     now,
                     ItemStatus.Available,
-                    ContentClassifier.BuildSearchText(candidate.Title, candidate.Text),
+                    searchText,
                     candidate.Fingerprint,
                     null,
                     cancellationToken,
@@ -324,10 +326,25 @@ public sealed partial class SqliteItemRepository(
                 urlCommand.Parameters.AddWithValue("@host", candidate.Url.Host);
                 urlCommand.Parameters.AddWithValue("@scheme", candidate.Url.Scheme);
                 await urlCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+                return await ReadAndCommitItemAsync(connection, transaction, itemId).ConfigureAwait(false);
             }
 
+            // SQLite encodes strings as UTF-8. Unpaired surrogates are replaced
+            // on write, so read the stored values back in that exceptional case.
+            if (HasUnpairedSurrogate(candidate.Text) || HasUnpairedSurrogate(title) ||
+                HasUnpairedSurrogate(candidate.Fingerprint) || HasUnpairedSurrogate(metadataJson))
+            {
+                return await ReadAndCommitItemAsync(connection, transaction, itemId).ConfigureAwait(false);
+            }
+
+            // All fields of a new text item are known. Reuse the same immutable
+            // strings instead of joining and decoding the entire body again.
+            var saved = new DropItem(itemId, source, candidate.Kind, title, now, null, false,
+                ItemStatus.Available, searchText, 1, candidate.Fingerprint, metadataJson, null,
+                new TextPayload(candidate.Text, candidate.Text.Length, candidate.Subtype, candidate.Confidence, null),
+                null, null, null);
             await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
-            return (await GetWithConnectionAsync(connection, itemId, CancellationToken.None).ConfigureAwait(false))!;
+            return saved;
         }
         finally
         {
@@ -375,8 +392,7 @@ public sealed partial class SqliteItemRepository(
             imageCommand.Parameters.AddWithValue("@mime_type", candidate.MimeType);
             imageCommand.Parameters.AddWithValue("@has_alpha", DbValue(candidate.HasAlpha is null ? null : candidate.HasAlpha.Value ? 1 : 0));
             await imageCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-            await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
-            return (await GetWithConnectionAsync(connection, itemId, CancellationToken.None).ConfigureAwait(false))!;
+            return await ReadAndCommitItemAsync(connection, transaction, itemId).ConfigureAwait(false);
         }
         finally
         {
@@ -1637,7 +1653,7 @@ public sealed partial class SqliteItemRepository(
         command.Parameters.AddWithValue("@id", ToBytes(itemId));
         command.Parameters.AddWithValue("@source", (int)source);
         command.Parameters.AddWithValue("@kind", (int)kind);
-        command.Parameters.AddWithValue("@title", title.Length <= 512 ? title : title[..512]);
+        command.Parameters.AddWithValue("@title", ContentClassifier.Truncate(title, 512));
         command.Parameters.AddWithValue("@created_at_utc", ToTimestamp(createdAtUtc));
         command.Parameters.AddWithValue("@status", (int)status);
         command.Parameters.AddWithValue("@fingerprint", DbValue(fingerprint));
@@ -1717,12 +1733,36 @@ public sealed partial class SqliteItemRepository(
         return command.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    private static bool HasUnpairedSurrogate(ReadOnlySpan<char> text)
+    {
+        int index;
+        while ((index = text.IndexOfAnyInRange('\ud800', '\udfff')) >= 0)
+        {
+            if (index + 1 >= text.Length || !char.IsSurrogatePair(text[index], text[index + 1])) return true;
+            text = text[(index + 2)..];
+        }
+        return false;
+    }
+
+    private static async Task<DropItem> ReadAndCommitItemAsync(
+        SqliteConnection connection, System.Data.Common.DbTransaction transaction, Guid id)
+    {
+        // A caller may delete its staged payload on failure. Don't commit a
+        // reference until we know we can return the complete saved item.
+        var saved = await GetWithConnectionAsync(connection, id, CancellationToken.None, (SqliteTransaction)transaction)
+            .ConfigureAwait(false) ?? throw new InvalidDataException("The saved item could not be reloaded.");
+        await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+        return saved;
+    }
+
     private static async Task<DropItem?> GetWithConnectionAsync(
         SqliteConnection connection,
         Guid id,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        SqliteTransaction? transaction = null)
     {
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = string.Concat(SelectSql, " WHERE i.pending_delete_token IS NULL AND i.id = @id LIMIT 1;");
         command.Parameters.AddWithValue("@id", ToBytes(id));
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);

@@ -70,7 +70,7 @@ public static partial class ContentClassifier
     {
         if (url is not null)
         {
-            return url.Host.Length <= TitleLimit ? url.Host : url.Host[..TitleLimit];
+            return Truncate(url.Host, TitleLimit);
         }
 
         var firstLine = text.AsSpan();
@@ -82,30 +82,35 @@ public static partial class ContentClassifier
 
         // Avoid copying the entire clipboard body merely to get its first line,
         // and never turn a supplementary character into a broken UTF-16 title.
-        var length = TitleLimit - 1;
-        if (char.IsHighSurrogate(firstLine[length - 1]) && char.IsLowSurrogate(firstLine[length])) length--;
-        return string.Concat(firstLine[..length], "…");
+        return string.Concat(firstLine[..PrefixLength(firstLine, TitleLimit - 1)], "…");
     }
+
+    public static string Truncate(string text, int maximumCharacters) =>
+        text.Length <= maximumCharacters ? text : text[..PrefixLength(text, maximumCharacters)];
+
+    private static int PrefixLength(ReadOnlySpan<char> text, int limit) =>
+        limit > 0 && char.IsSurrogatePair(text[limit - 1], text[limit]) ? limit - 1 : limit;
 
     public static string BuildSearchText(string title, string? body, int maximumCharacters = 65_536)
     {
         if (TryBuildAsciiSearchText(title, body, maximumCharacters, out var ascii)) return ascii;
-        // A whitespace or unified Han character starts an independent normalization
-        // segment. Stop before one only when the composed prefix is already long
-        // enough. A run of combining marks or Hangul jamo can cross an arbitrary cut.
-        if (body is not null && maximumCharacters > 0 && body.Length / 2 > maximumCharacters)
+        // Stop before a known normalization boundary only when the normalized
+        // prefix is long enough. Combining marks and Hangul jamo can otherwise
+        // cross a cut, even if it doesn't split a surrogate pair.
+        if (body is not null && maximumCharacters > 0 && body.Length - maximumCharacters > maximumCharacters / 8)
         {
             for (var end = maximumCharacters + maximumCharacters / 8; end < body.Length; end++)
             {
-                if (!char.IsWhiteSpace(body[end]) && body[end] is not (>= '\u4e00' and <= '\u9fff')) continue;
+                if (!char.IsAscii(body[end]) && !char.IsWhiteSpace(body[end]) &&
+                    body[end] is not (>= '\u4e00' and <= '\u9fff')) continue;
                 var prefix = SearchNormalizer.Normalize(string.Concat(title, " ", body.AsSpan(0, end)));
-                if (prefix.Length >= maximumCharacters) return prefix[..maximumCharacters];
+                if (prefix.Length >= maximumCharacters) return Truncate(prefix, maximumCharacters);
                 break;
             }
         }
         var source = string.Concat(title, " ", body ?? string.Empty);
         var normalized = SearchNormalizer.Normalize(source);
-        return normalized.Length <= maximumCharacters ? normalized : normalized[..maximumCharacters];
+        return Truncate(normalized, maximumCharacters);
     }
 
     private static bool TryBuildAsciiSearchText(string? title, string? body, int maximumCharacters, out string result)

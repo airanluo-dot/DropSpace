@@ -94,9 +94,8 @@ public sealed partial class SqliteItemRepository
                 command.Parameters.AddWithValue("@reason", DbValue(candidate.AvailabilityReason));
                 await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
             }
-            await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
-            var saved = await GetWithConnectionAsync(connection, id, CancellationToken.None).ConfigureAwait(false);
-            return (saved!, existing?.Revision);
+            var saved = await ReadAndCommitItemAsync(connection, transaction, id).ConfigureAwait(false);
+            return (saved, existing?.Revision);
         }
         finally { database.WriteGate.Release(); }
     }

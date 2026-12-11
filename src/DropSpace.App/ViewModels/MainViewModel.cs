@@ -828,10 +828,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             0,
             1,
             acquisitionKind));
-        var item = await _repository.AddSpaceTextAsync(
+        // Classification, hashing and SQLite's synchronous writes can all run
+        // inline on an uncontended drop. Keep them off the UI dispatcher.
+        var item = await Task.Run(() => _repository.AddSpaceTextAsync(
             DropSpace.Core.Policies.ContentClassifier.CreateTextCandidate(text),
             metadata,
-            cancellationToken);
+            cancellationToken), cancellationToken);
         await ReloadAsync(cancellationToken);
         await PublishSpaceProjectionChangedAsync(cancellationToken);
         return item;
