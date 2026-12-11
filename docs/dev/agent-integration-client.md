@@ -17,7 +17,12 @@ The existing `--shell-add` CLI only accepts Explorer/SendTo intake paths. It is 
 
 The UI's copied invitation gives the skill path, binding GUID, discovery file and single-use pairing key. `AgentSkillPackageService` owns a fixed English template formatted with `CultureInfo.InvariantCulture`; its constructor and prompt generation have no app localizer dependency. App language does not change the prompt. The settings UI keeps its normal localized wording, with no special language label. The template adds no seventh product skill resource; invitation values are populated only in the clipboard text:
 
-> Read `<skill path>/SKILL.md` and install this skill in your supported local skill directory. If skills are unsupported, use its PowerShell client. Pair local DropSpace once using `scripts/Invoke-DropSpace.ps1 -Action Pair -BindingId <binding ID> -EndpointFile "<endpoint file>"`. Send `{"pairingKey":"<clipboard-only key>"}` as UTF-8 JSON on stdin. Keep the key out of command-line arguments, files, logs and reusable instructions. Afterwards use this binding’s saved credential and discover the command catalog. This request authorizes skill installation and pairing only, not other App actions.
+```text
+Read "<skill path>/SKILL.md". Install the local skill if supported, otherwise use its bundled PowerShell client directly.
+Pair once with scripts/Invoke-DropSpace.ps1 -Action Pair -BindingId <binding ID> -EndpointFile "<endpoint file>".
+Send {"pairingKey":"<clipboard-only key>"} only through the helper's UTF-8 stdin. Let the helper manage the credential.
+Verify with -Action Status using the same binding and endpoint. Complete this setup request by reporting only the connection result.
+```
 
 The helper decrypts the bearer only in memory and never prints it. Each binding has its own DPAPI-protected file under `Agent/ClientCredentials`. `-EndpointFile` also changes the default credential directory, keeping diagnostic storage separate. A caller may specify an explicit `-CredentialDirectory`. Removing a binding in the app is the authorization boundary; deleting a local credential file alone is not revocation. Invalid authorization is reported without falling back to another binding.
 
