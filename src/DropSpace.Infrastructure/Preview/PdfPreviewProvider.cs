@@ -21,7 +21,7 @@ public sealed partial class PdfPreviewProvider(IItemContentResolver contentResol
 
     public async Task<PreviewDescriptor> LoadAsync(PreviewRequest request, CancellationToken cancellationToken = default)
     {
-        await using var source = OpenFile(request.Item);
+        await using var source = OpenFile(ContentResolver.Resolve(request.Item));
         // External sources may have grown since their metadata was captured.
         // Enforce the preview budget against the bytes read, not a stale known size.
         const long maximumBytes = 64L * 1024 * 1024;

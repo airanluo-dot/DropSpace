@@ -82,7 +82,13 @@ public sealed class PreviewProviderRegistry(
             return UnknownPreviewProvider.CreateFallback(request.Item);
         }
 
-        if (!request.Item.HasExternalSource)
+        var provider = _providers.First(provider => string.Equals(provider.Id, capability.ProviderId, StringComparison.Ordinal));
+        // A raw image already has an identical local file. A URL or plain inline
+        // string is already present. Serializing either as JSON repeats the read
+        // and evicts derived previews without saving any conversion work.
+        var cacheable = !request.Item.HasExternalSource && provider is not (ImagePreviewProvider or UrlPreviewProvider) &&
+            (provider is not TextPreviewProvider || request.Item.Text is null || capability.Kind == PreviewKind.Json);
+        if (cacheable)
         {
             try
             {
@@ -97,13 +103,12 @@ public sealed class PreviewProviderRegistry(
             }
         }
 
-        var provider = _providers.First(provider => string.Equals(provider.Id, capability.ProviderId, StringComparison.Ordinal));
         try
         {
             var descriptor = (await provider.LoadAsync(request, cancellationToken).ConfigureAwait(false))
                 with { CacheGeneration = generation };
             // PDF is cached only after successful platform rendering in the App.
-            if (capability.Kind != PreviewKind.Pdf && !request.Item.HasExternalSource)
+            if (cacheable && capability.Kind != PreviewKind.Pdf)
             {
                 try
                 {

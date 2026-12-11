@@ -10,11 +10,10 @@ public abstract class FilePreviewProviderBase(PreviewLimits limits, IItemContent
 
     protected IItemContentResolver ContentResolver { get; } = contentResolver;
 
-    protected string Extension(DropItemSnapshot item) => ContentResolver.Resolve(item).Extension ?? string.Empty;
+    private static readonly Encoding BigEndianUtf32 = new UTF32Encoding(bigEndian: true, byteOrderMark: true);
 
-    protected FileStream OpenFile(DropItemSnapshot item)
+    protected static FileStream OpenFile(ResolvedItemContent content)
     {
-        var content = ContentResolver.Resolve(item);
         if (!content.HasReadablePath)
         {
             throw new InvalidDataException(content.UnavailableReason ?? "The item has no readable source path.");
@@ -25,68 +24,36 @@ public abstract class FilePreviewProviderBase(PreviewLimits limits, IItemContent
             FileMode.Open,
             FileAccess.Read,
             FileShare.Read,
-            81_920,
+            1,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
     }
 
     protected static async Task<byte[]> ReadBoundedAsync(
-        Stream stream,
+        FileStream stream,
         long maximumBytes,
         CancellationToken cancellationToken)
     {
-        await using var destination = new MemoryStream();
-        var buffer = new byte[81_920];
-        var total = 0L;
-        while (true)
-        {
-            var read = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
-            if (read == 0)
-            {
-                break;
-            }
-
-            total += read;
-            if (total > maximumBytes)
-            {
-                throw new InvalidDataException("The preview source exceeds its bounded read limit.");
-            }
-
-            await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-        }
-
-        return destination.ToArray();
+        cancellationToken.ThrowIfCancellationRequested();
+        // OpenFile holds a read-only share. Check that handle, not the possibly
+        // outdated length recorded when the item was added.
+        var length = stream.Length;
+        if (length > maximumBytes) throw new InvalidDataException("The preview source exceeds its bounded read limit.");
+        var bytes = GC.AllocateUninitializedArray<byte>(checked((int)length));
+        await stream.ReadExactlyAsync(bytes.AsMemory(), cancellationToken).ConfigureAwait(false);
+        if (stream.Length != length)
+            throw new InvalidDataException("The preview source changed during the read.");
+        return bytes;
     }
 
-    protected static string DecodeText(byte[] bytes)
+    protected static string DecodeText(ReadOnlySpan<byte> bytes)
     {
-        // UTF-32 little endian shares UTF-16's leading BOM bytes. Recognize the
-        // full four-byte BOM first so supplementary characters stay intact.
-        if (bytes.AsSpan().StartsWith(new byte[] { 0xFF, 0xFE, 0x00, 0x00 }))
-        {
-            return Encoding.UTF32.GetString(bytes, 4, bytes.Length - 4);
-        }
-
-        if (bytes.AsSpan().StartsWith(new byte[] { 0x00, 0x00, 0xFE, 0xFF }))
-        {
-            return new UTF32Encoding(bigEndian: true, byteOrderMark: false).GetString(bytes, 4, bytes.Length - 4);
-        }
-
-        if (bytes.AsSpan().StartsWith(new byte[] { 0xFF, 0xFE }))
-        {
-            return Encoding.Unicode.GetString(bytes, 2, bytes.Length - 2);
-        }
-
-        if (bytes.AsSpan().StartsWith(new byte[] { 0xFE, 0xFF }))
-        {
-            return Encoding.BigEndianUnicode.GetString(bytes, 2, bytes.Length - 2);
-        }
-
-        if (bytes.AsSpan().StartsWith(new byte[] { 0xEF, 0xBB, 0xBF }))
-        {
-            return Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
-        }
-
-        return new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: false).GetString(bytes);
+        // UTF-32 little endian shares UTF-16's leading BOM bytes.
+        if (bytes.StartsWith(Encoding.UTF32.Preamble)) return Encoding.UTF32.GetString(bytes[4..]);
+        if (bytes.StartsWith(BigEndianUtf32.Preamble)) return BigEndianUtf32.GetString(bytes[4..]);
+        if (bytes.StartsWith(Encoding.Unicode.Preamble)) return Encoding.Unicode.GetString(bytes[2..]);
+        if (bytes.StartsWith(Encoding.BigEndianUnicode.Preamble)) return Encoding.BigEndianUnicode.GetString(bytes[2..]);
+        if (bytes.StartsWith(Encoding.UTF8.Preamble)) bytes = bytes[3..];
+        return Encoding.UTF8.GetString(bytes);
     }
 
     protected static IReadOnlyDictionary<string, string> Metadata(params (string Key, string Value)[] entries) =>

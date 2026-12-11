@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Buffers.Binary;
 using DropSpace.Core.Content;
 using DropSpace.Core.Preview;
 using DropSpace.Core.Models;
@@ -43,10 +45,11 @@ public sealed class ImagePreviewProvider(IItemContentResolver contentResolver, P
         PreviewRequest request,
         CancellationToken cancellationToken = default)
     {
-        await using var source = OpenFile(request.Item);
+        var content = ContentResolver.Resolve(request.Item);
+        await using var source = OpenFile(content);
         const long maximumBytes = 25L * 1024 * 1024;
         var bytes = await ReadBoundedAsync(source, maximumBytes, cancellationToken).ConfigureAwait(false);
-        var extension = Extension(request.Item);
+        var extension = content.Extension ?? string.Empty;
         var dimensions = TryReadDimensions(bytes, extension);
         if (dimensions.Width is > 0 && dimensions.Height is > 0 && (long)dimensions.Width.Value * dimensions.Height.Value > Limits.MaxImagePixels)
         {
@@ -57,7 +60,7 @@ public sealed class ImagePreviewProvider(IItemContentResolver contentResolver, P
             request.Item.Id,
             PreviewKind.Image,
             request.Item.Title,
-            ContentResolver.Resolve(request.Item).MimeType ?? MimeFor(extension),
+            content.MimeType ?? MimeFor(extension),
             null,
             bytes,
             dimensions.Width,
@@ -81,10 +84,25 @@ public sealed class ImagePreviewProvider(IItemContentResolver contentResolver, P
     {
         try
         {
-            using var stream = File.OpenRead(path);
-            var bytes = new byte[64 * 1024];
-            var count = stream.Read(bytes, 0, bytes.Length);
-            return TryReadDimensions(bytes.AsSpan(0, count), extension);
+            if (extension is not (".jpg" or ".jpeg" or ".png" or ".bmp" or ".gif" or ".webp"))
+                return (null, null);
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1);
+            if (extension is not (".jpg" or ".jpeg"))
+            {
+                Span<byte> header = stackalloc byte[30];
+                var read = stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false);
+                return TryReadDimensions(header[..read], extension);
+            }
+
+            // JPEG frame dimensions may follow a long EXIF segment.
+            const int maximum = 64 * 1024;
+            var bytes = ArrayPool<byte>.Shared.Rent(maximum);
+            try
+            {
+                var count = stream.ReadAtLeast(bytes.AsSpan(0, maximum), maximum, throwOnEndOfStream: false);
+                return TryReadDimensions(bytes.AsSpan(0, count), extension);
+            }
+            finally { ArrayPool<byte>.Shared.Return(bytes, clearArray: true); }
         }
         catch (IOException)
         {
@@ -98,12 +116,13 @@ public sealed class ImagePreviewProvider(IItemContentResolver contentResolver, P
 
     private static (int? Width, int? Height) TryReadDimensions(ReadOnlySpan<byte> bytes, string extension)
     {
-        if (extension == ".png" && bytes.Length >= 24 && bytes[..8].SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))
+        ReadOnlySpan<byte> png = [137, 80, 78, 71, 13, 10, 26, 10];
+        if (extension == ".png" && bytes.Length >= 24 && bytes.StartsWith(png))
         {
-            return (ReadInt32BigEndian(bytes[16..20]), ReadInt32BigEndian(bytes[20..24]));
+            return (BinaryPrimitives.ReadInt32BigEndian(bytes[16..20]), BinaryPrimitives.ReadInt32BigEndian(bytes[20..24]));
         }
 
-        if (extension == ".bmp" && bytes.Length >= 26 && bytes[..2].SequenceEqual(new byte[] { (byte)'B', (byte)'M' }))
+        if (extension == ".bmp" && bytes.Length >= 26 && bytes.StartsWith("BM"u8))
         {
             var headerSize = BitConverter.ToUInt32(bytes[14..18]);
             if (headerSize == 12)
@@ -156,6 +175,7 @@ public sealed class ImagePreviewProvider(IItemContentResolver contentResolver, P
                 if ((marker is >= 0xC0 and <= 0xC3) || (marker is >= 0xC5 and <= 0xC7) ||
                     (marker is >= 0xC9 and <= 0xCB) || (marker is >= 0xCD and <= 0xCF))
                 {
+                    if (length < 8) return (null, null);
                     return ((bytes[index + 5] << 8) | bytes[index + 6], (bytes[index + 3] << 8) | bytes[index + 4]);
                 }
                 index += length;
@@ -168,9 +188,21 @@ public sealed class ImagePreviewProvider(IItemContentResolver contentResolver, P
             return (BitConverter.ToUInt16(bytes[6..8]), BitConverter.ToUInt16(bytes[8..10]));
         }
 
-        if (extension == ".webp" && bytes.Length >= 30 && bytes[..4].SequenceEqual("RIFF"u8) && bytes[8..12].SequenceEqual("WEBP"u8))
+        if (extension == ".webp" && bytes.Length >= 25 && bytes.StartsWith("RIFF"u8) && bytes[8..12].SequenceEqual("WEBP"u8))
         {
-            if (bytes[12..16].SequenceEqual("VP8X"u8))
+            var chunk = bytes[12..16];
+            if (chunk.SequenceEqual("VP8L"u8) && bytes[20] == 0x2F)
+            {
+                var dimensions = BinaryPrimitives.ReadUInt32LittleEndian(bytes[21..25]);
+                return (1 + (int)(dimensions & 0x3FFF), 1 + (int)((dimensions >> 14) & 0x3FFF));
+            }
+            if (bytes.Length < 30) return (null, null);
+            if (chunk.SequenceEqual("VP8 "u8) && bytes[23] == 0x9D && bytes[24] == 1 && bytes[25] == 0x2A)
+            {
+                return (BinaryPrimitives.ReadUInt16LittleEndian(bytes[26..28]) & 0x3FFF,
+                    BinaryPrimitives.ReadUInt16LittleEndian(bytes[28..30]) & 0x3FFF);
+            }
+            if (chunk.SequenceEqual("VP8X"u8))
             {
                 var width = 1 + bytes[24] + (bytes[25] << 8) + (bytes[26] << 16);
                 var height = 1 + bytes[27] + (bytes[28] << 8) + (bytes[29] << 16);
@@ -180,7 +212,4 @@ public sealed class ImagePreviewProvider(IItemContentResolver contentResolver, P
 
         return (null, null);
     }
-
-    private static int ReadInt32BigEndian(ReadOnlySpan<byte> value) =>
-        (value[0] << 24) | (value[1] << 16) | (value[2] << 8) | value[3];
 }
