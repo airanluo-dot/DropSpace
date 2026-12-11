@@ -78,6 +78,7 @@ public sealed partial class MusicWindow : Window
     private readonly TextBlock _nextLyric = new() { Opacity = .72, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1 };
     private const int LyricPageSize = 2_000;
     private int _firstLyric, _interludeIndex = -1;
+    private int _firstFocusedLyric, _pastFocusedLyric;
     private readonly LyricsRowCollection<MusicLyricRow> _rows;
     private readonly LyricsGlowAudioResponse _audioResponse = new();
     private long _audioResponseTick;
@@ -823,13 +824,36 @@ public sealed partial class MusicWindow : Window
     {
         _lyricFocusDirty = false;
         if (!_lyricsScroll.IsLoaded || _lyricsScroll.ViewportHeight <= 0) return;
-        for (var index = 0; index < _rows.Count; index++)
+        const double margin = 80;
+        var height = _lyricsScroll.ViewportHeight;
+        double Top(int index) => _rows[index].TransformToVisual(_lyricsScroll).TransformPoint(new Point()).Y;
+
+        // The vertical StackPanel keeps native row bounds ordered even when a
+        // translation wraps or the interlude is inserted. Locate the first
+        // overlapping bottom without estimating row heights or rounding scroll.
+        var first = 0;
+        var past = _rows.Count;
+        while (first < past)
         {
-            var row = _rows[index];
-            var top = row.TransformToVisual(_lyricsScroll).TransformPoint(new Point()).Y;
-            row.Focus(_activeLyric < 0 || _interludeIndex >= 0 ? 1 : Math.Abs(index - _activeLyric), _lyricsIdle,
-                top, _lyricsScroll.ViewportHeight, _media.IsReducedMotion);
+            var middle = first + (past - first) / 2;
+            if (Top(middle) + _rows[middle].ActualHeight <= -margin) first = middle + 1;
+            else past = middle;
         }
+        for (past = first; past < _rows.Count; past++)
+        {
+            var top = Top(past);
+            if (top >= height + margin) break;
+            _rows[past].Focus(_activeLyric < 0 || _interludeIndex >= 0 ? 1 : Math.Abs(past - _activeLyric), _lyricsIdle,
+                top, height, _media.IsReducedMotion);
+        }
+
+        // Rows leaving the band drop their native surfaces. Replaced rows
+        // release on Unloaded, including when a new page has fewer entries.
+        var oldEnd = Math.Min(_pastFocusedLyric, _rows.Count);
+        for (var index = _firstFocusedLyric; index < oldEnd; index++)
+            if (index < first || index >= past) _rows[index].ReleaseEffect();
+        _firstFocusedLyric = first;
+        _pastFocusedLyric = past;
     }
     private void CenterCurrentLyric()
     {
