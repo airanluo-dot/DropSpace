@@ -13,7 +13,7 @@ public sealed partial class MainViewModel
             new ItemQuery(Source: source, PinnedOnly: pinnedOnly, Search: query, Limit: 100),
             cancellationToken), cancellationToken);
         var cards = items.Select(item => new ItemCardViewModel(item, _strings)).ToArray();
-        await Task.WhenAll(cards.Where(card => card.Item.Status != ItemStatus.Processing)
+        await Task.WhenAll(cards.Where(card => card.Item.Status != ItemStatus.Processing && NeedsStorageAssets(card.Item))
             .Select(card => LoadThumbnailSafelyAsync(card, cancellationToken)));
         return cards.Where(card => !card.IsPresentationRetired).ToArray();
     }
@@ -23,7 +23,7 @@ public sealed partial class MainViewModel
 
     internal async Task<ItemCardViewModel?> ReadRetrievalItemAsync(Guid id, CancellationToken token)
     {
-        var item = await Task.Run(() => _repository.GetAsync(id, token), token);
+        var item = await _repository.GetAsync(id, token);
         if (item is null) return null;
         var card = new ItemCardViewModel(item, _strings);
         if (item.Status != ItemStatus.Processing) await LoadThumbnailSafelyAsync(card, token);

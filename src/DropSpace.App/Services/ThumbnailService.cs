@@ -14,10 +14,17 @@ public sealed class ThumbnailService(
 {
     private readonly SemaphoreSlim _gate = new(4, 4);
 
-    public async Task<BitmapImage?> LoadAsync(DropItem item, uint size = 64, CancellationToken cancellationToken = default)
+    public Task<BitmapImage?> LoadAsync(DropItem item, uint size = 64, CancellationToken cancellationToken = default) =>
+        LoadResolvedAsync(item, null, size, cancellationToken);
+
+    // Only the object resolved for this exact presentation may be shared.
+    // External file handles and decoded thumbnails are never cached by path.
+    internal async Task<BitmapImage?> LoadResolvedAsync(DropItem item, IStorageItem? resolved, uint size = 64,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(item);
-        var owned = LoadOwnedAsync(item, size, cancellationToken);
+        var owned = LoadOwnedAsync(item, resolved, size, cancellationToken);
+        if (!cancellationToken.CanBeCanceled || owned.IsCompleted) return await owned;
         // Presentation can stop waiting while this owner retains the stream and its
         // admission slot until native completion. Observe any late failure as well.
         _ = owned.ContinueWith(static failed => { _ = failed.Exception; }, CancellationToken.None,
@@ -25,7 +32,7 @@ public sealed class ThumbnailService(
         return await owned.WaitAsync(cancellationToken);
     }
 
-    private async Task<BitmapImage?> LoadOwnedAsync(DropItem item, uint size, CancellationToken cancellationToken)
+    private async Task<BitmapImage?> LoadOwnedAsync(DropItem item, IStorageItem? resolved, uint size, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
         try
@@ -34,7 +41,8 @@ public sealed class ThumbnailService(
             {
                 if (item.Kind == ItemKind.Image && item.Payload is not null)
                 {
-                    var file = await NativeAsyncLifetime.AwaitAsync(StorageFile.GetFileFromPathAsync(payloadStore.ResolvePath(item.Payload.RelativePath)), cancellationToken);
+                    var file = item.File is null && resolved is StorageFile imageFile ? imageFile :
+                        await NativeAsyncLifetime.AwaitAsync(StorageFile.GetFileFromPathAsync(payloadStore.ResolvePath(item.Payload.RelativePath)), cancellationToken);
                     cancellationToken.ThrowIfCancellationRequested();
                     using var stream = await NativeAsyncLifetime.AwaitAsync(file.OpenReadAsync(), cancellationToken);
                     cancellationToken.ThrowIfCancellationRequested();
@@ -55,13 +63,15 @@ public sealed class ThumbnailService(
                     StorageItemThumbnail? thumbnail;
                     if (item.File.EntryKind == FileEntryKind.Folder)
                     {
-                        var folder = await NativeAsyncLifetime.AwaitAsync(StorageFolder.GetFolderFromPathAsync(item.File.OriginalPath), cancellationToken);
+                        var folder = resolved as StorageFolder ??
+                            await NativeAsyncLifetime.AwaitAsync(StorageFolder.GetFolderFromPathAsync(item.File.OriginalPath), cancellationToken);
                         cancellationToken.ThrowIfCancellationRequested();
                         thumbnail = await NativeAsyncLifetime.AwaitAsync(folder.GetThumbnailAsync(ThumbnailMode.ListView, size, ThumbnailOptions.UseCurrentScale), cancellationToken);
                     }
                     else
                     {
-                        var file = await NativeAsyncLifetime.AwaitAsync(StorageFile.GetFileFromPathAsync(item.File.OriginalPath), cancellationToken);
+                        var file = resolved as StorageFile ??
+                            await NativeAsyncLifetime.AwaitAsync(StorageFile.GetFileFromPathAsync(item.File.OriginalPath), cancellationToken);
                         cancellationToken.ThrowIfCancellationRequested();
                         thumbnail = await NativeAsyncLifetime.AwaitAsync(file.GetThumbnailAsync(ThumbnailMode.ListView, size, ThumbnailOptions.UseCurrentScale), cancellationToken);
                     }

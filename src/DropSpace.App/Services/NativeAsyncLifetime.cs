@@ -11,11 +11,15 @@ internal static class NativeAsyncLifetime
     // then check its token before using it or starting another native operation.
     internal static Task<T> AwaitAsync<T>(IAsyncOperation<T> operation, CancellationToken token,
         Func<Action, Task>? cancelNative = null) =>
-        AwaitCompletionAsync(operation.AsTask(CancellationToken.None), operation.Cancel, token, cancelNative);
+        token.CanBeCanceled
+            ? AwaitCompletionAsync(operation.AsTask(CancellationToken.None), operation.Cancel, token, cancelNative)
+            : operation.AsTask(CancellationToken.None);
 
     internal static Task AwaitAsync(IAsyncAction operation, CancellationToken token,
         Func<Action, Task>? cancelNative = null) =>
-        AwaitCompletionAsync(CompleteActionAsync(operation), operation.Cancel, token, cancelNative);
+        token.CanBeCanceled
+            ? AwaitCompletionAsync(CompleteActionAsync(operation), operation.Cancel, token, cancelNative)
+            : operation.AsTask(CancellationToken.None);
 
     private static async Task<bool> CompleteActionAsync(IAsyncAction operation)
     {

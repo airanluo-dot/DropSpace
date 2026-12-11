@@ -223,13 +223,6 @@ public sealed class ItemCardViewModel : ObservableObject
     internal bool IsPresentationCurrent(long generation) =>
         !_presentationRetired && generation == _presentationGeneration;
 
-    internal bool TryApplyPresentation(long generation, Action apply)
-    {
-        if (!IsPresentationCurrent(generation)) return false;
-        apply();
-        return true;
-    }
-
     public void Update(DropItem item) => TryUpdate(item);
 
     internal bool TryUpdate(DropItem item)

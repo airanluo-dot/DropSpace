@@ -20,6 +20,7 @@ public sealed class DragStorageItemService(IPayloadStore payloadStore)
         }
 
         var owned = ResolveOwnedAsync(item, cancellationToken);
+        if (!cancellationToken.CanBeCanceled || owned.IsCompleted) return await owned;
         // The caller can retire while the native lookup still owns its admission
         // slot. Observe late faults without changing errors seen by an active caller.
         _ = owned.ContinueWith(static failed => { _ = failed.Exception; }, CancellationToken.None,

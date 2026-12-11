@@ -1012,7 +1012,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             RefreshPrimaryQuickActions(card);
             return card;
         }).ToArray();
-        await Task.WhenAll(cards.Select(card => LoadThumbnailSafelyAsync(card, cancellationToken)));
+        await Task.WhenAll(cards.Where(card => NeedsStorageAssets(card.Item))
+            .Select(card => LoadThumbnailSafelyAsync(card, cancellationToken)));
         return cards.Where(card => !card.IsPresentationRetired).ToArray();
     }
 
@@ -1440,11 +1441,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         IsEmpty = Items.Count == 0;
     }
 
+    private static bool NeedsStorageAssets(DropItem item) =>
+        item.File is not null || (item.Kind == ItemKind.Image && item.Payload is not null);
+
     private async Task LoadThumbnailSafelyAsync(ItemCardViewModel card, CancellationToken cancellationToken)
     {
         try
         {
-            if (_disposed || card.IsPresentationRetired) return;
+            if (_disposed || card.IsPresentationRetired || !NeedsStorageAssets(card.Item)) return;
             if (card.Item.File is not null)
             {
                 if (await RefreshFileAvailabilityAsync(card, cancellationToken) is null) return;
@@ -1453,16 +1457,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             var item = card.Item;
             var generation = card.PresentationGeneration;
             if (_disposed || !card.IsPresentationCurrent(generation)) return;
-            if ((item.File is not null || (item.Kind == ItemKind.Image && item.Payload is not null)) && item.Status == ItemStatus.Available)
+            Windows.Storage.IStorageItem? resolved = null;
+            if (item.Status == ItemStatus.Available)
             {
-                var dragItem = await _dragStorageItems.ResolveAsync(item, cancellationToken);
+                resolved = await _dragStorageItems.ResolveAsync(item, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
-                if (_disposed || !card.TryApplyPresentation(generation, () => card.DragStorageItem = dragItem ?? card.DragStorageItem)) return;
+                if (_disposed || !card.IsPresentationCurrent(generation)) return;
+                if (resolved is not null) card.DragStorageItem = resolved;
             }
 
-            var thumbnail = await _thumbnails.LoadAsync(item, cancellationToken: cancellationToken);
+            var thumbnail = await _thumbnails.LoadResolvedAsync(item, resolved, cancellationToken: cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
-            if (!_disposed) card.TryApplyPresentation(generation, () => card.Thumbnail = thumbnail ?? card.Thumbnail);
+            if (!_disposed && thumbnail is not null && card.IsPresentationCurrent(generation)) card.Thumbnail = thumbnail;
         }
         catch (OperationCanceledException)
         {
@@ -1476,6 +1482,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
 
     private Task LoadMainCardAssetsAsync(ItemCardViewModel card, CancellationToken cancellationToken = default)
     {
+        // Text, links, code and colors do not need an asset worker, native
+        // semaphore, cancellation owner or tracked background task.
+        if (!NeedsStorageAssets(card.Item)) return Task.CompletedTask;
         ItemAssetWorkLifetime owner;
         ItemAssetWorkLifetime? previous;
         Task work;
