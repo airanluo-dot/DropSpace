@@ -5,32 +5,35 @@ using DropSpace.Core.Models;
 
 namespace DropSpace.Core.Policies;
 
+// The fingerprint identifies exactly the normalized text that will be stored.
+// Classification still waits until the clipboard size and duplicate checks pass.
+public sealed class ClipboardTextSnapshot
+{
+    public ClipboardTextSnapshot(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (string.IsNullOrWhiteSpace(text))
+            throw new ArgumentException("Clipboard text cannot be empty.", nameof(text));
+        Text = text.Replace("\r\n", "\n", StringComparison.Ordinal);
+        Fingerprint = FingerprintService.ForText(Text);
+    }
+
+    public string Text { get; }
+    public string Fingerprint { get; }
+
+    public TextCandidate CreateCandidate()
+    {
+        var classificationText = Text.Trim();
+        var (kind, subtype, confidence, url) = ContentClassifier.Classify(classificationText);
+        return new TextCandidate(Text, Fingerprint, kind, ContentClassifier.CreateTitle(Text, url), subtype, confidence, url);
+    }
+}
+
 public static partial class ContentClassifier
 {
     private const int TitleLimit = 160;
 
-    public static TextCandidate CreateTextCandidate(string text)
-    {
-        ArgumentNullException.ThrowIfNull(text);
-
-        var normalized = text.Replace("\r\n", "\n", StringComparison.Ordinal);
-        if (normalized.Length == 0)
-        {
-            throw new ArgumentException("Clipboard text cannot be empty.", nameof(text));
-        }
-
-        var classificationText = normalized.Trim();
-        if (classificationText.Length == 0)
-        {
-            throw new ArgumentException("Clipboard text cannot be empty.", nameof(text));
-        }
-
-        var (kind, subtype, confidence, url) = Classify(classificationText);
-        var title = CreateTitle(normalized, url);
-        var fingerprint = FingerprintService.ForText(normalized);
-
-        return new TextCandidate(normalized, fingerprint, kind, title, subtype, confidence, url);
-    }
+    public static TextCandidate CreateTextCandidate(string text) => new ClipboardTextSnapshot(text).CreateCandidate();
 
     public static (ItemKind Kind, DetectedSubtype Subtype, DetectionConfidence Confidence, UrlMetadata? Url)
         Classify(string text)
@@ -87,7 +90,19 @@ public static partial class ContentClassifier
     public static string BuildSearchText(string title, string? body, int maximumCharacters = 65_536)
     {
         if (TryBuildAsciiSearchText(title, body, maximumCharacters, out var ascii)) return ascii;
-        // Unicode retains the existing whole-string normalization and exact prefix semantics.
+        // A whitespace or unified Han character starts an independent normalization
+        // segment. Stop before one only when the composed prefix is already long
+        // enough. A run of combining marks or Hangul jamo can cross an arbitrary cut.
+        if (body is not null && maximumCharacters > 0 && body.Length / 2 > maximumCharacters)
+        {
+            for (var end = maximumCharacters + maximumCharacters / 8; end < body.Length; end++)
+            {
+                if (!char.IsWhiteSpace(body[end]) && body[end] is not (>= '\u4e00' and <= '\u9fff')) continue;
+                var prefix = SearchNormalizer.Normalize(string.Concat(title, " ", body.AsSpan(0, end)));
+                if (prefix.Length >= maximumCharacters) return prefix[..maximumCharacters];
+                break;
+            }
+        }
         var source = string.Concat(title, " ", body ?? string.Empty);
         var normalized = SearchNormalizer.Normalize(source);
         return normalized.Length <= maximumCharacters ? normalized : normalized[..maximumCharacters];
@@ -131,7 +146,8 @@ public static partial class ContentClassifier
     private static bool TryCreateUrl(string text, out UrlMetadata? metadata)
     {
         metadata = null;
-        if (text.Any(char.IsWhiteSpace) || !Uri.TryCreate(text, UriKind.Absolute, out var uri))
+        if (!text.StartsWith("http", StringComparison.OrdinalIgnoreCase) ||
+            text.Any(char.IsWhiteSpace) || !Uri.TryCreate(text, UriKind.Absolute, out var uri))
         {
             return false;
         }
@@ -165,8 +181,10 @@ public static partial class ContentClassifier
             using var document = JsonDocument.Parse(text);
             return document.RootElement.ValueKind is JsonValueKind.Object or JsonValueKind.Array;
         }
-        catch (JsonException)
+        catch (Exception exception) when (exception is JsonException or ArgumentException)
         {
+            // An unpaired clipboard surrogate cannot be transcoded as JSON.
+            // It still belongs in history with the normal text classification.
             return false;
         }
     }
@@ -177,13 +195,10 @@ public static partial class ContentClassifier
         ReadOnlySpan<string> tokens = ["=>", "{", "}", ";", "public ", "private ", "class ", "const ", "function ", "import ", "SELECT "];
         foreach (var token in tokens)
         {
-            if (text.Contains(token, StringComparison.Ordinal))
-            {
-                signals++;
-            }
+            if (text.Contains(token, StringComparison.Ordinal) && ++signals == 2) return true;
         }
 
-        return signals >= 2 || (text.Contains('\n') && IndentedLineRegex().IsMatch(text));
+        return text.Contains('\n') && IndentedLineRegex().IsMatch(text);
     }
 
     [GeneratedRegex("^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$")]

@@ -354,7 +354,7 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
         ThrowIfDisposing();
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         cancellationToken.ThrowIfCancellationRequested();
-        var fingerprint = FingerprintService.ForText(text.Replace("\r\n", "\n", StringComparison.Ordinal));
+        var fingerprint = new ClipboardTextSnapshot(text).Fingerprint;
         await _clipboardWriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         SelfWriteMarker? selfWrite = null;
         try
@@ -1001,28 +1001,28 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
         finally { RecordDiagnostic(ClipboardDiagnosticDecision.WorkerCompleted); }
     }
 
+    private static readonly TimeSpan[] ReadRetryDelays =
+    [
+        TimeSpan.Zero,
+        TimeSpan.FromMilliseconds(35),
+        TimeSpan.FromMilliseconds(90),
+        TimeSpan.FromMilliseconds(180),
+        TimeSpan.FromMilliseconds(360),
+        TimeSpan.FromMilliseconds(720),
+        TimeSpan.FromMilliseconds(1200),
+    ];
+
     private async Task<ClipboardSnapshot?> ReadSnapshotWithRetryAsync(
         CaptureSignal signal,
         CancellationToken cancellationToken)
     {
-        var delays = new[]
-        {
-            TimeSpan.Zero,
-            TimeSpan.FromMilliseconds(35),
-            TimeSpan.FromMilliseconds(90),
-            TimeSpan.FromMilliseconds(180),
-            TimeSpan.FromMilliseconds(360),
-            TimeSpan.FromMilliseconds(720),
-            TimeSpan.FromMilliseconds(1200),
-        };
-
         Exception? lastException = null;
-        for (var attempt = 0; attempt < delays.Length; attempt++)
+        for (var attempt = 0; attempt < ReadRetryDelays.Length; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (delays[attempt] > TimeSpan.Zero)
+            if (ReadRetryDelays[attempt] > TimeSpan.Zero)
             {
-                await Task.Delay(delays[attempt], cancellationToken).ConfigureAwait(false);
+                await Task.Delay(ReadRetryDelays[attempt], cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 var currentSequence = GetClipboardSequenceNumber();
                 if (signal.ClipboardSequenceNumber != 0 &&
@@ -1051,7 +1051,7 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
                 _logger.LogInformation(
                     "Clipboard snapshot read completed for sequence {SequenceNumber}; format {Format}.",
                     signal.ClipboardSequenceNumber,
-                    snapshot?.FilePaths is not null ? "files" : snapshot?.Text is not null ? "text" : snapshot?.ImageBytes is not null ? "image" : "unsupported");
+                    snapshot?.FilePaths is not null ? "files" : snapshot?.ObservedText is not null ? "text" : snapshot?.ImageBytes is not null ? "image" : "unsupported");
                 return snapshot;
             }
             catch (EmptyClipboardViewException)
@@ -1090,6 +1090,14 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
         if (source.Snapshot is not null)
         {
             return source.Snapshot;
+        }
+
+        if (source.Text is { } text)
+        {
+            // The dispatcher only owns the native read. Normalize and fingerprint
+            // on the signal worker, including synchronous provider completions.
+            var observed = new ClipboardTextSnapshot(text);
+            return new ClipboardSnapshot(observed, null, null, observed.Fingerprint, 0, 0, null, null);
         }
 
         var imageBytes = source.ImageBytes;
@@ -1213,18 +1221,7 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
                     null);
             }
 
-            var normalized = text.Replace("\r\n", "\n", StringComparison.Ordinal);
-            return new ClipboardReadResult(
-                new ClipboardSnapshot(
-                    normalized,
-                    null,
-                    null,
-                    FingerprintService.ForText(normalized),
-                    0,
-                    0,
-                    null,
-                    null),
-                null);
+            return new ClipboardReadResult(null, null, text);
 
             Task StartReadAsync()
             {
@@ -1578,16 +1575,16 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
         uint sequenceNumber,
         CancellationToken cancellationToken)
     {
-        if (snapshot.Text is not null)
+        if (snapshot.ObservedText is { } observed)
         {
-            if (snapshot.Text.Length > _settings.MaxTextCharacters)
+            if (observed.Text.Length > _settings.MaxTextCharacters)
             {
                 _logger.LogWarning("Clipboard text skipped because it exceeded the configured character limit.");
                 return [];
             }
 
             var item = await _repository.AddTextAsync(
-                    ContentClassifier.CreateTextCandidate(snapshot.Text),
+                    observed.CreateCandidate(),
                     cancellationToken)
                 .ConfigureAwait(false);
             _logger.LogInformation("Clipboard text committed for sequence {SequenceNumber}.", sequenceNumber);
@@ -1945,10 +1942,11 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
 
     private sealed record ClipboardReadResult(
         ClipboardSnapshot? Snapshot,
-        byte[]? ImageBytes);
+        byte[]? ImageBytes,
+        string? Text = null);
 
     private sealed record ClipboardSnapshot(
-        string? Text,
+        ClipboardTextSnapshot? ObservedText,
         byte[]? ImageBytes,
         IReadOnlyList<string>? FilePaths,
         string Fingerprint,
