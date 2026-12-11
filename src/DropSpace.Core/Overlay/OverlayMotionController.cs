@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace DropSpace.Core.Overlay;
 
 public readonly record struct OverlayMotionValues(
@@ -57,24 +59,16 @@ public readonly record struct OverlayMotionValues(
             Math.Clamp(FiniteOr(ShadowOpacity, 0), 0, 1));
     }
 
+    internal bool HasFiniteValues() =>
+        double.IsFinite(Width) && double.IsFinite(Height) && double.IsFinite(TopOffset) &&
+        double.IsFinite(TopRadius) && double.IsFinite(BottomRadius) && double.IsFinite(Opacity) &&
+        double.IsFinite(CompactContent) && double.IsFinite(DragContent) && double.IsFinite(ExpandedContent) &&
+        double.IsFinite(DropTargetScale) && double.IsFinite(ShadowOpacity);
+
     public bool IsApiSafe()
     {
-        var values = new[]
-        {
-            Width,
-            Height,
-            TopOffset,
-            TopRadius,
-            BottomRadius,
-            Opacity,
-            CompactContent,
-            DragContent,
-            ExpandedContent,
-            DropTargetScale,
-            ShadowOpacity,
-        };
         var maximumRadius = Math.Min(Width, Height) / 2;
-        return values.All(double.IsFinite) &&
+        return HasFiniteValues() &&
                Width >= MinimumDimension &&
                Height >= MinimumDimension &&
                TopOffset >= 0 &&
@@ -101,7 +95,11 @@ public sealed class OverlayMotionController
     private const double MaximumCatchUpSeconds = 1d / 4d;
     private const double MaximumStableStepSeconds = 1d / 120d;
     private readonly OverlayMotionProfileSet _profiles;
-    private readonly SpringChannel[] _channels;
+    private const int ChannelCount = 11;
+    private const uint GeometryChannels = (1u << 5) - 1;
+    private readonly SpringChannel[] _channels = new SpringChannel[ChannelCount];
+    private uint _moving;
+    private uint _pending;
     private OverlayMotionValues _target;
 
     public OverlayMotionController(
@@ -117,18 +115,17 @@ public sealed class OverlayMotionController
 
         Current = initial.ProjectToSafeRange();
         _target = Current;
-        _channels = CreateChannels(Current, _profiles);
+        for (var i = 0; i < _channels.Length; i++)
+            _channels[i] = new SpringChannel(ChannelValue(Current, i), GetChannel(i), _profiles);
     }
 
     public OverlayMotionValues Current { get; private set; }
 
     public OverlayMotionValues Target => _target;
 
-    public bool IsAnimating => _channels.Any(channel => !channel.IsSettled);
+    public bool IsAnimating => _moving != 0;
 
-    public bool IsGeometryAnimating =>
-        !_channels[0].IsSettled || !_channels[1].IsSettled || !_channels[2].IsSettled ||
-        !_channels[3].IsSettled || !_channels[4].IsSettled;
+    public bool IsGeometryAnimating => (_moving & GeometryChannels) != 0;
 
     public OverlayMotionProfileSet Profiles => _profiles;
 
@@ -136,11 +133,16 @@ public sealed class OverlayMotionController
     {
         Validate(target);
         _target = target;
-        var values = ToArray(target);
+        // A target inside the rest tolerance is not animating, but needs
+        // one integration visit to snap to the exact target and zero velocity.
+        _pending = (1u << ChannelCount) - 1;
+        _moving = 0;
         for (var index = 0; index < _channels.Length; index++)
         {
-            _channels[index].Target = values[index];
-            _channels[index].SetProfile(reducedMotion);
+            var channel = _channels[index];
+            channel.Target = ChannelValue(target, index);
+            channel.SetProfile(reducedMotion);
+            if (!channel.IsSettled) _moving |= 1u << index;
         }
     }
 
@@ -161,22 +163,29 @@ public sealed class OverlayMotionController
             return false;
         }
 
+        if (_pending == 0) return false;
+
         var seconds = Math.Max(requestedSeconds, MinimumStepSeconds);
         var substepCount = Math.Max(1, (int)Math.Ceiling(seconds / MaximumStableStepSeconds));
         var substepSeconds = seconds / substepCount;
-        for (var substep = 0; substep < substepCount; substep++)
+        var pending = _pending;
+        for (var substep = 0; substep < substepCount && pending != 0; substep++)
         {
-            foreach (var channel in _channels)
+            // Spring channels are independent. Once snapped they stay at
+            // rest until a retarget or pulse, even during multi-step frames.
+            var moving = 0u;
+            while (pending != 0)
             {
+                var index = BitOperations.TrailingZeroCount(pending);
+                pending &= pending - 1;
+                var channel = _channels[index];
                 channel.Step(substepSeconds);
+                if (!channel.IsSettled) moving |= 1u << index;
             }
-
-            if (!IsAnimating)
-            {
-                break;
-            }
+            pending = moving;
         }
 
+        _moving = _pending = pending;
         Current = FromChannels(_channels).ProjectToSafeRange();
         return IsAnimating;
     }
@@ -185,11 +194,10 @@ public sealed class OverlayMotionController
     {
         Validate(values);
         _target = values;
-        var raw = ToArray(values);
+        _moving = _pending = 0;
         for (var index = 0; index < _channels.Length; index++)
         {
-            _channels[index].Value = raw[index];
-            _channels[index].Target = raw[index];
+            _channels[index].Value = _channels[index].Target = ChannelValue(values, index);
             _channels[index].Velocity = 0;
         }
 
@@ -204,18 +212,15 @@ public sealed class OverlayMotionController
             throw new ArgumentOutOfRangeException(nameof(scale));
         }
 
-        var channel = _channels[9];
+        const int index = 9;
+        var channel = _channels[index];
         channel.Value = Math.Clamp(scale, 1 - 0.03, 1);
         channel.Velocity = 0;
+        _pending |= 1u << index;
+        if (channel.IsSettled) _moving &= ~(1u << index);
+        else _moving |= 1u << index;
         Current = FromChannels(_channels).ProjectToSafeRange();
     }
-
-    private static SpringChannel[] CreateChannels(
-        OverlayMotionValues values,
-        OverlayMotionProfileSet profiles) =>
-        ToArray(values)
-            .Select((value, index) => new SpringChannel(value, GetChannel(index), profiles))
-            .ToArray();
 
     private static OverlayMotionChannel GetChannel(int index) => index switch
     {
@@ -227,20 +232,21 @@ public sealed class OverlayMotionController
         _ => throw new ArgumentOutOfRangeException(nameof(index)),
     };
 
-    private static double[] ToArray(OverlayMotionValues values) =>
-    [
-        values.Width,
-        values.Height,
-        values.TopOffset,
-        values.TopRadius,
-        values.BottomRadius,
-        values.Opacity,
-        values.CompactContent,
-        values.DragContent,
-        values.ExpandedContent,
-        values.DropTargetScale,
-        values.ShadowOpacity,
-    ];
+    private static double ChannelValue(in OverlayMotionValues values, int index) => index switch
+    {
+        0 => values.Width,
+        1 => values.Height,
+        2 => values.TopOffset,
+        3 => values.TopRadius,
+        4 => values.BottomRadius,
+        5 => values.Opacity,
+        6 => values.CompactContent,
+        7 => values.DragContent,
+        8 => values.ExpandedContent,
+        9 => values.DropTargetScale,
+        10 => values.ShadowOpacity,
+        _ => throw new ArgumentOutOfRangeException(nameof(index)),
+    };
 
     private static OverlayMotionValues FromChannels(SpringChannel[] channels) => new(
         channels[0].Value,
@@ -257,7 +263,7 @@ public sealed class OverlayMotionController
 
     private static void Validate(OverlayMotionValues values)
     {
-        if (ToArray(values).Any(value => !double.IsFinite(value)) ||
+        if (!values.HasFiniteValues() ||
             values.Width <= 0 ||
             values.Height <= 0 ||
             values.TopOffset < 0 ||
