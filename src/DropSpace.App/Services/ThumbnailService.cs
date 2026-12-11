@@ -46,8 +46,8 @@ public sealed class ThumbnailService(
                     cancellationToken.ThrowIfCancellationRequested();
                     using var stream = await NativeAsyncLifetime.AwaitAsync(file.OpenReadAsync(), cancellationToken);
                     cancellationToken.ThrowIfCancellationRequested();
-                    var settings = await settingsService.LoadAsync(cancellationToken);
-                    await ImageDecoderPreflight.ValidateAsync(stream, settings.MaxImageBytes, settings.MaxImagePixels, cancellationToken);
+                    var budget = await settingsService.LoadImageBudgetAsync(cancellationToken);
+                    await ImageDecoderPreflight.ValidateAsync(stream, budget, cancellationToken);
                     stream.Seek(0);
                     var image = new BitmapImage
                     {

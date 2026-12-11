@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 
@@ -28,12 +29,6 @@ public static class SettingsIoPolicy
                     return [];
                 }
 
-                var info = new FileInfo(path);
-                if (info.Length > MaximumSettingsBytes)
-                {
-                    throw new JsonException("settings.json exceeds the supported size limit.");
-                }
-
                 await using var stream = new FileStream(
                     path,
                     FileMode.Open,
@@ -41,19 +36,16 @@ public static class SettingsIoPolicy
                     FileShare.Read,
                     ReadBufferBytes,
                     FileOptions.Asynchronous | FileOptions.SequentialScan);
-                if (stream.Length > MaximumSettingsBytes)
-                {
+                var length = stream.Length;
+                if (length > MaximumSettingsBytes)
                     throw new JsonException("settings.json exceeds the supported size limit.");
-                }
 
-                using var buffer = new MemoryStream(checked((int)stream.Length));
-                await stream.CopyToAsync(buffer, ReadBufferBytes, cancellationToken).ConfigureAwait(false);
-                if (buffer.Length > MaximumSettingsBytes)
-                {
-                    throw new JsonException("settings.json exceeds the supported size limit.");
-                }
-
-                return buffer.ToArray();
+                // Read at most the admitted length. A concurrent truncate/grow
+                // uses the existing finite read retry instead of an unbounded copy.
+                var bytes = new byte[(int)length];
+                await stream.ReadExactlyAsync(bytes, cancellationToken).ConfigureAwait(false);
+                if (stream.Length != length) throw new IOException("settings.json changed while being read.");
+                return bytes;
             }
             catch (IOException exception) when (attempt + 1 < MaximumReadAttempts)
             {
@@ -71,6 +63,37 @@ public static class SettingsIoPolicy
         }
 
         throw lastException ?? new IOException("The settings file could not be read.");
+    }
+
+    internal static async ValueTask<bool> ContentMatchesAsync(
+        string path, ReadOnlyMemory<byte> validated, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+                FileOptions.Asynchronous | FileOptions.SequentialScan);
+            if (RandomAccess.GetLength(handle) != validated.Length) return false;
+            var buffer = ArrayPool<byte>.Shared.Rent(Math.Min(validated.Length, ReadBufferBytes));
+            try
+            {
+                var offset = 0;
+                while (offset < validated.Length)
+                {
+                    var count = Math.Min(buffer.Length, validated.Length - offset);
+                    var read = await RandomAccess.ReadAsync(handle, buffer.AsMemory(0, count), offset, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (read == 0 || !buffer.AsSpan(0, read).SequenceEqual(validated.Span.Slice(offset, read))) return false;
+                    offset += read;
+                }
+                return RandomAccess.GetLength(handle) == validated.Length;
+            }
+            finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // This is a reuse check only. The standard reader owns error handling.
+            return false;
+        }
     }
 
     public static void TryDeleteTemporary(string path, ILogger logger)

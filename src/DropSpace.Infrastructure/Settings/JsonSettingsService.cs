@@ -3,6 +3,7 @@ using System.Globalization;
 using DropSpace.Core.Abstractions;
 using DropSpace.Core.Models;
 using DropSpace.Core.Policies;
+using DropSpace.Core.Transfer;
 using DropSpace.Core.Updates;
 using DropSpace.Infrastructure.Storage;
 using Microsoft.Extensions.Logging;
@@ -22,6 +23,8 @@ public sealed class JsonSettingsService : ISettingsService
     private readonly AppStoragePaths _paths;
     private readonly ILogger<JsonSettingsService> _logger;
     private readonly UpdateChannel _freshUpdateChannel;
+    private (byte[] Source, ClipboardImageBudget Budget)? _validatedFile;
+    private static readonly ClipboardImageBudget DefaultImageBudget = BudgetFor(new AppSettings());
 
     public JsonSettingsService(AppStoragePaths paths)
         : this(paths, NullLogger<JsonSettingsService>.Instance, UpdateChannel.Stable)
@@ -47,6 +50,28 @@ public sealed class JsonSettingsService : ISettingsService
 
     public Task<AppSettings> LoadAsync(CancellationToken cancellationToken = default) =>
         LoadOrResetAsync(resetUi: false, cancellationToken);
+
+    private static ClipboardImageBudget BudgetFor(AppSettings settings) =>
+        ClipboardImageBudgetPolicy.Create(settings.MaxImageBytes, settings.MaxImagePixels);
+
+    public async ValueTask<ClipboardImageBudget> LoadImageBudgetAsync(CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!File.Exists(_paths.Settings)) return DefaultImageBudget;
+            // Limits are checked at decode time. Never trust a timestamp, file
+            // length, or a mutable AppSettings object returned to a caller.
+            if (_validatedFile is { } cached &&
+                await SettingsIoPolicy.ContentMatchesAsync(_paths.Settings, cached.Source, cancellationToken).ConfigureAwait(false))
+                return cached.Budget;
+        }
+        finally { _gate.Release(); }
+
+        // Changed or unreadable settings go through the normal validation,
+        // migration, retry and recovery path under the same writer gate.
+        return BudgetFor(await LoadAsync(cancellationToken).ConfigureAwait(false));
+    }
 
     public Task<AppSettings> ResetUiSettingsAsync(CancellationToken cancellationToken = default) =>
         LoadOrResetAsync(resetUi: true, cancellationToken);
@@ -108,6 +133,10 @@ public sealed class JsonSettingsService : ISettingsService
                             "Settings schema migration reached version {Version} in memory but could not replace the persisted file.",
                             validated.Version);
                     }
+                }
+                else
+                {
+                    _validatedFile = (bytes, BudgetFor(validated));
                 }
 
                 _logger.LogInformation("Lyrics preferences loaded: aiEnabled={AiEnabled}; gpuEnabled={GpuEnabled}; gpuBackend={Backend}; model={ModelId}; schema={Schema}.",
@@ -243,6 +272,17 @@ public sealed class JsonSettingsService : ISettingsService
     private async Task SaveCoreAsync(AppSettings settings, CancellationToken cancellationToken)
     {
         settings = settings.Validate();
+        cancellationToken.ThrowIfCancellationRequested();
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(settings, SerializerOptions);
+        // Escaped text can exceed the reader's limit even if every individual
+        // field is valid. Preserve the previous file instead of writing a file
+        // that the next launch would quarantine and replace with defaults.
+        if (bytes.LongLength > SettingsIoPolicy.MaximumSettingsBytes)
+            throw new IOException("settings.json exceeds the supported size limit.");
+        if (_validatedFile is { } cached && cached.Source.AsSpan().SequenceEqual(bytes) &&
+            await SettingsIoPolicy.ContentMatchesAsync(_paths.Settings, bytes, cancellationToken).ConfigureAwait(false))
+            return;
+
         _paths.EnsureCreated();
         var temporaryPath = string.Concat(_paths.Settings, ".tmp");
         try
@@ -255,12 +295,13 @@ public sealed class JsonSettingsService : ISettingsService
                              16_384,
                              FileOptions.Asynchronous | FileOptions.WriteThrough))
             {
-                await JsonSerializer.SerializeAsync(stream, settings, SerializerOptions, cancellationToken)
-                    .ConfigureAwait(false);
+                await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
                 await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             File.Move(temporaryPath, _paths.Settings, true);
+            _validatedFile = (bytes, BudgetFor(settings));
         }
         finally
         {
