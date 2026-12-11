@@ -1533,8 +1533,35 @@ public sealed partial class SqliteItemRepository(
 
     // IDs are BLOBs in Guid.ToByteArray order. Decode the input list, never the
     // indexed column. One bound parameter avoids quadratic named-parameter lookup.
-    private static string IdsJson(IEnumerable<Guid> ids) =>
-        JsonSerializer.Serialize(ids.Select(id => Convert.ToHexString(ToBytes(id))));
+    private static string IdsJson(IEnumerable<Guid> ids)
+    {
+        if (!ids.TryGetNonEnumeratedCount(out var count))
+        {
+            var snapshot = ids.ToArray();
+            ids = snapshot;
+            count = snapshot.Length;
+        }
+        if (count == 0) return "[]";
+
+        // Hex digits never need JSON escaping. Each element is 32 digits,
+        // two quotes and a comma. The last comma becomes the closing bracket.
+        return string.Create(checked(1 + count * 35), ids, static (output, values) =>
+        {
+            output[0] = '[';
+            var index = 1;
+            Span<byte> bytes = stackalloc byte[16];
+            foreach (var id in values)
+            {
+                output[index++] = '"';
+                id.TryWriteBytes(bytes);
+                Convert.TryToHexString(bytes, output[index..], out var written);
+                index += written;
+                output[index++] = '"';
+                output[index++] = ',';
+            }
+            output[^1] = ']';
+        });
+    }
 
     private static async Task<int> UpdatePinBatchesAsync(
         SqliteConnection connection,
@@ -2037,7 +2064,7 @@ public sealed partial class SqliteItemRepository(
                 reader.GetString(37),
                 reader.GetString(38),
                 reader.GetInt64(39),
-                Convert.ToHexString((byte[])reader.GetValue(40)).ToLowerInvariant(),
+                Convert.ToHexStringLower((byte[])reader.GetValue(40)),
                 ParseTimestamp(reader.GetString(41)),
                 reader.GetInt32(42));
 
@@ -2120,7 +2147,10 @@ public sealed partial class SqliteItemRepository(
 
     private static string ToTimestamp(DateTimeOffset value) => value.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
 
-    private static DateTimeOffset ParseTimestamp(string value) => DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+    private static DateTimeOffset ParseTimestamp(string value) =>
+        DateTimeOffset.TryParseExact(value, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out var timestamp)
+            ? timestamp
+            : DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
 
     private static DateTimeOffset? GetNullableTimestamp(SqliteDataReader reader, int ordinal) =>
         reader.IsDBNull(ordinal) ? null : ParseTimestamp(reader.GetString(ordinal));
