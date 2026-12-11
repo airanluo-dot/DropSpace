@@ -205,15 +205,20 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
         catch (Exception exception) { ReportFailure(exception); return false; }
     }
 
-    public async Task<PreviewDescriptor?> PreviewAsync()
+    public async Task<PreviewDescriptor?> PreviewAsync(CancellationToken cancellationToken = default)
     {
         if (SelectedItem is not { } card) return null;
         try
         {
-            var item = await ValidateAsync(card);
-            return item is null ? null : await _previews.LoadAsync(item, inline: false);
+            var item = await ValidateAsync(card, cancellationToken);
+            if (item is null || SelectedItem != card) return null;
+            return await _previews.LoadAsync(item, inline: false, cancellationToken: cancellationToken);
         }
-        catch (Exception exception) { ReportFailure(exception); return null; }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            if (!cancellationToken.IsCancellationRequested) ReportFailure(exception);
+            return null;
+        }
     }
 
     public async Task OpenReferenceAsync()
@@ -242,19 +247,22 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
         catch (Exception exception) { ReportFailure(exception); }
     }
 
-    private async Task<DropItem?> ValidateAsync(ItemCardViewModel card)
+    private async Task<DropItem?> ValidateAsync(ItemCardViewModel card, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         if (card.Item.Status == ItemStatus.Processing)
         { SetStatus("RetrievalUnavailable"); return null; }
         if (card.Item.Source == ItemSource.Recent || card.RecentMetadata is not null)
         {
             var generation = card.PresentationGeneration;
-            await _recent.RefreshAsync(card.Id);
-            if (await _main.ReadRetrievalItemAsync(card.Id, CancellationToken.None) is not { } refreshed ||
-                !card.IsPresentationCurrent(generation) || !card.TryMergePresentation(refreshed))
+            await _recent.RefreshAsync(card.Id, token);
+            var refreshed = await _main.ReadRetrievalItemAsync(card.Id, token);
+            token.ThrowIfCancellationRequested();
+            if (refreshed is null || !card.IsPresentationCurrent(generation) || !card.TryMergePresentation(refreshed))
             { SetStatus("RetrievalUnavailable"); RequestRefresh(); return null; }
         }
-        var item = await _main.ValidateRetrievalItemAsync(card, CancellationToken.None);
+        var item = await _main.ValidateRetrievalItemAsync(card, token);
+        token.ThrowIfCancellationRequested();
         if (item is null || item.Status != ItemStatus.Available)
         { SetStatus("RetrievalUnavailable"); RequestRefresh(); return null; }
         return item;

@@ -20,7 +20,9 @@ public sealed partial class QuickRetrievalView : UserControl
     private IAppStringLocalizer? _strings;
     private bool _composing, _dragging, _active;
     private ItemCardViewModel? _observedCard;
-    private bool _loadingPreview;
+    private CancellationTokenSource? _previewRead;
+    private long _previewContentGeneration;
+    private bool _resumePreview;
     private long _compositionEndedAt, _previewGeneration;
     private ItemCardViewModel? _pressedSelection;
     public bool IsPreviewOpen => PreviewPanel.Visibility == Visibility.Visible;
@@ -50,11 +52,13 @@ public sealed partial class QuickRetrievalView : UserControl
         _active = active;
         if (!active)
         {
-            ++_previewGeneration;
+            _resumePreview |= _previewRead is not null && IsPreviewOpen;
+            CancelPreviewRead();
             if (_composing) { _composing = false; _viewModel?.EndInteraction(); }
             // A native drag retains its freeze until DragItemsCompleted.
         }
         _viewModel?.SetVisible(this, active);
+        if (active && _resumePreview && IsPreviewOpen) OnPreview(this, new RoutedEventArgs());
     }
     public bool FocusSearch() => QueryBox.Focus(FocusState.Keyboard);
     internal TextBox DiagnosticSearchBox => QueryBox;
@@ -71,9 +75,17 @@ public sealed partial class QuickRetrievalView : UserControl
         var data = new DataPackage();
         return _viewModel?.SelectedItem is { } selected && TryPopulateDragData(data, [selected]) ? data : null;
     }
-    public void ResetPreview()
+    private void CancelPreviewRead()
     {
         ++_previewGeneration;
+        var pending = _previewRead;
+        _previewRead = null;
+        pending?.Cancel();
+    }
+    public void ResetPreview()
+    {
+        _resumePreview = false;
+        CancelPreviewRead();
         var wasOpen = IsPreviewOpen;
         PreviewPanel.Visibility = Visibility.Collapsed; ResultsPanel.Visibility = Visibility.Visible;
         PreviewImage.Source = null; PreviewText.Text = string.Empty;
@@ -120,8 +132,11 @@ public sealed partial class QuickRetrievalView : UserControl
     }
     private void OnCardChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName == nameof(ItemCardViewModel.Item) && _active && !_loadingPreview && PreviewPanel.Visibility == Visibility.Visible)
-            OnPreview(this, new RoutedEventArgs());
+        if (args.PropertyName != nameof(ItemCardViewModel.Item) || !IsPreviewOpen ||
+            _observedCard is not { } card || card.PresentationGeneration == _previewContentGeneration) return;
+        // Pin, usage and last-check changes do not invalidate an open image.
+        if (_active) OnPreview(this, new RoutedEventArgs());
+        else _resumePreview = true;
     }
     public void Shutdown()
     {
@@ -215,42 +230,50 @@ public sealed partial class QuickRetrievalView : UserControl
     private async void OnPreview(object sender, RoutedEventArgs args) => await OpenPreviewAsync();
     private async Task OpenPreviewAsync()
     {
-        if (_viewModel is not { SelectedItem: not null } view) return;
-        var generation = ++_previewGeneration;
-        var selectedId = view.SelectedItem?.Id;
-        PreviewImage.Source = null; PreviewText.Text = string.Empty;
+        if (!_active || _viewModel is not { SelectedItem: { } card } view) return;
+        CancelPreviewRead();
+        using var request = new CancellationTokenSource();
+        _previewRead = request;
+        _previewContentGeneration = card.PresentationGeneration;
+        _resumePreview = false;
+        var token = request.Token;
+        bool IsCurrent() => _previewRead == request && view.SelectedItem == card;
+
+        PreviewImage.Source = null;
+        PreviewText.Text = string.Empty;
         PreviewTextScroll.Visibility = Visibility.Visible;
         ShowPreview();
-        _loadingPreview = true;
-        PreviewDescriptor? descriptor;
-        try { descriptor = await view.PreviewAsync(); }
-        finally { _loadingPreview = false; }
-        if (!_active || generation != _previewGeneration || selectedId != view.SelectedItem?.Id) return;
-        if (descriptor is null)
+        try
         {
-            PreviewImage.Source = null;
-            PreviewText.Text = _strings?.Get("RetrievalUnavailable") ?? string.Empty;
-            ShowPreview();
-            return;
-        }
-        PreviewImage.Source = null;
-        PreviewText.Text = descriptor.Text ?? _strings?.Get("PreviewUnavailable") ?? string.Empty;
-        if (descriptor.Kind == PreviewKind.Image && descriptor.Bytes is { Length: > 0 } bytes)
-        {
-            try
+            var descriptor = await view.PreviewAsync(token);
+            if (!IsCurrent()) return;
+            if (descriptor is null)
             {
-                using var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
-                using (var writer = new Windows.Storage.Streams.DataWriter(stream.GetOutputStreamAt(0)))
-                { writer.WriteBytes(bytes); await writer.StoreAsync(); writer.DetachStream(); }
-                stream.Seek(0); var bitmap = new BitmapImage(); await bitmap.SetSourceAsync(stream);
-                if (!_active || generation != _previewGeneration || selectedId != view.SelectedItem?.Id) return;
-                PreviewImage.Source = bitmap; PreviewText.Text = string.Empty;
-                PreviewTextScroll.Visibility = Visibility.Collapsed;
+                PreviewText.Text = _strings?.Get("RetrievalUnavailable") ?? string.Empty;
+                return;
             }
-            catch (Exception exception) when (exception is IOException or System.Runtime.InteropServices.COMException or ArgumentException)
-            { PreviewText.Text = _strings?.Get("PreviewUnavailable") ?? string.Empty; }
+
+            PreviewText.Text = descriptor.Text ?? _strings?.Get("PreviewUnavailable") ?? string.Empty;
+            if (descriptor.Kind != PreviewKind.Image || descriptor.Bytes is not { Length: > 0 } bytes) return;
+            using var stream = await NativeBufferStream.CreateAsync(bytes, token);
+            token.ThrowIfCancellationRequested();
+            var bitmap = new BitmapImage();
+            await NativeAsyncLifetime.AwaitAsync(bitmap.SetSourceAsync(stream), token);
+            if (!IsCurrent()) return;
+            PreviewImage.Source = bitmap;
+            PreviewText.Text = string.Empty;
+            PreviewTextScroll.Visibility = Visibility.Collapsed;
         }
-        ShowPreview();
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or
+            System.Runtime.InteropServices.COMException or ArgumentException)
+        {
+            if (IsCurrent()) PreviewText.Text = _strings?.Get("PreviewUnavailable") ?? string.Empty;
+        }
+        finally
+        {
+            if (_previewRead == request) _previewRead = null;
+        }
     }
     private void OnDragStarting(object sender, DragItemsStartingEventArgs args)
     {
