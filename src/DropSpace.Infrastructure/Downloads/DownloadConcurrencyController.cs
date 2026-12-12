@@ -5,7 +5,8 @@ namespace DropSpace.Infrastructure.Downloads;
 /// <summary>Adjust admission to one file. Reducing the target lets in-flight
 /// requests finish and never discards data from a healthy connection.</summary>
 internal sealed class DownloadConcurrencyController(DownloadConnectionBudget connections,
-    DownloadTransferBudget? transfers, DownloadBandwidthLimiter bandwidth, long length, int manualStart = 16)
+    DownloadTransferBudget? transfers, DownloadBandwidthLimiter bandwidth, long length, int manualStart = 16,
+    int maximumConnections = DownloadConnectionBudget.Maximum)
 {
     private const int AutomaticStart = 32;
     private bool _automatic;
@@ -46,6 +47,7 @@ internal sealed class DownloadConcurrencyController(DownloadConnectionBudget con
         // sequential or rate-limited transfers. The global budget stays binding.
         if (capacity.Automatic && Target >= limit && elapsedMs >= 250)
             limit = Math.Max(limit, capacity.Current + capacity.Free);
+        limit = Math.Min(limit, maximumConnections);
         var rateLimit = bandwidth.BytesPerSecond;
         // With an explicit speed limit start with roughly one stream per
         // 256 KiB/s. Still grow if the source can't reach that speed.

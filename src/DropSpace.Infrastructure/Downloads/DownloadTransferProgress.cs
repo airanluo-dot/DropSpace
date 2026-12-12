@@ -35,19 +35,6 @@ internal sealed class DownloadTransferProgress(long retained, long? length, IPro
         }
     }
 
-    // Each package part has one writer. A failed flush may leave a
-    // different prefix on disk when that part is reopened for a retry.
-    public void Reconcile(long delta)
-    {
-        if (delta == 0) return;
-        lock (_gate)
-        {
-            Interlocked.Add(ref _bytes, delta);
-            _sampleBytes = Math.Min(_sampleBytes, Bytes);
-            Publish(DownloadStage.Transferring, 0, null);
-        }
-    }
-
     public async Task ReportIdleAsync(PeriodicTimer timer)
     {
         while (await timer.WaitForNextTickAsync().ConfigureAwait(false)) ReportIdle();

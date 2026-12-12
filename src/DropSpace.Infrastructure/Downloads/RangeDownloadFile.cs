@@ -32,48 +32,62 @@ internal sealed class RangeDownloadFile : IDisposable
     }
 
     public static async Task<RangeDownloadFile> OpenAsync(string staging, Uri uri, string tag, long length,
-        long prefix, int connections, CancellationToken token)
+        long prefix, int connections, long minimumPartSize, Action<string, long> checkSpace, CancellationToken token)
     {
         var root = Path.GetDirectoryName(staging)!;
         var cache = staging + ".ranges";
         var metadata = DownloadStorage.Safe(root, Path.Combine(cache, "identity.json"));
         var path = DownloadStorage.Safe(root, Path.Combine(cache, BodyName));
         var identity = new Identity(DownloadStorage.Identity(uri), tag, length);
+        Identity? old = null;
         if (prefix > 0)
         {
-            // Move the validated prefix without copying it. Only the private
-            // range body may be pre-sized, never the old append-only path.
-            DownloadStorage.CheckSpace(staging, length - prefix);
+            // Make the prefix durable and record its single trailing hole
+            // before the move. Interrupted preallocation can then resume with
+            // either the sequential sidecar or this range receipt.
+            checkSpace(staging, length - prefix);
             DownloadStorage.ClearRanges(staging);
-            File.Move(DownloadStorage.Safe(root, staging), path);
-            var bodyHandle = File.OpenHandle(path, FileMode.Open, FileAccess.Write, FileShare.None, FileOptions.Asynchronous);
+            var original = DownloadStorage.Safe(root, staging);
+            using (var prefixHandle = File.OpenHandle(original, FileMode.Open, FileAccess.Write, FileShare.None))
+            {
+                if (RandomAccess.GetLength(prefixHandle) != prefix) throw new InvalidDataException("Download prefix changed.");
+                RandomAccess.FlushToDisk(prefixHandle);
+                old = identity with { Missing = [new(prefix, length - 1)], Written = prefix };
+                await DownloadStorage.WriteAsync(metadata, old, token).ConfigureAwait(false);
+            }
+            File.Move(original, path);
+        }
+        else
+        {
             try
             {
-                if (RandomAccess.GetLength(bodyHandle) != prefix) throw new InvalidDataException("Download prefix changed.");
-                RandomAccess.SetLength(bodyHandle, length);
-                var holes = ResumePlan([new(prefix, length - 1)], length - prefix, connections);
-                var promoted = new RangeDownloadFile(path, metadata, identity, bodyHandle, holes);
-                await promoted.SaveAsync(CancellationToken.None).ConfigureAwait(false);
-                File.Delete(DownloadStorage.Safe(root, staging + ".resume.json"));
-                return promoted;
+                if (File.Exists(metadata) && new FileInfo(metadata).Length <= 64 * 1024)
+                    old = JsonSerializer.Deserialize<Identity>(await File.ReadAllTextAsync(metadata, token).ConfigureAwait(false));
             }
-            catch { bodyHandle.Dispose(); throw; }
+            catch (JsonException) { }
         }
-        Identity? old = null;
-        try
-        {
-            if (File.Exists(metadata) && new FileInfo(metadata).Length <= 64 * 1024)
-                old = JsonSerializer.Deserialize<Identity>(await File.ReadAllTextAsync(metadata, token).ConfigureAwait(false));
-        }
-        catch (JsonException) { }
         if (old is not null && (old.Url != identity.Url || old.ETag != tag || old.Length != length)) old = null;
 
-        if (old is { Parts: 0, Missing: not null } && Valid(old) &&
-            new FileInfo(path) is { Exists: true } body && body.Length == length)
+        if (old is { Parts: 0, Missing: not null } && Valid(old) && File.Exists(path))
         {
-            var missing = ResumePlan(old.Missing, length - old.Written, connections);
             var existing = File.OpenHandle(path, FileMode.Open, FileAccess.Write, FileShare.None, FileOptions.Asynchronous);
-            return new(path, metadata, identity, existing, missing);
+            try
+            {
+                var size = RandomAccess.GetLength(existing);
+                if (size == old.Written && size > 0 && old.Missing is [{ From: var from }] && from == size)
+                {
+                    if (prefix == 0) checkSpace(staging, length - size);
+                    RandomAccess.SetLength(existing, length);
+                    size = length;
+                }
+                if (size == length)
+                {
+                    if (prefix > 0) File.Delete(DownloadStorage.Safe(root, staging + ".resume.json"));
+                    return new(path, metadata, identity, existing, ResumePlan(old.Missing, length - old.Written, connections));
+                }
+            }
+            catch { existing.Dispose(); throw; }
+            existing.Dispose();
         }
 
         // Legacy identities bind part-NN.bin files to the original equal partition.
@@ -82,12 +96,14 @@ internal sealed class RangeDownloadFile : IDisposable
         // Queue several pieces per connection on large files so faster peers
         // can take more work without interrupting a healthy response.
         var pieces = connections == 1 ? 1 : (int)Math.Clamp(length / (8 * 1024 * 1024), connections, connections * 4);
-        var plan = legacy ? Create(length, old!.Parts) : Create(length, pieces, 1024 * 1024);
+        // Legacy automatic packages used 1 MiB parts, manual packages 2 MiB.
+        // The saved count determines the exact old boundaries in both cases.
+        var plan = legacy ? Create(length, old!.Parts, AutomaticPartSize) : Create(length, pieces, minimumPartSize);
         File.Delete(DownloadStorage.Safe(root, staging + ".resume.json"));
         File.Delete(DownloadStorage.Safe(root, staging));
         if (legacy) File.Delete(path);
         else DownloadStorage.ClearRanges(staging);
-        DownloadStorage.CheckSpace(staging, length);
+        checkSpace(staging, length);
         var handle = File.OpenHandle(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, FileOptions.Asynchronous);
         try
         {
@@ -185,7 +201,8 @@ internal sealed class RangeDownloadFile : IDisposable
     {
         // The pre-sized file can have the right length even with holes.
         // All writes have settled. There is no next resume checkpoint to flush.
-        if (Slices.Any(slice => slice.Next <= slice.End)) throw new InvalidDataException("Incomplete download.");
+        if (Slices.Any(slice => slice.Next <= slice.End) || RandomAccess.GetLength(Handle) != _identity.Length)
+            throw new InvalidDataException("Incomplete download.");
         Dispose();
         File.Move(_path, staging);
     }

@@ -83,9 +83,9 @@ public sealed partial class HttpRangeDownloader(ILogger<HttpRangeDownloader>? lo
             var capacity = Connections.Capacity();
             var partSize = capacity.Automatic ? HttpByteRangePlanner.AutomaticPartSize : HttpByteRangePlanner.MinimumPartSize;
             long? length = null;
-            // A known small file cannot be split. With a single connection we
-            // still probe if a previous run might have resumable range parts.
-            if ((capacity.Limit > 1 && (expectedBytes ?? maximumBytes ?? long.MaxValue) >= 2 * partSize) ||
+            // A large file can start on one connection and switch to automatic
+            // in flight. Small files only need a probe for a saved range plan.
+            if ((expectedBytes ?? maximumBytes ?? long.MaxValue) >= 2 * partSize ||
                 Directory.Exists(stagingPath + ".ranges"))
             {
                 var parallel = new ParallelHttpFileDownloader(policy, _deadline.Timeout, Connections, Bandwidth)
@@ -169,6 +169,13 @@ public sealed partial class HttpRangeDownloader(ILogger<HttpRangeDownloader>? lo
         return (metadata, offset);
     }
 
+    internal static async Task<long> MatchingPrefixAsync(Uri uri, string path, string validator, long length, CancellationToken token)
+    {
+        var (metadata, offset) = await ReadResumeAsync(uri, path, token).ConfigureAwait(false);
+        return offset > 0 && offset < length && metadata!.ETag == validator &&
+            (metadata.Length is null || metadata.Length == length) ? offset : 0;
+    }
+
     private async Task<long> DownloadOnceAsync(Uri uri, string path, DownloadRequestPolicy policy,
         IProgress<TrackProgress>? progress, long? expected, long? maximumBytes, CancellationToken token, bool userFile = false)
     {
@@ -212,7 +219,7 @@ public sealed partial class HttpRangeDownloader(ILogger<HttpRangeDownloader>? lo
         if (maximumBytes is { } maximum && (total > maximum || offset > maximum))
             throw new InvalidDataException("Download exceeded the allowed size.");
         // A sequential body can never be combined with a parallel checkpoint.
-        if (userFile) DownloadStorage.ClearRanges(path);
+        if (userFile || Directory.Exists(path + ".ranges")) DownloadStorage.ClearRanges(path);
         if (total is { } budget) DownloadStorage.CheckSpace(path, Math.Max(0, budget - offset));
         var tag = response.Headers.ETag is { IsWeak: false, Tag: not "*" } strong ? strong.ToString() : null;
         // Truncate the old body before installing a new identity: a crash cannot associate

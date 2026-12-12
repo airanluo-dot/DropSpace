@@ -47,25 +47,10 @@ internal static class DownloadStorage
         var root = Path.GetDirectoryName(staging)!;
         var ranges = staging + ".ranges";
         if (!Directory.Exists(ranges)) yield break;
-        foreach (var path in ExistingRangeFiles(root, ranges, partsOnly: false)) yield return path;
-    }
-
-    public static void RemoveRangeParts(string staging)
-    {
-        // Confirm all names and paths before replacing the persisted identity.
-        // A failed cleanup must not re-label any old bytes as a new download.
-        var root = Path.GetDirectoryName(staging)!;
-        var paths = ExistingRangeFiles(root, staging + ".ranges", partsOnly: true).ToArray();
-        foreach (var path in paths) File.Delete(path);
-    }
-
-    private static IEnumerable<string> ExistingRangeFiles(string root, string ranges, bool partsOnly)
-    {
         ReparseSafePathPolicy.ResolveExistingContainedPath(root, ranges);
         foreach (var entry in Directory.EnumerateFiles(ranges))
         {
             if (!RangeArtifacts.TryGetValue(Path.GetFileName(entry), out var name)) continue;
-            if (partsOnly && !name.StartsWith("part-", StringComparison.Ordinal)) continue;
             yield return ReparseSafePathPolicy.ResolveExistingContainedPath(root, Path.Combine(ranges, name));
         }
     }
