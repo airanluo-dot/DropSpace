@@ -40,6 +40,15 @@ public sealed partial class MainPage
         return await ContentDialogLifetime.ShowAsync(dialog, lifetime.Token) == ContentDialogResult.Primary;
     }
 
+    internal async Task RetireSettingsAsync()
+    {
+        try
+        {
+            if (_downloadSettingsPanel is { } panel) await panel.SaveDirectoryAsync();
+        }
+        finally { await _settingsEditor.DisposeAsync(); }
+    }
+
     internal async Task OpenSettingsPageAsync(string key)
     {
         var item = _settingsPageOrder.FirstOrDefault(item => Equals(item.Tag, key))

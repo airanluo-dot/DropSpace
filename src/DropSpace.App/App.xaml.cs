@@ -209,7 +209,7 @@ public partial class App : Application
                 persistedSettings = await settingsService.UpdateAsync(settings => settings with
                 { DefaultDownloadDirectory = NativeFolderPickerService.GetDownloadsDirectory() });
             var downloads = _services.GetRequiredService<DropSpace.Infrastructure.Downloads.HttpRangeDownloader>();
-            downloads.Connections.SetLimit(persistedSettings.MaxDownloadConnections);
+            downloads.Connections.SetLimit(persistedSettings.MaxDownloadConnections, persistedSettings.AutomaticDownloadConnections);
             downloads.Transfers.SetLimit(persistedSettings.MaxConcurrentDownloads);
             downloads.Bandwidth.SetLimit(persistedSettings.DownloadSpeedLimitBytesPerSecond);
             // Recovery owns its I/O failures and lifetime. A slow or inaccessible user
@@ -365,6 +365,7 @@ public partial class App : Application
                     // Record the update before display-dependent services initialize. A restarted
                     // installer process must be able to confirm the new version even when Windows
                     // is temporarily headless or the display topology is still reconnecting.
+                    await viewModel.UpdateRecovery.WaitAsync(_appLifetimeCancellation.Token);
                     await _services.GetRequiredService<IUpdateService>().MarkUpdatedLaunchAsync(updatedVersion);
                     viewModel.ShowUpdatedVersion(updatedVersion);
                 }
@@ -380,6 +381,9 @@ public partial class App : Application
                 await _musicWindowHotkey.StartAsync(viewModel.Settings.MusicWindowHotkey);
                 _systemActivities = _services.GetRequiredService<SystemActivityExperienceService>();
                 _systemActivities.Initialize();
+                // Activation and Agent commands can observe the update state.
+                // The main window, Island and media services are usable already.
+                await viewModel.UpdateRecovery.WaitAsync(_appLifetimeCancellation.Token);
                 _services.GetRequiredService<MaintenanceShutdownService>().MarkReady();
                 _startupReady = true;
                 while (_pendingActivations.TryDequeue(out var pendingActivation))
@@ -532,6 +536,11 @@ public partial class App : Application
         var logger = services?.GetService<ILogger<App>>();
         _services = null;
         if (_mainInstance is not null) _mainInstance.Activated -= OnInstanceActivated;
+
+        // Commit the last UI edits while settings publication and its
+        // participants are still live. Later DI disposal is idempotent.
+        if (_window is { } activeWindow)
+            await CleanupAsync("settings edits", activeWindow.RetireSettingsAsync);
 
         await CleanupAsync("application cancellation", () =>
         {

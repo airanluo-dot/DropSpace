@@ -735,9 +735,10 @@ public sealed partial class SqliteItemRepository(
         var items = new List<DropItem>(Math.Min(requestedLimit + 1, 1_024));
         var lastRank = 0;
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        using var prefixes = inlineLimit.HasValue ? new TextPrefixReader(command.Connection!.Handle!, inlineLimit.Value) : null;
         while (items.Count < requestedLimit && await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            items.Add(ReadItem(reader, inlineLimit));
+            items.Add(ReadItem(reader, prefixes));
             if (isSearch) lastRank = reader.GetInt32(reader.FieldCount - 1);
         }
 
@@ -1673,7 +1674,7 @@ public sealed partial class SqliteItemRepository(
         }
     }
 
-    private static DropItem ReadItem(SqliteDataReader reader, int? inlineLimit = null)
+    private static DropItem ReadItem(SqliteDataReader reader, TextPrefixReader? prefixes = null)
     {
         var file = reader.IsDBNull(13)
             ? null
@@ -1687,16 +1688,19 @@ public sealed partial class SqliteItemRepository(
                 GetNullableTimestamp(reader, 19),
                 GetNullableString(reader, 20));
 
-        var text = reader.IsDBNull(21)
-            ? null
-            : new TextPayload(
-                inlineLimit.HasValue
-                    ? ContentClassifier.Truncate(reader.GetString(21), inlineLimit.Value)
-                    : reader.GetString(21),
-                reader.GetInt32(22),
+        TextPayload? text = null;
+        if (!reader.IsDBNull(21))
+        {
+            var count = reader.GetInt32(22);
+            var body = prefixes is null ? reader.GetString(21)
+                : count > prefixes.Limit ? prefixes.Read(reader.GetInt64(21), out _)
+                : ContentClassifier.Truncate(reader.GetString(21), prefixes.Limit);
+            text = new TextPayload(
+                body, count,
                 (DetectedSubtype)reader.GetInt32(23),
                 (DetectionConfidence)reader.GetInt32(24),
                 GetNullableString(reader, 25));
+        }
 
         var image = reader.IsDBNull(26)
             ? null
@@ -1753,14 +1757,13 @@ public sealed partial class SqliteItemRepository(
         {ItemColumns}, i.search_text, {FileColumns}, t.inline_text, {PayloadColumns}
         """;
 
-    // SQLite substr(TEXT) counts scalars and stops at NUL. Read a byte prefix
-    // large enough for every requested UTF-16 unit and the next scalar, then
-    // trim once in ReadItem. Island summaries fetch the full body on demand.
+    // Return the rowid for a truncated body. Even substr(CAST(... AS BLOB))
+    // makes SQLite read all overflow pages before slicing the result. A read-only
+    // blob on this active reader's connection sees the same snapshot.
     private const string SelectPageColumns = $"""
         {ItemColumns}, CASE WHEN @include_search_text OR t.item_id IS NULL THEN i.search_text ELSE '' END, {FileColumns},
-        CASE WHEN @inline_limit IS NULL OR t.character_count <= @inline_limit THEN t.inline_text
-             ELSE CAST(substr(CAST(t.inline_text AS BLOB), 1, 3 * @inline_limit + 4) AS TEXT) END,
-        {PayloadColumns}
+        CASE WHEN t.character_count > @inline_limit AND t.inline_text IS NOT NULL
+             THEN t.rowid ELSE t.inline_text END, {PayloadColumns}
         """;
 
     private const string ItemColumns = """

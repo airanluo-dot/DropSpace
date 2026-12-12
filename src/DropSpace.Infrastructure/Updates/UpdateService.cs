@@ -283,6 +283,7 @@ public sealed class UpdateService : IUpdateService, IAsyncDisposable
     {
         var operationId = OperationCorrelation.New();
         DownloadedUpdate? download = null;
+        FileStream? installer = null;
         try
         {
             download = Status.Download ?? throw new InvalidOperationException("No verified update is ready to install.");
@@ -296,7 +297,10 @@ public sealed class UpdateService : IUpdateService, IAsyncDisposable
                 });
             }
 
-            if (!await _verifier.VerifyIntegrityAsync(download, cancellationToken).ConfigureAwait(false))
+            var valid = _verifier is UpdateFileVerifier files
+                ? (installer = await files.OpenVerifiedAsync(download, cancellationToken).ConfigureAwait(false)) is not null
+                : await _verifier.VerifyIntegrityAsync(download, cancellationToken).ConfigureAwait(false);
+            if (!valid)
             {
                 TryDelete(download.FilePath);
                 return Publish(Status with { State = UpdateState.Failed, MessageIdentity = AppUiMessage.Resource("UpdateInstallIntegrityFailed"), Download = null });
@@ -316,6 +320,9 @@ public sealed class UpdateService : IUpdateService, IAsyncDisposable
             return Publish(Status with { State = UpdateState.Failed, MessageIdentity = AppUiMessage.Resource("UpdateInstallIntegrityFailed"), Download = null });
         }
 
+        // The Windows file verifier retains its read-only handle through
+        // publisher verification, the state write and process creation.
+        await using var verifiedInstaller = installer;
         TrustedUpdateVerification trust;
         try
         {

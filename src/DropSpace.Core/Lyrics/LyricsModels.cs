@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using DropSpace.Core.Media;
 using DropSpace.Core.Models;
 
@@ -39,8 +40,16 @@ public sealed record LyricsQuery(
     // AlbumArtist often describes a compilation or the lead performer, rather
     // than this recording's complete vocal credits. It supplies missing SMTC
     // metadata; it cannot replace credits that are already present.
-    public IReadOnlyList<string> ArtistCandidates => LyricsMatcher.ExpandRecordingArtistCandidates(Title,
-        string.IsNullOrWhiteSpace(Artist) ? AlbumArtist : Artist);
+    // Each candidate on the same search sees the same immutable credits. Key by
+    // query instance so a record copy with new title/artist cannot inherit them.
+    private static readonly ConditionalWeakTable<LyricsQuery, IReadOnlyList<string>> Credits = new();
+    public IReadOnlyList<string> ArtistCandidates => Credits.GetValue(this, static query =>
+    {
+        var candidates = LyricsMatcher.ExpandRecordingArtistCandidates(query.Title,
+            string.IsNullOrWhiteSpace(query.Artist) ? query.AlbumArtist : query.Artist);
+        return candidates is List<string> list ? list.AsReadOnly() :
+            Array.AsReadOnly(candidates as string[] ?? candidates.ToArray());
+    });
 
     public bool HasDisambiguatingMetadata => ArtistCandidates.Count > 0 ||
         !string.IsNullOrWhiteSpace(Album) || Duration > TimeSpan.Zero;
@@ -154,29 +163,76 @@ public interface IProgressiveLyricsProvider : ILyricsProvider
 
 public sealed class LyricsTimelineEngine
 {
+    private sealed record WordOrder(bool IsSequential);
+    private static readonly ConditionalWeakTable<IReadOnlyList<LyricsWord>, WordOrder> WordOrders = new();
     private long _revision;
-    public LyricsHighlightFrame GetFrame(LyricsDocument document, TimeSpan position, int delayMilliseconds)
+
+    public LyricsHighlightFrame GetFrame(LyricsDocument document, TimeSpan position, int delayMilliseconds) =>
+        GetFrame(document, position, delayMilliseconds, out _);
+
+    public LyricsHighlightFrame GetFrame(LyricsDocument document, TimeSpan position, int delayMilliseconds, out int lineIndex)
     {
         var time = position + TimeSpan.FromMilliseconds(Math.Clamp(delayMilliseconds, -30_000, 30_000));
         var cue = LyricsPlaybackTimeline.For(document.Lines).At(time);
-        if (cue.Active < 0) return new(null, -1, 0, ++_revision);
-        var line = document.Lines[cue.Active];
-        var activeWord = -1;
-        var previousWord = -1;
-        for (var index = 0; index < line.Words.Count; index++)
-        {
-            var word = line.Words[index];
-            // Word indices are display order. Older cached TTML can contain backing
-            // words appended after later lead words, and authored word intervals may overlap.
-            if (word.Start > time) continue;
-            if (previousWord < 0 || word.Start >= line.Words[previousWord].Start) previousWord = index;
-            if (time < word.End && (activeWord < 0 || word.Start >= line.Words[activeWord].Start)) activeWord = index;
-        }
-        var indexToHighlight = activeWord < 0 ? previousWord : activeWord;
+        lineIndex = cue.Active;
+        if (lineIndex < 0) return new(null, -1, 0, ++_revision);
+        var line = document.Lines[lineIndex];
+        var indexToHighlight = FindWord(line.Words, time);
         if (indexToHighlight < 0) return new(line, -1, 0, ++_revision);
         var highlighted = line.Words[indexToHighlight];
         var duration = highlighted.End - highlighted.Start;
         var progress = duration > TimeSpan.Zero ? (time - highlighted.Start).Ticks / (double)duration.Ticks : 1;
         return new(line, indexToHighlight, Math.Clamp(progress, 0, 1), ++_revision);
+    }
+
+    private static WordOrder InspectOrder(IReadOnlyList<LyricsWord> words)
+    {
+        for (var i = 1; i < words.Count; i++)
+        {
+            var previous = words[i - 1];
+            if (words[i].Start < previous.Start || words[i].Start < previous.End) return new(false);
+        }
+        return new(true);
+    }
+
+    private static int FindWord(IReadOnlyList<LyricsWord> words, TimeSpan time)
+    {
+        // A gap holds the last word. Only a sequential, non-overlapping row
+        // can use the last start at or before the clock unconditionally.
+        var count = words.Count;
+        if (count >= 32 && WordOrders.GetValue(words, InspectOrder).IsSequential)
+        {
+            var low = 0;
+            var high = count;
+            while (low < high)
+            {
+                var middle = low + (high - low) / 2;
+                if (words[middle].Start <= time) low = middle + 1;
+                else high = middle;
+            }
+            return low - 1;
+        }
+        var activeWord = -1;
+        var previousWord = -1;
+        var activeStart = TimeSpan.MinValue;
+        var previousStart = TimeSpan.MinValue;
+        for (var index = 0; index < count; index++)
+        {
+            var word = words[index];
+            // Word indices are display order. Older cached TTML can contain backing
+            // words appended after later lead words, and authored word intervals may overlap.
+            if (word.Start > time) continue;
+            if (word.Start >= previousStart)
+            {
+                previousWord = index;
+                previousStart = word.Start;
+            }
+            if (time < word.End && word.Start >= activeStart)
+            {
+                activeWord = index;
+                activeStart = word.Start;
+            }
+        }
+        return activeWord < 0 ? previousWord : activeWord;
     }
 }

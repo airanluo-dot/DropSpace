@@ -198,16 +198,32 @@ public sealed class MediaViewModel : ObservableObject
     public LyricsHighlightFrame Lyrics
     {
         get => _lyrics;
-        internal set
+        internal set => SetLyricFrame(value, -1);
+    }
+
+    internal void SetLyricFrame(LyricsHighlightFrame value, int lineIndex)
+    {
+        // Word progress still notifies renderers. Text only depends on the
+        // selected row and the clock, which publishes its own changes.
+        if (_currentLyricIndex == lineIndex && ReferenceEquals(_lyrics.Line, value.Line))
         {
             if (_lyrics == value) return;
             _lyrics = value;
-            var index = FindLyricIndex(value.Line);
-            SetProperty(ref _currentLyricIndex, index, nameof(CurrentLyricIndex));
-            // Observers of the frame can now read its corresponding row index immediately.
             OnPropertyChanged(LyricsChanged);
-            NotifyLyricTextChanges();
+            return;
         }
+
+        // Identical text and intervals can belong to different singers. The
+        // timeline knows the exact occurrence, even for two otherwise equal rows.
+        var lines = LyricsLines;
+        var index = lineIndex >= 0 && lineIndex < lines.Count && ReferenceEquals(lines[lineIndex], value.Line)
+            ? lineIndex : FindLyricIndex(value.Line);
+        if (_currentLyricIndex == index && _lyrics == value) return;
+        _lyrics = value;
+        SetProperty(ref _currentLyricIndex, index, nameof(CurrentLyricIndex));
+        // Observers of the frame can now read its corresponding row index immediately.
+        OnPropertyChanged(LyricsChanged);
+        NotifyLyricTextChanges();
     }
 
     public IReadOnlyList<LyricsLine> LyricsLines =>
@@ -335,7 +351,7 @@ public sealed class MediaViewModel : ObservableObject
             // highlight frame. Always read from the current document.
             var frame = active is null ? LyricsHighlightFrame.Empty :
                 ReferenceEquals(Lyrics.Line, active) ? Lyrics : Lyrics with { Line = active };
-            _presentation = LyricsDisplayPolicy.Presentation(lines, frame, position, delay, index);
+            _presentation = LyricsDisplayPolicy.Presentation(lines, frame, position, delay, index, _presentation);
             _presentedLines = lines;
             _presentedPosition = position;
             _presentedDelay = delay;
@@ -405,19 +421,23 @@ public sealed class MediaViewModel : ObservableObject
     private int FindLyricIndex(LyricsLine? line)
     {
         if (line is null) return -1;
-        // The active original index usually survives both clock frames and AI progress.
-        if (_currentLyricIndex >= 0 && _currentLyricIndex < _lyricsDocument.Lines.Count &&
-            SameOriginal(_lyricsDocument.Lines[_currentLyricIndex], line)) return _currentLyricIndex;
-        for (var index = 0; index < _lyricsDocument.Lines.Count; index++)
+        // A translation can replace the line object. Prefer an exact reference
+        // anywhere in the current track before falling back to a matching original.
+        var lines = LyricsLines;
+        var fallback = -1;
+        if (_currentLyricIndex >= 0 && _currentLyricIndex < lines.Count)
         {
-            var candidate = _lyricsDocument.Lines[index];
-            if (ReferenceEquals(candidate, line) || SameOriginal(candidate, line))
-            {
-                return index;
-            }
+            var current = lines[_currentLyricIndex];
+            if (ReferenceEquals(current, line)) return _currentLyricIndex;
+            if (SameOriginal(current, line)) fallback = _currentLyricIndex;
         }
-
-        return -1;
+        for (var index = 0; index < lines.Count; index++)
+        {
+            var candidate = lines[index];
+            if (ReferenceEquals(candidate, line)) return index;
+            if (fallback < 0 && SameOriginal(candidate, line)) fallback = index;
+        }
+        return fallback;
     }
 
     // The view model raises a separate content notification when a frame
@@ -435,7 +455,7 @@ public sealed class MediaViewModel : ObservableObject
     }
 
     private static bool SameOriginal(LyricsLine left, LyricsLine right) =>
-        left.Start == right.Start && left.End == right.End && left.Text == right.Text;
+        left.Start == right.Start && left.End == right.End && left.IsBackground == right.IsBackground && left.Text == right.Text;
     private static long DisplaySeconds(TimeSpan time) => Math.Max(0, (long)time.TotalSeconds);
     private static string FormatTime(TimeSpan time, ref (long Seconds, string? Text) last, string prefix = "")
     {

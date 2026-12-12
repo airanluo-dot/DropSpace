@@ -381,6 +381,7 @@ public sealed class JsonSettingsService : ISettingsService
     private AppSettings CreateDefaults() => new()
     {
         UpdateChannel = _freshUpdateChannel,
+        AutomaticDownloadConnections = true,
         LyricsTranslationTarget = LyricsTranslationTargetPolicy.DefaultForInterface(
             AppLanguagePreference.System, [CultureInfo.CurrentUICulture.Name]),
     };

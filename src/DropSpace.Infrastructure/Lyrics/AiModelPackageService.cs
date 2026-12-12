@@ -118,33 +118,38 @@ public sealed class AiModelPackageService : IDisposable
             var final = ReparseSafePathPolicy.PrepareContainedFileDestination(_root, model.Sha256 + ".gguf");
             var partial = ReparseSafePathPolicy.PrepareContainedFileDestination(_root, model.Sha256 + ".partial");
             if (await VerifyAsync(final, model, token).ConfigureAwait(false)) return final;
-            var offset = File.Exists(partial) ? new FileInfo(partial).Length : 0;
-            if (offset >= model.Bytes)
+            var parts = _delivery(model);
+            // A preallocated multi-part file can be full length with holes.
+            // Verify each region instead of discarding healthy siblings.
+            if (parts is { Count: > 1 })
+                return await DownloadMirrorAsync(model, parts, final, partial, progress, transferProgress, token, additionalDiskBytes).ConfigureAwait(false);
+            if (File.Exists(partial) && new FileInfo(partial).Length >= model.Bytes)
             {
                 if (await VerifyAsync(partial, model, token).ConfigureAwait(false))
                 {
+                    token.ThrowIfCancellationRequested();
+                    ReparseSafePathPolicy.RevalidatePreparedDestination(_root, final);
                     File.Move(partial, final, true);
-                    DownloadStorage.Clean(partial);
+                    CleanAfterPublication(model);
                     return final;
                 }
                 File.Delete(partial);
-                offset = 0;
             }
-            if (_delivery(model) is { } parts)
+            if (parts is not null)
                 return await DownloadMirrorAsync(model, parts, final, partial, progress, transferProgress, token, additionalDiskBytes).ConfigureAwait(false);
             // Legacy continuous partials without a strong-validator sidecar are restarted by
             // the engine. A complete legacy partial was already accepted only after SHA256 above.
-            var retained = DownloadStorage.Artifacts(partial).Sum(path => new FileInfo(path).Length);
-            if (_availableFreeSpace(_root) < checked(Math.Max(model.Bytes, model.Bytes * 2 - retained) + additionalDiskBytes + 64L * 1024 * 1024))
-                throw new IOException("Insufficient space for model fragments and assembly.");
+            RequireSpace(DownloadStorage.RemainingBodyBytes(partial, model.Bytes), additionalDiskBytes);
             var policy = new DownloadRequestPolicy(_client, uri => uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort &&
                 (uri.Host == "huggingface.co" || uri.Host.EndsWith(".huggingface.co", StringComparison.OrdinalIgnoreCase) || uri.Host.EndsWith(".hf.co", StringComparison.OrdinalIgnoreCase)));
             await _downloads.DownloadAsync(model.DownloadUri, partial, policy,
                 new DownloadManager.InlineProgress(value => { progress?.Report((double)value.DownloadedBytes / model.Bytes); transferProgress?.Report(value); }),
                 token, model.Bytes, model.Sha256).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            ReparseSafePathPolicy.RevalidatePreparedDestination(_root, partial);
             ReparseSafePathPolicy.RevalidatePreparedDestination(_root, final);
             File.Move(partial, final, true);
-            DownloadStorage.Clean(partial);
+            CleanAfterPublication(model);
             return final;
         }
         finally { _gate.Release(); }
@@ -166,6 +171,12 @@ public sealed class AiModelPackageService : IDisposable
         foreach (var part in _delivery(model) ?? []) DownloadStorage.Clean(PartPath(model, part));
     }
 
+    private void RequireSpace(long remaining, long extra)
+    {
+        if (_availableFreeSpace(_root) < checked(remaining + extra + 64L * 1024 * 1024))
+            throw new IOException("Insufficient space for model download.");
+    }
+
     private async Task<string> DownloadMirrorAsync(AiLyricsModelDescriptor model, IReadOnlyList<AiModelDeliveryManifest.Part> parts,
         string final, string assembly, IProgress<double>? ratio, IProgress<TrackProgress>? progress, CancellationToken token, long extra)
     {
@@ -178,85 +189,68 @@ public sealed class AiModelPackageService : IDisposable
         }
         var policy = new DownloadRequestPolicy(_client, AiModelDeliveryManifest.Trusted,
             request => request.Headers.UserAgent.ParseAdd("DropSpace-model-download/1"));
-        // This legacy assembly is neither a mirror part nor a range cache. It can only be
-        // reused as a whole verified model (checked above); reclaim it before space checks.
-        DownloadStorage.Clean(assembly);
-        var verified = new HashSet<int>();
-        foreach (var part in parts)
-        {
-            var path = DownloadStorage.Safe(_root, PartPath(model, part));
-            Report(new(TrackType.File, completed, model.Bytes, Stage: DownloadStage.Checking));
-            if (await VerifyFileAsync(path, part.Bytes, part.Sha256, token).ConfigureAwait(false))
-            { verified.Add(part.Order); completed += part.Bytes; }
-            else if (File.Exists(path) && new FileInfo(path).Length >= part.Bytes)
-                DownloadStorage.Clean(path); // Corrupt complete part only; other verified parts survive.
-        }
-        // All owned part data is either reused or removed before replacement; credit only
-        // those files, never arbitrary files on the volume. Metadata is not model payload.
-        var retained = parts.SelectMany(part => DownloadStorage.Artifacts(PartPath(model, part)))
-            .Where(path => !path.EndsWith(".json", StringComparison.Ordinal) && !path.EndsWith(".tmp", StringComparison.Ordinal))
-            .Sum(path => new FileInfo(path).Length);
-        var needed = Math.Max(0, checked(model.Bytes * 2 - retained));
-        if (_availableFreeSpace(_root) < checked(needed + extra + 64L * 1024 * 1024))
-            throw new IOException("Insufficient space for model parts and assembly.");
-        foreach (var part in parts)
-        {
-            var path = PartPath(model, part);
-            if (!verified.Contains(part.Order))
-            {
-                var baseBytes = completed;
-                await _downloads.DownloadAsync(part.Url, path, policy, new DownloadManager.InlineProgress(value =>
-                    Report(value with { DownloadedBytes = baseBytes + value.DownloadedBytes, TotalBytes = model.Bytes,
-                        Stage = value.Stage == DownloadStage.Completed ? DownloadStage.Verifying : value.Stage })),
-                    token, part.Bytes, part.Sha256).ConfigureAwait(false);
-                // The shared transfer has checked this part's exact length and SHA256.
-                completed += part.Bytes;
-            }
-            // Retain the verified raw part but discard its redundant HTTP fragments.
-            foreach (var artifact in DownloadStorage.Artifacts(path).Where(candidate => candidate != path).ToArray()) File.Delete(artifact);
-        }
-        Report(new(TrackType.File, completed, model.Bytes, Stage: DownloadStage.Merging));
+        IProgress<TrackProgress> PartProgress(long offset) => new DownloadManager.InlineProgress(value =>
+            Report(value with { DownloadedBytes = offset + value.DownloadedBytes, TotalBytes = model.Bytes,
+                Stage = value.Stage == DownloadStage.Completed ? DownloadStage.Verifying : value.Stage }));
+
         if (parts.Count == 1)
         {
-            // Same full SHA as the model: the engine/resume check already verified it.
-            File.Move(PartPath(model, parts[0]), assembly, true);
+            var part = parts[0];
+            if (part.Bytes != model.Bytes || !part.Sha256.Equals(model.Sha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Model mirror does not match the execution catalog.");
+            // Only the raw part itself is needed. Publication is a rename.
+            DownloadStorage.Clean(assembly);
+            var path = DownloadStorage.Safe(_root, PartPath(model, part));
+            RequireSpace(DownloadStorage.RemainingBodyBytes(path, model.Bytes), extra);
+            await _downloads.DownloadAsync(part.Url, path, policy, PartProgress(0), token, part.Bytes, part.Sha256).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            File.Move(path, assembly, true);
+            completed = model.Bytes;
         }
         else
         {
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            await using (var output = new FileStream(assembly, FileMode.Create, FileAccess.Write, FileShare.None, 131072, true))
+            // Legacy continuous validators must never describe a newly written
+            // mirror region. Preserve the payload itself for independent checks.
+            File.Delete(DownloadStorage.Safe(_root, assembly + ".resume.json"));
+            DownloadStorage.ClearRanges(assembly);
+            var existing = File.Exists(assembly) ? new FileInfo(assembly).Length : 0;
+            RequireSpace(Math.Max(0, model.Bytes - existing), extra);
+            using var output = new VerifiedDownloadAssembly(assembly, model.Bytes);
+            foreach (var part in parts)
             {
-                var buffer = new byte[131072];
-                foreach (var part in parts)
-                {
-                    await using var input = ReparseSafeFileOpen.OpenRead(PartPath(model, part));
-                    int count;
-                    while ((count = await input.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
-                    { hash.AppendData(buffer, 0, count); await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false); }
-                }
-                await output.FlushAsync(token).ConfigureAwait(false);
-                Report(new(TrackType.File, completed, model.Bytes, Stage: DownloadStage.Verifying));
-                if (output.Length != model.Bytes || !CryptographicOperations.FixedTimeEquals(hash.GetHashAndReset(), Convert.FromHexString(model.Sha256)))
-                    throw new InvalidDataException("Assembled model SHA256 mismatch.");
+                token.ThrowIfCancellationRequested();
+                var path = DownloadStorage.Safe(_root, PartPath(model, part));
+                Report(new(TrackType.File, completed, model.Bytes, Stage: DownloadStage.Checking));
+                policy.EnsureTrusted(part.Url);
+                if (await RangeDownloadFile.HasMissingBytesAsync(path, part.Url, output.Offset, part.Bytes, token).ConfigureAwait(false) ||
+                    !await output.VerifyPartAsync(null, part.Bytes, Convert.FromHexString(part.Sha256), token).ConfigureAwait(false))
+                    await _downloads.DownloadPartAsync(part.Url, path, policy, PartProgress(completed), token,
+                        part.Bytes, part.Sha256, output).ConfigureAwait(false);
+                completed = output.Offset;
+                // A verified region survives cancellation and supersedes its old
+                // standalone archive and per-HTTP checkpoints.
+                DownloadStorage.Clean(path);
             }
+            Report(new(TrackType.File, completed, model.Bytes, Stage: DownloadStage.Verifying));
+            output.VerifyComplete(model.Sha256);
         }
         token.ThrowIfCancellationRequested();
         Report(new(TrackType.File, completed, model.Bytes, Stage: DownloadStage.Publishing));
+        token.ThrowIfCancellationRequested();
+        ReparseSafePathPolicy.RevalidatePreparedDestination(_root, assembly);
         ReparseSafePathPolicy.RevalidatePreparedDestination(_root, final);
         File.Move(assembly, final, true);
-        // Publication succeeded. Cleanup is independent and retried by owned inventory/delete.
-        try { CleanArtifacts(model); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        { System.Diagnostics.Trace.TraceWarning("Model cache cleanup deferred: {0}", error.GetType().Name); }
+        CleanAfterPublication(model);
         Report(new(TrackType.File, completed, model.Bytes, Stage: DownloadStage.Completed));
         return final;
     }
 
-    private static async Task<bool> VerifyFileAsync(string path, long bytes, string sha256, CancellationToken token)
+    private void CleanAfterPublication(AiLyricsModelDescriptor model)
     {
-        if (!File.Exists(path) || new FileInfo(path).Length != bytes) return false;
-        await using var input = ReparseSafeFileOpen.OpenRead(path);
-        return CryptographicOperations.FixedTimeEquals(await SHA256.HashDataAsync(input, token).ConfigureAwait(false), Convert.FromHexString(sha256));
+        // Publication succeeded. Cleanup is independent and retried by owned inventory/delete.
+        try { CleanArtifacts(model); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        { System.Diagnostics.Trace.TraceWarning("Model cache cleanup deferred: {0}", error.GetType().Name); }
     }
 
     // The optional 7B payload is over four times larger. Keep its total transfer and
@@ -283,8 +277,9 @@ public sealed class AiModelPackageService : IDisposable
     private static async Task<bool> VerifyAsync(string path, AiLyricsModelDescriptor model, CancellationToken token)
     {
         if (!File.Exists(path) || new FileInfo(path).Length != model.Bytes) return false;
-        await using var input = ReparseSafeFileOpen.OpenRead(path);
-        var hash = await SHA256.HashDataAsync(input, token).ConfigureAwait(false);
+        await using var input = ReparseSafeFileOpen.OpenRead(path, 1);
+        if (input.Length != model.Bytes) return false;
+        var hash = await FileFingerprint.ComputeHashAsync(input, model.Bytes, token).ConfigureAwait(false);
         return CryptographicOperations.FixedTimeEquals(hash, Convert.FromHexString(model.Sha256));
     }
 

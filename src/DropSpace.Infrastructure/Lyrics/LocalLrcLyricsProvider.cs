@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml;
 using DropSpace.Core.Lyrics;
@@ -19,49 +20,38 @@ public sealed class LocalLrcLyricsProvider(Func<string> getDirectory) : ILyricsP
         LyricsDocument? best = null;
         double bestScore = 0;
         var ambiguous = false;
-        var paths = CandidatePaths(directory, query).ToArray();
+        var paths = CandidatePaths(directory, query, cancellationToken);
+        if (paths.Length == 0) return LyricsDocument.Empty;
+        var characters = new char[16 * 1024];
         foreach (var path in paths)
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 16 * 1024, FileOptions.Asynchronous);
-                if (stream.Length > LyricsParser.MaximumCharacters) continue;
-                using var reader = new StreamReader(stream, detectEncodingFromByteOrderMarks: true);
-                var builder = new System.Text.StringBuilder();
-                var characters = new char[16 * 1024];
-                int count;
-                while ((count = await reader.ReadAsync(characters.AsMemory(), cancellationToken).ConfigureAwait(false)) > 0)
+                // StreamReader handles BOM detection. Reuse one character buffer
+                // for the scan and only materialize lyrics that qualify for parsing.
+                await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
+                    bufferSize: 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                var bytes = stream.Length;
+                if (bytes > LyricsParser.MaximumCharacters) continue;
+                using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true,
+                    bufferSize: (int)Math.Clamp(bytes, 128, 4096));
+                var length = 0;
+                while (length <= LyricsParser.MaximumCharacters)
                 {
-                    builder.Append(characters, 0, count);
-                    if (builder.Length > LyricsParser.MaximumCharacters) { builder.Clear(); break; }
+                    if (length == characters.Length)
+                        Array.Resize(ref characters, Math.Min(length * 2, LyricsParser.MaximumCharacters + 1));
+                    var read = await reader.ReadAsync(characters.AsMemory(length), cancellationToken).ConfigureAwait(false);
+                    if (read == 0) break;
+                    length += read;
                 }
-                if (builder.Length == 0) continue;
-                var text = builder.ToString();
-                var fileNameTitle = Path.GetFileNameWithoutExtension(path);
-                var title = string.Empty;
-                var artist = string.Empty;
-                var album = string.Empty;
-                foreach (Match match in Metadata.Matches(text))
-                {
-                    switch (match.Groups[1].Value.ToLowerInvariant())
-                    {
-                        case "ti": title = match.Groups[2].Value; break;
-                        case "ar": artist = match.Groups[2].Value; break;
-                        case "al": album = match.Groups[2].Value; break;
-                    }
-                }
-                if (TrySplitFileName(fileNameTitle, out var fileArtist, out var fileTitle))
-                {
-                    if (string.IsNullOrWhiteSpace(artist)) artist = fileArtist;
-                    if (string.IsNullOrWhiteSpace(title)) title = fileTitle;
-                }
-                if (string.IsNullOrWhiteSpace(title)) title = fileNameTitle;
+                if (length is 0 or > LyricsParser.MaximumCharacters) continue;
+                var (title, artist, album) = ReadMetadata(characters.AsSpan(0, length), path);
                 var score = LyricsMatcher.Score(query, title, artist, album, 0);
                 if (score < bestScore || score < 4) continue;
                 try
                 {
-                    var parsed = LyricsParser.Parse(text, Kind);
+                    var parsed = LyricsParser.Parse(new string(characters, 0, length), Kind);
                     if (parsed.Lines.Count == 0 || LyricsMatcher.OriginalLanguageConflicts(query, parsed)) continue;
                     var document = parsed.Bind(query, title, artist, album, 0, score, path);
                     if (score == bestScore && best?.Match is { } leader)
@@ -80,24 +70,62 @@ public sealed class LocalLrcLyricsProvider(Func<string> getDirectory) : ILyricsP
         return ambiguous ? new LyricsDocument([], Kind) { BodyQuality = LyricsBodyQuality.Ambiguous } : best ?? LyricsDocument.Empty;
     }, cancellationToken);
 
-    private static IEnumerable<string> CandidatePaths(string directory, LyricsQuery query)
+    private static (string Title, string Artist, string Album) ReadMetadata(ReadOnlySpan<char> text, string path)
     {
-        var exactTitle = LyricsMatcher.Normalize(query.Title);
-        var exact = SafeEnumerate(directory).Where(path => LyricsMatcher.Normalize(Path.GetFileNameWithoutExtension(path)) == exactTitle)
-            .Take(MaximumFiles).ToArray();
-        var seen = exact.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return exact.Concat(SafeEnumerate(directory).Where(path => !seen.Contains(path)).Take(Math.Max(0, MaximumFiles - exact.Length)));
+        // LRC permits tags anywhere in the file. Later tags override earlier
+        // ones, including an empty tag that restores the filename fallback.
+        ReadOnlySpan<char> title = default, artist = default, album = default;
+        foreach (var match in Metadata.EnumerateMatches(text))
+        {
+            var key = text.Slice(match.Index + 1, 2);
+            var value = text.Slice(match.Index + 4, match.Length - 5);
+            if (key.Equals("ti", StringComparison.OrdinalIgnoreCase)) title = value;
+            else if (key.Equals("ar", StringComparison.OrdinalIgnoreCase)) artist = value;
+            else if (key.Equals("al", StringComparison.OrdinalIgnoreCase)) album = value;
+        }
+        if (!title.IsWhiteSpace() && !artist.IsWhiteSpace())
+            return (title.ToString(), artist.ToString(), album.ToString());
+
+        var name = Path.GetFileNameWithoutExtension(path);
+        var split = TrySplitFileName(name, out var fileArtist, out var fileTitle);
+        return (title.IsWhiteSpace() ? split ? fileTitle : name : title.ToString(),
+            artist.IsWhiteSpace() && split ? fileArtist : artist.ToString(), album.ToString());
     }
 
-    private static IEnumerable<string> SafeEnumerate(string directory)
+    private static string[] CandidatePaths(string directory, LyricsQuery query, CancellationToken token)
     {
+        var title = LyricsMatcher.Normalize(query.Title);
+        var exact = new List<string>();
+        var named = new List<(int Index, string Path)>();
+        var others = new List<(int Index, string Path)>();
         try
         {
-            return Directory.EnumerateFiles(directory, "*.lrc", new EnumerationOptions
-            { RecurseSubdirectories = false, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint })
-                .Take(MaximumEnumeratedFiles).ToArray();
+            var paths = Directory.EnumerateFiles(directory, "*.lrc", new EnumerationOptions
+            { RecurseSubdirectories = false, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint });
+            var index = 0;
+            foreach (var path in paths.Take(MaximumEnumeratedFiles))
+            {
+                token.ThrowIfCancellationRequested();
+                index++;
+                var name = Path.GetFileNameWithoutExtension(path);
+                var normalized = LyricsMatcher.Normalize(name);
+                if (normalized == title)
+                {
+                    exact.Add(path);
+                    if (exact.Count == MaximumFiles) break;
+                }
+                else if (named.Count < MaximumFiles && title.Length > 0 && normalized.EndsWith(title, StringComparison.Ordinal) &&
+                    TrySplitFileName(name, out _, out var fileTitle) && LyricsMatcher.Normalize(fileTitle) == title)
+                    named.Add((index, path));
+                else if (others.Count < MaximumFiles) others.Add((index, path));
+            }
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or DirectoryNotFoundException) { return []; }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return []; }
+
+        // Reserve room for "Artist - Title.lrc" even outside the first 512
+        // entries. Keep the existing tie order within the selected candidates.
+        return exact.Concat(named.Concat(others).Take(MaximumFiles - exact.Count)
+            .OrderBy(entry => entry.Index).Select(entry => entry.Path)).ToArray();
     }
 
     private static bool TrySplitFileName(string value, out string artist, out string title)

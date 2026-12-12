@@ -3092,8 +3092,8 @@
       "9cd778faf760a111bd74b63efa648e5ccdff1a918750a0b0d7cb55082aec5bbf"
     ],
     "DownloadConnectionsHint": [
-      "f0e3fa043951ee98e6867dc1489a6d2e60c2439ee067be1ef2f54d21f1e0734f",
-      "4f6abba9fe8f24dd9a430b974e9498c01aeafc69473ad5dcd692b9282511f953"
+      "ab5f73d9d82810f2bc61877c8c1b2525da2332796b76e0f54592c94679469b84",
+      "7dee632e521a64e7038574229b161b94341668b6367bf5a7c9015d65fc0da8df"
     ],
     "DownloadSpeed": [
       "204980146cbf2fd5b41b639ef8b11ae0b749291ad1be63feb1815f0f961c8ea4",
@@ -3148,8 +3148,8 @@
       "b3025b16bfa6b124fc0152f2da32ffec9b016f92928bb4abd59102d0828b743f"
     ],
     "DownloadStateFinalizing": [
-      "3979289d09f54717a42c2a4f6e854cca6183cc479e68e75a079f15a84a0cce2e",
-      "e8908c05d4854ce164a68321071508cea613696578ef85ffae5cb124890a3c80"
+      "bd17b195de400e2bbf017842ea69ad411186e308225be590bab58a9ed2f5d0b8",
+      "ab186db1b00dfea08e4302e5f3d9c1f5a749891737c790a13a36a45099895d3d"
     ],
     "DownloadStateCompleted": [
       "22a970d2e5b1cc233e462be7c7b64e135a275bb09d83d87683bf4236c43113a1",
@@ -4274,18 +4274,27 @@
     "FloatingVertical.Text": [
       "c58299171a2d32633af80b350e6846fefe08961660585ef7ef49d0daa1ac4b87",
       "0d0b0b5861ce88b13ef65fd4175a10ba929af9162b818348b4920d2176ff4b7b"
+    ],
+    "DownloadConnectionsAutomatic": [
+      "d461a493a3753877c9486cffa3444265a33370af8a7fff242fb119b71750839c",
+      "4c2a3993c15df5918ed140a3ea63cf8f45fb449cfe32254767dea894675c2cf4"
+    ],
+    "DownloadConnectionsAutomaticHint": [
+      "efa836bd4cfcb985c032ec93974ad1cf8a1531ad02b2b931eb6f35ba22576599",
+      "84abe52e0fa83444a2b25f70efd32df58742fddd307fb4f63b59c3c0066afa47"
     ]
   },
-  "reviewedBy": "Codex: reviewed taskbar centering, the vertical lyrics Beta label and floating orientation in context",
-  "reviewedAt": "2026-12-08T10:33:58.627Z",
+  "reviewedBy": "Codex Windows global automatic and manual download limits, saving status",
+  "reviewedAt": "2026-12-12T04:40:13.084Z",
   "initialReviewMethod": "app_resources: initial machine-assisted UI translations with regional/context/high-risk review; authored installer custom UI; no automatic semantic certification",
   "latestReviewScope": {
     "ids": [
-      "IslandTaskbarCenter.Text",
-      "VerticalTaskbarLyrics.Text",
-      "FloatingVertical.Text"
+      "DownloadConnectionsAutomatic",
+      "DownloadConnectionsAutomaticHint",
+      "DownloadConnectionsHint",
+      "DownloadStateFinalizing"
     ],
-    "reviewedBy": "Codex: reviewed taskbar centering, the vertical lyrics Beta label and floating orientation in context",
-    "reviewedAt": "2026-12-08T10:33:58.627Z"
+    "reviewedBy": "Codex Windows global automatic and manual download limits, saving status",
+    "reviewedAt": "2026-12-12T04:40:13.084Z"
   }
 }

@@ -1,5 +1,5 @@
 using System.Runtime.ExceptionServices;
-using System.Text;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using DropSpace.Core.Lyrics;
 
@@ -33,19 +33,27 @@ internal sealed class NetEaseResponseCache(LyricsHttpClient http, TimeProvider? 
         public long Order, Timestamp;
         public TimeSpan Lifetime;
         public string TranslationTarget = string.Empty;
-        public string? Payload;
+        public ReadOnlyMemory<byte> Payload;
         public bool Pending;
         public CancellationToken OwnerToken;
     }
 
-    private sealed record ResponseResult(string? Payload, ExceptionDispatchInfo? Error);
+    private readonly record struct ResponseResult(ReadOnlyMemory<byte> Payload, ExceptionDispatchInfo? Error);
+
+    // Only the caller that computed the cache lifetime may carry its freshly
+    // parsed, unbound original into matching. Entries and waiters retain bytes only.
+    internal readonly record struct Response(JsonDocument Document, LyricsDocument? Original = null) : IDisposable
+    {
+        internal JsonElement RootElement => Document.RootElement;
+        public void Dispose() => Document.Dispose();
+    }
 
     public void Clear()
     {
         lock (_gate) { _entries.Clear(); _bytes = 0; }
     }
 
-    public async Task<JsonDocument> GetAsync(string url, CancellationToken token, bool refresh = false, string? translationTarget = null)
+    public async Task<Response> GetAsync(string url, CancellationToken token, bool refresh = false, string? translationTarget = null)
     {
         var target = LyricsTranslationPolicy.NormalizeLanguage(translationTarget);
         var isSearch = new Uri(url).AbsolutePath.Contains("search", StringComparison.Ordinal);
@@ -57,19 +65,19 @@ internal sealed class NetEaseResponseCache(LyricsHttpClient http, TimeProvider? 
             token.ThrowIfCancellationRequested();
             var entry = Acquire(url);
             var ownsRequest = false;
-            ResponseResult result = new(null, null);
+            ResponseResult result = new(default, null);
             try
             {
                 CancellationToken owner = default;
                 Task<ResponseResult>? pending = null;
-                string? saved;
+                ReadOnlyMemory<byte> saved;
                 lock (_gate)
                 {
                     var lifetime = !isSearch && target != entry.TranslationTarget
                         ? TimeSpan.FromSeconds(1) : entry.Lifetime;
-                    saved = entry.Payload is not null &&
-                        _clock.GetElapsedTime(entry.Timestamp) < lifetime ? entry.Payload : null;
-                    if (saved is null)
+                    saved = !entry.Payload.IsEmpty &&
+                        _clock.GetElapsedTime(entry.Timestamp) < lifetime ? entry.Payload : default;
+                    if (saved.IsEmpty)
                     {
                         if (entry.Pending) { owner = entry.OwnerToken; pending = entry.Completion!.Task; }
                         else
@@ -81,11 +89,11 @@ internal sealed class NetEaseResponseCache(LyricsHttpClient http, TimeProvider? 
                     }
                 }
                 token.ThrowIfCancellationRequested();
-                if (saved is not null)
+                if (!saved.IsEmpty)
                 {
-                    LyricsRequestTrace.Record("response-cache", new { key = LyricsRequestTrace.Key(url), isSearch, target });
+                    LyricsRequestTrace.Active?.Write("response-cache", new { key = LyricsRequestTrace.Key(url), isSearch, target });
                     http.ReportNetEaseReuse();
-                    return JsonDocument.Parse(saved);
+                    return new(JsonDocument.Parse(saved));
                 }
                 if (pending is not null)
                 {
@@ -95,27 +103,33 @@ internal sealed class NetEaseResponseCache(LyricsHttpClient http, TimeProvider? 
                         var shared = await pending.WaitAsync(wait.Token).ConfigureAwait(false);
                         token.ThrowIfCancellationRequested();
                         shared.Error?.Throw();
-                        if (shared.Payload is not null) return JsonDocument.Parse(shared.Payload);
+                        if (!shared.Payload.IsEmpty) return new(JsonDocument.Parse(shared.Payload));
                     }
                     catch (OperationCanceledException) when (!token.IsCancellationRequested && owner.IsCancellationRequested) { }
                     // Atomically captured ownership prevents a waiter from missing
                     // cancellation while another request takes over the entry.
                     continue;
                 }
-                var response = await http.GetAsync(url, token).ConfigureAwait(false);
+                var response = await http.GetForReuseAsync(url, token).ConfigureAwait(false);
                 try
                 {
                     token.ThrowIfCancellationRequested();
-                    var payload = response.RootElement.GetRawText();
+                    var payload = response.Json;
                     result = new(payload, null);
-                    if (Reusable(response.RootElement, url)) Store(url, entry, payload, ReuseLifetime(response.RootElement, url, target), target);
-                    return response;
+                    var root = response.Document.RootElement;
+                    LyricsDocument? original = null;
+                    if (Reusable(root, isSearch))
+                    {
+                        var lifetime = ReuseLifetime(root, isSearch, target, out original);
+                        Store(url, entry, payload, lifetime, target);
+                    }
+                    return new(response.Document, original);
                 }
-                catch { response.Dispose(); throw; }
+                catch { response.Document.Dispose(); throw; }
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
-                result = new(null, ExceptionDispatchInfo.Capture(error));
+                result = new(default, ExceptionDispatchInfo.Capture(error));
                 throw;
             }
             finally
@@ -155,9 +169,13 @@ internal sealed class NetEaseResponseCache(LyricsHttpClient http, TimeProvider? 
         }
     }
 
-    private void Store(string url, Entry entry, string payload, TimeSpan lifetime, string target)
+    private void Store(string url, Entry entry, ReadOnlyMemory<byte> payload, TimeSpan lifetime, string target)
     {
-        var bytes = Encoding.UTF8.GetByteCount(payload);
+        // Chunked replies may have unused growth capacity or a large discarded
+        // envelope. Retain only the actual payload within the cache byte budget.
+        var bytes = payload.Length;
+        if (!MemoryMarshal.TryGetArray(payload, out var segment) || segment.Array!.Length > bytes + 1)
+            payload = payload.ToArray();
         lock (_gate)
         {
             if (!_entries.TryGetValue(url, out var current) || !ReferenceEquals(current, entry)) return;
@@ -172,32 +190,34 @@ internal sealed class NetEaseResponseCache(LyricsHttpClient http, TimeProvider? 
         }
     }
 
-    private static TimeSpan ReuseLifetime(JsonElement root, string url, string? translationTarget)
+    private static TimeSpan ReuseLifetime(JsonElement root, bool isSearch, string target, out LyricsDocument? original)
     {
-        if (new Uri(url).AbsolutePath.Contains("search", StringComparison.Ordinal))
-            return LyricsHttpClient.Array(root, "result", "songs").Any()
+        original = null;
+        if (isSearch)
+            return root.GetProperty("result").GetProperty("songs").GetArrayLength() > 0
                 ? TimeSpan.FromMinutes(10) : TimeSpan.FromSeconds(1);
         // Use the exact provider pairing/admission policy, not just the presence
         // of tlyric: credit-only, wrong-language and unaligned text are not a win.
-        var document = LyricsLanguagePolicy.IdentifyProviderTranslations(NetEaseLyricsProvider.ParseLyrics(root));
-        var target = LyricsTranslationPolicy.NormalizeLanguage(translationTarget);
+        original = NetEaseLyricsProvider.ParseLyrics(root);
+        var document = LyricsLanguagePolicy.IdentifyProviderTranslations(original);
         var complete = document.Lines.Count > 0 && (target.Length == 0 ||
             !LyricsTranslationPolicy.NeedsProviderTranslation(document, target) ||
             LyricsTranslationPolicy.HasMatchingProviderTranslation(document, target));
         return complete ? TimeSpan.FromMinutes(10) : TimeSpan.FromSeconds(1);
     }
 
-    private static bool Reusable(JsonElement root, string url)
+    private static bool Reusable(JsonElement root, bool isSearch)
     {
         if (root.ValueKind != JsonValueKind.Object || LyricsHttpClient.Number(root, "code") != 200) return false;
-        if (new Uri(url).AbsolutePath.Contains("search", StringComparison.Ordinal))
+        if (isSearch)
             return root.TryGetProperty("result", out var result) && result.ValueKind == JsonValueKind.Object &&
                 result.TryGetProperty("songs", out var songs) && songs.ValueKind == JsonValueKind.Array &&
                 songs.EnumerateArray().All(song => song.ValueKind == JsonValueKind.Object &&
                     song.TryGetProperty("id", out var id) && id.ValueKind is JsonValueKind.Number or JsonValueKind.String &&
                     song.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String);
         return (HasLyric(root, "lrc") || HasLyric(root, "yrc")) &&
-            new[] { "lrc", "yrc", "tlyric", "ytlrc" }.All(name => OptionalLyric(root, name));
+            OptionalLyric(root, "lrc") && OptionalLyric(root, "yrc") &&
+            OptionalLyric(root, "tlyric") && OptionalLyric(root, "ytlrc");
     }
 
     // Null/empty optional fields mean no data, not a corrupt successful response.

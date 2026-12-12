@@ -94,6 +94,9 @@ public sealed record AppSettings
     public IslandContentPriority IslandContentPriority { get; init; } = IslandContentPriority.Music;
     public SystemActivitySettings SystemActivities { get; init; } = new();
     public WidgetSettings Widgets { get; init; } = new();
+    // Keep the manual value when switching modes. Existing settings without
+    // the new field continue using their original connection ceiling.
+    public bool AutomaticDownloadConnections { get; init; }
     public int MaxDownloadConnections { get; init; } = 64;
     public int MaxConcurrentDownloads { get; init; } = 2;
     public long DownloadSpeedLimitBytesPerSecond { get; init; }

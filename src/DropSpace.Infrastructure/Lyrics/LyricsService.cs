@@ -81,7 +81,7 @@ public sealed class LyricsService
         });
         const string version = "source-v11-recording-timing";
         var key = target.Length == 0 ? OriginalSourceKey(version, LyricsMatcher.Version, query) : TargetSourceKey(version, LyricsMatcher.Version, query);
-        LyricsRequestTrace.Record("cache-lookup", new { key = LyricsRequestTrace.Key(key), version, target, refresh });
+        LyricsRequestTrace.Active?.Write("cache-lookup", new { key = LyricsRequestTrace.Key(key), version, target, refresh });
         var generation = _cache?.Generation ?? _memory.Generation;
         var cachedFallback = LyricsDocument.Empty;
         if (kind != LyricsProviderKind.LocalLrc)
@@ -140,9 +140,9 @@ public sealed class LyricsService
             if (legacy && validated.Match is { } previousMatch && LyricsMatcher.NeedsRecordingComparison(query, previousMatch))
                 validated = LyricsDocument.Empty;
             var hit = HasUsableEvidence(validated);
-            LyricsRequestTrace.Record("cache-result", new { usable = hit, document = LyricsRequestTrace.Describe(validated) });
+            LyricsRequestTrace.Active?.Write("cache-result", new { usable = hit, document = LyricsRequestTrace.Describe(validated) });
             if (cached is not null && !hit)
-                LyricsRequestTrace.Record("cache-rejected", new { reason = "unusable-or-mismatched-source", qualityVersion = LyricsBodyQualityPolicy.Version });
+                LyricsRequestTrace.Active?.Write("cache-rejected", new { reason = "unusable-or-mismatched-source", qualityVersion = LyricsBodyQualityPolicy.Version });
             if (hit)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -180,7 +180,7 @@ public sealed class LyricsService
             if (ambiguousSources.Length > 0)
             {
                 candidates.Freeze(LyricsDocument.Empty);
-                LyricsRequestTrace.Record("ambiguous-recording", new { sources = ambiguousSources.Select(source => source.ToString()).ToArray() });
+                LyricsRequestTrace.Active?.Write("ambiguous-recording", new { sources = ambiguousSources.Select(source => source.ToString()).ToArray() });
                 return CompleteQueryResult(new LyricsDocument([], kind) { BodyQuality = LyricsBodyQuality.Ambiguous },
                     candidates.CompletedProviderCount, sourceFailed, false) with
                     { AmbiguitySources = ambiguousSources, SelectionCandidates = candidates.Snapshot };
@@ -219,7 +219,7 @@ public sealed class LyricsService
                 {
                     if (_cache is null) _memory.Write(key, selected, generation);
                     else await _cache.WriteDocumentAsync(key, selected, generation, cancellationToken).ConfigureAwait(false);
-                    LyricsRequestTrace.Record("cache-write", new { key = LyricsRequestTrace.Key(key), document = LyricsRequestTrace.Describe(selected) });
+                    LyricsRequestTrace.Active?.Write("cache-write", new { key = LyricsRequestTrace.Key(key), document = LyricsRequestTrace.Describe(selected) });
                 }
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
@@ -243,7 +243,7 @@ public sealed class LyricsService
             Task<(LyricsDocument Document, bool Failed)>? supplemental = null;
             if ((query.CollectSelectionCandidates || NeedsMoreSources(query, first, target)) && allowed.Count > 0)
             {
-                LyricsRequestTrace.Record("fallback", new { providers = allowed.Select(value => value.ToString()).ToArray(), target });
+                LyricsRequestTrace.Active?.Write("fallback", new { providers = allowed.Select(value => value.ToString()).ToArray(), target });
                 var excluded = OnlineProviders.Where(value => !allowed.Contains(value)).ToHashSet();
                 supplemental = QuerySupplementalSafelyAsync(excluded, query, supplementalStop.Token, candidates.Report, backup, kind, candidates.ReportProviderCompleted);
             }
@@ -500,7 +500,7 @@ public sealed class LyricsService
             document = document with { BodyQuality = LyricsBodyQuality.RequestFailed };
         else if (status == LyricsQueryStatus.NotFound && document.BodyQuality == LyricsBodyQuality.RequestFailed)
             document = document with { BodyQuality = LyricsBodyQuality.NoLyrics };
-        LyricsRequestTrace.Record("source-search-result", new { completedProviders = completedProviderCount, sourceFailed,
+        LyricsRequestTrace.Active?.Write("source-search-result", new { completedProviders = completedProviderCount, sourceFailed,
             status = status.ToString(), translationIncomplete });
         return new(document, status, translationIncomplete);
     }
@@ -607,7 +607,7 @@ public sealed class LyricsService
                 }
             }
             reportCandidate(document);
-            LyricsRequestTrace.Record("provider-body", LyricsRequestTrace.Describe(LyricsBodyQualityPolicy.Normalize(document)));
+            LyricsRequestTrace.Active?.Write("provider-body", LyricsRequestTrace.Describe(LyricsBodyQualityPolicy.Normalize(document)));
             var validated = Validate(document, query);
             LyricsDiagnostics.Report(_diagnostic, new(kind, LyricsDiagnosticStage.Query,
                 validated.BodyQuality == LyricsBodyQuality.RequestFailed ? LyricsDiagnosticOutcome.TransportFailure :
@@ -625,7 +625,7 @@ public sealed class LyricsService
                 (long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds,
                 ApiCode: (error as LyricsProviderRejectedException)?.ApiCode,
                 HttpStatus: error is HttpRequestException httpError ? (int?)httpError.StatusCode : null));
-            LyricsRequestTrace.Record("provider-body", new { provider = kind.ToString(), bodyQuality = nameof(LyricsBodyQuality.RequestFailed) });
+            LyricsRequestTrace.Active?.Write("provider-body", new { provider = kind.ToString(), bodyQuality = nameof(LyricsBodyQuality.RequestFailed) });
             // The anonymous QQ catalogue may refuse access even for a well-formed request.
             // Preserve its actual diagnostic, but it cannot invalidate an exhaustive clean
             // search of the other accessible catalogues. QQ alone still has zero completions.

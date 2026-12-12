@@ -77,16 +77,18 @@ public sealed partial class MainViewModel
                 break;
         }
 
-        await ReloadProjectionAsync(reportNavigationFailure: destinationChanged, cancellationToken);
+        await ReloadProjectionAsync(navigationRevision, reportNavigationFailure: destinationChanged, cancellationToken);
     }
 
     public Task ReloadAsync(CancellationToken cancellationToken = default) =>
-        ReloadProjectionAsync(reportNavigationFailure: false, cancellationToken);
+        ReloadProjectionAsync(NavigationRevision, reportNavigationFailure: false, cancellationToken);
 
-    private async Task ReloadProjectionAsync(bool reportNavigationFailure, CancellationToken cancellationToken, bool reportSearchFailure = false)
+    private async Task ReloadProjectionAsync(long navigationRevision, bool reportNavigationFailure,
+        CancellationToken cancellationToken, bool reportSearchFailure = false)
     {
         if (!IsCollectionVisible) return;
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!IsNavigationCurrent(navigationRevision)) return;
         cancellationToken.ThrowIfCancellationRequested();
         var revision = SupersedeProjection();
         var request = new ItemProjectionRequest(CurrentSection, SearchText);
@@ -99,8 +101,8 @@ public sealed partial class MainViewModel
         IsBusy = true;
         try
         {
-            var page = await ReadProjectionPageAsync(request, null, journal, cancellationToken);
-            if (page is null || _disposed || revision != Volatile.Read(ref _reloadRevision) || IsSettingsVisible ||
+            var page = await ReadProjectionPageAsync(navigationRevision, request, null, journal, cancellationToken);
+            if (page is null || !IsNavigationCurrent(navigationRevision) || revision != Volatile.Read(ref _reloadRevision) || IsSettingsVisible ||
                 !ProjectionRequestStillCurrent(request))
             {
                 return;
@@ -145,7 +147,7 @@ public sealed partial class MainViewModel
         {
             // Search and navigation failures belong to the same request revision as
             // successful pages. A cancelled search cannot publish a late provider error.
-            if (!_disposed && revision == Volatile.Read(ref _reloadRevision) &&
+            if (IsNavigationCurrent(navigationRevision) && revision == Volatile.Read(ref _reloadRevision) &&
                 ProjectionRequestStillCurrent(request) && (!reportSearchFailure ||
                     !cancellationToken.IsCancellationRequested && exception is not OperationCanceledException))
             {
@@ -239,6 +241,7 @@ public sealed partial class MainViewModel
             return;
         }
 
+        var navigationRevision = NavigationRevision;
         if (!await _projectionLoadGate.WaitAsync(0, cancellationToken))
         {
             return;
@@ -252,8 +255,8 @@ public sealed partial class MainViewModel
             var cursor = _projectionCursor;
             if (cursor is null) return;
 
-            var page = await ReadProjectionPageAsync(request, cursor, journal, cancellationToken);
-            if (page is null || _disposed || revision != Volatile.Read(ref _reloadRevision) || IsSettingsVisible ||
+            var page = await ReadProjectionPageAsync(navigationRevision, request, cursor, journal, cancellationToken);
+            if (page is null || !IsNavigationCurrent(navigationRevision) || revision != Volatile.Read(ref _reloadRevision) || IsSettingsVisible ||
                 !ProjectionRequestStillCurrent(request))
             {
                 return;
@@ -290,7 +293,7 @@ public sealed partial class MainViewModel
     }
 
     private async Task<ItemQueryPage?> ReadProjectionPageAsync(
-        ItemProjectionRequest request, ItemQueryCursor? cursor, ProjectionLoadJournal journal,
+        long navigationRevision, ItemProjectionRequest request, ItemQueryCursor? cursor, ProjectionLoadJournal journal,
         CancellationToken cancellationToken)
     {
         using var read = new ItemReadLifetime(_lifetimeCancellation.Token, cancellationToken);
@@ -301,7 +304,9 @@ public sealed partial class MainViewModel
             {
                 var page = await _projection.LoadPageAsync(request, cursor, read.Token);
                 cancellationToken.ThrowIfCancellationRequested();
-                if (read.Token.IsCancellationRequested) return null;
+                // A navigation can own the view before its asynchronous preflight
+                // changes CurrentSection. Do not chase further pages for its predecessor.
+                if (read.Token.IsCancellationRequested || !IsNavigationCurrent(navigationRevision)) return null;
                 // Retention or removals may have consumed the complete snapshot.
                 // Advance past it while we still own the query and its read gate.
                 if (!page.HasMore || page.NextCursor is not { } next || next == cursor ||
@@ -369,6 +374,7 @@ public sealed partial class MainViewModel
 
     private async Task DebouncedReloadAsync()
     {
+        var navigationRevision = NavigationRevision;
         using var pending = new ItemReadLifetime(_lifetimeCancellation.Token);
         _pendingSearch = pending;
         var token = pending.Token;
@@ -376,11 +382,17 @@ public sealed partial class MainViewModel
         {
             await Task.Delay(220, token);
             token.ThrowIfCancellationRequested();
+            if (!ReferenceEquals(_pendingSearch, pending)) return;
             _pendingSearch = null;
-            if (IsCollectionVisible)
+            if (!IsNavigationCurrent(navigationRevision))
             {
-                await ReloadProjectionAsync(reportNavigationFailure: false, token, reportSearchFailure: true);
+                // SupersedeProjection retired the previous busy owner when the
+                // user typed. A new preflight can still be waiting to start its page.
+                if (!_disposed) IsBusy = false;
+                return;
             }
+            if (IsCollectionVisible)
+                await ReloadProjectionAsync(navigationRevision, reportNavigationFailure: false, token, reportSearchFailure: true);
         }
         catch (OperationCanceledException)
         {

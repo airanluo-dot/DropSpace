@@ -8,6 +8,7 @@ namespace DropSpace.Infrastructure.Lyrics;
 public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? timeProvider = null,
     ILyricsLanguageIdentifier? languageIdentifier = null) : IProgressiveLyricsProvider, ILyricsResponseCache
 {
+    private static readonly string[] AliasFields = ["alias", "alia", "transNames", "tns"];
     private readonly NetEaseResponseCache _responses = new(http, timeProvider);
     internal const int DataRevision = 4;
     public LyricsProviderKind Kind => LyricsProviderKind.NetEase;
@@ -29,7 +30,7 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
         foreach (var terms in searches)
         {
             if (remaining == 0) break;
-            LyricsRequestTrace.Record("search", new { provider = "NetEase", terms, remaining });
+            LyricsRequestTrace.Active?.Write("search", new { provider = "NetEase", terms, remaining });
             using var search = await _responses.GetAsync(
                 $"https://music.163.com/api/search/get/web?s={Escape(terms)}&type=1&offset=0&total=true&limit=30",
                 cancellationToken, query.BypassProviderResponseCache, query.PreferredTranslationLanguage);
@@ -41,7 +42,7 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
             {
                 if (remaining == 0) break;
                 remaining--;
-                LyricsRequestTrace.Record("candidate-request", new { provider = "NetEase", candidate.Id, candidate.Title, candidate.Artist, candidate.Album, candidate.Duration, candidate.Score });
+                LyricsRequestTrace.Active?.Write("candidate-request", new { provider = "NetEase", candidate.Id, candidate.Title, candidate.Artist, candidate.Album, candidate.Duration, candidate.Score });
                 var document = await requests.TryAsync(() => ReadLyricsAsync(candidate, query, cancellationToken));
                 if (document.Lines.Count == 0) continue;
                 if (languageIdentifier is not null && target.Length > 0)
@@ -66,9 +67,9 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
         var root = lyric.RootElement;
         ThrowIfRejected(root);
         token.ThrowIfCancellationRequested();
-        var document = ParseLyrics(root).Bind(query, candidate.Title, candidate.Artist, candidate.Album,
+        var document = (lyric.Original ?? ParseLyrics(root)).Bind(query, candidate.Title, candidate.Artist, candidate.Album,
             candidate.Duration, candidate.Score, candidate.Id);
-        LyricsRequestTrace.Record("parse", new { provider = "NetEase", candidate.Id,
+        LyricsRequestTrace.Active?.Write("parse", new { provider = "NetEase", candidate.Id,
             fields = new[] { "lrc", "tlyric", "romalrc", "yrc", "ytlrc", "yromalrc" }.Select(field => new {
                 field, present = root.TryGetProperty(field, out _),
                 characters = NestedText(root, field, "lyric").Length,
@@ -117,7 +118,7 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
             throw new InvalidDataException("NetEase search returned an unsupported result shape.");
         var songs = Array(root, "result", "songs");
         if (!songs.Any()) songs = Array(root, "songs");
-        LyricsRequestTrace.Record("search-result", new { provider = "NetEase", count = songs.Count() });
+        LyricsRequestTrace.Active?.Write("search-result", new { provider = "NetEase", count = songs.Count() });
         foreach (var song in songs)
         {
             token.ThrowIfCancellationRequested();
@@ -126,7 +127,6 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
             var artistItems = Array(song, "artists");
             if (!artistItems.Any()) artistItems = Array(song, "ar");
             var artist = string.Join("; ", artistItems.Select(value => Text(value, "name")).Where(value => !string.IsNullOrWhiteSpace(value)));
-            var artistAliases = ArtistAliases(artistItems.ToArray(), query, token);
             var album = NestedText(song, "album", "name");
             if (string.IsNullOrWhiteSpace(album)) album = NestedText(song, "al", "name");
             var duration = Number(song, "duration");
@@ -134,23 +134,24 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
             duration /= 1000;
 
             // An alias can translate a title but cannot erase canonical Live/Remix evidence.
-            if (LyricsMatcher.HasVersionConflict(query.Title, Text(song, "name")))
+            var canonical = Text(song, "name");
+            if (LyricsMatcher.HasVersionConflict(query.Title, canonical))
             {
-                LyricsRequestTrace.Record("candidate", new { provider = "NetEase", id, title = Text(song, "name"), artist, album, duration, reason = "version-conflict" });
+                LyricsRequestTrace.Active?.Write("candidate", new { provider = "NetEase", id, title = canonical, artist, album, duration, reason = "version-conflict" });
                 continue;
             }
+            var artistAliases = ArtistAliases(artistItems, query, token);
             var titles = new List<string>();
-            AddTitle(titles, Text(song, "name"));
-            foreach (var property in new[] { "alias", "alia", "transNames", "tns" })
+            AddTitle(titles, canonical);
+            foreach (var property in AliasFields)
                 foreach (var alias in StringArray(song, property)) AddTitle(titles, alias);
             // Retain alias evidence, but never replace the recording's canonical title.
             // A translated alias alone cannot distinguish a re-recorded language version.
-            var canonical = Text(song, "name");
             var titleAliases = titles.Where(title => title != canonical).ToArray();
             var score = LyricsMatcher.CandidateScore(query, canonical, artist, album, duration, artistAliases, titleAliases);
             if (!string.IsNullOrWhiteSpace(canonical))
             {
-                LyricsRequestTrace.Record("candidate", new { provider = "NetEase", id, title = canonical, aliases = titles,
+                LyricsRequestTrace.Active?.Write("candidate", new { provider = "NetEase", id, title = canonical, aliases = titles,
                     artist, artistAliases, album, duration, score,
                     reason = score >= 4 ? "eligible" : "canonical-recording-not-confirmed" });
                 yield return new(id, canonical, artist, album, duration, score, artistAliases, titleAliases);
@@ -158,7 +159,7 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
         }
     }
 
-    private static string[] ArtistAliases(JsonElement[] artists, LyricsQuery query, CancellationToken token)
+    private static string[] ArtistAliases(IEnumerable<JsonElement> artists, LyricsQuery query, CancellationToken token)
     {
         // Each alternative remains attached to the same provider artist object.
         // Project complete collaboration credits; never treat any member's alias
@@ -166,8 +167,11 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
         var names = artists.Select(item =>
         {
             token.ThrowIfCancellationRequested();
-            return new[] { Text(item, "name") }.Concat(new[] { "alias", "alia", "transNames", "tns" }
-                .SelectMany(property => StringArray(item, property))).Take(65).ToArray();
+            var name = Text(item, "name");
+            List<string>? alternatives = null;
+            foreach (var field in AliasFields)
+                foreach (var alias in StringArray(item, field)) (alternatives ??= [name]).Add(alias);
+            return alternatives?.ToArray() ?? [name];
         }).ToArray();
         return LyricsMatcher.ProjectArtistCredits(query, names);
     }
@@ -176,8 +180,14 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
     {
         if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty(property, out var values) ||
             values.ValueKind != JsonValueKind.Array) yield break;
-        foreach (var value in values.EnumerateArray().Take(16))
-            if (value.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(value.GetString())) yield return value.GetString()!;
+        var remaining = 16;
+        foreach (var value in values.EnumerateArray())
+        {
+            if (remaining-- == 0) break;
+            if (value.ValueKind != JsonValueKind.String) continue;
+            var text = ReadString(value);
+            if (!string.IsNullOrWhiteSpace(text)) yield return text;
+        }
     }
 
     private static void AddTitle(List<string> titles, string value)

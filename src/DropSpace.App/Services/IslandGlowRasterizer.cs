@@ -1,4 +1,8 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using DropSpace.Core.Overlay;
 
 namespace DropSpace.App.Services;
@@ -95,15 +99,13 @@ internal sealed class IslandGlowRasterizer
             // transparent body pixel, especially at high DPI in expanded mode.
             var interiorInset = Math.Max(radius, InnerOverlapDips * scale);
             var interiorLeft = (int)Math.Ceiling(PaddingPixels + interiorInset - .5);
-            var interiorRight = (int)Math.Floor(PaddingPixels + surfaceWidth - interiorInset - .5);
             var skipInterior = Math.Abs(dy) <= halfHeight - InnerOverlapDips * scale;
-            for (var x = 1; x < Width - 1; x++)
+            // Left and right share distance and corner angle. Keep the actual
+            // perimeter position and the taskbar projection separate.
+            var last = (Width - 1) / 2;
+            if (skipInterior) last = Math.Min(last, interiorLeft - 1);
+            for (var x = 1; x <= last; x++)
             {
-                if (skipInterior && x >= interiorLeft && x <= interiorRight)
-                {
-                    x = interiorRight;
-                    continue;
-                }
                 var dx = x + 0.5 - PaddingPixels - halfWidth;
                 var qx = Math.Abs(dx) - halfWidth + radius;
                 // Only a corner needs a Euclidean distance. On either
@@ -120,13 +122,19 @@ internal sealed class IslandGlowRasterizer
                     : qx > qy
                         ? halfWidth - radius + Math.PI * radius / 2 + halfHeight - radius - Math.Abs(dy)
                         : Math.Abs(dx);
-                var arc = dy >= 0
-                    ? dx >= 0 ? localArc : perimeter - localArc
-                    : dx >= 0 ? bottomQuarter + topQuarter - localArc : bottomQuarter + topQuarter + localArc;
-                var position = Math.Clamp(arc / perimeter, 0, 1);
-                var around = (position + .75) % 1;
+                var distanceIndex = Math.Clamp((int)((distance + InnerOverlapDips) * DistanceSteps /
+                    (PaddingDips + InnerOverlapDips)), 0, DistanceSteps - 1);
+                var right = Width - 1 - x;
+                if (right != x)
+                    AddSample(x, dx, dy >= 0 ? perimeter - localArc : bottomQuarter + topQuarter + localArc, distanceIndex);
+                AddSample(right, -dx, dy >= 0 ? localArc : bottomQuarter + topQuarter - localArc, distanceIndex);
+            }
+
+            void AddSample(int x, double dx, double arc, int distanceIndex)
+            {
+                var offset = Math.Clamp(arc / perimeter, 0, 1) + .75;
+                var around = offset < 1 ? offset : offset - 1;
                 var aroundIndex = Math.Min(AroundSteps - 1, (int)(around * AroundSteps));
-                var distanceIndex = Math.Clamp((int)((distance + InnerOverlapDips) * DistanceSteps / (PaddingDips + InnerOverlapDips)), 0, DistanceSteps - 1);
                 _fullBins[aroundIndex * MaskWords + distanceIndex / 64] |= 1UL << (distanceIndex % 64);
 
                 ref readonly var projection = ref _projection[vertical ? y : x];
@@ -243,6 +251,9 @@ internal sealed class IslandGlowRasterizer
         var bloomCenters = (Orange: .04 + phase * .045 + .07 * Math.Sin(phase * .28 + 1),
             Pink: .38 + phase * .05 + .08 * Math.Sin(phase * .32 + 3),
             Blue: .72 + phase * .04 + .07 * Math.Sin(phase * .26 + 5));
+        centers = Wrap(centers);
+        waveCenters = Wrap(waveCenters);
+        bloomCenters = Wrap(bloomCenters);
         Span<ulong> needed = stackalloc ulong[MaskWords];
         for (var around = 0; around < AroundSteps; around++)
         {
@@ -289,6 +300,11 @@ internal sealed class IslandGlowRasterizer
             var haloColor = Palette(colorPosition - .08, bloomCenters);
             var coreColor = (R: baseColor.R * .88 + 255 * .12,
                 G: baseColor.G * .88 + 255 * .12, B: baseColor.B * .88 + 255 * .12);
+            var haloVector = ToBgra(haloColor);
+            var bloomVector = ToBgra(bloomColor);
+            var waveVector = ToBgra(waveColor);
+            var baseVector = ToBgra(baseColor);
+            var coreVector = ToBgra(coreColor);
             for (var word = 0; word < MaskWords; word++)
             {
                 for (var bits = needed[word]; bits != 0; bits &= bits - 1)
@@ -298,26 +314,44 @@ internal sealed class IslandGlowRasterizer
                     var d = profile.Distance;
                     // Independent premultiplied layers, from the widest diffusion to
                     // the attached base light. Gaussian widths are in DIPs at every DPI.
-                    double alpha = 0, red = 0, green = 0, blue = 0;
-                    Composite(ref alpha, ref red, ref green, ref blue, haloColor,
-                        haloStrength * Gaussian(d / haloWidth));
-                    Composite(ref alpha, ref red, ref green, ref blue, bloomColor,
-                        bloomStrength * Gaussian(d / bloomWidth));
-                    Composite(ref alpha, ref red, ref green, ref blue, waveColor,
-                        waveStrength * Gaussian(d / waveWidth));
-                    Composite(ref alpha, ref red, ref green, ref blue, baseColor,
-                        .95 * brightness * profile.BaseLight);
-                    Composite(ref alpha, ref red, ref green, ref blue, coreColor,
-                        .42 * brightness * profile.CoreLight);
-                    var coverage = profile.Coverage;
-                    alpha *= coverage;
-                    var a = (int)Math.Round(255 * alpha);
-                    // Premultiplication is essential: straight-alpha RGB leaves colored
-                    // residue after fading and dark rectangles on a layered HWND.
-                    var r = Math.Min(a, (int)Math.Round(red * coverage));
-                    var g = Math.Min(a, (int)Math.Round(green * coverage));
-                    var b = Math.Min(a, (int)Math.Round(blue * coverage));
-                    _lookup[around * DistanceSteps + distance] = a << 24 | r << 16 | g << 8 | b;
+                    var index = around * DistanceSteps + distance;
+                    if (Avx.IsSupported && Sse41.IsSupported)
+                    {
+                        var halo = haloStrength * Gaussian(d / haloWidth);
+                        var bloom = bloomStrength * Gaussian(d / bloomWidth);
+                        var waveLight = waveStrength * Gaussian(d / waveWidth);
+                        var glow = .95 * brightness * profile.BaseLight;
+                        var core = .42 * brightness * profile.CoreLight;
+                        var color = haloVector * halo;
+                        color = Composite(color, bloomVector, bloom);
+                        color = Composite(color, waveVector, waveLight);
+                        if (glow != 0) color = Composite(color, baseVector, glow);
+                        if (core != 0) color = Composite(color, coreVector, core);
+                        _lookup[index] = Pack(color * profile.Coverage);
+                    }
+                    else
+                    {
+                        double alpha = 0, red = 0, green = 0, blue = 0;
+                        Composite(ref alpha, ref red, ref green, ref blue, haloColor,
+                            haloStrength * Gaussian(d / haloWidth));
+                        Composite(ref alpha, ref red, ref green, ref blue, bloomColor,
+                            bloomStrength * Gaussian(d / bloomWidth));
+                        Composite(ref alpha, ref red, ref green, ref blue, waveColor,
+                            waveStrength * Gaussian(d / waveWidth));
+                        Composite(ref alpha, ref red, ref green, ref blue, baseColor,
+                            .95 * brightness * profile.BaseLight);
+                        Composite(ref alpha, ref red, ref green, ref blue, coreColor,
+                            .42 * brightness * profile.CoreLight);
+                        var coverage = profile.Coverage;
+                        alpha *= coverage;
+                        var a = (int)Math.Round(255 * alpha);
+                        // Premultiplication is essential: straight-alpha RGB leaves colored
+                        // residue after fading and dark rectangles on a layered HWND.
+                        var r = Math.Min(a, (int)Math.Round(red * coverage));
+                        var g = Math.Min(a, (int)Math.Round(green * coverage));
+                        var b = Math.Min(a, (int)Math.Round(blue * coverage));
+                        _lookup[index] = a << 24 | r << 16 | g << 8 | b;
+                    }
                 }
             }
         }
@@ -329,11 +363,11 @@ internal sealed class IslandGlowRasterizer
     {
         if (simplification == 0)
         {
-            foreach (var sample in _samples) Pixels[sample.Pixel] = _lookup[sample.Lookup];
+            foreach (ref readonly var sample in CollectionsMarshal.AsSpan(_samples)) Pixels[sample.Pixel] = _lookup[sample.Lookup];
             _geometryDirty = false;
             return;
         }
-        foreach (var sample in _samples)
+        foreach (ref readonly var sample in CollectionsMarshal.AsSpan(_samples))
         {
             if (simplification == 1 && sample.SimplifiedCoverage == 0)
             {
@@ -350,6 +384,13 @@ internal sealed class IslandGlowRasterizer
             var coverage = simplification * sample.SimplifiedCoverage;
             // Scale every premultiplied channel together; transparent endpoints
             // must not leave RGB residue when the mode switches repeatedly.
+            if (Avx.IsSupported && Sse41.IsSupported)
+            {
+                var mixed = Unpack(pixel) * (1 - simplification) + Unpack(projected) * coverage;
+                var channels = Avx.ConvertToVector128Int32WithTruncation(Avx.RoundToNearestInteger(mixed));
+                Pixels[sample.Pixel] = PackBytes(channels);
+                continue;
+            }
             var a = (int)Math.Round(((uint)pixel >> 24) * (1 - simplification) + ((uint)projected >> 24) * coverage);
             var r = (int)Math.Round(((pixel >> 16) & 255) * (1 - simplification) + ((projected >> 16) & 255) * coverage);
             var g = (int)Math.Round(((pixel >> 8) & 255) * (1 - simplification) + ((projected >> 8) & 255) * coverage);
@@ -397,6 +438,34 @@ internal sealed class IslandGlowRasterizer
         return profiles;
     }
 
+    // The last lane is the source alpha before applying opacity.
+    // CPUs without AVX keep the scalar path.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<double> ToBgra((double R, double G, double B) color)
+        => Avx.IsSupported && Sse41.IsSupported ? Vector256.Create(color.B, color.G, color.R, 1d) : default;
+
+    private static Vector256<double> Composite(Vector256<double> previous, Vector256<double> color, double opacity)
+        => color * opacity + previous * (1 - opacity);
+
+    // Round the four channels to nearest-even, then cap each premultiplied
+    // color by alpha. Packing stays in BGRA order for the layered window.
+    private static int Pack(Vector256<double> color)
+    {
+        var bytes = Avx.RoundToNearestInteger(color * Vector256.Create(1d, 1d, 1d, 255d));
+        var values = Avx.ConvertToVector128Int32WithTruncation(bytes);
+        values = Sse41.Min(values, Sse2.Shuffle(values, 255));
+        return PackBytes(values);
+    }
+
+    private static Vector256<double> Unpack(int pixel) =>
+        Avx.ConvertToVector256Double(Sse41.ConvertToVector128Int32(Vector128.CreateScalar(pixel).AsByte()));
+
+    private static int PackBytes(Vector128<int> values)
+    {
+        var words = Sse2.PackSignedSaturate(values, values);
+        return Sse2.PackUnsignedSaturate(words, words).AsInt32().ToScalar();
+    }
+
     private static void Composite(ref double alpha, ref double red, ref double green, ref double blue,
         (double R, double G, double B) color, double opacity)
     {
@@ -407,12 +476,14 @@ internal sealed class IslandGlowRasterizer
         blue = color.B * opacity + blue * remaining;
     }
 
+    private static (double Orange, double Pink, double Blue) Wrap((double Orange, double Pink, double Blue) value) =>
+        (value.Orange - Math.Floor(value.Orange), value.Pink - Math.Floor(value.Pink), value.Blue - Math.Floor(value.Blue));
+
     private static (double R, double G, double B) Palette(double position, (double Orange, double Pink, double Blue) centers)
     {
         position -= Math.Floor(position);
         static double Weight(double position, double center, double width)
         {
-            center -= Math.Floor(center);
             var distance = Math.Abs(position - center);
             return Gaussian(Math.Min(distance, 1 - distance) / width);
         }

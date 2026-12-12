@@ -63,7 +63,7 @@ public static class LyricsCandidateRules
     }
 
     public static double WordCoverage(LyricsDocument document) =>
-        LyricsCandidateQuality.Describe(new("", "", "", TimeSpan.Zero), document).WordCoverage;
+        LyricsCandidateQuality.WordCoverageForRanking(document);
 
     public static int CompareCandidates(LyricsSelectionCandidate left, LyricsSelectionCandidate right,
         LyricsQuery query, LyricsProviderKind primary, LyricsProviderKind? backup)

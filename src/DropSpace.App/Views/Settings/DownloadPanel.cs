@@ -25,6 +25,9 @@ public sealed class DownloadPanel : UserControl
     private readonly ObservableCollection<TaskRow> _rows = [];
     private readonly Dictionary<Guid, TaskRow> _rowsById = [];
     private int _historyLimit = 50;
+    private readonly ToggleSwitch _automaticConnections = new() { MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Grid _manualConnections;
+    private readonly TextBlock _connectionsHint = new() { TextWrapping = TextWrapping.Wrap, Opacity = .72 };
     private readonly Slider _connections = new() { Minimum = 1, Maximum = 256, StepFrequency = 1, SmallChange = 1 };
     private readonly NumberBox _connectionsNumber = new() { Minimum = 1, Maximum = 256, SmallChange = 1, Width = 100, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
     private readonly Slider _speed = new() { Minimum = 0, Maximum = 1024, StepFrequency = 1, SmallChange = 1 };
@@ -40,6 +43,8 @@ public sealed class DownloadPanel : UserControl
     private bool _defaultDirectoryDirty;
     private int _defaultDirectoryEditVersion;
     private int _savingDirectories;
+    private int _savingDirectoryVersion = -1;
+    private Task _directorySave = Task.CompletedTask;
 
     public DownloadPanel(NativeSettingsEditor editor, IAppStringLocalizer strings, nint windowHandle)
     {
@@ -90,8 +95,24 @@ public sealed class DownloadPanel : UserControl
         var settings = new StackPanel { Spacing = 12 };
         settings.Children.Add(Heading("DownloadSettings"));
         settings.Children.Add(Row("DownloadConcurrentCount", _concurrentDownloads));
-        settings.Children.Add(Row("DownloadConnections", SliderRow(_connections, _connectionsNumber)));
-        settings.Children.Add(new TextBlock { Text = strings.Get("DownloadConnectionsHint"), TextWrapping = TextWrapping.Wrap, Opacity = .72 });
+        var connectionHeader = new Grid { ColumnSpacing = 12 };
+        connectionHeader.ColumnDefinitions.Add(new());
+        connectionHeader.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        connectionHeader.Children.Add(new TextBlock
+        {
+            Text = strings.Get("DownloadConnections"), TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        var automaticLabel = strings.Get("DownloadConnectionsAutomatic");
+        _automaticConnections.OnContent = _automaticConnections.OffContent = automaticLabel;
+        AutomationProperties.SetName(_automaticConnections, strings.Get("DownloadConnections") + " · " + automaticLabel);
+        AutomationProperties.SetAutomationId(_automaticConnections, "DownloadConnectionsAutomatic");
+        Grid.SetColumn(_automaticConnections, 1);
+        connectionHeader.Children.Add(_automaticConnections);
+        settings.Children.Add(connectionHeader);
+        _manualConnections = SliderRow(_connections, _connectionsNumber);
+        settings.Children.Add(_manualConnections);
+        settings.Children.Add(_connectionsHint);
         settings.Children.Add(Row("DownloadSpeed", SliderRow(_speed, _speedNumber)));
         settings.Children.Add(_speedLabel);
         settings.Children.Add(Row("DownloadDefaultDirectory", FolderRow(_defaultDirectory, true)));
@@ -107,6 +128,13 @@ public sealed class DownloadPanel : UserControl
         {
             if (_concurrentDownloads.SelectedIndex >= 0)
                 LimitsChanged(null, null, _concurrentDownloads.SelectedIndex + 1);
+        };
+        _automaticConnections.Toggled += async (_, _) =>
+        {
+            if (_syncing) return;
+            UpdateConnectionMode();
+            editor.QueueDownloadLimits(null, null, null, automatic: _automaticConnections.IsOn);
+            await editor.FlushDownloadLimitsAsync();
         };
         _connections.ValueChanged += (_, args) => LimitsChanged(args.NewValue, null);
         _speed.ValueChanged += (_, args) => LimitsChanged(null, args.NewValue);
@@ -173,13 +201,24 @@ public sealed class DownloadPanel : UserControl
         });
         Grid.SetColumn(select, 1); grid.Children.Add(select); return grid;
     }
-    private async Task SaveDirectoryAsync()
+    internal Task SaveDirectoryAsync()
     {
-        if (_syncing) return;
-        if (!_defaultDirectoryDirty) { RefreshSettings(); return; }
+        if (_syncing) return _directorySave;
+        if (!_defaultDirectoryDirty) { RefreshSettings(); return _directorySave; }
+        if (_savingDirectoryVersion == _defaultDirectoryEditVersion) return _directorySave;
         var value = _defaultDirectory.Text.Trim();
-        if (value == _editor.DefaultDownloadDirectory) { _defaultDirectoryDirty = false; RefreshSettings(); return; }
-        var editVersion = _defaultDirectoryEditVersion;
+        if (_savingDirectories == 0 && value == _editor.DefaultDownloadDirectory)
+        {
+            _defaultDirectoryDirty = false;
+            RefreshSettings();
+            return Task.CompletedTask;
+        }
+        _savingDirectoryVersion = _defaultDirectoryEditVersion;
+        return _directorySave = SaveDirectoryCoreAsync(value, _savingDirectoryVersion);
+    }
+
+    private async Task SaveDirectoryCoreAsync(string value, int editVersion)
+    {
         ++_savingDirectories;
         try { await _editor.UpdateAsync(settings => settings with { DefaultDownloadDirectory = value }); }
         finally
@@ -215,12 +254,20 @@ public sealed class DownloadPanel : UserControl
         if (_limitPointers.Count == 0 && !_editor.HasPendingDownloadLimits)
         {
             _connections.Value = _connectionsNumber.Value = _editor.Settings.MaxDownloadConnections;
+            _automaticConnections.IsOn = _editor.Settings.AutomaticDownloadConnections;
+            UpdateConnectionMode();
             _concurrentDownloads.SelectedIndex = _editor.Settings.MaxConcurrentDownloads - 1;
             _speed.Value = _speedNumber.Value = _editor.Settings.DownloadSpeedLimitBytesPerSecond / 1_048_576d;
         }
         if (!_defaultDirectoryDirty && _savingDirectories == 0 && _defaultDirectory.FocusState == FocusState.Unfocused)
             _defaultDirectory.Text = directory;
         UpdateSpeedLabel(); _syncing = false;
+    }
+    private void UpdateConnectionMode()
+    {
+        var automatic = _automaticConnections.IsOn;
+        _manualConnections.Visibility = automatic ? Visibility.Collapsed : Visibility.Visible;
+        _connectionsHint.Text = _strings.Get(automatic ? "DownloadConnectionsAutomaticHint" : "DownloadConnectionsHint");
     }
     private void UpdateSpeedLabel() => _speedLabel.Text = _speed.Value == 0 ? _strings.Get("DownloadUnlimited") : string.Create(_strings.Culture, $"{_speed.Value:0} MiB/s");
     private void Render()
@@ -277,8 +324,11 @@ public sealed class DownloadPanel : UserControl
         DispatcherQueue.TryEnqueue(() =>
         {
             if (!CanRefresh) return;
-            if (!_rowsById.TryGetValue(item.Id, out var row) || row.Snapshot.State != item.State) Render();
-            else row.Update(item);
+            // An earlier progress callback can reach the dispatcher after
+            // completion. Read the current run even if the wall clock moved.
+            var current = _editor.Downloads.FindTask(item.Id);
+            if (current is null || !_rowsById.TryGetValue(item.Id, out var row) || row.Snapshot.State != current.State) Render();
+            else row.Update(current);
         });
     }
     private sealed class TaskRow(DownloadTaskSnapshot snapshot)
@@ -287,8 +337,7 @@ public sealed class DownloadPanel : UserControl
         public event Action<DownloadTaskSnapshot>? Changed;
         public void Update(DownloadTaskSnapshot item)
         {
-            if (item.RunId < Snapshot.RunId ||
-                (item.RunId == Snapshot.RunId && (item.UpdatedAt < Snapshot.UpdatedAt || item == Snapshot))) return;
+            if (item.RunId < Snapshot.RunId || item == Snapshot) return;
             Snapshot = item; Changed?.Invoke(item);
         }
     }
@@ -382,7 +431,8 @@ public sealed class DownloadPanel : UserControl
                 string.Create(_owner._strings.Culture, $"{item.DownloadedBytes / 1_048_576d:0.00} / {total} · {item.BytesPerSecond / 1_048_576d:0.00} MiB/s · ") +
                 _owner._strings.Format("DownloadActiveConnections", item.ActiveConnections);
             _progress.IsIndeterminate = item.TotalBytes is null && item.State is DownloadTaskState.Queued or DownloadTaskState.DownloadingFile;
-            _progress.Value = item.TotalBytes is > 0 ? Math.Clamp(item.DownloadedBytes * 100d / item.TotalBytes.Value, 0, 100) : 0;
+            _progress.Value = item.State == DownloadTaskState.Completed ? 100 :
+                item.TotalBytes is > 0 ? Math.Clamp(item.DownloadedBytes * 100d / item.TotalBytes.Value, 0, 100) : 0;
             if (_renderedState != item.State)
             {
                 _renderedState = item.State;

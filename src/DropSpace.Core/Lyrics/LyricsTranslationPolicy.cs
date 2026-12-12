@@ -75,13 +75,17 @@ public static class LyricsTranslationPolicy
 
     public static string NormalizeLanguage(string? language)
     {
-        var tag = language?.Trim().Replace('_', '-').ToLowerInvariant() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(language)) return string.Empty;
+        // These canonical tags come from the two UI targets on every row.
+        if (language is "en" or "zh-Hans" or "zh-Hant") return language;
+        var tag = language.Trim().Replace('_', '-').ToLowerInvariant();
+        var dash = tag.IndexOf('-');
         return tag switch
         {
             "zh" or "zh-cn" or "zh-sg" or "zh-hans" or "zh-hans-cn" => "zh-Hans",
             "zh-tw" or "zh-hk" or "zh-mo" or "zh-hant" or "zh-hant-tw" => "zh-Hant",
             "" => string.Empty,
-            _ => tag.Split('-')[0],
+            _ => dash >= 0 ? tag[..dash] : tag,
         };
     }
 }

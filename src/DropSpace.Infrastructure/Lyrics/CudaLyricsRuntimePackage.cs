@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.IO.Compression;
 using DropSpace.Infrastructure.Downloads;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -119,7 +121,9 @@ public sealed class CudaLyricsRuntimePackage
         catch { document.Dispose(); throw; }
     }
 
-    public async Task<string> EnsureWorkerAsync(CancellationToken token)
+    public Task<string> EnsureWorkerAsync(CancellationToken token) => EnsureWorkerAsync(null, token);
+
+    private async Task<string> EnsureWorkerAsync(List<FileStream>? leases, CancellationToken token)
     {
         await ExtractionGate.WaitAsync(token).ConfigureAwait(false);
         try
@@ -158,7 +162,7 @@ public sealed class CudaLyricsRuntimePackage
                 var hash = files[i].GetProperty("sha256").GetString()!;
                 var bytes = files[i].GetProperty("bytes").GetInt64();
                 var path = ReparseSafePathPolicy.PrepareContainedFileDestination(_root, Path.Combine(directory, name));
-                if (await VerifyAsync(path, hash, bytes, token).ConfigureAwait(false)) continue;
+                if (await VerifyAsync(path, hash, bytes, token, leases).ConfigureAwait(false)) continue;
                 var partial = ReparseSafePathPolicy.PrepareContainedFileDestination(_root,
                     Path.Combine(directory, Guid.NewGuid().ToString("N") + ".partial"));
                 try
@@ -172,10 +176,16 @@ public sealed class CudaLyricsRuntimePackage
                         throw new InvalidDataException("CUDA component SHA256 mismatch.");
                     ReparseSafePathPolicy.RevalidatePreparedDestination(_root, path);
                     File.Move(partial, path, true);
+                    // Newly materialized files must be verified again on the
+                    // handle held through execution, after the rename.
+                    if (leases is not null && !await VerifyAsync(path, hash, bytes, token, leases).ConfigureAwait(false))
+                        throw new InvalidDataException("CUDA component changed before launch.");
                 }
                 finally { if (File.Exists(partial)) File.Delete(partial); }
             }
             // No executable is returned until every dependency has been verified.
+            if (leases is not null && !StringComparer.Ordinal.Equals(GetManifestCacheIdentity(), identity))
+                throw new InvalidDataException("CUDA manifest changed before launch.");
             token.ThrowIfCancellationRequested();
             return ReparseSafePathPolicy.ResolveExistingContainedPath(_root, Path.Combine(_root, directory, ExecutableName));
         }
@@ -304,6 +314,9 @@ public sealed class CudaLyricsRuntimePackage
                 root.GetProperty("backend").GetString() != "cuda")
                 throw new InvalidDataException("CUDA component is not bound to this engine version.");
             using var descriptor = ReadDownloadDescriptor();
+            var embeddedManifest = descriptor.RootElement.GetProperty("manifest");
+            if (embeddedManifest.GetProperty("sha256").GetString() != identity)
+                throw new InvalidDataException("CUDA manifest changed before installation.");
             var download = descriptor.RootElement.GetProperty("download");
             var uri = new Uri(download.GetProperty("url").GetString()!);
             var archiveBytes = download.GetProperty("bytes").GetInt64();
@@ -322,9 +335,12 @@ public sealed class CudaLyricsRuntimePackage
                 expanded += bytes;
             }
             if (expanded > 1_073_741_824) throw new InvalidDataException("CUDA payload exceeds budget.");
+            var notices = descriptor.RootElement.GetProperty("notices").EnumerateArray().ToArray();
+            expanded += notices.Sum(notice => notice.GetProperty("bytes").GetInt64());
             var relative = Path.Combine(RuntimeId, identity);
             archivePath = ReparseSafePathPolicy.PrepareContainedFileDestination(_root, Path.Combine(relative, "download.zip.partial"));
-            if (new DriveInfo(Path.GetPathRoot(_root)!).AvailableFreeSpace < archiveBytes * 2 + expanded + 64L * 1024 * 1024)
+            if (new DriveInfo(Path.GetPathRoot(_root)!).AvailableFreeSpace <
+                DownloadStorage.RemainingBodyBytes(archivePath, archiveBytes) + expanded + 64L * 1024 * 1024)
                 throw new IOException("Insufficient free space for CUDA components.");
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
             budget.CancelAfter(TimeSpan.FromMinutes(30));
@@ -334,69 +350,44 @@ public sealed class CudaLyricsRuntimePackage
             var policy = new DownloadRequestPolicy(client, destination => destination.Scheme == Uri.UriSchemeHttps && destination.IsDefaultPort &&
                 destination.Host is "github.com" or "release-assets.githubusercontent.com" or "objects.githubusercontent.com",
                 request => request.Headers.UserAgent.ParseAdd("DropSpace"));
-            await _downloads.DownloadAsync(uri, archivePath, policy,
+            await using var archiveInput = await _downloads.DownloadArchiveAsync(uri, archivePath, policy,
                 new DownloadManager.InlineProgress(value => progress?.Report((double)value.DownloadedBytes / archiveBytes * 0.85)),
-                token, archiveBytes, archiveHash).ConfigureAwait(false);
-            if (!await VerifyAsync(archivePath, archiveHash!, archiveBytes, token).ConfigureAwait(false))
-                throw new InvalidDataException("CUDA archive SHA256 mismatch.");
-            await using var archiveInput = ReparseSafeFileOpen.OpenRead(archivePath);
-            using var zip = new System.IO.Compression.ZipArchive(archiveInput, System.IO.Compression.ZipArchiveMode.Read);
+                token, archiveBytes, archiveHash!).ConfigureAwait(false);
+            using var zip = new ZipArchive(archiveInput, ZipArchiveMode.Read);
             var allowed = Names.Concat(new[] { "cuda-runtime-manifest.json", "LICENSE-CUDA.txt", "LICENSE-llama.cpp" }).ToHashSet(StringComparer.Ordinal);
             if (zip.Entries.Count != allowed.Count || zip.Entries.Select(entry => entry.FullName).Distinct(StringComparer.Ordinal).Count() != allowed.Count ||
                 zip.Entries.Any(entry => !allowed.Contains(entry.FullName)))
                 throw new InvalidDataException("Unexpected CUDA archive entry.");
-            var embeddedManifest = descriptor.RootElement.GetProperty("manifest");
             var manifestEntry = zip.GetEntry("cuda-runtime-manifest.json")!;
             if (manifestEntry.Length != embeddedManifest.GetProperty("bytes").GetInt64()) throw new InvalidDataException("Archive manifest size changed.");
             using (var input = manifestEntry.Open())
                 if (!CryptographicOperations.FixedTimeEquals(await SHA256.HashDataAsync(input, token).ConfigureAwait(false),
-                    Convert.FromHexString(embeddedManifest.GetProperty("sha256").GetString()!)))
+                    Convert.FromHexString(identity)))
                     throw new InvalidDataException("Archive manifest differs from the App trust anchor.");
-            for (var i = 0; i < Names.Length; i++)
+
+            // The descriptor has pinned all names, lengths and hashes. Check
+            // notices too before replacing any previously installed file.
+            var payload = files.Concat(notices).ToArray();
+            using var owner = MemoryPool<byte>.Shared.Rent(128 * 1024);
+            for (var i = 0; i < payload.Length; i++)
             {
-                var entry = zip.GetEntry(Names[i])!;
-                var bytes = files[i].GetProperty("bytes").GetInt64();
-                if (entry.Length != bytes) throw new InvalidDataException("CUDA component size mismatch.");
-                var partial = ReparseSafePathPolicy.PrepareContainedFileDestination(_root, Path.Combine(relative, Guid.NewGuid().ToString("N") + ".partial"));
+                var item = payload[i];
+                var entry = zip.GetEntry(item.GetProperty("name").GetString()!)!;
+                var suffix = i < files.Length ? ".partial" : ".notice.partial";
+                var partial = ReparseSafePathPolicy.PrepareContainedFileDestination(_root,
+                    Path.Combine(relative, Guid.NewGuid().ToString("N") + suffix));
                 partials.Add(partial);
-                await using (var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
-                await using (var input = entry.Open())
-                {
-                    var buffer = new byte[65536]; long written = 0;
-                    while (true)
-                    {
-                        var count = await input.ReadAsync(buffer, token).ConfigureAwait(false);
-                        if (count == 0) break;
-                        written += count;
-                        if (written > bytes) throw new InvalidDataException("CUDA component exceeded its trusted size.");
-                        await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
-                    }
-                    if (written != bytes) throw new InvalidDataException("Truncated CUDA component.");
-                }
-                if (!await VerifyAsync(partial, files[i].GetProperty("sha256").GetString()!, bytes, token).ConfigureAwait(false))
+                var bytes = item.GetProperty("bytes").GetInt64();
+                await ExtractAsync(entry, partial, bytes, owner.Memory, token).ConfigureAwait(false);
+                if (!await VerifyAsync(partial, item.GetProperty("sha256").GetString()!, bytes, token).ConfigureAwait(false))
                     throw new InvalidDataException("CUDA component SHA256 mismatch.");
-                progress?.Report(0.85 + 0.15 * (i + 1) / Names.Length);
-            }
-            foreach (var name in new[] { "LICENSE-CUDA.txt", "LICENSE-llama.cpp" })
-            {
-                var entry = zip.GetEntry(name)!;
-                var notice = descriptor.RootElement.GetProperty("notices").EnumerateArray().Single(item => item.GetProperty("name").GetString() == name);
-                if (entry.Length != notice.GetProperty("bytes").GetInt64()) throw new InvalidDataException("Invalid CUDA notice size.");
-                var destination = ReparseSafePathPolicy.PrepareContainedFileDestination(_root, Path.Combine(relative, name));
-                var partial = ReparseSafePathPolicy.PrepareContainedFileDestination(_root, Path.Combine(relative, Guid.NewGuid().ToString("N") + ".notice.partial"));
-                partials.Add(partial);
-                await using (var input = entry.Open())
-                await using (var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
-                    await input.CopyToAsync(output, token).ConfigureAwait(false);
-                if (!await VerifyAsync(partial, notice.GetProperty("sha256").GetString()!, notice.GetProperty("bytes").GetInt64(), token).ConfigureAwait(false))
-                    throw new InvalidDataException("CUDA notice SHA256 mismatch.");
-                ReparseSafePathPolicy.RevalidatePreparedDestination(_root, destination);
-                File.Move(partial, destination, true);
+                if (i < files.Length) progress?.Report(0.85 + 0.15 * (i + 1) / files.Length);
             }
             token.ThrowIfCancellationRequested();
-            for (var i = 0; i < Names.Length; i++)
+            for (var i = 0; i < payload.Length; i++)
             {
-                var destination = ReparseSafePathPolicy.PrepareContainedFileDestination(_root, Path.Combine(relative, Names[i]));
+                var name = payload[i].GetProperty("name").GetString()!;
+                var destination = ReparseSafePathPolicy.PrepareContainedFileDestination(_root, Path.Combine(relative, name));
                 ReparseSafePathPolicy.RevalidatePreparedDestination(_root, destination);
                 File.Move(partials[i], destination, true);
             }
@@ -413,6 +404,22 @@ public sealed class CudaLyricsRuntimePackage
         }
     }
 
+    private static async Task ExtractAsync(ZipArchiveEntry entry, string path, long bytes, Memory<byte> buffer, CancellationToken token)
+    {
+        if (entry.Length != bytes) throw new InvalidDataException("CUDA component size mismatch.");
+        await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.Asynchronous);
+        await using var input = entry.Open();
+        while (bytes > 0)
+        {
+            var block = buffer[..(int)Math.Min(bytes, buffer.Length)];
+            await input.ReadExactlyAsync(block, token).ConfigureAwait(false);
+            await output.WriteAsync(block, token).ConfigureAwait(false);
+            bytes -= block.Length;
+        }
+        if (await input.ReadAsync(buffer[..1], token).ConfigureAwait(false) != 0)
+            throw new InvalidDataException("CUDA component exceeded its trusted size.");
+    }
+
     private static void DeletePartial(string path)
     {
         try { if (File.Exists(path)) File.Delete(path); }
@@ -426,31 +433,10 @@ public sealed class CudaLyricsRuntimePackage
     /// releases these only after actual native exit and reader settlement, including failed startup.</summary>
     internal async Task<CudaLyricsComponentLease> OpenWorkerLeaseAsync(CancellationToken token)
     {
-        var executable = await EnsureWorkerAsync(token).ConfigureAwait(false);
-        var streams = new List<FileStream>();
+        var streams = new List<FileStream>(Names.Length);
         try
         {
-            using var manifest = ReadManifest();
-            var identity = Convert.ToHexStringLower(SHA256.HashData(manifest));
-            if (!StringComparer.Ordinal.Equals(Path.GetFileName(Path.GetDirectoryName(executable)), identity))
-                throw new InvalidDataException("CUDA manifest changed before launch.");
-            manifest.Position = 0;
-            using var document = await JsonDocument.ParseAsync(manifest, cancellationToken: token).ConfigureAwait(false);
-            var files = document.RootElement.GetProperty("files").EnumerateArray().ToArray();
-            for (var i = 0; i < Names.Length; i++)
-            {
-                token.ThrowIfCancellationRequested();
-                var path = Path.Combine(Path.GetDirectoryName(executable)!, Names[i]);
-                ReparseSafePathPolicy.ResolveExistingContainedPath(_root, path);
-                var input = ReparseSafeFileOpen.OpenRead(path);
-                streams.Add(input);
-                if (input.Length != files[i].GetProperty("bytes").GetInt64() ||
-                    !CryptographicOperations.FixedTimeEquals(await SHA256.HashDataAsync(input, token).ConfigureAwait(false),
-                        Convert.FromHexString(files[i].GetProperty("sha256").GetString()!)))
-                    throw new InvalidDataException("CUDA component changed before launch.");
-                input.Position = 0;
-            }
-            token.ThrowIfCancellationRequested();
+            var executable = await EnsureWorkerAsync(streams, token).ConfigureAwait(false);
             return new CudaLyricsComponentLease(executable, streams);
         }
         catch
@@ -460,13 +446,16 @@ public sealed class CudaLyricsRuntimePackage
         }
     }
 
-    private async Task<bool> VerifyAsync(string path, string hash, long bytes, CancellationToken token)
+    private async Task<bool> VerifyAsync(string path, string hash, long bytes, CancellationToken token,
+        List<FileStream>? leases = null)
     {
         if (!File.Exists(path)) return false;
         ReparseSafePathPolicy.ResolveExistingContainedPath(_root, path);
-        await using var input = ReparseSafeFileOpen.OpenRead(path);
-        return input.Length == bytes && CryptographicOperations.FixedTimeEquals(
-            await SHA256.HashDataAsync(input, token).ConfigureAwait(false), Convert.FromHexString(hash));
+        var input = await FileFingerprint.OpenVerifiedAsync(path, bytes, Convert.FromHexString(hash), token).ConfigureAwait(false);
+        if (input is null) return false;
+        if (leases is null) await input.DisposeAsync().ConfigureAwait(false);
+        else leases.Add(input);
+        return true;
     }
 }
 

@@ -1,5 +1,7 @@
 using System.Buffers;
 using System.Text.Json;
+using System.Text.Encodings.Web;
+using System.Text.Unicode;
 using DropSpace.Core.Downloads;
 using DropSpace.Infrastructure.Storage;
 using Microsoft.Extensions.Logging;
@@ -10,6 +12,9 @@ namespace DropSpace.Infrastructure.Downloads;
 public sealed class DownloadTaskRepository(string root, ILogger<DownloadTaskRepository>? logger = null) : IDownloadTaskRepository
 {
     private const int MaximumJournalBytes = 64 * 1024;
+    // Keep multilingual paths and URLs in UTF-8 instead of spelling out each
+    // character as a six-byte JSON escape. The reader accepts both formats.
+    private static readonly JsonSerializerOptions JournalJson = new() { Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) };
     public string? RecoveryError { get; private set; }
     public Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
@@ -18,7 +23,7 @@ public sealed class DownloadTaskRepository(string root, ILogger<DownloadTaskRepo
         return Task.CompletedTask;
     }
     public Task UpsertAsync(DownloadTaskSnapshot snapshot, CancellationToken cancellationToken = default) =>
-        DownloadStorage.WriteAsync(Path.Combine(root, snapshot.Id.ToString("N") + ".json"), snapshot, cancellationToken);
+        DownloadStorage.WriteAsync(Path.Combine(root, snapshot.Id.ToString("N") + ".json"), snapshot, cancellationToken, JournalJson, MaximumJournalBytes);
 
     public async Task<IReadOnlyList<DownloadTaskSnapshot>> GetAllAsync(CancellationToken cancellationToken = default)
     {
@@ -40,8 +45,8 @@ public sealed class DownloadTaskRepository(string root, ILogger<DownloadTaskRepo
                     buffer ??= ArrayPool<byte>.Shared.Rent(MaximumJournalBytes);
                     await file.ReadExactlyAsync(buffer.AsMemory(0, (int)length), cancellationToken).ConfigureAwait(false);
                     if (file.Length != length) throw new InvalidDataException("Task journal changed during recovery.");
-                    var item = ReadSnapshot(buffer, (int)length);
-                    if (item?.Id == id && item.Request is { } request && request.TaskId == id && DirectFileRequestFactory.TryParseUrl(request.Url, out _) &&
+                    var item = DownloadStorage.ReadJson<DownloadTaskSnapshot>(buffer, (int)length);
+                    if (item?.Id == id && item.Request is { } request && request.TaskId == id && DirectFileRequestFactory.IsStoredUrl(request.Url) &&
                         Path.IsPathFullyQualified(request.OutputDirectory) &&
                         !string.IsNullOrWhiteSpace(request.OutputFileName) &&
                         request.OutputFileName == FileNameSanitizer.Shared.Sanitize(request.OutputFileName) &&
@@ -62,16 +67,5 @@ public sealed class DownloadTaskRepository(string root, ILogger<DownloadTaskRepo
             if (buffer is not null) ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
         return result;
-    }
-
-    private static DownloadTaskSnapshot? ReadSnapshot(byte[] bytes, int length)
-    {
-        // The journal writer emits a UTF-8 object without a BOM. Preserve the
-        // previous reader's BOM detection for files from earlier installations.
-        if (length > 0 && bytes[0] == (byte)'{')
-            return JsonSerializer.Deserialize<DownloadTaskSnapshot>(bytes.AsSpan(0, length));
-
-        using var reader = new StreamReader(new MemoryStream(bytes, 0, length, writable: false));
-        return JsonSerializer.Deserialize<DownloadTaskSnapshot>(reader.ReadToEnd());
     }
 }

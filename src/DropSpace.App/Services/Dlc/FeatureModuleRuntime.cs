@@ -13,6 +13,8 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
     {
         public ModuleInstallation Installation = installation;
         public ModuleManifest? Manifest;
+        public ModuleManifest? PendingManifest;
+        public bool Removing;
         public ModuleWorkerClient? Worker;
         public ModuleRunState State;
         public long Generation;
@@ -35,9 +37,22 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
         get { lock (_sync) return (_slots.Values.Count(s => s.Worker is not null),
             _slots.Values.Count(s => s.Worker?.IsAlive == true), _slots.Values.Sum(s => s.Calls.Values.Sum()), _expiry is not null, _disposed); }
     }
-    public IReadOnlyList<OfficialModulePackage> AvailablePackages => catalog.Packages.GroupBy(p => p.Id)
-        .Select(group => group.MaxBy(p => Version.Parse(p.Version))!).ToArray();
-    public OfficialModulePackage? GetPackage(string id) => AvailablePackages.FirstOrDefault(package => package.Id == id);
+    // OfficialModuleCatalog rejects duplicate IDs and atomically replaces a
+    // read-only list after validating the entire refresh.
+    public IReadOnlyList<OfficialModulePackage> AvailablePackages => catalog.Packages;
+    public OfficialModulePackage? GetPackage(string id) => GetPackage(AvailablePackages, id);
+    private static OfficialModulePackage? GetPackage(IReadOnlyList<OfficialModulePackage> packages, string id)
+    {
+        for (var i = 0; i < packages.Count; i++)
+            if (packages[i].Id == id) return packages[i];
+        return null;
+    }
+
+    // Only the isolated UI fixture has a catalog containing the sample. A
+    // legacy installation in the regular profile must remain removable, but
+    // neither startup nor a command from the agent may reactivate it.
+    internal bool IsRetirementOnly(string id) =>
+        id == "dropspace.sample" && GetPackage(id) is null;
     public async Task RefreshCatalogAsync(CancellationToken token)
     {
         await catalog.RefreshAsync(token).ConfigureAwait(false);
@@ -47,20 +62,55 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
     {
         get
         {
-            lock (_sync) return AvailablePackages.Select(package => _slots.TryGetValue(package.Id, out var slot)
-                ? new ModuleSnapshot(slot.Installation, slot.State, slot.Manifest)
-                : new ModuleSnapshot(new(package.Id, null, false, 0), ModuleRunState.Stopped, null))
-                .Concat(_slots.Where(pair => !catalog.Packages.Any(p => p.Id == pair.Key))
-                    .Select(pair => new ModuleSnapshot(pair.Value.Installation, pair.Value.State, pair.Value.Manifest))).ToArray();
+            lock (_sync)
+            {
+                var packages = AvailablePackages;
+                if (packages.Count == 0 && _slots.Count == 0) return [];
+                var result = new List<ModuleSnapshot>(Math.Max(packages.Count, _slots.Count));
+                var matched = 0;
+                foreach (var package in packages)
+                {
+                    if (_slots.TryGetValue(package.Id, out var slot))
+                    {
+                        result.Add(new(slot.Installation, slot.State, slot.Manifest));
+                        matched++;
+                    }
+                    else result.Add(new(new(package.Id, null, false, 0), ModuleRunState.Stopped, null));
+                }
+                // A withdrawn installation must still be visible for removal.
+                if (matched < _slots.Count)
+                    foreach (var (id, slot) in _slots)
+                        if (GetPackage(packages, id) is null)
+                            result.Add(new(slot.Installation, slot.State, slot.Manifest));
+                return result;
+            }
         }
     }
+
+    internal bool IsActive(ModuleManifest manifest)
+    {
+        lock (_sync) return !_disposed && _slots.TryGetValue(manifest.Id, out var slot) &&
+            slot.Installation.Enabled && slot.State == ModuleRunState.Running && ReferenceEquals(slot.Manifest, manifest);
+    }
+
+    private IReadOnlyList<(string Id, ModuleManifest Manifest, ModuleIslandContent Content)>? _islandSnapshot;
+    private DateTimeOffset _nextExpiry;
     public IReadOnlyList<(string Id, ModuleManifest Manifest, ModuleIslandContent Content)> IslandContents
     {
         get
         {
-            lock (_sync) return _slots.Where(pair => pair.Value is { State: ModuleRunState.Running, Manifest: not null, Island: not null } &&
-                pair.Value.Installation.Enabled && pair.Value.Island.ExpiresAt > DateTimeOffset.UtcNow)
-                .Select(pair => (pair.Key, pair.Value.Manifest!, pair.Value.Island!)).ToArray();
+            lock (_sync)
+            {
+                // Empty resident Islands never need a list, a timer or a clock read.
+                if (_expiry is null || _disposed) return [];
+                var now = DateTimeOffset.UtcNow;
+                if (_islandSnapshot is not null && now < _nextExpiry) return _islandSnapshot;
+                var result = new List<(string, ModuleManifest, ModuleIslandContent)>();
+                foreach (var (id, slot) in _slots)
+                    if (slot is { State: ModuleRunState.Running, Installation.Enabled: true, Manifest: { } manifest, Island: { } island }
+                        && island.ExpiresAt > now) result.Add((id, manifest, island));
+                return _islandSnapshot = result.AsReadOnly();
+            }
         }
     }
     private void Notify()
@@ -77,7 +127,7 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (!_slots.TryGetValue(id, out var slot))
             {
-                if (!AvailablePackages.Any(p => p.Id == id)) throw new InvalidDataException("ModuleNotOfficial");
+                if (GetPackage(id) is null) throw new InvalidDataException("ModuleNotOfficial");
                 _slots.Add(id, slot = new(new(id, null, false, 0)));
             }
             return slot;
@@ -102,11 +152,19 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
             slots = entries.Select(entry => new Slot(entry)).ToArray();
             foreach (var slot in slots) _slots[slot.Installation.Id] = slot;
         }
+        if (slots.Length == 0)
+        {
+            Notify();
+            return;
+        }
         // Recover every journal and verify every committed package before resolving
         // dependencies. Directory enumeration order is not a dependency order, and a
         // journal alone cannot prove that a dependency's package is still available.
         foreach (var slot in slots)
         {
+            // A damaged journal with no readable backup carries no reliable
+            // data version. Do not overwrite it with a staging-cleanup receipt.
+            if (HasUnknownDataFormat(slot.Installation)) continue;
             try { await RunAsync(slot, async () =>
             {
                 var entry = slot.Installation;
@@ -175,14 +233,14 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
             {
                 manifest = slot.Manifest;
                 if (slot.State == ModuleRunState.Faulted || manifest is null || !slot.Installation.Enabled ||
-                    _startupRetirements.Contains(slot.Installation.Id)) continue;
+                    IsRetirementOnly(slot.Installation.Id) || _startupRetirements.Contains(slot.Installation.Id)) continue;
                 // Capture with the intent check. A queued activation must never adopt
                 // the new generation created by a later Disable request.
                 generation = slot.Generation;
             }
             try { await RunAsync(slot, async () =>
             {
-                try { await ActivateAsync(slot, manifest, generation).ConfigureAwait(false); }
+                try { await ActivateAsync(slot, manifest, generation, recovered: true).ConfigureAwait(false); }
                 catch (OperationCanceledException) when (IsStartupRetired(slot.Installation.Id))
                 { /* Explicit disable owns retirement and its following stop. */ }
             }).ConfigureAwait(false); }
@@ -194,6 +252,9 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
         }
         Notify();
     }
+
+    internal static bool HasUnknownDataFormat(ModuleInstallation installation) =>
+        installation is { Version: null, Enabled: false, DataVersion: 0, ErrorCode: "ModuleStateInvalid" };
 
     internal static bool IsPendingUninstall(ModuleInstallation installation) =>
         installation.Transaction is ModuleTransactionState.Cleaning or ModuleTransactionState.PendingCleanup &&
@@ -207,31 +268,57 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
         };
 
     // Inputs with a manifest have already passed the store's archive/inventory/hash
-    // verification. Remove invalid dependency chains to a fixed point before starting
-    // any workers; each unsuccessful pass removes at least one installed candidate.
+    // verification. Check each declaration once, then propagate availability
+    // from leaves. Invalid packages and cycles never release their dependents.
     internal static IReadOnlyDictionary<string, Exception> ValidateRecoveredInstallations(
         IReadOnlyList<ModuleSnapshot> recovered, int windowsBuild)
     {
-        var candidates = recovered.Where(snapshot => snapshot.Manifest is not null &&
-            snapshot.Installation.Version == snapshot.Manifest.Version && !IsPendingUninstall(snapshot.Installation))
-            .ToDictionary(snapshot => snapshot.Installation.Id, StringComparer.Ordinal);
-        var installed = candidates.ToDictionary(pair => pair.Key, pair => pair.Value.Installation, StringComparer.Ordinal);
-        var failures = new Dictionary<string, Exception>(StringComparer.Ordinal);
-        var removed = true;
-        while (removed)
+        var installed = new Dictionary<string, ModuleInstallation>(recovered.Count, StringComparer.Ordinal);
+        foreach (var snapshot in recovered)
         {
-            removed = false;
-            foreach (var (id, snapshot) in candidates)
+            var entry = snapshot.Installation;
+            if (snapshot.Manifest is { } verified && entry.Version == verified.Version && !IsPendingUninstall(entry))
+                installed.Add(entry.Id, entry);
+        }
+        var failures = new Dictionary<string, Exception>(StringComparer.Ordinal);
+        if (installed.Count == 0) return failures;
+        var ready = new Queue<string>();
+        var pending = new int[recovered.Count];
+        var dependents = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        for (var index = 0; index < recovered.Count; index++)
+        {
+            var snapshot = recovered[index];
+            var id = snapshot.Installation.Id;
+            if (snapshot.Manifest is not { } manifest || !installed.ContainsKey(id)) continue;
+            try { ValidateManifest(manifest, snapshot.Installation.DataVersion, installed, windowsBuild); }
+            catch (Exception error) when (error is not OutOfMemoryException)
             {
-                if (!installed.ContainsKey(id)) continue;
-                try { ValidateManifest(snapshot.Manifest!, snapshot.Installation.DataVersion, installed, windowsBuild); }
-                catch (Exception error) when (error is not OutOfMemoryException)
-                {
-                    installed.Remove(id);
-                    failures.Add(id, error);
-                    removed = true;
-                }
+                failures.Add(id, error);
+                continue;
             }
+            if (manifest.Dependencies.Length == 0) ready.Enqueue(id);
+            else pending[index] = manifest.Dependencies.Length;
+            foreach (var dependency in manifest.Dependencies)
+            {
+                if (!dependents.TryGetValue(dependency.Id, out var users))
+                    dependents.Add(dependency.Id, users = []);
+                users.Add(index);
+            }
+        }
+        // Once version checks are complete, keep only unresolved IDs in the map.
+        while (ready.TryDequeue(out var available))
+        {
+            installed.Remove(available);
+            if (!dependents.TryGetValue(available, out var users)) continue;
+            foreach (var index in users)
+                if (--pending[index] == 0) ready.Enqueue(recovered[index].Installation.Id);
+        }
+        for (var index = 0; index < recovered.Count; index++)
+        {
+            if (pending[index] == 0) continue;
+            var snapshot = recovered[index];
+            var blocked = snapshot.Manifest!.Dependencies.First(dependency => installed.ContainsKey(dependency.Id));
+            failures.Add(snapshot.Installation.Id, new InvalidDataException("DependencyUnavailable:" + blocked.Id));
         }
         return failures;
     }
@@ -240,7 +327,7 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
     {
         Dictionary<string, ModuleInstallation> installed;
         lock (_sync) installed = _slots.Where(pair => pair.Value.Manifest is { } verified &&
-                verified.Version == pair.Value.Installation.Version && !IsPendingUninstall(pair.Value.Installation))
+                verified.Version == pair.Value.Installation.Version && !pair.Value.Removing && !IsPendingUninstall(pair.Value.Installation))
             .ToDictionary(pair => pair.Key, pair => pair.Value.Installation);
         ValidateManifest(manifest, dataVersion, installed, Environment.OSVersion.Version.Build);
     }
@@ -251,23 +338,83 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
         if (dataVersion > 0 && (dataVersion < manifest.Data.MinimumReadableVersion || dataVersion > manifest.Data.MaximumReadableVersion ||
             dataVersion != manifest.Data.Version)) throw new InvalidDataException("ModuleDataMigrationUnsupported");
     }
+    // Called under _sync. Keep both possible versions available to the
+    // dependency check until activation commits or its rollback completes.
+    private static bool Supports(ModuleDependency dependency, string version)
+    {
+        var parsed = Version.Parse(version);
+        return parsed >= Version.Parse(dependency.MinimumVersion) && parsed < Version.Parse(dependency.MaximumVersionExclusive);
+    }
+
+    // A disabled package can be the only link between a live worker and a
+    // dependency. Visit each possible version once and check every incoming range.
+    private IEnumerable<ModuleDependency> DependenciesOf(IEnumerable<ModuleManifest> roots)
+    {
+        var visited = new HashSet<ModuleManifest>(ReferenceEqualityComparer.Instance);
+        var stack = new Stack<ModuleManifest>();
+        void Add(ModuleManifest? manifest)
+        {
+            if (manifest is { Dependencies.Length: > 0 } && visited.Add(manifest)) stack.Push(manifest);
+        }
+        foreach (var root in roots) Add(root);
+        while (stack.TryPop(out var manifest))
+            foreach (var dependency in manifest.Dependencies)
+            {
+                yield return dependency;
+                if (!_slots.TryGetValue(dependency.Id, out var target)) continue;
+                Add(target.Manifest);
+                Add(target.PendingManifest);
+            }
+    }
+
+    private bool DependencyInUse(string id, string? replacement = null)
+    {
+        IEnumerable<ModuleManifest> ActiveRoots()
+        {
+            foreach (var other in _slots.Values)
+            {
+                if (other.Installation.Enabled && other.Manifest is { } active) yield return active;
+                if (other.PendingManifest is { } pending) yield return pending;
+            }
+        }
+        return DependenciesOf(ActiveRoots()).Any(dependency =>
+            dependency.Id == id && (replacement is null || !Supports(dependency, replacement)));
+    }
+
+    private void ReserveDependencies(Slot slot, ModuleManifest manifest, long generation)
+    {
+        if (!IsCurrent(slot, generation) || slot.Removing) throw new OperationCanceledException("ModuleOperationRetired");
+        if (ReferenceEquals(slot.PendingManifest, manifest)) return;
+        foreach (var dependency in DependenciesOf([manifest]))
+        {
+            if (dependency.Id == manifest.Id || !_slots.TryGetValue(dependency.Id, out var target) ||
+                target.Removing || IsPendingUninstall(target.Installation) ||
+                target.Manifest is not { } installed || installed.Version != target.Installation.Version ||
+                !Supports(dependency, installed.Version) ||
+                target.PendingManifest is { } pending && !Supports(dependency, pending.Version))
+                throw new InvalidDataException("DependencyUnavailable:" + dependency.Id);
+        }
+        if (manifest.Version != slot.Installation.Version && DependencyInUse(manifest.Id, manifest.Version))
+            throw new InvalidOperationException("ModuleDependencyInUse");
+        slot.PendingManifest = manifest;
+    }
+
     public async Task InstallAsync(string id)
     {
         await InitializeAsync().ConfigureAwait(false);
         var slot = GetSlot(id);
+        long generation;
+        lock (_sync) generation = slot.Generation;
         await RunAsync(slot, async () =>
         {
+            if (!IsCurrent(slot, generation)) throw new OperationCanceledException("ModuleOperationRetired");
             var package = GetPackage(id) ?? throw new IOException("ModuleCatalogUnavailable");
             var old = slot.Installation;
-            var oldManifest = slot.Manifest;
             if (old.Version is { } installedVersion && Version.Parse(package.Version) < Version.Parse(installedVersion))
                 throw new InvalidDataException("ModuleDowngradeRejected");
             if (old.Version == package.Version && old.Transaction == ModuleTransactionState.None)
-            { if (!old.Enabled || slot.State != ModuleRunState.Running) await EnableCoreAsync(slot).ConfigureAwait(false); return; }
-            if (old.Transaction is ModuleTransactionState.Cleaning or ModuleTransactionState.PendingCleanup)
-                throw new IOException("ModuleCleanupPending");
-            long generation;
-            lock (_sync) generation = slot.Generation;
+            { if (!old.Enabled || slot.State != ModuleRunState.Running) await EnableCoreAsync(slot, generation).ConfigureAwait(false); return; }
+            if (old.Transaction != ModuleTransactionState.None) throw new IOException("ModuleCleanupPending");
             var transaction = old with { Transaction = ModuleTransactionState.Downloading, CandidateVersion = package.Version,
                 PreviousVersion = old.Version, ErrorCode = null };
             await PublishInstallationAsync(slot, transaction).ConfigureAwait(false);
@@ -282,25 +429,21 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
                     manifest = await store.PrepareAsync(package, installed, preparation.Token).ConfigureAwait(false);
                 ValidateManifest(manifest, old.DataVersion);
                 candidateManifest = manifest;
-                if (!IsCurrent(slot, generation)) throw new OperationCanceledException("ModuleOperationRetired");
-                generation = Retire(slot);
+                lock (_sync) ReserveDependencies(slot, manifest, generation);
+                generation = Retire(slot, generation);
                 switched = true;
                 if (!await StopWorkerAsync(slot).ConfigureAwait(false)) throw new IOException("ModuleStopUnconfirmed");
                 await PublishInstallationAsync(slot, transaction with { Transaction = ModuleTransactionState.Activating,
                     DataVersion = manifest.Data.Version }).ConfigureAwait(false);
-                await ActivateAsync(slot, manifest, generation).ConfigureAwait(false);
-                if (!IsCurrent(slot, generation)) throw new OperationCanceledException("ModuleOperationRetired");
-                // Commit only after handshake. First-version migrations cannot change formats, so old-data rollback remains valid.
-                await PublishInstallationAsync(slot, new(id, package.Version, true, manifest.Data.Version,
+                // Commit after the handshake, before the candidate becomes callable.
+                await ActivateAsync(slot, manifest, generation, new(id, package.Version, true, manifest.Data.Version,
                     ModuleTransactionState.Cleaning, CandidateVersion: old.Version)).ConfigureAwait(false);
-                lock (_sync) slot.Manifest = manifest;
-                Notify();
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
-                var superseded = !IsCurrent(slot, generation);
-                if (switched) Retire(slot);
-                var stopped = !switched || await StopWorkerAsync(slot).ConfigureAwait(false);
+                // Activation drains a failed candidate. Unconfirmed exit keeps
+                // the owner and a cleanup receipt, even on a failed handshake.
+                var stopped = !switched || slot.Worker is null;
                 var clean = stopped && await store.RemoveVersionAsync(id, package.Version).ConfigureAwait(false);
                 var stagingClean = await store.RemoveStagingAsync(id).ConfigureAwait(false);
                 var rollback = old with { ErrorCode = error.Message.StartsWith("HostInterfaceRequired:", StringComparison.Ordinal) ? error.Message : "ModuleActivationFailed",
@@ -308,44 +451,43 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
                     DataVersion = switched ? Math.Max(old.DataVersion, candidateManifest?.Data.Version ?? 0) : old.DataVersion,
                     CandidateVersion = clean ? null : package.Version };
                 await PublishInstallationAsync(slot, rollback).ConfigureAwait(false);
-                lock (_sync) slot.Manifest = oldManifest;
-                if (switched && old.Version is { } version && old.Enabled && stopped && !superseded)
+                if (switched && old.Version is { } version && old.Enabled && stopped && IsCurrent(slot, generation))
                 {
                     var previous = await store.ReadManifestAsync(id, version, _lifetime.Token).ConfigureAwait(false);
                     ValidateManifest(previous, old.DataVersion);
-                    await ActivateAsync(slot, previous, slot.Generation).ConfigureAwait(false);
+                    await ActivateAsync(slot, previous, generation).ConfigureAwait(false);
                 }
                 throw;
             }
             // The new version is now committed. Cleanup failure must never enter the activation rollback path.
-            var cleanupVersion = old.Version is { } oldVersion && oldVersion != package.Version ? oldVersion : null;
-            var cleanup = slot.Installation with { Transaction = ModuleTransactionState.Cleaning, CandidateVersion = cleanupVersion };
-            await PublishInstallationAsync(slot, cleanup).ConfigureAwait(false);
+            var cleanup = slot.Installation;
+            var cleanupVersion = cleanup.CandidateVersion;
             var completed = (cleanupVersion is null || await store.RemoveVersionAsync(id, cleanupVersion).ConfigureAwait(false)) &&
                 await store.RemoveStagingAsync(id).ConfigureAwait(false);
             await PublishInstallationAsync(slot, cleanup with { Transaction = completed ? ModuleTransactionState.None : ModuleTransactionState.PendingCleanup,
-                CandidateVersion = completed ? null : cleanupVersion, ErrorCode = completed ? null : "ModuleCleanupPending" }).ConfigureAwait(false);
+                CandidateVersion = completed ? null : cleanupVersion, ErrorCode = completed ? cleanup.ErrorCode : "ModuleCleanupPending" }).ConfigureAwait(false);
         }).ConfigureAwait(false);
     }
     public async Task EnableAsync(string id)
     {
         await InitializeAsync().ConfigureAwait(false);
         var slot = GetSlot(id);
-        await RunAsync(slot, () => EnableCoreAsync(slot)).ConfigureAwait(false);
+        long generation;
+        lock (_sync) generation = slot.Generation;
+        await RunAsync(slot, () => EnableCoreAsync(slot, generation)).ConfigureAwait(false);
     }
-    private async Task EnableCoreAsync(Slot slot)
+    private async Task EnableCoreAsync(Slot slot, long expectedGeneration)
     {
+        if (IsRetirementOnly(slot.Installation.Id)) throw new InvalidDataException("ModuleNotOfficial");
         if (slot.Installation.Version is not { } version) throw new IOException("ModuleNotInstalled");
         if (slot.State == ModuleRunState.Running && slot.Installation.Enabled) return;
         if (IsPendingUninstall(slot.Installation) ||
             slot.Installation.Transaction is not (ModuleTransactionState.None or ModuleTransactionState.PendingCleanup)) throw new IOException("ModuleCleanupPending");
-        var generation = Retire(slot);
+        var generation = Retire(slot, expectedGeneration);
         if (!await StopWorkerAsync(slot).ConfigureAwait(false)) throw new IOException("ModuleStopUnconfirmed");
         var manifest = await store.ReadManifestAsync(slot.Installation.Id, version, _lifetime.Token).ConfigureAwait(false);
         ValidateManifest(manifest, slot.Installation.DataVersion);
-        await ActivateAsync(slot, manifest, generation).ConfigureAwait(false);
-        await PublishInstallationAsync(slot, slot.Installation with { Enabled = true, ErrorCode = null }).ConfigureAwait(false);
-        Notify();
+        await ActivateAsync(slot, manifest, generation, slot.Installation with { Enabled = true, ErrorCode = null }).ConfigureAwait(false);
     }
     public async Task DisableAsync(string id)
     {
@@ -365,53 +507,70 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
             await InitializeAsync().ConfigureAwait(false);
             var slot = GetSlot(id);
             if (!ReferenceEquals(slot, retired)) Retire(slot);
-            await RunAsync(slot, async () =>
-            {
-                await PublishInstallationAsync(slot, slot.Installation with { Enabled = false }).ConfigureAwait(false);
-                await StopWorkerAsync(slot).ConfigureAwait(false);
-            }).ConfigureAwait(false);
+            await RunAsync(slot, () => DisableCoreAsync(slot)).ConfigureAwait(false);
         }
         finally { lock (_sync) _startupRetirements.Remove(id); }
     }
+    private async Task DisableCoreAsync(Slot slot)
+    {
+        // A failed journal write must not strand a withdrawn process. Keep
+        // the last durable preference visible so the operation can be retried.
+        try
+        {
+            var current = slot.Installation;
+            await PublishInstallationAsync(slot, current with
+            {
+                Enabled = false,
+                ErrorCode = current.ErrorCode == "ModuleStopUnconfirmed" ? null : current.ErrorCode,
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (!await StopWorkerAsync(slot).ConfigureAwait(false)) throw new IOException("ModuleStopUnconfirmed");
+        }
+    }
+
     private bool IsStartupRetired(string id) { lock (_sync) return _startupRetirements.Contains(id); }
     public async Task UninstallAsync(string id)
     {
         await InitializeAsync().ConfigureAwait(false);
         var slot = GetSlot(id);
         lock (_sync)
-            if (_slots.Values.Any(other => other.Installation.Enabled && other.Manifest?.Dependencies.Any(d => d.Id == id) == true))
-                throw new InvalidOperationException("ModuleDependencyInUse");
-        Retire(slot);
-        await RunAsync(slot, async () =>
         {
-            // A dependent module must be disabled explicitly before removing its dependency.
-            lock (_sync)
-                if (_slots.Values.Any(other => other.Installation.Enabled && other.Manifest?.Dependencies.Any(d => d.Id == id) == true))
-                    throw new InvalidOperationException("ModuleDependencyInUse");
-            var version = slot.Installation.Version;
-            await PublishInstallationAsync(slot, slot.Installation with { Enabled = false }).ConfigureAwait(false);
-            var stopped = await StopWorkerAsync(slot).ConfigureAwait(false);
-            if (!stopped) throw new IOException("ModuleStopUnconfirmed");
-            // Keep any earlier cleanup obligation until it really completes; do not overwrite its journal.
-            if (slot.Installation.CandidateVersion is { } prior && prior != version &&
-                !await store.RemoveVersionAsync(id, prior).ConfigureAwait(false))
-                throw new IOException("ModuleCleanupPending");
-            await PublishInstallationAsync(slot, slot.Installation with { Transaction = ModuleTransactionState.Cleaning, CandidateVersion = version }).ConfigureAwait(false);
-            var clean = stopped && (version is null || await store.RemoveVersionAsync(id, version).ConfigureAwait(false));
-            clean = await store.RemoveStagingAsync(id).ConfigureAwait(false) && clean;
-            await PublishInstallationAsync(slot, slot.Installation with { Version = null, Enabled = false,
-                Transaction = clean ? ModuleTransactionState.None : ModuleTransactionState.PendingCleanup,
-                CandidateVersion = clean ? null : version, ErrorCode = clean ? null : "ModuleCleanupPending" }).ConfigureAwait(false);
-            if (clean) lock (_sync) slot.Manifest = null;
-        }).ConfigureAwait(false);
+            if (slot.Removing || DependencyInUse(id)) throw new InvalidOperationException("ModuleDependencyInUse");
+            slot.Removing = true;
+        }
+        try
+        {
+            Retire(slot);
+            await RunAsync(slot, async () =>
+            {
+                var version = slot.Installation.Version;
+                await DisableCoreAsync(slot).ConfigureAwait(false);
+                // Keep any earlier cleanup obligation until it really completes; do not overwrite its journal.
+                if (slot.Installation.CandidateVersion is { } prior && prior != version &&
+                    !await store.RemoveVersionAsync(id, prior).ConfigureAwait(false))
+                    throw new IOException("ModuleCleanupPending");
+                await PublishInstallationAsync(slot, slot.Installation with { Transaction = ModuleTransactionState.Cleaning, CandidateVersion = version }).ConfigureAwait(false);
+                var clean = version is null || await store.RemoveVersionAsync(id, version).ConfigureAwait(false);
+                clean = await store.RemoveStagingAsync(id).ConfigureAwait(false) && clean;
+                await PublishInstallationAsync(slot, slot.Installation with { Version = null, Enabled = false,
+                    Transaction = clean ? ModuleTransactionState.None : ModuleTransactionState.PendingCleanup,
+                    CandidateVersion = clean ? null : version, ErrorCode = clean ? null : "ModuleCleanupPending" }).ConfigureAwait(false);
+                if (clean) lock (_sync) slot.Manifest = null;
+            }).ConfigureAwait(false);
+        }
+        finally { lock (_sync) slot.Removing = false; }
     }
     private bool IsCurrent(Slot slot, long generation) { lock (_sync) return !_disposed && slot.Generation == generation; }
-    private long Retire(Slot slot)
+    private long Retire(Slot slot, long? expectedGeneration = null)
     {
         CancellationTokenSource previous;
         long generation;
         lock (_sync)
         {
+            if (expectedGeneration is { } expected && (_disposed || slot.Generation != expected))
+                throw new OperationCanceledException("ModuleOperationRetired");
             previous = slot.Requests; slot.Canceling.Add(previous);
             slot.Requests = new(); slot.Island = null;
             generation = ++slot.Generation;
@@ -430,40 +589,73 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
         Notify();
         return generation;
     }
-    private async Task ActivateAsync(Slot slot, ModuleManifest manifest, long generation)
+    private async Task ActivateAsync(Slot slot, ModuleManifest manifest, long generation,
+        ModuleInstallation? commit = null, bool recovered = false)
     {
         lock (_sync)
         {
-            if (!IsCurrent(slot, generation)) throw new OperationCanceledException("ModuleOperationRetired");
-            slot.State = ModuleRunState.Starting; slot.Manifest = manifest;
+            // Installation and removal await initialization. The recovered graph
+            // is fixed until every startup attempt has finished or been retired.
+            if (recovered)
+            {
+                if (!IsCurrent(slot, generation)) throw new OperationCanceledException("ModuleOperationRetired");
+            }
+            else ReserveDependencies(slot, manifest, generation);
+            slot.State = ModuleRunState.Starting;
         }
         Notify();
         using var token = BeginCall(slot, _lifetime.Token, generation);
-        var worker = await ModuleWorkerClient.StartAsync(Path.Combine(store.GetVersionDirectory(manifest.Id, manifest.Version), manifest.EntryPoint),
-            store.GetDataDirectory(manifest.Id), manifest, token.Token).ConfigureAwait(false);
+        ModuleWorkerClient? worker = null;
         try
         {
-            var settings = await store.ReadSettingsAsync(manifest.Id, token.Token).ConfigureAwait(false);
-            var declared = manifest.Ui.Settings.ToDictionary(s => s.Id, s => settings.GetValueOrDefault(s.Id, s.DefaultValue));
-            if (manifest.Ui.Settings.Any(s => declared[s.Id].Length > 4096 || s.Kind == "boolean" && declared[s.Id] is not ("true" or "false")))
-                throw new InvalidDataException("ModuleSettingInvalid");
-            if (declared.Count > 0) await worker.RequestAsync("settings", JsonSerializer.SerializeToElement(declared), token.Token).ConfigureAwait(false);
+            worker = await ModuleWorkerClient.StartAsync(Path.Combine(store.GetVersionDirectory(manifest.Id, manifest.Version), manifest.EntryPoint),
+                store.GetDataDirectory(manifest.Id), manifest, token.Token,
+                retained => { lock (_sync) slot.Worker = retained; }).ConfigureAwait(false);
+            lock (_sync) slot.Worker = worker;
+            if (manifest.Ui.Settings.Length > 0)
+            {
+                var settings = await store.ReadSettingsAsync(manifest.Id, token.Token).ConfigureAwait(false);
+                var values = ResolveSettings(manifest, settings);
+                await worker.RequestAsync("settings", JsonSerializer.SerializeToElement(values), token.Token).ConfigureAwait(false);
+            }
+            worker.Exited += (_, _) => WorkerExited(slot, worker, generation);
+            if (!IsCurrent(slot, generation)) throw new OperationCanceledException("ModuleOperationRetired");
+            if (!worker.IsAlive) throw new IOException("ModuleCrashed");
+            // While storage is pending the old manifest stays paired with the
+            // old version and no action is admitted to the new process.
+            if (commit is not null) await store.WriteAsync(commit, token.Token).ConfigureAwait(false);
+            lock (_sync)
+            {
+                if (commit is not null) slot.Installation = commit;
+                slot.Manifest = manifest;
+                // A withdrawal racing the atomic rename owns the next stop.
+                // Never revive its generation or roll back a durable commit.
+                if (IsCurrent(slot, generation))
+                {
+                    if (slot.State == ModuleRunState.Starting && worker.IsAlive) slot.State = ModuleRunState.Running;
+                    else
+                    {
+                        slot.State = ModuleRunState.Faulted;
+                        slot.Installation = slot.Installation with { ErrorCode = "ModuleCrashed" };
+                    }
+                }
+            }
         }
-        catch { await worker.DisposeAsync().ConfigureAwait(false); throw; }
-        lock (_sync)
+        catch (Exception error)
         {
-            if (IsCurrent(slot, generation)) { slot.Worker = worker; slot.State = ModuleRunState.Running; }
+            if (worker is not null && !await StopWorkerAsync(slot).ConfigureAwait(false))
+                throw new IOException("ModuleStopUnconfirmed", error);
+            lock (_sync) slot.State = ModuleRunState.Faulted;
+            throw;
         }
-        if (!IsCurrent(slot, generation)) { await worker.DisposeAsync().ConfigureAwait(false); throw new OperationCanceledException("ModuleOperationRetired"); }
-        worker.Exited += (_, _) => WorkerExited(slot, worker, generation);
-        if (!worker.IsAlive) WorkerExited(slot, worker, generation);
-        // No entry is visible until committed Enabled state and a live Running generation coincide.
+        Notify();
     }
     private void WorkerExited(Slot slot, ModuleWorkerClient worker, long generation)
     {
         lock (_sync)
         {
-            if (slot.Worker != worker || slot.Generation != generation || _disposed) return;
+            if (slot.Worker != worker || slot.Generation != generation || _disposed ||
+                slot.State is not (ModuleRunState.Starting or ModuleRunState.Running)) return;
             slot.State = ModuleRunState.Faulted; slot.Island = null;
             slot.Installation = slot.Installation with { ErrorCode = "ModuleCrashed" };
             ScheduleExpiry();
@@ -483,28 +675,63 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
     private async Task PublishInstallationAsync(Slot slot, ModuleInstallation installation)
     {
         await store.WriteAsync(installation, _lifetime.Token).ConfigureAwait(false);
-        lock (_sync) slot.Installation = installation;
+        lock (_sync)
+        {
+            // A process can exit while a cleanup receipt is being written.
+            slot.Installation = slot.State == ModuleRunState.Faulted && slot.Installation.ErrorCode == "ModuleCrashed" &&
+                installation.Enabled && installation.ErrorCode is null ? installation with { ErrorCode = "ModuleCrashed" } : installation;
+        }
         Notify();
     }
-    private Task RunAsync(Slot slot, Func<Task> operation) => Task.Run(async () =>
+    private async Task RunAsync(Slot slot, Func<Task> operation, bool clearingData = false)
     {
+        // Join the per-module queue before dispatching work. A later disable
+        // must not overtake a queued activation and allow it to revive a worker.
         await slot.Gate.WaitAsync(_lifetime.Token).ConfigureAwait(false);
-        try { ObjectDisposedException.ThrowIf(_disposed, this); await operation().ConfigureAwait(false); }
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!clearingData && HasUnknownDataFormat(slot.Installation)) throw new InvalidDataException("ModuleStateInvalid");
+            await Task.Run(operation, _lifetime.Token).ConfigureAwait(false);
+        }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             logger.LogWarning("Feature module {Id} operation failed: {Category}", slot.Installation.Id, error.GetType().Name);
-            lock (_sync) slot.Installation = slot.Installation with { ErrorCode = OperationErrorCode(error) };
+            lock (_sync)
+            {
+                if (slot.State == ModuleRunState.Starting || slot.State == ModuleRunState.Stopped && slot.Installation.Enabled)
+                    slot.State = ModuleRunState.Faulted;
+                // The last durable receipt still identifies the committed
+                // version and cleanup target if the rollback/final write fails.
+                var current = slot.Installation;
+                if (!HasUnknownDataFormat(current)) slot.Installation = current with
+                {
+                    ErrorCode = OperationErrorCode(error),
+                    Transaction = current.Transaction == ModuleTransactionState.None
+                        ? ModuleTransactionState.None : ModuleTransactionState.PendingCleanup,
+                };
+            }
             Notify(); throw;
         }
-        finally { slot.Gate.Release(); }
-    });
+        finally
+        {
+            lock (_sync) slot.PendingManifest = null;
+            slot.Gate.Release();
+        }
+    }
     private static string OperationErrorCode(Exception error) =>
         error.Message.Length <= 256 && (error.Message.StartsWith("Module", StringComparison.Ordinal) ||
             error.Message.StartsWith("HostInterfaceRequired:", StringComparison.Ordinal) ||
             error.Message.StartsWith("RequiredCapabilityMissing:", StringComparison.Ordinal) ||
             error.Message.StartsWith("DependencyUnavailable:", StringComparison.Ordinal)) ? error.Message : "ModuleOperationFailed";
 
-    public async Task<ModuleReply> InvokeAsync(string id, string action, JsonElement payload, CancellationToken token)
+    public Task<ModuleReply> InvokeAsync(string id, string action, JsonElement payload, CancellationToken token) =>
+        InvokeCoreAsync(id, null, action, payload, token);
+
+    internal Task<ModuleReply> InvokeAsync(ModuleManifest manifest, string action, JsonElement payload, CancellationToken token) =>
+        InvokeCoreAsync(manifest.Id, manifest, action, payload, token);
+
+    private async Task<ModuleReply> InvokeCoreAsync(string id, ModuleManifest? expected, string action, JsonElement payload, CancellationToken token)
     {
         await InitializeAsync().WaitAsync(token).ConfigureAwait(false);
         var slot = GetSlot(id);
@@ -512,7 +739,8 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
         lock (_sync)
         {
             if (!slot.Installation.Enabled || slot.State != ModuleRunState.Running || slot.Worker is null ||
-                slot.Manifest is null || !slot.Manifest.Ui.Pages.SelectMany(p => p.Actions).Any(a => a.Id == action))
+                slot.Manifest is null || expected is not null && !ReferenceEquals(slot.Manifest, expected) ||
+                !slot.Manifest.Ui.Pages.SelectMany(p => p.Actions).Any(a => a.Id == action))
                 throw new IOException("ModuleActionUnavailable");
             worker = slot.Worker; generation = slot.Generation;
         }
@@ -523,19 +751,29 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
             if (!IsCurrent(slot, generation) || slot.State != ModuleRunState.Running) throw new OperationCanceledException("ModuleResultExpired");
             if (result.Island is { } island)
             {
-                if (!ModuleContract.HasCapability(slot.Manifest!, "island.content") || island.ExpiresAt <= DateTimeOffset.UtcNow ||
-                    island.ExpiresAt > DateTimeOffset.UtcNow.AddMinutes(1) || island.Actions.Length > 4 ||
-                    island.Actions.Any(a => !slot.Manifest!.Ui.Pages.SelectMany(p => p.Actions).Any(allowed => allowed.Id == a.Id && allowed.Label == a.Label)) ||
-                    !slot.Manifest!.Resources["en-US"].ContainsKey(island.Compact.Key) || !slot.Manifest.Resources["en-US"].ContainsKey(island.Expanded.Key))
+                var now = DateTimeOffset.UtcNow;
+                var manifest = slot.Manifest!;
+                if (!ModuleContract.HasCapability(manifest, "island.content") || island.ExpiresAt <= now ||
+                    island.ExpiresAt > now.AddMinutes(1) || island.Actions is null or { Length: > 4 } ||
+                    island.Compact?.Key is not { } compact || island.Expanded?.Key is not { } expanded ||
+                    !manifest.Resources["en-US"].ContainsKey(compact) || !manifest.Resources["en-US"].ContainsKey(expanded) ||
+                    island.Actions.Any(a => a is null || !manifest.Ui.Pages.SelectMany(p => p.Actions)
+                        .Any(allowed => allowed.Id == a.Id && allowed.Label == a.Label)))
                     throw new InvalidDataException("ModuleIslandInvalid");
                 slot.Island = island; ScheduleExpiry();
             }
         }
-        Notify(); return result;
+        if (result.Island is not null) Notify();
+        return result;
     }
     private void ScheduleExpiry()
     {
-        var deadline = _slots.Values.Where(s => s.Island is not null).Select(s => s.Island!.ExpiresAt).DefaultIfEmpty().Min();
+        _islandSnapshot = null;
+        if (_disposed) return;
+        var deadline = default(DateTimeOffset);
+        foreach (var slot in _slots.Values)
+            if (slot.Island is { } island && (deadline == default || island.ExpiresAt < deadline)) deadline = island.ExpiresAt;
+        _nextExpiry = deadline;
         if (deadline == default) { _expiry?.Dispose(); _expiry = null; return; }
         _expiry ??= new Timer(_ => Expire(), null, Timeout.Infinite, Timeout.Infinite);
         _expiry.Change(TimeSpan.FromMilliseconds(Math.Max(1, (deadline - DateTimeOffset.UtcNow).TotalMilliseconds)), Timeout.InfiniteTimeSpan);
@@ -544,39 +782,80 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
     {
         lock (_sync)
         {
-            foreach (var slot in _slots.Values) if (slot.Island?.ExpiresAt <= DateTimeOffset.UtcNow) slot.Island = null;
+            if (_disposed || _expiry is null) return;
+            var now = DateTimeOffset.UtcNow;
+            foreach (var slot in _slots.Values) if (slot.Island?.ExpiresAt <= now) slot.Island = null;
             ScheduleExpiry();
         }
         Notify();
     }
     public Task<Dictionary<string, string>> ReadSettingsAsync(string id, CancellationToken token) => store.ReadSettingsAsync(id, token);
-    public async Task WriteSettingAsync(string id, string key, string value, CancellationToken token)
+    public Task WriteSettingAsync(string id, string key, string value, CancellationToken token) =>
+        ApplySettingsAsync(id, null, new(StringComparer.Ordinal) { [key] = value }, token);
+
+    // Freeze a page edit before waiting for a concurrent operation. An update
+    // may replace this manifest while the retiring view is still on screen.
+    internal Task WriteSettingsAsync(ModuleManifest manifest, IReadOnlyDictionary<string, string> changes, CancellationToken token) =>
+        ApplySettingsAsync(manifest.Id, manifest, new(changes, StringComparer.Ordinal), token);
+
+    private static Dictionary<string, string> ResolveSettings(ModuleManifest manifest,
+        Dictionary<string, string>? stored, Dictionary<string, string>? changes = null)
+    {
+        var values = new Dictionary<string, string>(manifest.Ui.Settings.Length, StringComparer.Ordinal);
+        var applied = 0;
+        foreach (var setting in manifest.Ui.Settings)
+        {
+            string value;
+            if (changes is not null && changes.TryGetValue(setting.Id, out var edit))
+            {
+                applied++;
+                value = edit;
+            }
+            else value = stored?.GetValueOrDefault(setting.Id, setting.DefaultValue) ?? setting.DefaultValue;
+            if (value is null or { Length: > 4096 } || setting.Kind == "boolean" && value is not ("true" or "false"))
+                throw new InvalidDataException("ModuleSettingInvalid");
+            values.Add(setting.Id, value);
+        }
+        if (changes is not null && (applied == 0 || applied != changes.Count)) throw new InvalidDataException("ModuleSettingInvalid");
+        return values;
+    }
+
+    private async Task ApplySettingsAsync(string id, ModuleManifest? expected, Dictionary<string, string> changes, CancellationToken token)
     {
         await InitializeAsync().WaitAsync(token).ConfigureAwait(false);
         var slot = GetSlot(id);
         await slot.Gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            ModuleWorkerClient worker; long generation; ModuleSetting descriptor;
+            ModuleWorkerClient worker; long generation; ModuleManifest manifest;
             lock (_sync)
             {
-                if (slot.State != ModuleRunState.Running || !slot.Installation.Enabled || slot.Worker is null) throw new IOException("ModuleNotRunning");
-                descriptor = slot.Manifest!.Ui.Settings.Single(s => s.Id == key);
-                worker = slot.Worker; generation = slot.Generation;
+                if (slot.State != ModuleRunState.Running || !slot.Installation.Enabled || slot.Worker is null ||
+                    slot.Manifest is null || expected is not null && !ReferenceEquals(expected, slot.Manifest))
+                    throw new IOException("ModuleNotRunning");
+                manifest = slot.Manifest; worker = slot.Worker; generation = slot.Generation;
             }
-            if (value.Length > 4096 || descriptor.Kind == "boolean" && value is not ("true" or "false")) throw new InvalidDataException("ModuleSettingInvalid");
             using var stop = BeginCall(slot, token, generation);
-            var settings = await store.ReadSettingsAsync(id, stop.Token).ConfigureAwait(false);
-            var values = slot.Manifest!.Ui.Settings.ToDictionary(s => s.Id, s => settings.GetValueOrDefault(s.Id, s.DefaultValue));
-            values[key] = value;
+            // A full page provides every value. Partial agent updates preserve
+            // other declared settings and ignore removed declarations.
+            var settings = changes.Count < manifest.Ui.Settings.Length
+                ? await store.ReadSettingsAsync(id, stop.Token).ConfigureAwait(false) : null;
+            var values = ResolveSettings(manifest, settings, changes);
             await worker.RequestAsync("settings", JsonSerializer.SerializeToElement(values), stop.Token).ConfigureAwait(false);
             if (!IsCurrent(slot, generation)) throw new OperationCanceledException("ModuleResultExpired");
             try { await store.WriteSettingsAsync(id, values, stop.Token).ConfigureAwait(false); }
-            catch
+            catch (Exception error)
             {
                 // Acknowledged settings must not diverge from the durable preference after a failed write.
                 Retire(slot);
-                await StopWorkerAsync(slot).ConfigureAwait(false);
+                var stopped = await StopWorkerAsync(slot).ConfigureAwait(false);
+                lock (_sync)
+                {
+                    slot.State = ModuleRunState.Faulted;
+                    slot.Installation = slot.Installation with { ErrorCode = stopped ? OperationErrorCode(error) : "ModuleStopUnconfirmed" };
+                }
+                Notify();
+                if (!stopped) throw new IOException("ModuleStopUnconfirmed", error);
                 throw;
             }
         }
@@ -591,12 +870,14 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
             if (slot.Installation.Enabled || slot.Worker is not null) throw new IOException("ModuleDisableBeforeDataRemoval");
             await store.ClearDataAsync(id).ConfigureAwait(false);
             await PublishInstallationAsync(slot, slot.Installation with { DataVersion = slot.Manifest?.Data.Version ?? 0, ErrorCode = null }).ConfigureAwait(false);
-        }).ConfigureAwait(false);
+        }, clearingData: true).ConfigureAwait(false);
     }
     public async Task RetryCleanupAsync(string id)
     {
         await InitializeAsync().ConfigureAwait(false);
         var slot = GetSlot(id);
+        long generation;
+        lock (_sync) generation = slot.Generation;
         await RunAsync(slot, async () =>
         {
             var current = slot.Installation;
@@ -613,8 +894,8 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
             var completed = CompleteRecoveredCleanup(current);
             await PublishInstallationAsync(slot, completed).ConfigureAwait(false);
             if (completed.Version is null) lock (_sync) slot.Manifest = null;
-            if (!runningCurrent && completed.Enabled && completed.Version is not null)
-                await EnableCoreAsync(slot).ConfigureAwait(false);
+            if (!runningCurrent && completed.Enabled && completed.Version is not null && IsCurrent(slot, generation))
+                await EnableCoreAsync(slot, generation).ConfigureAwait(false);
         }).ConfigureAwait(false);
     }
     private CallLifetime BeginCall(Slot slot, CancellationToken token, long expectedGeneration)
@@ -640,7 +921,10 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
                 if (--slot.Calls[source] == 0)
                 {
                     slot.Calls.Remove(source);
-                    if ((source != slot.Requests || runtime._disposed) && !slot.Canceling.Contains(source)) source.Dispose();
+                    // Disposal retires slots one at a time. A sibling's last
+                    // response may finish after shutdown starts but before
+                    // Retire takes ownership of that sibling's current source.
+                    if (source != slot.Requests && !slot.Canceling.Contains(source)) source.Dispose();
                 }
             }
         }

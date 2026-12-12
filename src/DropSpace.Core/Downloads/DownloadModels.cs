@@ -26,6 +26,8 @@ public sealed record DownloadTaskSnapshot
     public DurableOperationState OperationState { get; init; }
     public DownloadStage Stage { get; init; }
     public long RunId { get; init; }
+    // Older journals have only the last update, used as their initial sort key.
+    public DateTimeOffset? CreatedAt { get; init; }
     public DateTimeOffset UpdatedAt { get; init; } = DateTimeOffset.UtcNow;
     public string OutputPath { get; init; } = "";
     public long DownloadedBytes { get; init; }
@@ -33,7 +35,8 @@ public sealed record DownloadTaskSnapshot
     public double BytesPerSecond { get; init; }
     public int ActiveConnections { get; init; }
     public string? ErrorCode { get; init; }
-    public string? FinalSha256 { get; init; }
+    public string? FinalSha256 { get; init; } // Legacy journals only.
+    public long? FinalWriteTimeUtcTicks { get; init; }
     // Auxiliary cleanup is independent of the transfer outcome. A hidden history-removal
     // record keeps its task ownership until cleanup succeeds, including after restart.
     public bool CleanupPending { get; init; }

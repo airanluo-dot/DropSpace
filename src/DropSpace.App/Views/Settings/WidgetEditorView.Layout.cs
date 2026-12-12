@@ -18,6 +18,27 @@ public sealed partial class WidgetEditorView
         SetError(rejected ? _strings.Get("WidgetNoRoom") : null);
         return true;
     }
+    private async Task MoveByAsync(NativeWidgetId id, int dx, int dy)
+    {
+        var revision = BeginLayoutIntent();
+        if (_selectedId != id)
+        {
+            _selectedId = id;
+            RefreshSelection();
+        }
+        var rejected = false;
+        var saved = await UpdateLayoutAsync(layout =>
+        {
+            // Resolve each key repeat against the last committed placement.
+            var current = layout.Expanded.FirstOrDefault(item => item.Id == id);
+            if (current is null) return layout;
+            var desired = current with { Column = current.Column + dx, Row = current.Row + dy };
+            if (WidgetLayoutPolicy.TryMoveOrResize(layout, desired, out var updated)) return updated;
+            rejected = true;
+            return layout;
+        });
+        if (saved) PublishLayoutFeedback(revision, id, rejected);
+    }
     private async Task ResizeAsync(WidgetPlacement current, WidgetSize size)
     {
         var id = current.Id;

@@ -23,6 +23,7 @@ public sealed partial class VerticalLyricColumn : Canvas
     private readonly Dictionary<int, double> _prefixes = [];
     private readonly List<(TextBlock Label, int Start, int End, bool Upright, double Top, double Advance)> _runs = [];
     private double _offset;
+    internal double ScrollOffset => _offset;
     private double _renderedY;
     private Rect? _highlightBounds;
     private double _fontSize;
@@ -122,23 +123,27 @@ public sealed partial class VerticalLyricColumn : Canvas
         if (end <= 0) return 0;
         if (end >= Line.Length) return Advance;
         if (_prefixes.TryGetValue(end, out var cached)) return cached;
-        foreach (var run in _runs)
+        var low = 0;
+        var high = _runs.Count;
+        while (low < high)
         {
-            if (end > run.End) continue;
-            var extent = run.Advance;
-            if (end < run.End)
-            {
-                if (run.Upright) extent = 0; // Keep an upright grapheme intact.
-                else
-                {
-                    var prefix = MakeLabel(run.Label.Text[..(end - run.Start)], run.Label, _fontSize);
-                    prefix.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-                    extent = Math.Min(extent, prefix.DesiredSize.Width);
-                }
-            }
-            return _prefixes[end] = run.Top + extent;
+            var middle = low + (high - low) / 2;
+            if (_runs[middle].End < end) low = middle + 1; else high = middle;
         }
-        return Advance;
+        if (low == _runs.Count) return Advance;
+        var run = _runs[low];
+        var extent = run.Advance;
+        if (end < run.End)
+        {
+            if (run.Upright) extent = 0; // Keep an upright grapheme intact.
+            else
+            {
+                var prefix = MakeLabel(run.Label.Text[..(end - run.Start)], run.Label, _fontSize);
+                prefix.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                extent = Math.Min(extent, prefix.DesiredSize.Width);
+            }
+        }
+        return _prefixes[end] = run.Top + extent;
     }
 
     internal void Highlight(double advance)
@@ -173,26 +178,24 @@ public sealed partial class VerticalLyricColumn : Canvas
 
     private static IEnumerable<(string Text, bool Upright)> Segment(string text)
     {
-        var sideways = new StringBuilder();
-        var elements = StringInfo.GetTextElementEnumerator(text);
-        while (elements.MoveNext())
+        // Keep a sideways run as a slice until it is complete. An upright
+        // grapheme still owns a separate label, including keycaps and emoji.
+        var sideways = 0;
+        for (var start = 0; start < text.Length;)
         {
-            var element = elements.GetTextElement();
-            var first = Rune.GetRuneAt(element, 0);
-            // UCHAR_VERTICAL_ORIENTATION: U and Tu are upright, R and Tr rotate.
-            if (u_getIntPropertyValue(first.Value, 0x1018) < 2 && !element.Contains('\uFE0F') && !element.Contains('\u20E3'))
+            var length = StringInfo.GetNextTextElementLength(text, start);
+            if (!Rune.TryGetRuneAt(text, start, out var first)) first = Rune.ReplacementChar;
+            var upright = (!first.IsAscii && u_getIntPropertyValue(first.Value, 0x1018) >= 2) ||
+                text.AsSpan(start, length).ContainsAny('\uFE0F', '\u20E3');
+            if (upright)
             {
-                sideways.Append(element);
-                continue;
+                if (start > sideways) yield return (text[sideways..start], false);
+                yield return (text.Substring(start, length), true);
+                sideways = start + length;
             }
-            if (sideways.Length != 0)
-            {
-                yield return (sideways.ToString(), false);
-                sideways.Clear();
-            }
-            yield return (element, true);
+            start += length;
         }
-        if (sideways.Length != 0) yield return (sideways.ToString(), false);
+        if (sideways < text.Length) yield return (text[sideways..], false);
     }
 
     [DllImport("icu.dll", ExactSpelling = true, CallingConvention = CallingConvention.Cdecl)]

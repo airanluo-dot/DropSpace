@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using CommunityToolkit.Mvvm.ComponentModel;
 using DropSpace.App.Services;
 using DropSpace.Core.Abstractions;
@@ -18,9 +19,12 @@ public sealed class NativeSettingsEditor : ObservableObject, IAsyncDisposable
     private readonly SemaphoreSlim _save = new(1, 1);
     private readonly CancellationTokenSource _stop = new();
     private AppUiMessage _error = AppUiMessage.Empty;
-    private CancellationTokenSource? _downloadDelay;
+    private readonly EditDelay _downloadDelay;
+    private readonly EditDelay _editDelay;
+    private bool _retiring;
+    private Task? _disposal;
     private Task _downloadSave = Task.CompletedTask;
-    private (int? Connections, long? Rate, int? ConcurrentDownloads)? _pendingLimits;
+    private (int? Connections, long? Rate, int? ConcurrentDownloads, bool? Automatic)? _pendingLimits;
     private int _savingDownloadLimits;
     public bool HasPendingDownloadLimits => _pendingLimits is not null || _savingDownloadLimits > 0;
     public DropSpace.Infrastructure.Downloads.DownloadManager Downloads { get; }
@@ -29,35 +33,41 @@ public sealed class NativeSettingsEditor : ObservableObject, IAsyncDisposable
     public Services.Agent.AgentSkillPackageService AgentSkill { get; }
     public NativeSettingsEditor(MainViewModel main, IAppStringLocalizer strings, ILogger<NativeSettingsEditor> logger, NativeFolderPickerService folders, Services.Notifications.WindowsNotificationActivityService notifications, DropSpace.Infrastructure.Downloads.DownloadManager downloads, IRecentItemsService recent,
         Lazy<DropSpace.Core.Agent.IAppAgentHost> agents, Services.Agent.AgentSkillPackageService agentSkill)
-    { _main = main; _strings = strings; _logger = logger; _folders = folders; _notifications = notifications; Downloads = downloads; Recent = recent; Agents = agents; AgentSkill = agentSkill; main.PropertyChanged += OnChanged; }
+    {
+        _main = main; _strings = strings; _logger = logger; _folders = folders; _notifications = notifications;
+        Downloads = downloads; Recent = recent; Agents = agents; AgentSkill = agentSkill;
+        _downloadDelay = new(400, FlushDownloadLimitsAsync);
+        _editDelay = new(350, FlushEditsAsync);
+        main.PropertyChanged += OnChanged;
+    }
     public Task<string?> PickDownloadFolderAsync(nint windowHandle) => _folders.PickAsync(windowHandle);
     public void OpenDownloadFolder(string directory) => NativeFolderPickerService.OpenDirectory(directory);
     public string DefaultDownloadDirectory => string.IsNullOrEmpty(Settings.DefaultDownloadDirectory) ? NativeFolderPickerService.GetDownloadsDirectory() : Settings.DefaultDownloadDirectory;
-    public void QueueDownloadLimits(int? connections, long? rate, int? concurrentDownloads)
+    public void QueueDownloadLimits(int? connections, long? rate, int? concurrentDownloads, bool? automatic = null)
     {
+        if (_retiring) return;
         var pending = _pendingLimits;
         _pendingLimits = (connections ?? pending?.Connections, rate ?? pending?.Rate,
-            concurrentDownloads ?? pending?.ConcurrentDownloads);
-        _downloadDelay?.Cancel();
-        _downloadDelay = new();
-        _downloadSave = SaveDownloadLimitsAfterDelayAsync(_downloadDelay);
+            concurrentDownloads ?? pending?.ConcurrentDownloads, automatic ?? pending?.Automatic);
+        _downloadDelay.Schedule();
     }
-    private async Task SaveDownloadLimitsAfterDelayAsync(CancellationTokenSource delay)
+
+    public Task FlushDownloadLimitsAsync()
     {
-        try { await Task.Delay(400, delay.Token); await FlushDownloadLimitsAsync(); }
-        catch (OperationCanceledException) when (delay.IsCancellationRequested) { }
-        finally { delay.Dispose(); if (ReferenceEquals(_downloadDelay, delay)) _downloadDelay = null; }
-    }
-    public async Task FlushDownloadLimitsAsync()
-    {
-        _downloadDelay?.Cancel();
-        if (_pendingLimits is not { } limits) return;
+        _downloadDelay.Cancel();
+        if (_pendingLimits is not { } limits) return _downloadSave;
         _pendingLimits = null;
+        return _downloadSave = SaveDownloadLimitsAsync(limits);
+    }
+
+    private async Task SaveDownloadLimitsAsync((int? Connections, long? Rate, int? ConcurrentDownloads, bool? Automatic) limits)
+    {
         ++_savingDownloadLimits;
         try
         {
-            await UpdateAsync(settings => settings with
+            await CommitAsync(settings => settings with
             {
+                AutomaticDownloadConnections = limits.Automatic ?? settings.AutomaticDownloadConnections,
                 MaxDownloadConnections = limits.Connections ?? settings.MaxDownloadConnections,
                 DownloadSpeedLimitBytesPerSecond = limits.Rate ?? settings.DownloadSpeedLimitBytesPerSecond,
                 MaxConcurrentDownloads = limits.ConcurrentDownloads ?? settings.MaxConcurrentDownloads
@@ -67,29 +77,35 @@ public sealed class NativeSettingsEditor : ObservableObject, IAsyncDisposable
     }
     private readonly Dictionary<string, Func<AppSettings, AppSettings>> _pendingEdits = [];
     private readonly Dictionary<string, int> _savingEdits = [];
-    private CancellationTokenSource? _editDelay;
     private Task _editSave = Task.CompletedTask;
     public bool HasPendingEdit(string key) => _pendingEdits.ContainsKey(key) || _savingEdits.ContainsKey(key);
     public void QueueEdit(string key, Func<AppSettings, AppSettings> change)
     {
+        if (_retiring) return;
         _pendingEdits[key] = change;
-        _editDelay?.Cancel();
-        _editDelay = new();
-        _editSave = SaveEditsAfterDelayAsync(_editDelay);
+        _editDelay.Schedule();
     }
-    private async Task SaveEditsAfterDelayAsync(CancellationTokenSource delay)
+
+    public Task FlushEditsAsync()
     {
-        try { await Task.Delay(350, delay.Token); await FlushEditsAsync(); }
-        catch (OperationCanceledException) when (delay.IsCancellationRequested) { }
-        finally { if (ReferenceEquals(_editDelay, delay)) _editDelay = null; delay.Dispose(); }
+        _editDelay.Cancel();
+        if (_pendingEdits.Count == 0) return _editSave;
+        var edits = _pendingEdits.ToArray();
+        _pendingEdits.Clear();
+        return _editSave = SaveEditsAsync(edits);
     }
-    public async Task FlushEditsAsync()
+
+    private async Task SaveEditsAsync(KeyValuePair<string, Func<AppSettings, AppSettings>>[] edits)
     {
-        _editDelay?.Cancel();
-        if (_pendingEdits.Count == 0) return;
-        var edits = _pendingEdits.ToArray(); _pendingEdits.Clear();
         foreach (var (key, _) in edits) _savingEdits[key] = _savingEdits.GetValueOrDefault(key) + 1;
-        try { await UpdateAsync(settings => edits.Aggregate(settings, (current, edit) => edit.Value(current))); }
+        try
+        {
+            await CommitAsync(settings =>
+            {
+                foreach (var edit in edits) settings = edit.Value(settings);
+                return settings;
+            });
+        }
         finally
         {
             foreach (var (key, _) in edits)
@@ -118,7 +134,10 @@ public sealed class NativeSettingsEditor : ObservableObject, IAsyncDisposable
         ErrorMessage = AppUiMessage.Resource("NotificationAccessUnavailable");
         return false;
     }
-    public async Task<bool> UpdateAsync(Func<AppSettings, AppSettings> change)
+    public Task<bool> UpdateAsync(Func<AppSettings, AppSettings> change) =>
+        _retiring ? Task.FromResult(false) : CommitAsync(change);
+
+    private async Task<bool> CommitAsync(Func<AppSettings, AppSettings> change)
     {
         var entered = false;
         try
@@ -152,6 +171,61 @@ public sealed class NativeSettingsEditor : ObservableObject, IAsyncDisposable
         if (args.PropertyName == nameof(MainViewModel.Settings)) OnPropertyChanged(nameof(Settings));
         if (args.PropertyName == nameof(MainViewModel.Language)) OnPropertyChanged(nameof(Error));
     }
-    public async ValueTask DisposeAsync()
-    { await FlushEditsAsync(); await _editSave; await FlushDownloadLimitsAsync(); await _downloadSave; _main.PropertyChanged -= OnChanged; _stop.Cancel(); await _save.WaitAsync(); _save.Release(); }
+    public ValueTask DisposeAsync() => new(_disposal ??= RetireAsync());
+
+    private async Task RetireAsync()
+    {
+        _retiring = true;
+        // Include immediate pointer/toggle flushes as well as timer saves.
+        // A direct update already queued on the gate must finish before its
+        // token is cancelled and before the window tears down its dispatcher.
+        await Task.WhenAll(FlushEditsAsync(), FlushDownloadLimitsAsync());
+        await _save.WaitAsync();
+        try
+        {
+            _main.PropertyChanged -= OnChanged;
+            _stop.Cancel();
+        }
+        finally { _save.Release(); }
+    }
+
+    // The editor and its controls share the UI context. One trailing delay per
+    // burst moves its deadline without allocating a timer per pointer event.
+    private sealed class EditDelay(int milliseconds, Func<Task> flush)
+    {
+        private long _changed;
+        private CancellationTokenSource? _waiting;
+
+        public void Schedule()
+        {
+            _changed = Stopwatch.GetTimestamp();
+            if (_waiting is not null) return;
+            _waiting = new();
+            _ = WaitAsync(_waiting);
+        }
+
+        public void Cancel()
+        {
+            var waiting = _waiting;
+            _waiting = null;
+            waiting?.Cancel();
+        }
+
+        private async Task WaitAsync(CancellationTokenSource waiting)
+        {
+            using (waiting)
+            {
+                var remaining = milliseconds;
+                while (remaining > 0)
+                {
+                    await Task.Delay(remaining, waiting.Token).ConfigureAwait(
+                        ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+                    if (waiting.IsCancellationRequested) return;
+                    remaining = milliseconds - (int)Stopwatch.GetElapsedTime(_changed).TotalMilliseconds;
+                }
+                _waiting = null;
+                await flush();
+            }
+        }
+    }
 }

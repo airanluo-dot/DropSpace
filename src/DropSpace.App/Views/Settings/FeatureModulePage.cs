@@ -16,10 +16,11 @@ public sealed class FeatureModulePage : UserControl
     private readonly FeatureModuleRuntime _runtime;
     private readonly IAppStringLocalizer _strings;
     private readonly ModuleManifest _manifest;
+    internal ModuleManifest Manifest => _manifest;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Dictionary<string, Func<string>> _settingValues = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Action<string>> _settingSetters = new(StringComparer.Ordinal);
-    private readonly List<Button> _buttons = [];
+    private readonly List<Control> _controls = [];
     private readonly TextBlock _result = new() { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
     private bool _busy, _retired, _initialized;
 
@@ -43,7 +44,7 @@ public sealed class FeatureModulePage : UserControl
             AutomationProperties.SetAutomationId(button, "ModuleAction-" + manifest.Id + "-" + action.Id);
             button.Click += async (_, _) => await RunAsync(async token =>
             {
-                var reply = await _runtime.InvokeAsync(manifest.Id, action.Id, JsonSerializer.SerializeToElement(new { }), token);
+                var reply = await _runtime.InvokeAsync(manifest, action.Id, JsonSerializer.SerializeToElement(new { }), token);
                 if (!token.IsCancellationRequested && reply.Result.ValueKind == JsonValueKind.Object &&
                     reply.Result.TryGetProperty("messageKey", out var key) && key.ValueKind == JsonValueKind.String &&
                     key.GetString() is { } resourceKey && manifest.Resources["en-US"].ContainsKey(resourceKey))
@@ -51,7 +52,7 @@ public sealed class FeatureModulePage : UserControl
                     _result.Text = Text(new(resourceKey)); _result.Visibility = Visibility.Visible;
                 }
             });
-            _buttons.Add(button); actions.Children.Add(button);
+            _controls.Add(button); actions.Children.Add(button);
         }
         if (actions.Children.Count > 0) body.Children.Add(Card(actions));
         if (manifest.Ui.Settings.Length > 0)
@@ -65,7 +66,7 @@ public sealed class FeatureModulePage : UserControl
                     AutomationProperties.SetName(toggle, Text(setting.Label));
                     _settingValues[setting.Id] = () => toggle.IsOn ? "true" : "false";
                     _settingSetters[setting.Id] = value => toggle.IsOn = value == "true";
-                    settings.Children.Add(toggle);
+                    _controls.Add(toggle); settings.Children.Add(toggle);
                 }
                 else
                 {
@@ -73,27 +74,21 @@ public sealed class FeatureModulePage : UserControl
                     AutomationProperties.SetName(input, Text(setting.Label));
                     _settingValues[setting.Id] = () => input.Text;
                     _settingSetters[setting.Id] = value => input.Text = value;
-                    settings.Children.Add(input);
+                    _controls.Add(input); settings.Children.Add(input);
                 }
             }
             var save = new Button { Content = strings.Get("ModuleSave"), HorizontalAlignment = HorizontalAlignment.Left };
             AutomationProperties.SetName(save, strings.Get("ModuleSave"));
-            save.Click += async (_, _) => await RunAsync(async token =>
-            {
-                foreach (var (id, read) in _settingValues)
-                {
-                    token.ThrowIfCancellationRequested();
-                    await _runtime.WriteSettingAsync(manifest.Id, id, read(), token);
-                }
-            });
-            _buttons.Add(save); settings.Children.Add(save); body.Children.Add(Card(settings));
+            save.Click += async (_, _) => await RunAsync(token => _runtime.WriteSettingsAsync(manifest,
+                _settingValues.ToDictionary(pair => pair.Key, pair => pair.Value(), StringComparer.Ordinal), token));
+            _controls.Add(save); settings.Children.Add(save); body.Children.Add(Card(settings));
         }
         body.Children.Add(_result);
         Content = new ScrollViewer { Content = body, Padding = new(24), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         AutomationProperties.SetName(this, Text(page?.Title ?? manifest.Name));
         Loaded += async (_, _) =>
         {
-            if (_initialized || _retired) return;
+            if (_initialized || _retired || _settingSetters.Count == 0) return;
             _initialized = true;
             await RunAsync(async token =>
             {
@@ -109,7 +104,7 @@ public sealed class FeatureModulePage : UserControl
     {
         if (_retired) return;
         _retired = true; _lifetime.Cancel();
-        foreach (var button in _buttons) button.IsEnabled = false;
+        foreach (var control in _controls) control.IsEnabled = false;
         // CancellationTokenSource remains owned by this bounded view until awaited callbacks finish.
         if (!_busy) _lifetime.Dispose();
     }
@@ -124,7 +119,7 @@ public sealed class FeatureModulePage : UserControl
     {
         if (_busy || _retired) return;
         _busy = true;
-        foreach (var button in _buttons) button.IsEnabled = false;
+        foreach (var control in _controls) control.IsEnabled = false;
         _result.Visibility = Visibility.Collapsed;
         try { await operation(_lifetime.Token); }
         catch (OperationCanceledException) { }
@@ -137,7 +132,7 @@ public sealed class FeatureModulePage : UserControl
         {
             _busy = false;
             if (_retired) _lifetime.Dispose();
-            else foreach (var button in _buttons) button.IsEnabled = true;
+            else foreach (var control in _controls) control.IsEnabled = true;
         }
     }
 }

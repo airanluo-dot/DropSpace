@@ -44,7 +44,7 @@ public sealed class AmllLyricsProvider(LyricsHttpClient http, ILyricsLanguageIde
                 candidates = Candidates(Data(narrowed.RootElement), query, cancellationToken).ToArray();
             }
         }
-        LyricsRequestTrace.Record("search-result", new { provider = "Amll", count = Array(data, "items").Count(), eligible = candidates.Length, more });
+        LyricsRequestTrace.Active?.Write("search-result", new { provider = "Amll", count = Array(data, "items").Count(), eligible = candidates.Length, more });
         var requests = new LyricsCandidateRequests();
         foreach (var best in candidates)
         {
@@ -69,10 +69,10 @@ public sealed class AmllLyricsProvider(LyricsHttpClient http, ILyricsLanguageIde
                     if (Text(lyricData, "id") != best.Id) throw new InvalidDataException("AMLL returned a different lyric ID.");
                     if (!lyricData.TryGetProperty("lyrics", out var field) || field.ValueKind != JsonValueKind.String)
                         throw new InvalidDataException("Unsupported AMLL lyric payload.");
-                    text = field.GetString()!;
-                    if (!text.TrimStart().StartsWith('<') || !text.Contains("<tt", StringComparison.OrdinalIgnoreCase) ||
+                    text = ReadString(field);
+                    if (text.AsSpan().TrimStart() is not ['<', ..] || !text.Contains("<tt", StringComparison.OrdinalIgnoreCase) ||
                         lyricData.TryGetProperty("format", out var format) &&
-                            (format.ValueKind != JsonValueKind.String || format.GetString() != "ttml"))
+                            (format.ValueKind != JsonValueKind.String || ReadString(format) != "ttml"))
                         throw new InvalidDataException("AMLL returned unsupported lyric format.");
                 }
                 cancellationToken.ThrowIfCancellationRequested();
@@ -85,7 +85,7 @@ public sealed class AmllLyricsProvider(LyricsHttpClient http, ILyricsLanguageIde
                     with { ProviderDataRevision = DataRevision };
             });
             if (document.Lines.Count == 0) continue;
-            LyricsRequestTrace.Record("parse", new { provider = "Amll", best.Id, document = LyricsRequestTrace.Describe(document) });
+            LyricsRequestTrace.Active?.Write("parse", new { provider = "Amll", best.Id, document = LyricsRequestTrace.Describe(document) });
             if (languageIdentifier is not null && target.Length > 0)
                 document = await languageIdentifier.PrepareAsync(document, target, cancellationToken).ConfigureAwait(false);
             reportCandidate(document);
@@ -118,6 +118,22 @@ public sealed class AmllLyricsProvider(LyricsHttpClient http, ILyricsLanguageIde
         return more.GetBoolean();
     }
 
+    private static IEnumerable<string> Names(JsonElement item, string property)
+    {
+        if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty(property, out var names) ||
+            names.ValueKind != JsonValueKind.Array) yield break;
+        // Preserve both catalogue limits, counting non-string fields only
+        // against the outer bound.
+        int scanned = 0, emitted = 0;
+        foreach (var name in names.EnumerateArray())
+        {
+            if (++scanned > 100) yield break;
+            if (name.ValueKind != JsonValueKind.String) continue;
+            yield return ReadString(name);
+            if (++emitted == 16) yield break;
+        }
+    }
+
     private static IEnumerable<Candidate> Candidates(JsonElement data, LyricsQuery query, CancellationToken token)
     {
         if (!data.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array)
@@ -126,17 +142,15 @@ public sealed class AmllLyricsProvider(LyricsHttpClient http, ILyricsLanguageIde
         foreach (var item in items.EnumerateArray().Take(100))
         {
             token.ThrowIfCancellationRequested();
-            var titles = Array(item, "musicNames").Where(name => name.ValueKind == JsonValueKind.String)
-                .Take(16).Select(name => name.GetString()!).ToArray();
-            var artist = string.Join("; ", Array(item, "artistNames").Where(name => name.ValueKind == JsonValueKind.String)
-                .Take(16).Select(name => name.GetString()));
-            var album = string.Join("; ", Array(item, "albumNames").Where(name => name.ValueKind == JsonValueKind.String)
-                .Take(16).Select(name => name.GetString()));
+            var artist = string.Join("; ", Names(item, "artistNames"));
             // Unknown duration requires a complete title and corroborating artist.
             // Contributors (authorUsernames) are never artist aliases. A title
             // alias cannot erase explicit version evidence in another source name.
-            if ((!query.CollectSelectionCandidates && (query.ArtistCandidates.Count == 0 || !query.ArtistCandidates.Any(value => LyricsMatcher.AreArtistCreditsCompatible(value, artist)))) ||
-                titles.Any(title => LyricsMatcher.HasVersionConflict(query.Title, title))) continue;
+            if (!query.CollectSelectionCandidates &&
+                !query.ArtistCandidates.Any(value => LyricsMatcher.AreArtistCreditsCompatible(value, artist))) continue;
+            var titles = Names(item, "musicNames").ToArray();
+            if (titles.Any(title => LyricsMatcher.HasVersionConflict(query.Title, title))) continue;
+            var album = string.Join("; ", Names(item, "albumNames"));
             var best = titles.Where(title => LyricsMatcher.AreTitlesEquivalent(query.Title, title))
                 .Select(title => new Candidate(Text(item, "id"), title, artist, album, LyricsMatcher.CandidateScore(query, title, artist, album, 0)))
                 .OrderByDescending(candidate => candidate.Score).FirstOrDefault();

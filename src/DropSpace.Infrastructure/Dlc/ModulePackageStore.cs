@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -17,12 +18,29 @@ public sealed class ModulePackageStore(string root, HttpRangeDownloader download
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, WriteIndented = true,
     };
     private static readonly JsonSerializerOptions ManifestJsonOptions = new(JsonOptions)
-        { UnmappedMemberHandling = JsonUnmappedMemberHandling.Skip };
+    {
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Skip,
+        RespectNullableAnnotations = true,
+        RespectRequiredConstructorParameters = true,
+    };
     private const long MaximumExpandedBytes = 512L * 1024 * 1024;
     private const int MaximumManifestBytes = 512 * 1024, MaximumStateBytes = 16 * 1024, MaximumSettingsBytes = 150 * 1024;
     private const string ManifestName = "manifest.json", ArchiveName = ".package.zip", RecordName = ".package-record.json";
     private readonly string _root = Path.GetFullPath(root);
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    // The three trees are disjoint. A network transfer must not block
+    // preferences, shutdown journals or another module's package.
+    private readonly SemaphoreSlim _stateGate = new(1, 1), _settingsGate = new(1, 1);
+    private readonly Dictionary<string, SemaphoreSlim> _packages = new(StringComparer.Ordinal);
+    private bool _disposed;
+    private SemaphoreSlim PackageGate(string id)
+    {
+        lock (_packages)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!_packages.TryGetValue(id, out var gate)) _packages.Add(id, gate = new(1, 1));
+            return gate;
+        }
+    }
     private readonly HttpClient _client = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
         { Timeout = Timeout.InfiniteTimeSpan };
 
@@ -44,7 +62,7 @@ public sealed class ModulePackageStore(string root, HttpRangeDownloader download
 
     public async Task<IReadOnlyList<ModuleInstallation>> LoadAsync(CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _stateGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (!Directory.Exists(_root)) return [];
@@ -74,13 +92,13 @@ public sealed class ModulePackageStore(string root, HttpRangeDownloader download
             }
             return result.AsReadOnly();
         }
-        finally { _gate.Release(); }
+        finally { _stateGate.Release(); }
     }
 
     public async Task WriteAsync(ModuleInstallation installation, CancellationToken cancellationToken = default)
     {
         ValidateState(installation);
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _stateGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             var filename = OwnedPath(Path.Combine("state", installation.Id + ".json"));
@@ -95,14 +113,16 @@ public sealed class ModulePackageStore(string root, HttpRangeDownloader download
             }
             await WriteJsonAsync(filename, installation, cancellationToken).ConfigureAwait(false);
         }
-        finally { _gate.Release(); }
+        finally { _stateGate.Release(); }
     }
 
     public async Task<ModuleManifest> ReadManifestAsync(string id, string version, CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try { return await ReadInstalledAsync(id, version, cancellationToken).ConfigureAwait(false); }
-        finally { _gate.Release(); }
+        var directory = GetVersionDirectory(id, version);
+        var gate = PackageGate(id);
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try { return await ReadInstalledAsync(directory, id, version, cancellationToken).ConfigureAwait(false); }
+        finally { gate.Release(); }
     }
 
     /// <summary>Validate/stage a new immutable version; never removes the active version or changes module data.</summary>
@@ -110,13 +130,14 @@ public sealed class ModulePackageStore(string root, HttpRangeDownloader download
         IReadOnlyDictionary<string, ModuleInstallation> installed, CancellationToken cancellationToken = default)
     {
         OfficialModuleCatalog.Require(package);
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var gate = PackageGate(package.Id);
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             var final = GetVersionDirectory(package.Id, package.Version);
             if (Directory.Exists(final))
             {
-                var retained = await ReadInstalledAsync(package.Id, package.Version, cancellationToken, package).ConfigureAwait(false);
+                var retained = await ReadInstalledAsync(final, package.Id, package.Version, cancellationToken, package).ConfigureAwait(false);
                 ValidateCompatibility(retained, installed);
                 return retained;
             }
@@ -124,26 +145,35 @@ public sealed class ModulePackageStore(string root, HttpRangeDownloader download
             Directory.CreateDirectory(staging);
             EnsureOwned(staging);
             var archivePath = OwnedPath(Path.Combine("staging", package.Id, package.Version, "package.zip"));
-            if (!await VerifyFileAsync(archivePath, package.Bytes, package.Sha256, cancellationToken).ConfigureAwait(false))
+            // Keep the verified handle open through extraction and retention.
+            // A staged archive already matching the descriptor needs one hash.
+            var verified = await OpenVerifiedAsync(archivePath, package.Bytes, package.Sha256, cancellationToken, archive: true).ConfigureAwait(false);
+            if (verified is null)
             {
-                DownloadStorage.CheckSpace(staging, checked(package.Bytes + MaximumExpandedBytes));
+                // A full-length candidate was already checked above. Discard
+                // only a failed full archive, retaining any resumable prefix.
+                if (new FileInfo(archivePath) is { Exists: true } staged && staged.Length == package.Bytes)
+                    File.Delete(archivePath);
+                // Reserve only the missing download and the retained ZIP.
+                // The pinned manifest gives the exact expansion size below.
+                DownloadStorage.CheckSpace(staging, checked(DownloadStorage.RemainingBodyBytes(archivePath, package.Bytes)
+                    + package.Bytes));
                 var uri = new Uri(package.Url);
                 var policy = new DownloadRequestPolicy(_client, destination => OfficialModuleCatalog.TrustedHop(destination, uri),
                     request => request.Headers.UserAgent.ParseAdd("DropSpace-official-module/1"));
-                await downloads.DownloadAsync(uri, archivePath, policy, null, cancellationToken, package.Bytes, package.Sha256,
-                    package.Bytes, TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(2)).ConfigureAwait(false);
+                verified = await downloads.DownloadArchiveAsync(uri, archivePath, policy, null, cancellationToken,
+                    package.Bytes, package.Sha256, TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(2)).ConfigureAwait(false);
             }
-            if (!await VerifyFileAsync(archivePath, package.Bytes, package.Sha256, cancellationToken).ConfigureAwait(false))
-                throw new InvalidDataException("ModuleArchiveIntegrity");
+            await using var source = verified ?? throw new InvalidDataException("ModuleArchiveIntegrity");
             var extracted = OwnedPath(Path.Combine("staging", package.Id, package.Version, "extracted"));
             if (!DeleteTree(extracted)) throw new IOException("ModuleStagingCleanupPending");
             Directory.CreateDirectory(extracted);
             EnsureOwned(extracted);
             try
             {
-                var manifest = await ExtractAsync(archivePath, extracted, package, installed, cancellationToken).ConfigureAwait(false);
+                var manifest = await ExtractAsync(source, extracted, package, installed, cancellationToken).ConfigureAwait(false);
                 // Keep the pinned original archive so future launch verification need not trust a mutable receipt.
-                await using (var source = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, FileOptions.Asynchronous))
+                source.Position = 0;
                 await using (var destination = new FileStream(Path.Combine(extracted, ArchiveName), FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072,
                     FileOptions.Asynchronous | FileOptions.WriteThrough))
                 {
@@ -162,26 +192,26 @@ public sealed class ModulePackageStore(string root, HttpRangeDownloader download
             }
             catch { _ = DeleteTree(extracted); throw; }
         }
-        finally { _gate.Release(); }
+        finally { gate.Release(); }
     }
 
     public Task<bool> RemoveVersionAsync(string id, string version, CancellationToken cancellationToken = default) =>
-        RemoveTreeAsync(GetVersionDirectory(id, version), cancellationToken);
+        RemoveTreeAsync(GetVersionDirectory(id, version), PackageGate(id), cancellationToken);
     public Task<bool> RemoveStagingAsync(string id, string version, CancellationToken cancellationToken = default)
     {
         Identity(id, version);
-        return RemoveTreeAsync(OwnedPath(Path.Combine("staging", id, version)), cancellationToken);
+        return RemoveTreeAsync(OwnedPath(Path.Combine("staging", id, version)), PackageGate(id), cancellationToken);
     }
     public Task<bool> RemoveStagingAsync(string id, CancellationToken cancellationToken = default)
     {
         Identity(id);
-        return RemoveTreeAsync(OwnedPath(Path.Combine("staging", id)), cancellationToken);
+        return RemoveTreeAsync(OwnedPath(Path.Combine("staging", id)), PackageGate(id), cancellationToken);
     }
 
     public async Task<Dictionary<string, string>> ReadSettingsAsync(string id, CancellationToken cancellationToken = default)
     {
         Identity(id);
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _settingsGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             var filename = OwnedPath(Path.Combine("data", id, "settings.json"));
@@ -190,33 +220,32 @@ public sealed class ModulePackageStore(string root, HttpRangeDownloader download
             ValidateSettings(values);
             return values;
         }
-        finally { _gate.Release(); }
+        finally { _settingsGate.Release(); }
     }
 
     public async Task WriteSettingsAsync(string id, Dictionary<string, string> values, CancellationToken cancellationToken = default)
     {
         Identity(id); ValidateSettings(values);
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _settingsGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             var serialized = JsonSerializer.SerializeToUtf8Bytes(values, JsonOptions);
             if (serialized.Length > MaximumSettingsBytes) throw new InvalidDataException("ModuleSettingsTooLarge");
             await WriteJsonAsync(OwnedPath(Path.Combine("data", id, "settings.json")), values, cancellationToken).ConfigureAwait(false);
         }
-        finally { _gate.Release(); }
+        finally { _settingsGate.Release(); }
     }
 
     /// <summary>Explicit destructive operation; caller must have stopped this module first.</summary>
     public async Task ClearDataAsync(string id)
     {
         Identity(id);
-        if (!await RemoveTreeAsync(OwnedPath(Path.Combine("data", id)), CancellationToken.None).ConfigureAwait(false))
+        if (!await RemoveTreeAsync(OwnedPath(Path.Combine("data", id)), _settingsGate, CancellationToken.None).ConfigureAwait(false))
             throw new IOException("ModuleDataCleanupPending");
     }
 
-    private async Task<ModuleManifest> ReadInstalledAsync(string id, string version, CancellationToken token, OfficialModulePackage? expectedPackage = null)
+    private async Task<ModuleManifest> ReadInstalledAsync(string directory, string id, string version, CancellationToken token, OfficialModulePackage? expectedPackage = null)
     {
-        var directory = GetVersionDirectory(id, version);
         var package = await ReadJsonAsync<OfficialModulePackage>(Path.Combine(directory, RecordName), MaximumStateBytes, token).ConfigureAwait(false);
         OfficialModuleCatalog.Require(package);
         if (package.Id != id || package.Version != version || expectedPackage is not null &&
@@ -224,19 +253,17 @@ public sealed class ModulePackageStore(string root, HttpRangeDownloader download
              !package.Sha256.Equals(expectedPackage.Sha256, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException("ModulePackageIdentityConflict");
         var archivePath = Path.Combine(directory, ArchiveName);
-        EnsureOwned(archivePath);
-        if (!await VerifyFileAsync(archivePath, package.Bytes, package.Sha256, token).ConfigureAwait(false))
-            throw new InvalidDataException("ModuleArchiveIntegrity");
-        using var archive = ZipFile.OpenRead(archivePath);
-        var manifest = await ReadArchiveManifestAsync(archive, package, token).ConfigureAwait(false);
+        await using var source = await OpenVerifiedAsync(archivePath, package.Bytes, package.Sha256, token, archive: true).ConfigureAwait(false)
+            ?? throw new InvalidDataException("ModuleArchiveIntegrity");
+        using var archive = new ZipArchive(source, ZipArchiveMode.Read, leaveOpen: true);
+        var (manifest, declared) = await ReadArchiveManifestAsync(archive, package, token).ConfigureAwait(false);
         var expected = manifest.Files.Select(item => item.Path).Append(ManifestName).Append(ArchiveName).Append(RecordName).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var actual = EnumerateSafeTree(directory).Where(File.Exists)
             .Select(file => Path.GetRelativePath(directory, file).Replace('\\', '/')).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (!expected.SetEquals(actual)) throw new InvalidDataException("ModuleInstalledInventory");
         var manifestBytes = await ReadBoundedAsync(Path.Combine(directory, ManifestName), MaximumManifestBytes, token).ConfigureAwait(false);
-        await using var entryStream = archive.GetEntry(ManifestName)!.Open();
-        var archiveManifestHash = await SHA256.HashDataAsync(entryStream, token).ConfigureAwait(false);
-        if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(manifestBytes), archiveManifestHash))
+        // Compare the installed bytes directly with the pinned archive's declaration.
+        if (!CryptographicOperations.FixedTimeEquals(manifestBytes, declared))
             throw new InvalidDataException("ModuleManifestIntegrity");
         foreach (var file in manifest.Files)
             if (!await VerifyFileAsync(Path.Combine(directory, file.Path.Replace('/', Path.DirectorySeparatorChar)), file.Bytes, file.Sha256, token).ConfigureAwait(false))
@@ -244,34 +271,43 @@ public sealed class ModulePackageStore(string root, HttpRangeDownloader download
         return manifest;
     }
 
-    private async Task<ModuleManifest> ExtractAsync(string archivePath, string directory, OfficialModulePackage package,
+    private async Task<ModuleManifest> ExtractAsync(FileStream archiveStream, string directory, OfficialModulePackage package,
         IReadOnlyDictionary<string, ModuleInstallation> installed, CancellationToken token)
     {
-        EnsureOwned(archivePath);
-        using var archive = ZipFile.OpenRead(archivePath);
-        var manifest = await ReadArchiveManifestAsync(archive, package, token).ConfigureAwait(false);
+        using var archive = new ZipArchive(archiveStream, ZipArchiveMode.Read, leaveOpen: true);
+        var (manifest, declared) = await ReadArchiveManifestAsync(archive, package, token).ConfigureAwait(false);
         ValidateCompatibility(manifest, installed);
+        DownloadStorage.CheckSpace(directory, checked(package.Bytes + declared.Length + manifest.Files.Sum(file => file.Bytes)));
         var files = manifest.Files.ToDictionary(item => item.Path, StringComparer.OrdinalIgnoreCase);
+        using var owner = MemoryPool<byte>.Shared.Rent(131072);
+        var buffer = owner.Memory;
         foreach (var entry in archive.Entries)
         {
             token.ThrowIfCancellationRequested();
             if (entry.FullName.EndsWith('/')) continue;
             var output = ReparseSafePathPolicy.PrepareContainedFileDestination(directory, entry.FullName);
             EnsureOwned(output);
-            await using (var source = entry.Open())
-            await using (var target = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, FileOptions.Asynchronous | FileOptions.WriteThrough))
+            await using (var target = new FileStream(output, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1,
+                FileOptions.Asynchronous | FileOptions.WriteThrough))
             {
-                var limit = entry.FullName == ManifestName ? MaximumManifestBytes : files[entry.FullName].Bytes;
-                var buffer = new byte[131072];
-                long written = 0;
-                int count;
-                while ((count = await source.ReadAsync(buffer, token).ConfigureAwait(false)) != 0)
+                if (entry.FullName == ManifestName)
+                    await target.WriteAsync(declared, token).ConfigureAwait(false);
+                else
                 {
-                    written = checked(written + count);
-                    if (written > limit) throw new InvalidDataException("ModuleExpandedSizeLimit");
-                    await target.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
+                    await using var source = entry.Open();
+                    // Length and inventory have already been matched against the declaration.
+                    // Fill one shared block per write, even when deflate returns short reads.
+                    var remaining = files[entry.FullName].Bytes;
+                    while (remaining != 0)
+                    {
+                        var chunk = buffer[..(int)Math.Min(remaining, buffer.Length)];
+                        await source.ReadExactlyAsync(chunk, token).ConfigureAwait(false);
+                        await target.WriteAsync(chunk, token).ConfigureAwait(false);
+                        remaining -= chunk.Length;
+                    }
+                    if (await source.ReadAsync(buffer[..1], token).ConfigureAwait(false) != 0)
+                        throw new InvalidDataException("ModuleExpandedSizeLimit");
                 }
-                if (written != entry.Length) throw new InvalidDataException("ModuleExpandedSizeMismatch");
                 await target.FlushAsync(token).ConfigureAwait(false);
                 target.Flush(true);
             }
@@ -281,7 +317,7 @@ public sealed class ModulePackageStore(string root, HttpRangeDownloader download
         return manifest;
     }
 
-    private async Task<ModuleManifest> ReadArchiveManifestAsync(ZipArchive archive, OfficialModulePackage package, CancellationToken token)
+    private async Task<(ModuleManifest Manifest, byte[] Bytes)> ReadArchiveManifestAsync(ZipArchive archive, OfficialModulePackage package, CancellationToken token)
     {
         if (archive.Entries.Count is < 2 or > 257) throw new InvalidDataException("ModuleArchiveInventory");
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -298,18 +334,29 @@ public sealed class ModulePackageStore(string root, HttpRangeDownloader download
         var declaration = archive.GetEntry(ManifestName) ?? throw new InvalidDataException("ModuleManifestMissing");
         if (declaration.Length is <= 0 or > MaximumManifestBytes) throw new InvalidDataException("ModuleManifestTooLarge");
         await using var stream = declaration.Open();
-        using var memory = new MemoryStream();
-        var buffer = new byte[8192];
-        int count;
-        while ((count = await stream.ReadAsync(buffer, token).ConfigureAwait(false)) != 0)
+        var bytes = new byte[(int)declaration.Length];
+        await stream.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
+        if (await stream.ReadAsync(new byte[1], token).ConfigureAwait(false) != 0)
+            throw new InvalidDataException("ModuleManifestTooLarge");
+        RejectDuplicateJson(bytes);
+        ModuleManifest manifest;
+        try
         {
-            if (memory.Length + count > MaximumManifestBytes) throw new InvalidDataException("ModuleManifestTooLarge");
-            memory.Write(buffer, 0, count);
+            manifest = JsonSerializer.Deserialize<ModuleManifest>(bytes, ManifestJsonOptions)
+                ?? throw new InvalidDataException("ModuleManifestInvalid");
         }
-        RejectDuplicateJson(memory.ToArray());
-        var manifest = JsonSerializer.Deserialize<ModuleManifest>(memory.ToArray(), ManifestJsonOptions) ?? throw new InvalidDataException("ModuleManifestInvalid");
+        catch (JsonException error) { throw new InvalidDataException("ModuleManifestInvalid", error); }
         if (manifest.Id != package.Id || manifest.Version != package.Version) throw new InvalidDataException("ModuleManifestIdentity");
-        if (manifest.Files is null || manifest.Data is null) throw new InvalidDataException("ModuleManifestInvalid");
+        // Nullable annotations do not cover collection elements. Reject a missing
+        // or non-positive optional version before v1 treats it as supported.
+        static bool InvalidCapability(ModuleCapability? capability) =>
+            capability is null || string.IsNullOrWhiteSpace(capability.Id) || capability.Version < 1;
+        if (manifest.RequiredCapabilities.Any(InvalidCapability) || manifest.OptionalCapabilities.Any(InvalidCapability) ||
+            manifest.Dependencies.Any(item => item is null) || manifest.Files.Any(item => item is null) ||
+            manifest.Ui.Pages.Any(page => page is null || page.Actions.Any(action => action is null)) ||
+            manifest.Ui.Settings.Any(item => item is null) || manifest.Resources.Values.Any(catalog =>
+                catalog is null || catalog.Values.Any(value => value is null)))
+            throw new InvalidDataException("ModuleManifestInvalid");
         var files = new Dictionary<string, ModuleFile>(StringComparer.OrdinalIgnoreCase);
         long total = 0;
         foreach (var file in manifest.Files)
@@ -327,7 +374,7 @@ public sealed class ModulePackageStore(string root, HttpRangeDownloader download
         if (actual.Length != files.Count || actual.Any(entry => !files.TryGetValue(entry.FullName, out var file) || entry.Length != file.Bytes) ||
             archive.Entries.Any(entry => entry.FullName.EndsWith('/') && !files.Keys.Any(name => name.StartsWith(entry.FullName, StringComparison.Ordinal))))
             throw new InvalidDataException("ModuleArchiveInventory");
-        return manifest;
+        return (manifest, bytes);
     }
 
     private static void ValidateCompatibility(ModuleManifest manifest, IReadOnlyDictionary<string, ModuleInstallation> installed)
@@ -437,33 +484,35 @@ public sealed class ModulePackageStore(string root, HttpRangeDownloader download
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { return false; }
     }
-    private async Task<bool> RemoveTreeAsync(string directory, CancellationToken token)
+    private async Task<bool> RemoveTreeAsync(string directory, SemaphoreSlim gate, CancellationToken token)
     {
-        await _gate.WaitAsync(token).ConfigureAwait(false);
+        await gate.WaitAsync(token).ConfigureAwait(false);
         try { return await Task.Run(() => DeleteTree(directory), token).ConfigureAwait(false); }
-        finally { _gate.Release(); }
+        finally { gate.Release(); }
     }
     private async Task<bool> VerifyFileAsync(string file, long bytes, string sha256, CancellationToken token)
     {
+        await using var verified = await OpenVerifiedAsync(file, bytes, sha256, token).ConfigureAwait(false);
+        return verified is not null;
+    }
+    private Task<FileStream?> OpenVerifiedAsync(string file, long bytes, string sha256, CancellationToken token, bool archive = false)
+    {
         EnsureOwned(file);
-        if (!File.Exists(file) || new FileInfo(file).Length != bytes) return false;
-        await using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, FileOptions.Asynchronous);
-        return CryptographicOperations.FixedTimeEquals(await SHA256.HashDataAsync(input, token).ConfigureAwait(false), Convert.FromHexString(sha256));
+        if (!File.Exists(file)) return Task.FromResult<FileStream?>(null);
+        // Buffer ZIP headers and short deflate reads. Payload verification
+        // already reads full blocks through FileFingerprint.
+        return FileFingerprint.OpenVerifiedAsync(file, bytes, Convert.FromHexString(sha256), token, archive ? 65536 : 1);
     }
     private async Task<byte[]> ReadBoundedAsync(string file, int maximum, CancellationToken token)
     {
         EnsureOwned(file);
-        await using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 8192, FileOptions.Asynchronous);
-        if (input.Length > maximum) throw new InvalidDataException("ModuleJsonTooLarge");
-        using var memory = new MemoryStream();
-        var buffer = new byte[8192];
-        int count;
-        while ((count = await input.ReadAsync(buffer, token).ConfigureAwait(false)) != 0)
-        {
-            if (memory.Length + count > maximum) throw new InvalidDataException("ModuleJsonTooLarge");
-            memory.Write(buffer, 0, count);
-        }
-        return memory.ToArray();
+        await using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.Asynchronous);
+        var length = input.Length;
+        if (length > maximum) throw new InvalidDataException("ModuleJsonTooLarge");
+        var bytes = new byte[(int)length];
+        await input.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
+        if (input.Length != length) throw new InvalidDataException("ModuleJsonInvalid");
+        return bytes;
     }
     private async Task<T> ReadJsonAsync<T>(string file, int maximum, CancellationToken token)
     {
@@ -498,5 +547,17 @@ public sealed class ModulePackageStore(string root, HttpRangeDownloader download
                 throw new InvalidDataException("ModuleDuplicateJsonKey");
         }
     }
-    public void Dispose() { _client.Dispose(); _gate.Dispose(); }
+    public void Dispose()
+    {
+        lock (_packages)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            foreach (var gate in _packages.Values) gate.Dispose();
+            _packages.Clear();
+        }
+        _client.Dispose();
+        _stateGate.Dispose();
+        _settingsGate.Dispose();
+    }
 }

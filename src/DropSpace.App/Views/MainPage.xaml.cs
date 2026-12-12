@@ -338,8 +338,7 @@ public sealed partial class MainPage : Page
                 if (!OwnsNavigation(ownership, ownerToken)) return;
                 if (_moduleNavigation.TryGetValue(section, out var module))
                 {
-                    if (IsModuleActive(module.Id)) ShowModulePage(section, module.Manifest, module.Page);
-                    else RefreshModuleNavigation();
+                    ShowModulePage(section, module.Manifest, module.Page);
                     if (OwnsNavigation(ownership, ownerToken)) completed = ownership;
                     return;
                 }
@@ -1676,7 +1675,8 @@ public sealed partial class MainPage : Page
         var pixels = checked((long)Math.Round(MaxImageMegapixelsNumber.Value * 1_000_000));
         var items = (int)Math.Round(MaxClipboardFileItemsNumber.Value);
         if (sender is not DropSpace.App.Views.Settings.SettingsValueSlider control) return;
-        _settingsEditor.QueueEdit("ImportLimits:" + control.Name, settings => control.Name switch
+        var name = control.Name;
+        _settingsEditor.QueueEdit("ImportLimits:" + name, settings => name switch
         {
             "MaxImageMegabytesNumber" => settings with { MaxImageBytes = imageBytes },
             "MaxImageMegapixelsNumber" => settings with { MaxImagePixels = pixels },

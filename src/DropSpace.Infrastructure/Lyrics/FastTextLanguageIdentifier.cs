@@ -73,7 +73,7 @@ public sealed class FastTextLanguageIdentifier : ILyricsLanguageIdentifier, IDis
         cancellationToken.ThrowIfCancellationRequested();
         var result = LyricsLanguagePolicy.Prepare(document, targetLanguage, original, translation,
             document.TranslationAdmission?.Generation ?? 0);
-        LyricsRequestTrace.Record("whole-track-language", new { result.TranslationAdmission, model = _manifest.Sha256,
+        LyricsRequestTrace.Active?.Write("whole-track-language", new { result.TranslationAdmission, model = _manifest.Sha256,
             preprocessing = LyricsLanguagePolicy.PreprocessingVersion });
         return result;
     }
@@ -130,7 +130,7 @@ public sealed class FastTextLanguageIdentifier : ILyricsLanguageIdentifier, IDis
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or DllNotFoundException or
             BadImageFormatException or EntryPointNotFoundException or InvalidDataException or NotSupportedException)
         {
-            LyricsRequestTrace.Record("whole-track-language-unavailable", new { role = role.ToString(), reason = error.GetType().Name });
+            LyricsRequestTrace.Active?.Write("whole-track-language-unavailable", new { role = role.ToString(), reason = error.GetType().Name });
             return new(null, 0, ModelIdentity: ModelIdentity, Diagnostic: "language-model-" + error.GetType().Name);
         }
         finally { _gate.Release(); }
@@ -174,7 +174,7 @@ public sealed class FastTextLanguageIdentifier : ILyricsLanguageIdentifier, IDis
         {
             _initializationAttempted = true;
             _initializationFailure = "language-model-" + error.GetType().Name;
-            LyricsRequestTrace.Record("whole-track-language-model-unavailable", new { reason = _initializationFailure });
+            LyricsRequestTrace.Active?.Write("whole-track-language-model-unavailable", new { reason = _initializationFailure });
         }
     }
 

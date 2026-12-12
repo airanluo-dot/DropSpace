@@ -509,7 +509,7 @@ Temporary Space mutations are authoritative in `MainViewModel`. Each mutation re
 
 `IUpdateSource`, `IUpdateDownloader`, `IUpdateVerifier`, `ITrustedUpdateVerifier`, `IUpdateInstallerLauncher`, and `IDeploymentModeService` isolate the network-to-execution boundary from `MainViewModel`. `ReleaseVersion` is the single SemVer ordering model used by channel selection and mirrored by `scripts/ReleaseVersion.ps1` for EXE, Inno, MSIX, identity and release automation. Stable filters prereleases; Beta retains prereleases and final releases; both require candidate > current. Historical Preview channel values migrate to Beta and published Preview tags remain readable.
 
-The Windows updater reads up to 20 entries from the GitHub Pages feed at `https://airanluo-dot.github.io/DropSpace/api/v1/releases.json`. If that feed fails or yields no entries, `ResilientUpdateSource` tries the repository’s releases endpoint on `api.github.com`. The manifest and executable come from the selected GitHub Release. Each source is bounded and the website contract accepts only exact official GitHub release/tag/asset identities. `UpdateManifestParser` accepts one bounded exact-schema manifest, fixed executable names, official same-release GitHub asset URLs, exact channel/tag/version metadata, and no remote executable URL field. `HttpUpdateDownloader` uses the application singleton `HttpRangeDownloader` for validated parallel ranges into `%LOCALAPPDATA%\DropSpace\Updates\<version>\*.download`, verifies the assembled size/SHA-256, and atomically renames. Update payloads share connection, transfer and bandwidth budgets with files and DLC; every redirect retains a GitHub release-asset trust policy. Install re-verifies the frozen file. Inno `/UPDATE` requests the existing maintenance handshake and restarts only after success; Portable never invokes Inno and Package/MSIX remains Windows-managed. Installer users can opt into automatic installation after these same source, size and SHA-256 checks. WinVerifyTrust remains diagnostic and does not disable unsigned official updates.
+The Windows updater reads up to 20 entries from the GitHub Pages feed at `https://airanluo-dot.github.io/DropSpace/api/v1/releases.json`. If that feed fails or yields no entries, `ResilientUpdateSource` tries the repository’s releases endpoint on `api.github.com`. The manifest and executable come from the selected GitHub Release. Each source is bounded and the website contract accepts only exact official GitHub release/tag/asset identities. `UpdateManifestParser` accepts one bounded exact-schema manifest, fixed executable names, official same-release GitHub asset URLs, exact channel/tag/version metadata, and no remote executable URL field. `HttpUpdateDownloader` uses the application singleton `HttpRangeDownloader` for validated parallel ranges into `%LOCALAPPDATA%\DropSpace\Updates\<version>\*.download`, verifies the assembled size/SHA-256, and atomically renames. Update payloads share connection, transfer and bandwidth budgets with files and DLC; every redirect retains a GitHub release-asset trust policy. Recovery and manifest parsing use the same executable names and release identities. A pending package can be verified while the main workspace loads. Update actions await recovery. Installation verifies the payload again and holds the same read-only handle through publisher checks and installer launch. Inno `/UPDATE` requests the existing maintenance handshake and restarts only after success; Portable never invokes Inno and Package/MSIX remains Windows-managed. Installer users can opt into automatic installation after these same source, size and SHA-256 checks. WinVerifyTrust remains diagnostic and does not disable unsigned official updates.
 
 Windows Share activation is a separate input contract, not Clipboard capture. `ShareTargetActivationService` receives `StorageItems`, reports the Share lifecycle, dispatches to the existing main instance and calls the same `AddPathsAsync`. It never writes Clipboard History.
 
@@ -578,6 +578,24 @@ policy, and retain verification/installation ownership above transport. Do not a
 a private HttpClient copy loop or independent connection/bandwidth/transfer budget.
 Small API responses (release metadata, lyrics) and authenticated device/share protocols
 are separate from artifact transfers. Unknown-size packages must supply an upper bound.
+
+The connection setting covers ordinary Windows files, models, updates and
+components. New installations use automatic mode. Existing profiles keep their
+manual ceiling until the user switches modes. In automatic mode the saved number
+is ignored. Range transfers share up to 256 HTTP requests, start with up to 32
+each and adjust concurrency from throughput, active transfers and server
+feedback. Retries and fresh ranges use the same admission rules. The separate
+task count and user bandwidth limit apply in both modes.
+
+For an ordinary Windows file with a strong ETag, range workers write disjoint offsets of one
+private `.ranges/ranges.partial` file. The file is sized up front. Only the flushed
+`identity.json` checkpoint tracks missing intervals, bound to the source digest,
+ETag and length. Older equal-part caches are imported once. A slow tail request
+can be retired once and its unwritten suffix redistributed after the writer
+releases its lease. The engine checks complete coverage before renaming into
+staging. The ordinary-file journal checkpoints the resolved name, length and
+last-write time before the same-volume rename. Only legacy recovery reads the
+old SHA-256. Package downloads keep their own range plan and hash verification.
 
 Existing downloadable model/runtime/dependency assets register an `IDlcPackageProvider` so they
 appears in Settings → DLC, including NetEase enhancement and Visual C++ prerequisite.

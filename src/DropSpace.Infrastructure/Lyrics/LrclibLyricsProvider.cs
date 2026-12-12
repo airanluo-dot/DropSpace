@@ -67,7 +67,7 @@ public sealed partial class LrclibLyricsProvider(LyricsHttpClient http) : IProgr
                     });
                     if (exactDocument.Match is not null && exactDocument.Lines.Count == 0)
                     {
-                        LyricsRequestTrace.Record("provider-body", LyricsRequestTrace.Describe(exactDocument));
+                        LyricsRequestTrace.Active?.Write("provider-body", LyricsRequestTrace.Describe(exactDocument));
                         if (exactDocument.BodyQuality == LyricsBodyQuality.ConfirmedInstrumental)
                         {
                             // Preserve already verified evidence even if later
@@ -94,7 +94,7 @@ public sealed partial class LrclibLyricsProvider(LyricsHttpClient http) : IProgr
             if (remaining == 0) break;
             using var search = await http.GetAsync($"https://lrclib.net/api/search?q={Escape(terms)}", cancellationToken);
             if (search.RootElement.ValueKind != JsonValueKind.Array) throw new InvalidDataException("Unsupported LRCLIB search response.");
-            LyricsRequestTrace.Record("search-result", new { provider = "Lrclib", terms, count = search.RootElement.GetArrayLength() });
+            LyricsRequestTrace.Active?.Write("search-result", new { provider = "Lrclib", terms, count = search.RootElement.GetArrayLength() });
             var corroborated = await CheckAlternateOriginalAsync(query, search.RootElement, cancellationToken).ConfigureAwait(false);
             if (corroborated is not null)
             {
@@ -126,7 +126,7 @@ public sealed partial class LrclibLyricsProvider(LyricsHttpClient http) : IProgr
                 });
                 var document = parsed.Bind(query, Text(best.Item, "trackName"), Text(best.Item, "artistName"),
                     Text(best.Item, "albumName"), Number(best.Item, "duration"), best.Score, bestId);
-                LyricsRequestTrace.Record("provider-body", LyricsRequestTrace.Describe(document));
+                LyricsRequestTrace.Active?.Write("provider-body", LyricsRequestTrace.Describe(document));
                 if (parsed.Lines.Count > 0)
                 {
                     Report(document);

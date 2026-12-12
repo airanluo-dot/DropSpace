@@ -95,13 +95,7 @@ public sealed class OfficialWebsiteReleaseUpdateSource(
         if (dto is null || string.IsNullOrWhiteSpace(dto.TagName) ||
             !ReleaseVersion.TryParse(dto.TagName, out _) ||
             !Uri.TryCreate(dto.HtmlUrl, UriKind.Absolute, out var htmlUri) ||
-            htmlUri.Scheme != Uri.UriSchemeHttps ||
-            !htmlUri.IsDefaultPort ||
-            !string.IsNullOrEmpty(htmlUri.UserInfo) ||
-            !string.IsNullOrEmpty(htmlUri.Query) ||
-            !string.IsNullOrEmpty(htmlUri.Fragment) ||
-            !string.Equals(htmlUri.Host, "github.com", StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(htmlUri.AbsolutePath, $"/airanluo-dot/DropSpace/releases/tag/{dto.TagName}", StringComparison.Ordinal))
+            !UpdateManifestParser.IsOfficialReleaseUri(htmlUri, dto.TagName))
         {
             throw new InvalidDataException("The website release API contains an invalid release identity.");
         }

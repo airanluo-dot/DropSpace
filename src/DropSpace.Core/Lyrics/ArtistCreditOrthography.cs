@@ -9,14 +9,28 @@ internal static class ArtistCreditOrthography
 
     // Whole metadata strings only (artist credits and comparable titles).
     // Ambiguous dictionary mappings are deliberately not guessed.
-    internal static string Fold(string credit)
+    internal static string Fold(string credit) => FoldNormalized(LyricsMatcher.Normalize(credit));
+
+    internal static string FoldNormalized(string normalized)
     {
-        var normalized = LyricsMatcher.Normalize(credit);
-        if (normalized.All(character => character <= 127)) return normalized;
-        var result = new StringBuilder(normalized.Length);
+        if (Ascii.IsValid(normalized)) return normalized;
+        var map = TraditionalToSimplified.Value;
+        StringBuilder? result = null;
+        var start = 0;
+        var position = 0;
+        Span<char> replacement = stackalloc char[2];
         foreach (var rune in normalized.EnumerateRunes())
-            result.Append(TraditionalToSimplified.Value.TryGetValue(rune, out var mapped) ? mapped.ToString() : rune.ToString());
-        return result.ToString();
+        {
+            if (!rune.IsAscii && map.TryGetValue(rune, out var mapped) && mapped != rune)
+            {
+                result ??= new StringBuilder(normalized.Length);
+                result.Append(normalized.AsSpan(start, position - start));
+                result.Append(replacement[..mapped.EncodeToUtf16(replacement)]);
+                start = position + rune.Utf16SequenceLength;
+            }
+            position += rune.Utf16SequenceLength;
+        }
+        return result is null ? normalized : result.Append(normalized.AsSpan(start)).ToString();
     }
 
     private static FrozenDictionary<Rune, Rune> Load()
@@ -27,12 +41,12 @@ internal static class ArtistCreditOrthography
         var mappings = new Dictionary<Rune, Rune>();
         while (reader.ReadLine() is { } line)
         {
-            if (line.StartsWith('#')) continue;
-            var fields = line.Split('\t');
-            if (fields.Length != 2 || fields[1].Contains(' ')) continue;
-            var from = fields[0].EnumerateRunes().ToArray();
-            var to = fields[1].EnumerateRunes().ToArray();
-            if (from.Length == 1 && to.Length == 1) mappings[from[0]] = to[0];
+            if (line.Length < 3 || line.StartsWith('#')) continue;
+            if (Rune.TryGetRuneAt(line, 0, out var from) && line.Length > from.Utf16SequenceLength + 1 &&
+                line[from.Utf16SequenceLength] == '\t' &&
+                Rune.TryGetRuneAt(line, from.Utf16SequenceLength + 1, out var to) && to.Value is not (' ' or '\t') &&
+                from.Utf16SequenceLength + 1 + to.Utf16SequenceLength == line.Length)
+                mappings[from] = to;
         }
         return mappings.ToFrozenDictionary();
     }

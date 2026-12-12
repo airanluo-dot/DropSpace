@@ -52,6 +52,7 @@ internal sealed class LyricsRowCollection<TRow>(int maximumRows, Func<LyricsLine
             else
             {
                 var entry = _rows[index];
+                if (!optionsChanged && ReferenceEquals(entry.Line, line)) continue;
                 if (!SameOriginal(entry.Line, line))
                 {
                     _rows[index] = new(line, create(line));
@@ -59,8 +60,8 @@ internal sealed class LyricsRowCollection<TRow>(int maximumRows, Func<LyricsLine
                 }
                 else
                 {
-                    // PlainHy progress clones every record while retaining Words. Equal
-                    // clones need no text/style work, but retain the latest source record.
+                    // An equivalent replacement needs no text or style work,
+                    // but retain the latest source record for subsequent frames.
                     if (optionsChanged || !Equals(entry.Line, line)) update(entry.Row, line);
                     entry.Line = line;
                 }

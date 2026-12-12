@@ -19,6 +19,8 @@ internal sealed class IslandGlowWindow : IDisposable
     private nint _bits;
     private int _width;
     private int _height;
+    private int _bitmapWidth;
+    private int _bitmapHeight;
     private bool _bitmapCurrent;
     private bool _shown;
     private bool _disposed;
@@ -55,8 +57,22 @@ internal sealed class IslandGlowWindow : IDisposable
         // the layered window and its Z order, including after a native hide.
         if (!_bitmapCurrent)
         {
-            // Never copy spare managed capacity into the exact-size DIB.
-            Marshal.Copy(rasterizer.Pixels, 0, _bits, rasterizer.PixelCount);
+            // UpdateLayeredWindow samples the active rectangle at (0, 0).
+            // Its source DIB can have a wider stride during an animation.
+            if (_width == _bitmapWidth)
+            {
+                Marshal.Copy(rasterizer.Pixels, 0, _bits, rasterizer.PixelCount);
+            }
+            else
+            {
+                var row = _bits;
+                var stride = checked(_bitmapWidth * sizeof(int));
+                for (var y = 0; y < _height; y++)
+                {
+                    Marshal.Copy(rasterizer.Pixels, y * _width, row, _width);
+                    row += stride;
+                }
+            }
             _bitmapCurrent = true;
         }
         var destination = new NativePoint { X = surfaceLeft, Y = surfaceTop };
@@ -103,13 +119,27 @@ internal sealed class IslandGlowWindow : IDisposable
     private void EnsureBitmap(int width, int height)
     {
         if (_bitmap != nint.Zero && width == _width && height == _height) return;
+        // Keep one selected DIB through adjacent frames of a spring. Release
+        // a large expanded surface when returning to a much smaller island.
+        if (_bitmap != nint.Zero && width <= _bitmapWidth && height <= _bitmapHeight &&
+            (long)_bitmapWidth * _bitmapHeight <= 4L * width * height)
+        {
+            _width = width;
+            _height = height;
+            _bitmapCurrent = false;
+            return;
+        }
+
+        var initial = _bitmap == nint.Zero;
         ReleaseBitmap();
+        _bitmapWidth = initial ? width : checked((width + 63) & ~63);
+        _bitmapHeight = initial ? height : checked((height + 31) & ~31);
         var info = new BitmapInfo
         {
             Header = new BitmapInfoHeader
             {
-                Size = (uint)Marshal.SizeOf<BitmapInfoHeader>(), Width = width, Height = -height,
-                Planes = 1, BitCount = 32, SizeImage = checked((uint)(width * height * 4)),
+                Size = (uint)Marshal.SizeOf<BitmapInfoHeader>(), Width = _bitmapWidth, Height = -_bitmapHeight,
+                Planes = 1, BitCount = 32, SizeImage = checked((uint)(_bitmapWidth * _bitmapHeight * sizeof(int))),
             },
         };
         _bitmap = CreateDIBSection(_memoryDc, ref info, 0, out _bits, nint.Zero, 0);
@@ -127,7 +157,7 @@ internal sealed class IslandGlowWindow : IDisposable
         if (_bitmap != nint.Zero) _ = DeleteObject(_bitmap);
         _bitmapCurrent = false;
         _bitmap = _bits = nint.Zero;
-        _width = _height = 0;
+        _width = _height = _bitmapWidth = _bitmapHeight = 0;
     }
 
     public void Dispose()

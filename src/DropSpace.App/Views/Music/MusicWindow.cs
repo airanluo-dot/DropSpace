@@ -106,6 +106,7 @@ public sealed partial class MusicWindow : Window
     private bool _manualScrollPending, _manualScrollInertia;
     private bool _portrait, _controlsVisible = true, _nativeVisible;
     private bool _transitionRunning, _transitionHooked, _clampingSize;
+    private bool _lyricsHitTest, _controlsHitTest;
     private long _transitionGeneration, _transitionStarted;
     private double _transitionProgress = 1;
     private MusicWindowFrame? _presented, _transitionFrom, _transitionTarget;
@@ -113,6 +114,8 @@ public sealed partial class MusicWindow : Window
     private double? _queuedSeek, _queuedVolume;
     private double _coverScale = 1;
     private int _activeLyric = -1, _lastCentered = -1;
+    // Keep the outgoing pane live through its last fade frame.
+    private bool PresentsLyrics => _lyricsVisible || _transitionRunning && _transitionFrom is { LyricsOpacity: > 0 };
     private bool CanRender => _loaded && !_closed && !_minimized && AppWindow.IsVisible;
     public bool IsPresentationVisible => !_closed && !_minimized && AppWindow.IsVisible;
     public event EventHandler? PresentationVisibilityChanged;
@@ -149,7 +152,7 @@ public sealed partial class MusicWindow : Window
         _translation.Click += async (_, _) => await SetTranslationEnabledAsync(_translation.IsChecked == true);
         _lyricsToggle.Click += (_, _) => SetLyricsVisible(_lyricsToggle.IsChecked == true);
         _lyricsScroll.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, _) => OnManualScroll()), true);
-        _lyricsScroll.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) => { _manualScrollPointers.Add(args.Pointer.PointerId); OnManualScroll(); }), true);
+        _lyricsScroll.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) => OnManualScroll(args.Pointer.PointerId)), true);
         _lyricsScroll.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, args) =>
         {
             if (args.Key is Windows.System.VirtualKey.Up or Windows.System.VirtualKey.Down
@@ -393,8 +396,19 @@ public sealed partial class MusicWindow : Window
         NotifyInteraction();
         if (_lyricsVisible == visible) return;
         _lyricsVisible = visible; _lyricsToggle.IsChecked = visible;
+        // A hidden ScrollViewer can lose the final inertia or release event.
+        // Its old gesture must not hold the next page away from the playhead.
+        if (!visible) ResetManualScroll();
         _lastCentered = -1; _lyricsDirty = true;
-        UpdateLayoutGeometry(); RefreshLanguage(); ResetIdleTimer(); RequestRender();
+        UpdateLayoutGeometry(); RefreshLanguage(); ResetIdleTimer();
+        if (visible && CanRender && !_updating)
+        {
+            // Consume any track, translation or seek changes before the pane
+            // first becomes visible, including the reduced-motion path.
+            CancelRender();
+            Render();
+        }
+        else RequestRender();
     }
 
     public async Task SetTranslationEnabledAsync(bool enabled)
@@ -444,7 +458,7 @@ public sealed partial class MusicWindow : Window
         _transitionGeneration++; _transitionStarted = Stopwatch.GetTimestamp(); _transitionProgress = 0;
         if (_presented is null || !CanRender || _media.IsReducedMotion)
         {
-            _transitionRunning = false; _transitionProgress = 1; ApplyFrame(next); FinishTransition();
+            _transitionRunning = false; _transitionProgress = 1; FinishTransition();
         }
         else
         {
@@ -460,32 +474,67 @@ public sealed partial class MusicWindow : Window
     {
         if (!_transitionRunning || _transitionFrom is null || _transitionTarget is null) return;
         _transitionProgress = Math.Clamp(Stopwatch.GetElapsedTime(_transitionStarted).TotalMilliseconds / 480, 0, 1);
+        if (_transitionProgress >= 1) { _transitionRunning = false; FinishTransition(); return; }
         var eased = 1 - Math.Pow(1 - _transitionProgress, 3);
         ApplyFrame(MusicWindowFrame.Interpolate(_transitionFrom, _transitionTarget, eased));
-        if (_transitionProgress >= 1) { _transitionRunning = false; FinishTransition(); }
     }
     private void ApplyFrame(MusicWindowFrame frame)
     {
+        // A playback transition can change only scale and the play glyph.
+        // Keep the exact interpolated geometry, including live resize and
+        // retargeting, without writing unrelated dependency properties.
+        var previous = _presented;
         _presented = frame;
-        static void Place(FrameworkElement element, Rect rect)
+        static void Place(FrameworkElement element, Rect rect, Rect? old)
         {
-            Canvas.SetLeft(element, rect.X); Canvas.SetTop(element, rect.Y);
-            element.Width = Math.Max(1, rect.Width); element.Height = Math.Max(1, rect.Height);
+            if (old?.X != rect.X) Canvas.SetLeft(element, rect.X);
+            if (old?.Y != rect.Y) Canvas.SetTop(element, rect.Y);
+            if (old?.Width != rect.Width) element.Width = Math.Max(1, rect.Width);
+            if (old?.Height != rect.Height) element.Height = Math.Max(1, rect.Height);
         }
-        Place(_artworkSlot, frame.Cover); Place(_metadata, frame.Metadata); Place(_controls, frame.Controls);
-        Place(_lyricsPanel, frame.Lyrics); Place(_translation, frame.Translation); Place(_lyricsToggle, frame.Footer);
+        Place(_artworkSlot, frame.Cover, previous?.Cover);
+        Place(_metadata, frame.Metadata, previous?.Metadata);
+        Place(_controls, frame.Controls, previous?.Controls);
+        Place(_lyricsPanel, frame.Lyrics, previous?.Lyrics);
+        Place(_translation, frame.Translation, previous?.Translation);
+        Place(_lyricsToggle, frame.Footer, previous?.Footer);
+
         // Slot geometry and playback scale are independent layers of the same timeline.
-        _cover.Width = frame.Cover.Width * frame.CoverScale; _cover.Height = frame.Cover.Height * frame.CoverScale;
-        _cover.CornerRadius = new CornerRadius(frame.CoverRadius); _coverScale = frame.CoverScale;
-        _title.FontSize = frame.TitleSize; _artist.FontSize = frame.ArtistSize;
-        _noArtworkText.Visibility = _cover.Width < 140 ? Visibility.Collapsed : Visibility.Visible;
-        ((FontIcon)_noArtwork.Children[0]).FontSize = Math.Min(48, _cover.Width * .42);
-        _lyricsPanel.Opacity = frame.LyricsOpacity; _controls.Opacity = frame.ControlsOpacity;
-        _translation.Opacity = frame.ControlsOpacity; _lyricsToggle.Opacity = frame.ControlsOpacity;
-        _lyricsPanel.IsHitTestVisible = _lyricsVisible && frame.LyricsOpacity > .02;
-        _controls.IsHitTestVisible = _controlsVisible; _translation.IsHitTestVisible = _controlsVisible;
-        _lyricsToggle.IsHitTestVisible = _controlsVisible;
-        _playShape.Opacity = 1 - frame.PlaybackMix; _pauseShape.Opacity = frame.PlaybackMix;
+        _coverScale = frame.CoverScale;
+        if (previous?.CoverScale != frame.CoverScale || previous.Cover.Width != frame.Cover.Width)
+        {
+            _cover.Width = frame.Cover.Width * frame.CoverScale;
+            var width = _cover.Width;
+            _noArtworkText.Visibility = width < 140 ? Visibility.Collapsed : Visibility.Visible;
+            ((FontIcon)_noArtwork.Children[0]).FontSize = Math.Min(48, width * .42);
+        }
+        if (previous?.CoverScale != frame.CoverScale || previous.Cover.Height != frame.Cover.Height)
+            _cover.Height = frame.Cover.Height * frame.CoverScale;
+        if (previous?.CoverRadius != frame.CoverRadius) _cover.CornerRadius = new CornerRadius(frame.CoverRadius);
+        if (previous?.TitleSize != frame.TitleSize) _title.FontSize = frame.TitleSize;
+        if (previous?.ArtistSize != frame.ArtistSize) _artist.FontSize = frame.ArtistSize;
+        if (previous?.LyricsOpacity != frame.LyricsOpacity) _lyricsPanel.Opacity = frame.LyricsOpacity;
+        if (previous?.ControlsOpacity != frame.ControlsOpacity)
+        {
+            _controls.Opacity = frame.ControlsOpacity;
+            _translation.Opacity = frame.ControlsOpacity;
+            _lyricsToggle.Opacity = frame.ControlsOpacity;
+        }
+        // Input ownership can switch before the first opacity change.
+        var hitLyrics = _lyricsVisible && frame.LyricsOpacity > .02;
+        if (previous is null || _lyricsHitTest != hitLyrics)
+            _lyricsPanel.IsHitTestVisible = _lyricsHitTest = hitLyrics;
+        if (previous is null || _controlsHitTest != _controlsVisible)
+        {
+            _controls.IsHitTestVisible = _controlsHitTest = _controlsVisible;
+            _translation.IsHitTestVisible = _controlsVisible;
+            _lyricsToggle.IsHitTestVisible = _controlsVisible;
+        }
+        if (previous?.PlaybackMix != frame.PlaybackMix)
+        {
+            _playShape.Opacity = 1 - frame.PlaybackMix;
+            _pauseShape.Opacity = frame.PlaybackMix;
+        }
     }
     private void FinishTransition()
     {
@@ -559,8 +608,16 @@ public sealed partial class MusicWindow : Window
         { _controlsVisible = false; UpdateLayoutGeometry(); }
         ResetIdleTimer();
     }
-    private void OnManualScroll()
+    private void ResetManualScroll()
     {
+        _manualFollowTimer.Stop();
+        _manualScrollPointers.Clear();
+        _manualScrollPending = _manualScrollInertia = false;
+    }
+    private void OnManualScroll(uint? pointer = null)
+    {
+        if (!CanRender || !_lyricsVisible) return;
+        if (pointer is { } id) _manualScrollPointers.Add(id);
         _lyricInteractionAt = Stopwatch.GetTimestamp();
         if (_lyricsIdle) { _lyricsIdle = false; _lyricFocusDirty = true; RequestRender(); }
         _manualScrollPending = true;
@@ -616,6 +673,10 @@ public sealed partial class MusicWindow : Window
             _lyricsDirty = true;
         if (property == nameof(MediaViewModel.IsReducedMotion)) UpdateOwnership();
         if (property is nameof(MediaViewModel.IsPresentationVisible) or nameof(MediaViewModel.IsSpectrumPresentationVisible) or nameof(MediaViewModel.IsMusicWindowAudioActive) or nameof(MediaViewModel.IsIslandGlowActive)) return;
+        if (!PresentsLyrics && property is nameof(MediaViewModel.Lyrics) or nameof(MediaViewModel.LyricsLines)
+            or nameof(MediaViewModel.CurrentLyricIndex) or nameof(MediaViewModel.CurrentLyricText)
+            or nameof(MediaViewModel.SecondaryLyricText) or nameof(MediaViewModel.NextLyricText)
+            or nameof(MediaViewModel.LyricsStatus) or nameof(MediaViewModel.LyricsStatusText)) return;
         if (property == nameof(MediaViewModel.CurrentLyricIndex) && CanRender && !_updating)
         {
             CancelRender();
@@ -635,6 +696,8 @@ public sealed partial class MusicWindow : Window
         {
             if (!string.Equals(_trackIdentity, _media.Session.TrackIdentity, StringComparison.Ordinal))
             {
+                if (_activeLyric >= 0 && _activeLyric < _rows.Count)
+                    _rows[_activeLyric].Highlight(LyricsHighlightFrame.Empty, false, false);
                 _trackIdentity = _media.Session.TrackIdentity; CancelSeek(); _activeLyric = _lastCentered = -1;
                 _audioResponse.Reset(); _audioResponseTick = 0;
                 _manualFollowTimer.Stop(); _manualScrollPending = _manualScrollPointers.Count > 0; _manualScrollInertia = false;
@@ -711,6 +774,7 @@ public sealed partial class MusicWindow : Window
             else _audioResponse.Reset();
             // The background uses measured band energy, independent of capsule spring motion.
             _background.UpdateSpectrum((float)_audioResponse.Energy, realAudio);
+            if (!PresentsLyrics) return;
             var presentation = _media.LyricPresentation;
             var page = Math.Max(0, presentation.LineIndex) / LyricPageSize * LyricPageSize;
             if (_lyricsDirty || page != _firstLyric)
@@ -916,8 +980,7 @@ public sealed partial class MusicWindow : Window
         if (!active || _media.IsReducedMotion) StopUiMotion();
         if (!active)
         {
-            _idleTimer.Stop(); _manualFollowTimer.Stop(); _interactingPointers.Clear(); _manualScrollPointers.Clear();
-            _manualScrollPending = _manualScrollInertia = false;
+            _idleTimer.Stop(); _interactingPointers.Clear(); ResetManualScroll();
         }
         else ResetIdleTimer();
         if (_volumeDesiredActive != active)

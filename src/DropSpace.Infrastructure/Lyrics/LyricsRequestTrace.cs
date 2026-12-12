@@ -23,6 +23,9 @@ public sealed class LyricsRequestTrace : IDisposable
         Write("request", metadata);
     }
 
+    // Use Active?.Write(...) at call sites to avoid building a diagnostic
+    // object, hashing keys or walking every row when no request is listening.
+    public static LyricsRequestTrace? Active => Enabled ? Current.Value : null;
     public static string? RequestId => Current.Value?._id;
     public static bool Enabled => Events is not null;
     public static LyricsRequestTrace Begin(object metadata) => new(metadata);

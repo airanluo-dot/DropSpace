@@ -45,30 +45,11 @@ public static class LyricsParser
 
     public static LyricsDocument Parse(string text, LyricsProviderKind provider, string? secondary = null, TtmlTimingMode ttmlTiming = TtmlTimingMode.Automatic)
     {
-        if (text.Length > MaximumCharacters) throw new InvalidDataException("Lyrics exceed the content limit.");
-        var synchronized = true;
-        var lines = LooksLikeTtml(text)
-            ? ParseTtml(text, provider, ttmlTiming) : ParseTimedText(text, out synchronized);
-        var translations = (string.IsNullOrEmpty(secondary) ? [] : LooksLikeTtml(secondary) ? ParseTtml(secondary, provider, ttmlTiming) : ParseTimedText(secondary, out _))
-            .OrderBy(line => line.Start).ToArray();
-        var ordered = lines.OrderBy(line => line.Start).Take(MaximumLines).ToArray();
-        var translationIndices = AlignTranslations(ordered, translations);
-        for (var index = 0; index < ordered.Length; index++)
+        var ordered = Ordered(ParseSource(text, provider, ttmlTiming, out var synchronized), MaximumLines);
+        if (!string.IsNullOrEmpty(secondary))
         {
-            var line = ordered[index];
-            var translationIndex = translationIndices[index];
-            var translation = translationIndex >= 0 ? translations[translationIndex].Text : line.Secondary;
-            ordered[index] = line with
-            {
-                Secondary = translation,
-                TranslationOrigin = translationIndex >= 0 && !string.IsNullOrWhiteSpace(translation)
-                    ? LyricsTranslationOrigin.Provider : line.TranslationOrigin,
-                // External TTML carries the translated text's own primary language.
-                // Unlabelled LRC remains unknown until conservative document classification.
-                TranslationLanguage = translationIndex >= 0 ? translations[translationIndex].SourceLanguage : line.TranslationLanguage,
-                TranslationLanguageIsExplicit = translationIndex >= 0
-                    ? !string.IsNullOrWhiteSpace(translations[translationIndex].SourceLanguage) : line.TranslationLanguageIsExplicit,
-            };
+            var translations = Ordered(ParseSource(secondary, provider, ttmlTiming, out _), int.MaxValue);
+            if (translations.Length > 0) ApplyTranslations(ordered, translations);
         }
         return LyricsBodyQualityPolicy.Normalize(LyricsLanguagePolicy.IdentifyProviderTranslations(new LyricsDocument(ordered, provider)
         {
@@ -76,10 +57,47 @@ public static class LyricsParser
         }));
     }
 
+    private static List<LyricsLine> ParseSource(string text, LyricsProviderKind provider, TtmlTimingMode timing, out bool synchronized)
+    {
+        if (text.Length > MaximumCharacters) throw new InvalidDataException("Lyrics exceed the content limit.");
+        synchronized = true;
+        return text.AsSpan().TrimStart().StartsWith("<") && text.Contains("<tt", StringComparison.OrdinalIgnoreCase)
+            ? ParseTtml(text, provider, timing) : ParseTimedText(text, out synchronized);
+    }
+
+    private static LyricsLine[] Ordered(List<LyricsLine> lines, int limit)
+    {
+        // Most providers deliver chronological cues. Only sort on an inversion,
+        // retaining stable input order for simultaneous lead and backing lines.
+        for (var i = 1; i < lines.Count; i++)
+            if (lines[i].Start < lines[i - 1].Start)
+                return lines.OrderBy(line => line.Start).Take(limit).ToArray();
+        return lines.Count <= limit ? lines.ToArray() : lines.Take(limit).ToArray();
+    }
+
+    private static void ApplyTranslations(LyricsLine[] lines, LyricsLine[] translations)
+    {
+        var indices = AlignTranslations(lines, translations);
+        for (var index = 0; index < lines.Length; index++)
+        {
+            if (indices[index] < 0) continue;
+            var line = lines[index];
+            var translation = translations[indices[index]];
+            lines[index] = line with
+            {
+                Secondary = translation.Text,
+                TranslationOrigin = string.IsNullOrWhiteSpace(translation.Text) ? line.TranslationOrigin : LyricsTranslationOrigin.Provider,
+                // External TTML carries the translated text's own primary language.
+                // Unlabelled LRC remains unknown until conservative document classification.
+                TranslationLanguage = translation.SourceLanguage,
+                TranslationLanguageIsExplicit = !string.IsNullOrWhiteSpace(translation.SourceLanguage),
+            };
+        }
+    }
+
     private static int[] AlignTranslations(LyricsLine[] lines, LyricsLine[] translations)
     {
         var matches = Enumerable.Repeat(-1, lines.Length).ToArray();
-        if (translations.Length == 0) return matches;
         foreach (var group in translations.Select((line, index) => (line, index)).GroupBy(item => item.line.IsBackground))
         {
             var originals = Enumerable.Range(0, lines.Length).Where(i => lines[i].IsBackground == group.Key).ToArray();
@@ -102,94 +120,88 @@ public static class LyricsParser
         return matches;
     }
 
-    private static bool LooksLikeTtml(string text) => text.TrimStart().StartsWith('<') &&
-        text.Contains("<tt", StringComparison.OrdinalIgnoreCase);
+    private const int MaximumWords = 2_048;
+    private const int MaximumOccurrences = 64;
 
     private static List<LyricsLine> ParseTimedText(string text, out bool synchronized)
     {
-        if (text.Length > MaximumCharacters) throw new InvalidDataException("Lyrics exceed the content limit.");
         var output = new List<LyricsLine>();
         var plainLines = new List<string>();
         var emptyBoundaries = new List<TimeSpan>();
+        Span<TimeSpan> times = stackalloc TimeSpan[MaximumOccurrences];
         double offset = 0;
-        foreach (var raw in text.Split('\n').Take(MaximumLines))
+        var count = 0;
+        foreach (var range in text.AsSpan().Split('\n'))
         {
-            var value = raw.Trim().TrimStart('\uFEFF');
-            if (value.Length == 0)
+            if (++count > MaximumLines) break;
+            var value = text.AsSpan(range).Trim().TrimStart('\uFEFF');
+            if (value.IsEmpty)
             {
                 // Keep internal section boundaries for an untimed display block.
                 // They also prevent language context from crossing a blank verse.
-                if (plainLines.Count > 0) plainLines.Add(string.Empty);
+                if (output.Count == 0 && plainLines.Count > 0) plainLines.Add(string.Empty);
                 continue;
             }
-            if (value.StartsWith("[offset:", StringComparison.OrdinalIgnoreCase) && value.EndsWith(']'))
-            { if (double.TryParse(value[8..^1], CultureInfo.InvariantCulture, out var milliseconds) && double.IsFinite(milliseconds)) offset = Math.Clamp(milliseconds, -30_000, 30_000); continue; }
-            var yrc = YrcHeader.Match(value);
-            if (yrc.Success)
+            if (value[0] != '[')
             {
-                var words = new List<LyricsWord>();
-                var stamps = YrcWord.Matches(value);
-                for (var index = 0; index < stamps.Count && index < 2_048; index++)
-                {
-                    var stamp = stamps[index];
-                    var start = Milliseconds(stamp.Groups[1].Value);
-                    var end = start + Milliseconds(stamp.Groups[2].Value);
-                    words.Add(new(value[(stamp.Index + stamp.Length)..(index + 1 < stamps.Count ? stamps[index + 1].Index : value.Length)], start, end));
-                }
-                var duration = Milliseconds(yrc.Groups[2].Value);
-                var lineStart = Milliseconds(yrc.Groups[1].Value);
-                if (words.Count > 0 && duration > TimeSpan.Zero)
-                    output.Add(new(lineStart, lineStart + duration, string.Concat(words.Select(word => word.Text)), null, words));
+                if (output.Count == 0) plainLines.Add(value.ToString());
                 continue;
             }
-            var times = LineStamp.Matches(value);
-            if (times.Count == 0 || times[0].Index != 0)
+            if (value.StartsWith("[offset:", StringComparison.OrdinalIgnoreCase) && value[^1] == ']')
             {
-                if (!MetadataStamp.IsMatch(value)) plainLines.Add(value);
+                if (double.TryParse(value[8..^1], CultureInfo.InvariantCulture, out var milliseconds) && double.IsFinite(milliseconds))
+                    offset = Math.Clamp(milliseconds, -30_000, 30_000);
                 continue;
             }
-            var contentStart = times[^1].Index + times[^1].Length;
-            var content = value[contentStart..];
-            var wordTimes = WordStamp.Matches(content);
-            var timedWords = new List<LyricsWord>();
-            var firstLineStart = Timestamp(times[0].Groups[1].Value);
-            var lineEnd = firstLineStart;
-            if (wordTimes.Count > 0 && wordTimes[0].Index > 0)
+            var yrc = YrcHeader.EnumerateMatches(value);
+            if (yrc.MoveNext())
             {
-                var leadingText = content[..wordTimes[0].Index];
-                var nextWordStart = Timestamp(wordTimes[0].Groups[1].Value);
-                if (!string.IsNullOrWhiteSpace(leadingText) && nextWordStart >= firstLineStart)
-                    timedWords.Add(new(leadingText, firstLineStart, nextWordStart));
+                ParseYrcLine(value, yrc.Current.Length, output);
+                continue;
             }
-            for (var index = 0; index < wordTimes.Count && timedWords.Count < 2_048; index++)
+
+            var occurrences = 0;
+            var contentStart = 0;
+            foreach (var stamp in LineStamp.EnumerateMatches(value))
             {
-                var stamp = wordTimes[index];
-                var start = Timestamp(stamp.Groups[1].Value);
-                var end = index + 1 < wordTimes.Count ? Timestamp(wordTimes[index + 1].Groups[1].Value) : TimeSpan.MaxValue;
-                var word = content[(stamp.Index + stamp.Length)..(index + 1 < wordTimes.Count ? wordTimes[index + 1].Index : content.Length)];
-                if (index + 1 == wordTimes.Count && string.IsNullOrWhiteSpace(word))
-                {
-                    if (start > firstLineStart) lineEnd = start;
-                }
-                else timedWords.Add(new(word, start, end));
+                if (occurrences == 0 && stamp.Index != 0) break;
+                if (occurrences < times.Length)
+                    times[occurrences++] = Timestamp(value.Slice(stamp.Index + 1, stamp.Length - 2));
+                // Extra stamps are omitted from playback, but never shown as lyrics.
+                contentStart = stamp.Index + stamp.Length;
             }
-            var plain = WordStamp.Replace(content, string.Empty).Trim();
+            if (occurrences == 0)
+            {
+                if (output.Count == 0 && !MetadataStamp.IsMatch(value)) plainLines.Add(value.ToString());
+                continue;
+            }
+
+            var plain = ParseLrcWords(value[contentStart..], times[0], out var lineEnd, out var words);
             if (plain.Length == 0)
             {
-                emptyBoundaries.AddRange(times.Cast<Match>().Take(64).Select(stamp => Timestamp(stamp.Groups[1].Value)));
+                emptyBoundaries.AddRange(times[..occurrences]);
                 continue;
             }
-            foreach (Match stamp in times.Cast<Match>().Take(64))
+            foreach (var start in times[..occurrences])
             {
-                var start = Timestamp(stamp.Groups[1].Value);
                 // Repeated LRC rows share the authored word intervals and optional end marker.
-                var shift = start - firstLineStart;
-                var wordsForOccurrence = shift == TimeSpan.Zero ? timedWords : timedWords.Select(word => word with
+                var shift = start - times[0];
+                IReadOnlyList<LyricsWord> occurrence = words;
+                if (shift != TimeSpan.Zero && words.Count > 0)
                 {
-                    Start = word.Start + shift,
-                    End = word.End == TimeSpan.MaxValue ? word.End : word.End + shift,
-                }).ToList();
-                output.Add(new(start, lineEnd + shift, plain, null, wordsForOccurrence));
+                    var shifted = new LyricsWord[words.Count];
+                    for (var i = 0; i < shifted.Length; i++)
+                    {
+                        var word = words[i];
+                        shifted[i] = word with
+                        {
+                            Start = word.Start + shift,
+                            End = word.End == TimeSpan.MaxValue ? word.End : word.End + shift,
+                        };
+                    }
+                    occurrence = shifted;
+                }
+                output.Add(new(start, lineEnd + shift, plain, null, occurrence));
             }
             if (output.Count >= MaximumLines) break;
         }
@@ -201,35 +213,128 @@ public static class LyricsParser
             return output;
         }
 
-        // LRC omits row ends. Blank timestamped cues mark rests. Explicit YRC intervals are independent.
-        var boundaries = output.Select(line => line.Start).Concat(emptyBoundaries).Distinct().Order().ToArray();
-        var advance = TimeSpan.FromMilliseconds(offset);
-        TimeSpan Shift(TimeSpan time) => time > advance ? time - advance : TimeSpan.Zero;
-        var timedLines = new List<LyricsLine>(output.Count);
-        foreach (var line in output)
+        ResolveLineEnds(output, emptyBoundaries, TimeSpan.FromMilliseconds(offset));
+        return output;
+    }
+
+    private static void ParseYrcLine(ReadOnlySpan<char> value, int header, List<LyricsLine> output)
+    {
+        var timing = value[1..(header - 1)];
+        var separator = timing.IndexOf(',');
+        var duration = Milliseconds(timing[(separator + 1)..]);
+        if (duration <= TimeSpan.Zero) return;
+        var lineStart = Milliseconds(timing[..separator]);
+        var stamps = YrcWord.EnumerateMatches(value);
+        if (!stamps.MoveNext()) return;
+        var words = new List<LyricsWord>();
+        var text = new StringBuilder();
+        do
         {
+            var stamp = stamps.Current;
+            var parts = value.Slice(stamp.Index + 1, stamp.Length - 2);
+            var first = parts.IndexOf(',');
+            var start = Milliseconds(parts[..first]);
+            var end = start + Milliseconds(parts[(first + 1)..parts.LastIndexOf(',')]);
+            var next = stamps.MoveNext();
+            var word = value[(stamp.Index + stamp.Length)..(next ? stamps.Current.Index : value.Length)];
+            text.Append(word);
+            words.Add(new(word.ToString(), start, end));
+            if (!next) break;
+        } while (words.Count < MaximumWords);
+        output.Add(new(lineStart, lineStart + duration, text.ToString(), null, words));
+    }
+
+    private static string ParseLrcWords(ReadOnlySpan<char> content, TimeSpan firstLineStart, out TimeSpan lineEnd,
+        out IReadOnlyList<LyricsWord> words)
+    {
+        lineEnd = firstLineStart;
+        var stamps = WordStamp.EnumerateMatches(content);
+        if (!stamps.MoveNext())
+        {
+            words = [];
+            return content.Trim().ToString();
+        }
+
+        var timed = new List<LyricsWord>();
+        words = timed;
+        var leading = content[..stamps.Current.Index];
+        var plain = new StringBuilder().Append(leading);
+        var start = Timestamp(content.Slice(stamps.Current.Index + 1, stamps.Current.Length - 2));
+        if (!leading.IsWhiteSpace() && start >= firstLineStart)
+            timed.Add(new(leading.ToString(), firstLineStart, start));
+        while (true)
+        {
+            var stamp = stamps.Current;
+            var next = stamps.MoveNext();
+            var word = content[(stamp.Index + stamp.Length)..(next ? stamps.Current.Index : content.Length)];
+            // Keep all visible text even after reaching the word timing limit.
+            plain.Append(word);
+            if (timed.Count < MaximumWords)
+            {
+                if (!next && word.IsWhiteSpace())
+                {
+                    if (start > firstLineStart) lineEnd = start;
+                }
+                else
+                {
+                    var end = next ? Timestamp(content.Slice(stamps.Current.Index + 1, stamps.Current.Length - 2)) : TimeSpan.MaxValue;
+                    timed.Add(new(word.ToString(), start, end));
+                    start = end;
+                }
+            }
+            if (!next) break;
+        }
+        return plain.ToString().Trim();
+    }
+
+    private static void ResolveLineEnds(List<LyricsLine> lines, List<TimeSpan> emptyBoundaries, TimeSpan advance)
+    {
+        // LRC omits row ends. Blank timestamped cues mark rests. Explicit YRC intervals are independent.
+        var boundaries = lines.Exists(line => line.End == line.Start)
+            ? lines.Select(line => line.Start).Concat(emptyBoundaries).Distinct().Order().ToArray() : [];
+        var keep = 0;
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var line = lines[i];
             var end = line.End;
             if (end == line.Start)
             {
                 var next = Array.BinarySearch(boundaries, line.Start) + 1;
                 end = next < boundaries.Length ? boundaries[next] : line.Start + TimeSpan.FromSeconds(5);
             }
-            // A positive LRC offset advances the cues. Resolve missing word/line ends before
-            // clipping at media zero so cues which have already finished cannot reappear.
+            // Resolve missing word/line ends before clipping at zero so cues that
+            // have already finished cannot reappear when a positive offset advances them.
             if (end <= advance) continue;
-            var words = new List<LyricsWord>(line.Words.Count);
-            foreach (var word in line.Words)
-            {
-                // A YRC word has an explicit duration. Punctuation often lands
-                // exactly on a sung word boundary and takes zero time.
-                var wordEnd = word.End > end ? end : word.End;
-                if (wordEnd > word.Start && wordEnd > advance ||
-                    wordEnd == word.Start && word.Start >= advance)
-                    words.Add(word with { Start = Shift(word.Start), End = Shift(wordEnd) });
-            }
-            timedLines.Add(line with { Start = Shift(line.Start), End = Shift(end), Words = words });
+            var words = ClipWords(line.Words, end, advance);
+            if (advance != TimeSpan.Zero || end != line.End || !ReferenceEquals(words, line.Words))
+                line = line with { Start = Shift(line.Start, advance), End = Shift(end, advance), Words = words };
+            lines[keep++] = line;
         }
-        return timedLines;
+        lines.RemoveRange(keep, lines.Count - keep);
+    }
+
+    private static TimeSpan Shift(TimeSpan time, TimeSpan advance) => time > advance ? time - advance : TimeSpan.Zero;
+
+    private static IReadOnlyList<LyricsWord> ClipWords(IReadOnlyList<LyricsWord> words, TimeSpan end, TimeSpan advance)
+    {
+        List<LyricsWord>? clipped = null;
+        for (var index = 0; index < words.Count; index++)
+        {
+            var word = words[index];
+            // Punctuation can be a point at a word boundary, not a dropped word.
+            var wordEnd = word.End > end ? end : word.End;
+            var keep = wordEnd > word.Start && wordEnd > advance ||
+                wordEnd == word.Start && word.Start >= advance;
+            var unchanged = keep && advance == TimeSpan.Zero && wordEnd == word.End && word.Start >= TimeSpan.Zero;
+            if (clipped is null)
+            {
+                if (unchanged) continue;
+                clipped = new List<LyricsWord>(words.Count);
+                for (var i = 0; i < index; i++) clipped.Add(words[i]);
+            }
+            if (keep) clipped.Add(unchanged ? word : word with { Start = Shift(word.Start, advance), End = Shift(wordEnd, advance) });
+        }
+        return clipped ?? words;
     }
 
     private static List<LyricsLine> ParseTtml(string text, LyricsProviderKind provider, TtmlTimingMode timingMode)
@@ -264,22 +369,29 @@ public static class LyricsParser
             document.Root?.Attributes().Any(attribute => attribute.IsNamespaceDeclaration &&
                 (attribute.Value.Contains("itunes.apple.com", StringComparison.OrdinalIgnoreCase) ||
                  attribute.Value == "http://music.apple.com/lyric-ttml-internal")) == true));
-        var paragraphs = document.Descendants().Where(element => element.Name.LocalName == "p").Take(MaximumLines).Select(paragraph =>
+        var paragraphs = new List<(XElement Element, TimeSpan ParentStart, TimeSpan Start)>();
+        foreach (var paragraph in document.Descendants())
         {
-            var parentStart = absolute ? TimeSpan.Zero : paragraph.Ancestors()
-                .Aggregate(TimeSpan.Zero, (time, element) => time + Timestamp(element.Attribute("begin")?.Value ?? "0s"));
-            var start = parentStart + Timestamp(paragraph.Attribute("begin")?.Value ?? "0s");
-            return (paragraph, parentStart, start);
-        }).ToArray();
-        var starts = paragraphs.Select(row => row.start).Distinct().Order().ToArray();
-        var output = new List<LyricsLine>();
+            if (paragraph.Name.LocalName != "p") continue;
+            var parentStart = TimeSpan.Zero;
+            if (!absolute)
+                for (var parent = paragraph.Parent; parent is not null; parent = parent.Parent)
+                    if (parent.Attribute("begin") is { } begin) parentStart += Timestamp(begin.Value);
+            var start = paragraph.Attribute("begin") is { } stamp ? parentStart + Timestamp(stamp.Value) : parentStart;
+            paragraphs.Add((paragraph, parentStart, start));
+            if (paragraphs.Count == MaximumLines) break;
+        }
+        TimeSpan[]? starts = null;
+        var output = new List<LyricsLine>(paragraphs.Count);
         foreach (var (paragraph, parentStart, start) in paragraphs)
         {
+            if (output.Count >= MaximumLines) break;
             // Only an unspecified, inferred end yields to the next paragraph. A declared
             // parallel interval remains active when a shorter answering voice ends.
             TimeSpan? inferredEnd = null;
             if (paragraph.Attribute("end") is null && paragraph.Attribute("dur") is null)
             {
+                starts ??= paragraphs.Select(row => row.Start).Distinct().Order().ToArray();
                 var next = Array.BinarySearch(starts, start) + 1;
                 inferredEnd = start + TimeSpan.FromSeconds(5);
                 if (next < starts.Length && starts[next] < inferredEnd) inferredEnd = starts[next];
@@ -291,20 +403,56 @@ public static class LyricsParser
         return output;
     }
 
-    private static bool HasBackgroundRole(XElement element) => element.Attributes()
-        .Any(attribute => attribute.Name.LocalName == "role" &&
-            attribute.Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Contains("x-bg", StringComparer.OrdinalIgnoreCase));
+    private static bool HasBackgroundRole(XElement element)
+    {
+        for (var attribute = element.FirstAttribute; attribute is not null; attribute = attribute.NextAttribute)
+            if (attribute.Name.LocalName == "role" && attribute.Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                .Contains("x-bg", StringComparer.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    private static (string? Role, bool RubyText) TtmlAttributes(XElement element)
+    {
+        string? role = null;
+        string? ruby = null;
+        for (var attribute = element.FirstAttribute; attribute is not null; attribute = attribute.NextAttribute)
+        {
+            var key = attribute.Name.LocalName;
+            if (key.Equals("role", StringComparison.OrdinalIgnoreCase)) role ??= attribute.Value;
+            if (key.Equals("ruby", StringComparison.OrdinalIgnoreCase)) ruby ??= attribute.Value;
+        }
+        return (role, string.Equals(ruby, "text", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(ruby, "textContainer", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private sealed class TtmlContent
+    {
+        internal readonly StringBuilder Primary = new();
+        internal readonly List<LyricsWord> Words = [];
+        internal StringBuilder? Romanization;
+        internal StringBuilder? Translation;
+        internal string? Language;
+
+        internal void AddTranslation(XElement element)
+        {
+            var value = element.Value;
+            if (string.IsNullOrWhiteSpace(value)) return;
+            var language = ExplicitTranslationLanguage(element);
+            // A mixture of declarations, including unlabelled spans, is unknown.
+            if (Translation is null) Language = language;
+            else if (Language != language) Language = null;
+            (Translation ??= new StringBuilder()).Append(value);
+        }
+    }
 
     private static void ReadTtmlLine(XElement element, TimeSpan start, TimeSpan end, bool absolute,
         bool background, List<LyricsLine> output, TimeSpan? inferredEnd = null)
     {
-        var words = new List<LyricsWord>();
-        var primary = new StringBuilder();
-        var translations = new List<(string Text, string? Language)>();
-        var romanization = new StringBuilder();
+        var content = new TtmlContent();
         foreach (var node in element.Nodes())
-            ReadTtmlNode(node, start, end, primary, translations, romanization, words, absolute, output);
-        var text = primary.ToString().Trim();
+            ReadTtmlNode(node, start, end, content, absolute, output);
+        var words = content.Words;
+        var text = content.Primary.ToString().Trim();
         if (text.Length == 0 || output.Count >= MaximumLines) return;
         if (end == TimeSpan.MaxValue)
         {
@@ -320,23 +468,21 @@ public static class LyricsParser
                 if (word.End > end) end = word.End;
             }
         }
-        var translation = string.Concat(translations.Select(value => value.Text)).Trim();
-        var secondary = translation.Length > 0 ? translation : romanization.ToString().Trim();
-        var languages = translations.Select(value => value.Language).Distinct(StringComparer.Ordinal).ToArray();
-        output.Add(new(start, end, text, secondary.Length == 0 ? null : secondary, words)
+        var secondary = (content.Translation ?? content.Romanization)?.ToString().Trim();
+        output.Add(new(start, end, text, string.IsNullOrEmpty(secondary) ? null : secondary, words)
         {
             IsBackground = background,
             SourceLanguage = ExplicitSourceLanguage(element),
-            TranslationOrigin = translation.Length > 0 ? LyricsTranslationOrigin.Provider : LyricsTranslationOrigin.None,
-            TranslationLanguage = translation.Length > 0 && languages.Length == 1 ? languages[0] : null,
-            TranslationLanguageIsExplicit = translation.Length > 0 && languages.Length == 1 && !string.IsNullOrWhiteSpace(languages[0]),
+            TranslationOrigin = content.Translation is null ? LyricsTranslationOrigin.None : LyricsTranslationOrigin.Provider,
+            TranslationLanguage = content.Language,
+            TranslationLanguageIsExplicit = !string.IsNullOrWhiteSpace(content.Language),
         });
     }
 
-    private static void ReadTtmlNode(XNode node, TimeSpan parentStart, TimeSpan parentEnd, StringBuilder primary,
-        List<(string Text, string? Language)> translations, StringBuilder romanization, List<LyricsWord> words, bool absolute,
-        List<LyricsLine> output)
+    private static void ReadTtmlNode(XNode node, TimeSpan parentStart, TimeSpan parentEnd, TtmlContent content,
+        bool absolute, List<LyricsLine> output)
     {
+        var primary = content.Primary;
         if (node is XText literal) { primary.Append(literal.Value); return; }
         if (node is not XElement element) return;
         if (element.Name.LocalName.Equals("br", StringComparison.OrdinalIgnoreCase))
@@ -344,31 +490,38 @@ public static class LyricsParser
             primary.AppendLine();
             return;
         }
-        var role = element.Attributes().FirstOrDefault(attribute => attribute.Name.LocalName.Equals("role", StringComparison.OrdinalIgnoreCase))?.Value ?? string.Empty;
-        var ruby = element.Attributes().FirstOrDefault(attribute => attribute.Name.LocalName.Equals("ruby", StringComparison.OrdinalIgnoreCase))?.Value;
-        if (ruby is not null &&
-            (ruby.Equals("text", StringComparison.OrdinalIgnoreCase) ||
-             ruby.Equals("textContainer", StringComparison.OrdinalIgnoreCase))) return;
-        var roles = role.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        if (roles.Any(IsRomanizationRole)) { romanization.Append(element.Value); return; }
-        if (roles.Any(IsTranslationRole))
+        var (role, rubyText) = TtmlAttributes(element);
+        if (rubyText) return;
+        var background = false;
+        if (!string.IsNullOrEmpty(role))
         {
-            if (!string.IsNullOrWhiteSpace(element.Value))
-                translations.Add((element.Value, ExplicitTranslationLanguage(element)));
-            return;
+            var roles = role.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (roles.Any(IsRomanizationRole))
+            {
+                (content.Romanization ??= new StringBuilder()).Append(element.Value);
+                return;
+            }
+            if (roles.Any(IsTranslationRole))
+            {
+                content.AddTranslation(element);
+                return;
+            }
+            background = roles.Contains("x-bg", StringComparer.OrdinalIgnoreCase);
         }
+
         var start = ResolveNestedTime(element.Attribute("begin")?.Value, parentStart, absolute);
         var end = ResolveNestedEnd(element, start, parentStart, parentEnd, absolute);
-        if (roles.Contains("x-bg", StringComparer.OrdinalIgnoreCase))
+        if (background)
         {
             if (end > start) ReadTtmlLine(element, start, end, absolute, true, output);
             return;
         }
         if (start < parentStart) start = parentStart;
         if (end > parentEnd) end = parentEnd;
+        var words = content.Words;
         var previousWordCount = words.Count;
         var textStart = primary.Length;
-        foreach (var child in element.Nodes()) ReadTtmlNode(child, start, end, primary, translations, romanization, words, absolute, output);
+        foreach (var child in element.Nodes()) ReadTtmlNode(child, start, end, content, absolute, output);
         // A timed span may contain ruby or translation markup. Use its visible text
         // if it has no finer timed children, retaining the original text positions.
         if (element.Attribute("begin") is not null && end > start && previousWordCount == words.Count && primary.Length > textStart)
@@ -397,30 +550,53 @@ public static class LyricsParser
 
     private static string? ExplicitSourceLanguage(XElement paragraph)
     {
-        var languages = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var text in paragraph.DescendantNodes().OfType<XText>().Where(t => t.Value.Any(char.IsLetter)))
+        string? source = null;
+        // Walk parents only until the paragraph and nearest declaration have
+        // both been reached. Never infer a source language from a secondary voice.
+        foreach (var node in paragraph.DescendantNodes())
         {
-            var ancestors = text.Ancestors().ToArray();
-            if (ancestors.TakeWhile(e => e != paragraph).Any(e =>
+            if (node is not XText text || !ContainsLetter(text.Value)) continue;
+            var within = true;
+            var secondary = false;
+            string? declaration = null;
+            for (var parent = text.Parent; parent is not null; parent = parent.Parent)
             {
-                var roles = e.Attributes().FirstOrDefault(a => a.Name.LocalName.Equals("role", StringComparison.OrdinalIgnoreCase))?.Value ?? string.Empty;
-                var ruby = e.Attributes().FirstOrDefault(a => a.Name.LocalName.Equals("ruby", StringComparison.OrdinalIgnoreCase))?.Value;
-                return HasBackgroundRole(e) || roles.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Any(r => IsTranslationRole(r) || IsRomanizationRole(r)) ||
-                    ruby is not null && (ruby.Equals("text", StringComparison.OrdinalIgnoreCase) || ruby.Equals("textContainer", StringComparison.OrdinalIgnoreCase));
-            })) continue;
-            var declaration = ancestors.Select(e => e.Attribute(XNamespace.Xml + "lang")?.Value).FirstOrDefault(v => v is not null);
+                if (parent == paragraph) within = false;
+                if (within)
+                {
+                    var (role, rubyText) = TtmlAttributes(parent);
+                    if (rubyText || HasBackgroundRole(parent) || role is not null &&
+                        role.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+                            .Any(value => IsTranslationRole(value) || IsRomanizationRole(value)))
+                    {
+                        secondary = true;
+                        break;
+                    }
+                }
+                declaration ??= parent.Attribute(XNamespace.Xml + "lang")?.Value;
+                if (!within && declaration is not null) break;
+            }
+            if (secondary) continue;
             var language = LyricsTranslationPolicy.NormalizeLanguage(declaration);
             if (language.Length == 0) return null;
-            languages.Add(language);
+            source = source is null || source == language ? language : "mul";
         }
-        return languages.Count == 1 ? languages.Single() : languages.Count > 1 ? "mul" : null;
+        return source;
+
+        static bool ContainsLetter(string value)
+        {
+            foreach (var character in value)
+                if (char.IsLetter(character)) return true;
+            return false;
+        }
     }
 
     private static string? ExplicitTranslationLanguage(XElement translation)
     {
         string? language = null;
-        foreach (var text in translation.DescendantNodes().OfType<XText>().Where(text => !string.IsNullOrWhiteSpace(text.Value)))
+        foreach (var node in translation.DescendantNodes())
         {
+            if (node is not XText text || string.IsNullOrWhiteSpace(text.Value)) continue;
             string? declared = null;
             for (var current = text.Parent; current is not null; current = current.Parent)
             {
@@ -460,19 +636,26 @@ public static class LyricsParser
         return resolved > start ? resolved : start;
     }
 
-    private static TimeSpan Milliseconds(string value) => double.TryParse(value, CultureInfo.InvariantCulture, out var result) && double.IsFinite(result)
+    private static TimeSpan Milliseconds(ReadOnlySpan<char> value) => double.TryParse(value, CultureInfo.InvariantCulture, out var result) && double.IsFinite(result)
         ? TimeSpan.FromMilliseconds(Math.Clamp(result, 0, 86_400_000)) : TimeSpan.Zero;
 
-    private static TimeSpan Timestamp(string value)
+    private static TimeSpan Timestamp(ReadOnlySpan<char> value)
     {
-        value = value.Trim().Replace(',', '.');
+        value = value.Trim();
+        if (value.Contains(',')) value = value.ToString().Replace(',', '.');
         if (value.EndsWith("ms", StringComparison.OrdinalIgnoreCase)) return Milliseconds(value[..^2]);
         if (value.EndsWith("s", StringComparison.OrdinalIgnoreCase)) return double.TryParse(value[..^1], CultureInfo.InvariantCulture, out var seconds) && double.IsFinite(seconds) ? TimeSpan.FromSeconds(Math.Clamp(seconds, 0, 86_400)) : TimeSpan.Zero;
         if (value.EndsWith("min", StringComparison.OrdinalIgnoreCase) && double.TryParse(value[..^3], CultureInfo.InvariantCulture, out var minutes) && double.IsFinite(minutes))
             return TimeSpan.FromSeconds(Math.Clamp(minutes * 60, 0, 86_400));
         double total = 0;
-        foreach (var component in value.Split(':').Take(3))
-        { if (!double.TryParse(component, CultureInfo.InvariantCulture, out var part) || !double.IsFinite(part) || part < 0) return TimeSpan.Zero; total = total * 60 + part; }
+        var count = 0;
+        foreach (var component in value.Split(':'))
+        {
+            if (!double.TryParse(value[component], CultureInfo.InvariantCulture, out var part) || !double.IsFinite(part) || part < 0)
+                return TimeSpan.Zero;
+            total = total * 60 + part;
+            if (++count == 3) break;
+        }
         return TimeSpan.FromSeconds(Math.Clamp(total, 0, 86_400));
     }
 }

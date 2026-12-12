@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using DropSpace.Core.Abstractions;
 using DropSpace.Core.Updates;
 using DropSpace.Infrastructure.Storage;
@@ -11,11 +10,17 @@ public sealed class UpdateFileVerifier(AppStoragePaths paths) : IUpdateVerifier
         DownloadedUpdate update,
         CancellationToken cancellationToken = default)
     {
+        await using var verified = await OpenVerifiedAsync(update, cancellationToken).ConfigureAwait(false);
+        return verified is not null;
+    }
+
+    internal async Task<FileStream?> OpenVerifiedAsync(DownloadedUpdate update, CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(update);
-        if (update.Size <= 0 || update.Sha256.Length != 64 ||
+        if (update.Size <= 0 || update.Sha256 is not { Length: 64 } ||
             !update.Sha256.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f'))
         {
-            return false;
+            return null;
         }
 
         var updatesRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(paths.Updates));
@@ -24,7 +29,7 @@ public sealed class UpdateFileVerifier(AppStoragePaths paths) : IUpdateVerifier
         if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative) ||
             !File.Exists(filePath))
         {
-            return false;
+            return null;
         }
 
         try
@@ -33,14 +38,10 @@ public sealed class UpdateFileVerifier(AppStoragePaths paths) : IUpdateVerifier
         }
         catch (InvalidDataException)
         {
-            return false;
+            return null;
         }
 
-        // Verify length and digest on the same handle. The fingerprint reader
-        // already rents a bounded buffer and rechecks length after the last byte.
-        await using var stream = ReparseSafeFileOpen.OpenRead(filePath, bufferSize: 1);
-        if (stream.Length != update.Size) return false;
-        var actual = await FileFingerprint.ComputeHashAsync(stream, update.Size, cancellationToken).ConfigureAwait(false);
-        return CryptographicOperations.FixedTimeEquals(actual, Convert.FromHexString(update.Sha256));
+        return await FileFingerprint.OpenVerifiedAsync(filePath, update.Size,
+            Convert.FromHexString(update.Sha256), cancellationToken).ConfigureAwait(false);
     }
 }

@@ -4,12 +4,15 @@ namespace DropSpace.Infrastructure.Downloads;
 /// <summary>Builds disjoint inclusive byte intervals without multiplication overflow.</summary>
 public static class HttpByteRangePlanner
 {
+    internal const long AutomaticPartSize = 1024 * 1024;
+    internal const long MinimumPartSize = 2 * 1024 * 1024;
+
     public readonly record struct ByteRange(long From, long To)
     {
         public long Length => To - From + 1;
     }
 
-    public static IReadOnlyList<ByteRange> Create(long length, int connections, long minimumPartSize = 2 * 1024 * 1024)
+    public static IReadOnlyList<ByteRange> Create(long length, int connections, long minimumPartSize = MinimumPartSize)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(length);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(minimumPartSize);
