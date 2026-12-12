@@ -46,29 +46,32 @@ public sealed class StagedFileImportService(
     {
         var admitted = new List<string>();
         var leases = new List<StagingLease>();
+        var rejected = 0;
+        var prepared = new List<OwnedFileCandidate>();
+        var committed = false;
         if (ownedLease is not null)
         {
+            ownedLease = await stagingLeases!.BeginImportAsync(ownedLease).ConfigureAwait(false);
             leases.Add(ownedLease);
         }
-        var rejected = 0;
-        foreach (var path in stagingPaths.Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            try
-            {
-                admitted.Add(ownedLease is null
-                    ? ResolveStagedPath(path)
-                    : ResolveOwnedStagedPath(ownedLease, path));
-            }
-            catch (Exception exception) when (IsFileFailure(exception))
-            {
-                rejected++;
-                logger.LogWarning(exception, "Staging admission rejected an unowned or unavailable path.");
-            }
-        }
-        var prepared = new List<OwnedFileCandidate>(admitted.Count);
-        var committed = false;
         try
         {
+            foreach (var path in stagingPaths.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    admitted.Add(ownedLease is null
+                        ? ResolveStagedPath(path)
+                        : ResolveOwnedStagedPath(ownedLease, path));
+                }
+                catch (Exception exception) when (IsFileFailure(exception))
+                {
+                    rejected++;
+                    logger.LogWarning(exception, "Staging admission rejected an unowned or unavailable path.");
+                }
+            }
+
+            prepared.EnsureCapacity(admitted.Count);
             if (stagingLeases is not null && ownedLease is null)
             {
                 foreach (var root in admitted
@@ -141,54 +144,65 @@ public sealed class StagedFileImportService(
         }
         finally
         {
-            if (!committed)
-                foreach (var entry in prepared) await DiscardAsync(entry.Payload).ConfigureAwait(false);
+            try
+            {
+                if (!committed)
+                    foreach (var entry in prepared) await DiscardAsync(entry.Payload).ConfigureAwait(false);
 
-            // Once admitted, the whole staging batch is ours, including files not yet
-            // visited when cancellation interrupted the import. Never delete references.
-            var parents = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var path in admitted)
-            {
-                try
-                {
-                    File.Delete(ResolveStagedPath(path));
-                    var parent = Path.GetDirectoryName(path)!;
-                    if (!string.Equals(parent, paths.Staging, StringComparison.OrdinalIgnoreCase)) parents.Add(parent);
-                }
-                catch (Exception exception) when (IsFileFailure(exception))
-                {
-                    logger.LogWarning(exception, "Consumed staging cleanup was deferred.");
-                }
+                // A caller-supplied lease retires through its active record only.
+                // Never delete those files by name before the ownership check.
+                if (ownedLease is null) DeleteUnleasedFiles(admitted);
             }
-            foreach (var parent in parents)
+            finally
             {
-                try
+                if (stagingLeases is not null)
                 {
-                    var directory = ResolveStagedPath(parent);
-                    if (!Directory.EnumerateFileSystemEntries(directory).Any()) Directory.Delete(directory);
-                }
-                catch (Exception exception) when (IsFileFailure(exception))
-                {
-                    logger.LogWarning(exception, "Consumed staging directory cleanup was deferred.");
-                }
-            }
-
-            if (stagingLeases is not null)
-            {
-                foreach (var lease in leases)
-                {
-                    try
+                    foreach (var lease in leases)
                     {
-                        await stagingLeases.CompleteAsync(lease, CancellationToken.None).ConfigureAwait(false);
-                    }
-                    catch (Exception exception) when (IsFileFailure(exception))
-                    {
-                        // One retained or temporarily inaccessible lease must not prevent
-                        // later leases from being completed. The durable lease record remains
-                        // available for recovery on the next startup.
-                        logger.LogWarning(exception, "Staging lease completion was deferred.");
+                        try
+                        {
+                            if (ownedLease is not null)
+                                await stagingLeases.CompleteImportAsync(lease).ConfigureAwait(false);
+                            else
+                                await stagingLeases.CompleteAsync(lease, CancellationToken.None).ConfigureAwait(false);
+                        }
+                        catch (Exception exception) when (IsFileFailure(exception))
+                        {
+                            // Other leases must still retire. This record remains for startup recovery.
+                            logger.LogWarning(exception, "Staging lease completion was deferred.");
+                        }
                     }
                 }
+            }
+        }
+    }
+
+    private void DeleteUnleasedFiles(List<string> admitted)
+    {
+        var parents = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in admitted)
+        {
+            try
+            {
+                File.Delete(ResolveStagedPath(path));
+                var parent = Path.GetDirectoryName(path)!;
+                if (!string.Equals(parent, paths.Staging, StringComparison.OrdinalIgnoreCase)) parents.Add(parent);
+            }
+            catch (Exception exception) when (IsFileFailure(exception))
+            {
+                logger.LogWarning(exception, "Consumed staging cleanup was deferred.");
+            }
+        }
+        foreach (var parent in parents)
+        {
+            try
+            {
+                var directory = ResolveStagedPath(parent);
+                if (!Directory.EnumerateFileSystemEntries(directory).Any()) Directory.Delete(directory);
+            }
+            catch (Exception exception) when (IsFileFailure(exception))
+            {
+                logger.LogWarning(exception, "Consumed staging directory cleanup was deferred.");
             }
         }
     }
@@ -202,18 +216,22 @@ public sealed class StagedFileImportService(
         }
     }
 
-    private string ResolveStagedPath(string path) =>
-        ReparseSafePathPolicy.ResolveExistingContainedPath(paths.Staging, path);
+    private string ResolveStagedPath(string path)
+    {
+        var resolved = ReparseSafePathPolicy.ResolveExistingContainedPath(paths.Staging, path);
+        if (StagingLeaseStore.IsWithin(resolved, paths.StagingLeases))
+            throw new InvalidDataException("A staging lease record is not an importable file.");
+        return resolved;
+    }
 
     private string ResolveOwnedStagedPath(StagingLease lease, string path)
     {
-        if (string.IsNullOrWhiteSpace(lease.RootPath))
-        {
-            throw new InvalidDataException("The owned staging lease has no resolved root.");
-        }
-
-        var withinLease = ReparseSafePathPolicy.ResolveExistingContainedPath(lease.RootPath, path);
-        return ReparseSafePathPolicy.ResolveExistingContainedPath(paths.Staging, withinLease);
+        // The full walk from the staging area covers the lease root too.
+        var resolved = ResolveStagedPath(path);
+        if (!StagingLeaseStore.IsWithin(resolved, lease.RootPath) ||
+            string.Equals(resolved, lease.RootPath, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("A staged file is outside its batch.");
+        return resolved;
     }
 
     private static bool IsFileFailure(Exception exception) =>
