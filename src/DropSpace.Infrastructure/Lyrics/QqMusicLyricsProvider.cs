@@ -36,7 +36,7 @@ public sealed class QqMusicLyricsProvider(LyricsHttpClient http, ILyricsLanguage
             if (remaining == 0) break;
             // The website's current SearchCgi contract replaces client_search_cp,
             // which now returns HTTP 500 on otherwise valid searches.
-            LyricsRequestTrace.Record("search", new { provider = "QqMusic", terms });
+            LyricsRequestTrace.Active?.Write("search", new { provider = "QqMusic", terms });
             var identity = http.QqSession?.Identity() ?? (Uin: "0", Gtk: 5381);
             var sessionGeneration = http.QqSession?.Generation ?? 0;
             var payload = JsonSerializer.Serialize(new
@@ -60,7 +60,7 @@ public sealed class QqMusicLyricsProvider(LyricsHttpClient http, ILyricsLanguage
                 http.QqSession?.ReportAccess(sessionGeneration, false, error.ApiCode);
                 throw;
             }
-            LyricsRequestTrace.Record("search-result", new { provider = "QqMusic", count = songs.GetArrayLength() });
+            LyricsRequestTrace.Active?.Write("search-result", new { provider = "QqMusic", count = songs.GetArrayLength() });
             var candidates = songs.EnumerateArray().Take(100).Select(song => new
             {
                 Song = song,
@@ -74,11 +74,12 @@ public sealed class QqMusicLyricsProvider(LyricsHttpClient http, ILyricsLanguage
                 Score = LyricsMatcher.CandidateScore(query, candidate.Title, candidate.Artist, candidate.Album, candidate.Duration),
                 NeedsVocalProof = CanReadMissingFeaturedCredit(query, candidate.Title, candidate.Artist, candidate.Album, candidate.Duration),
             }).ToArray();
-            foreach (var candidate in candidates)
-                LyricsRequestTrace.Record("candidate", new { provider = "QqMusic", id = Field(candidate.Song, "mid", "songmid"),
-                    candidate.Title, candidate.Artist, candidate.Album, candidate.Duration, candidate.Score,
-                    reason = candidate.Score >= 4 ? "recording-matched" : candidate.NeedsVocalProof
-                        ? "missing-featured-credit-requires-lyric-proof" : "canonical-recording-not-confirmed" });
+            if (LyricsRequestTrace.Active is { } trace)
+                foreach (var candidate in candidates)
+                    trace.Write("candidate", new { provider = "QqMusic", id = Field(candidate.Song, "mid", "songmid"),
+                        candidate.Title, candidate.Artist, candidate.Album, candidate.Duration, candidate.Score,
+                        reason = candidate.Score >= 4 ? "recording-matched" : candidate.NeedsVocalProof
+                            ? "missing-featured-credit-requires-lyric-proof" : "canonical-recording-not-confirmed" });
             var eligible = candidates.Where(candidate => candidate.Score >= 4 || candidate.NeedsVocalProof);
             foreach (var best in LyricsCandidateRequests.OrderCatalogue(eligible, query, value =>
                 new(value.Title, value.Artist, value.Album, value.Duration, value.Score)))
@@ -98,14 +99,14 @@ public sealed class QqMusicLyricsProvider(LyricsHttpClient http, ILyricsLanguage
                     LyricsMatcher.Score(query, best.Title, completeArtist, best.Album, best.Duration);
                 if (confirmedScore < 4 || best.Score < 4 && vocalCredits.Length == 0)
                 {
-                    LyricsRequestTrace.Record("candidate-rejected", new { provider = "QqMusic", id = songId,
+                    LyricsRequestTrace.Active?.Write("candidate-rejected", new { provider = "QqMusic", id = songId,
                         reason = "featured-performer-not-confirmed", vocalCredits });
                     continue;
                 }
                 document = document.Bind(query, best.Title, best.Artist, best.Album, best.Duration, confirmedScore, songId);
                 if (vocalCredits.Length > 0)
                     document = document with { Match = document.Match! with { ArtistAliases = [completeArtist] } };
-                LyricsRequestTrace.Record("parse", new { provider = "QqMusic", id = songId, document = LyricsRequestTrace.Describe(document) });
+                LyricsRequestTrace.Active?.Write("parse", new { provider = "QqMusic", id = songId, document = LyricsRequestTrace.Describe(document) });
                 if (languageIdentifier is not null && target.Length > 0)
                     document = await languageIdentifier.PrepareAsync(document, target, cancellationToken).ConfigureAwait(false);
                 reportCandidate(document);
@@ -187,7 +188,7 @@ public sealed class QqMusicLyricsProvider(LyricsHttpClient http, ILyricsLanguage
         }
         var original = Decode(Text(body, "lyric"));
         var translated = Decode(Text(body, "trans"));
-        LyricsRequestTrace.Record("lyric-fields", new { provider = "QqMusic", originalPresent = original.Length > 0,
+        LyricsRequestTrace.Active?.Write("lyric-fields", new { provider = "QqMusic", originalPresent = original.Length > 0,
             translationPresent = translated.Length > 0, encoded });
         var document = LyricsParser.Parse(original, Kind, translated) with { ProviderDataRevision = DataRevision };
         // QQ's own renderer treats // as a missing translation, including credit rows.
@@ -214,7 +215,7 @@ public sealed class QqMusicLyricsProvider(LyricsHttpClient http, ILyricsLanguage
         {
             var filtered = Number(meta, "is_filter");
             var code = Number(meta, "ret");
-            LyricsRequestTrace.Record("search-status", new { provider = "QqMusic", code, filtered });
+            LyricsRequestTrace.Active?.Write("search-status", new { provider = "QqMusic", code, filtered });
             // A success envelope can still suppress every result. This is a rejected
             // request, not proof that the recording or its translation does not exist.
             if (filtered < 0 || code != 0)

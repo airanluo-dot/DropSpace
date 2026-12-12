@@ -44,7 +44,7 @@ public sealed class AmllLyricsProvider(LyricsHttpClient http, ILyricsLanguageIde
                 candidates = Candidates(Data(narrowed.RootElement), query, cancellationToken).ToArray();
             }
         }
-        LyricsRequestTrace.Record("search-result", new { provider = "Amll", count = Array(data, "items").Count(), eligible = candidates.Length, more });
+        LyricsRequestTrace.Active?.Write("search-result", new { provider = "Amll", count = Array(data, "items").Count(), eligible = candidates.Length, more });
         var requests = new LyricsCandidateRequests();
         foreach (var best in candidates)
         {
@@ -85,7 +85,7 @@ public sealed class AmllLyricsProvider(LyricsHttpClient http, ILyricsLanguageIde
                     with { ProviderDataRevision = DataRevision };
             });
             if (document.Lines.Count == 0) continue;
-            LyricsRequestTrace.Record("parse", new { provider = "Amll", best.Id, document = LyricsRequestTrace.Describe(document) });
+            LyricsRequestTrace.Active?.Write("parse", new { provider = "Amll", best.Id, document = LyricsRequestTrace.Describe(document) });
             if (languageIdentifier is not null && target.Length > 0)
                 document = await languageIdentifier.PrepareAsync(document, target, cancellationToken).ConfigureAwait(false);
             reportCandidate(document);

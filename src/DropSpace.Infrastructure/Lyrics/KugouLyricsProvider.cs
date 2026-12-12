@@ -55,7 +55,7 @@ public sealed class KugouLyricsProvider(LyricsHttpClient http, ILyricsLanguageId
                         cancellationToken.ThrowIfCancellationRequested();
                     }
                     var match = candidate.Match;
-                    LyricsRequestTrace.Record("parse", new { provider = "Kugou", candidate.Id, match.Title, match.Artist, match.DurationSeconds, match.ArtistAliases, document = LyricsRequestTrace.Describe(parsed) });
+                    LyricsRequestTrace.Active?.Write("parse", new { provider = "Kugou", candidate.Id, match.Title, match.Artist, match.DurationSeconds, match.ArtistAliases, document = LyricsRequestTrace.Describe(parsed) });
                     var bound = parsed.Bind(query, match.Title, match.Artist, match.Album, match.DurationSeconds, match.Score, candidate.Id);
                     return bound with { ProviderDataRevision = DataRevision, Match = bound.Match! with { ArtistAliases = match.ArtistAliases } };
                 });

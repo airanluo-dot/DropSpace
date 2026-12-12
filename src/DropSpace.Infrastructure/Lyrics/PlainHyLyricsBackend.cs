@@ -139,7 +139,7 @@ public sealed class PlainHyLyricsCoordinator(AiLyricsCache cache)
         var acceptedSegments = new PlainLyricsSegmentMemo();
         var pending = indices.Where(id => source.Lines[id].TranslationState != LyricsLineTranslationState.Translated).ToHashSet();
         foreach (var id in indices.Where(id => !pending.Contains(id))) outputs[id] = source.Lines[id].Secondary!;
-        LyricsRequestTrace.Record("ai-line-admission", new { policy = LyricsLanguagePolicy.Version,
+        LyricsRequestTrace.Active?.Write("ai-line-admission", new { policy = LyricsLanguagePolicy.Version,
             admission = source.TranslationAdmission,
             lines = source.Lines.Select((line, id) => new { id, line.TranslationState, line.TranslationReason }) });
         var finished = 0;
@@ -149,7 +149,7 @@ public sealed class PlainHyLyricsCoordinator(AiLyricsCache cache)
         {
             result = result with { Lines = result.Lines.Select((line, id) => pending.Contains(id)
                 ? line with { TranslationState = LyricsLineTranslationState.Failed, TranslationReason = reason } : line).ToArray() };
-            LyricsRequestTrace.Record("ai-line-failure", new { reason, ids = pending.Order().ToArray() });
+            LyricsRequestTrace.Active?.Write("ai-line-failure", new { reason, ids = pending.Order().ToArray() });
             return new(result, LyricsTranslationOutcome.Failed);
         }
         try

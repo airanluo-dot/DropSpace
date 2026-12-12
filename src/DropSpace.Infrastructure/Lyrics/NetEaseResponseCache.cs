@@ -91,8 +91,7 @@ internal sealed class NetEaseResponseCache(LyricsHttpClient http, TimeProvider? 
                 token.ThrowIfCancellationRequested();
                 if (!saved.IsEmpty)
                 {
-                    if (LyricsRequestTrace.Enabled)
-                        LyricsRequestTrace.Record("response-cache", new { key = LyricsRequestTrace.Key(url), isSearch, target });
+                    LyricsRequestTrace.Active?.Write("response-cache", new { key = LyricsRequestTrace.Key(url), isSearch, target });
                     http.ReportNetEaseReuse();
                     return new(JsonDocument.Parse(saved));
                 }

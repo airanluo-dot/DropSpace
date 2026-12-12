@@ -245,7 +245,7 @@ public sealed class AiLyricsService : IDisposable
             active = _activeRequest;
         }
         active?.Request();
-        LyricsRequestTrace.Record("ai-source-revision", new { document.TranslationAdmission?.Decision,
+        LyricsRequestTrace.Active?.Write("ai-source-revision", new { document.TranslationAdmission?.Decision,
             document.TranslationAdmission?.Reason, document.TranslationAdmission?.Generation });
         TranslationStateChanged?.Invoke(this, EventArgs.Empty);
         return true;
@@ -301,10 +301,10 @@ public sealed class AiLyricsService : IDisposable
         if (!TryObserveSource(document, isCurrent)) return new(document, () => false);
         var admission = document.TranslationAdmission;
         isCurrent = () => !token.IsCancellationRequested && (progress?.IsCurrent ?? true) && IsSourceCurrent(admission);
-        LyricsRequestTrace.Record("ai-admission", new { policy = LyricsLanguagePolicy.Version, targetLanguage,
+        LyricsRequestTrace.Active?.Write("ai-admission", new { policy = LyricsLanguagePolicy.Version, targetLanguage,
             enabled = settings.Enabled && settings.AiTranslationEnabled, admission?.Decision, admission?.Reason,
             admission?.RuleVersion, admission?.Generation, document = LyricsRequestTrace.Describe(document) });
-        LyricsRequestTrace.Record("ai-plan", new { eligible = eligible.Length,
+        LyricsRequestTrace.Active?.Write("ai-plan", new { eligible = eligible.Length,
             run = settings.Enabled && settings.AiTranslationEnabled && eligible.Length > 0,
             reason = !settings.Enabled || !settings.AiTranslationEnabled ? "disabled" :
                 admission?.Reason ?? "whole-track-admission-missing" });
@@ -420,7 +420,7 @@ public sealed class AiLyricsService : IDisposable
             () => true, (_, _) => Task.CompletedTask)).WithFence(cacheGeneration, () => Volatile.Read(ref acceptingProgress) != 0 && IsCurrent());
         if (!IsCurrent()) return document;
         var cached = await _backend.TryGetCachedResultAsync(settings.AiModelId, query, document, targetLanguage, token).ConfigureAwait(false);
-        LyricsRequestTrace.Record("ai-cache-result", new { hit = cached is not null });
+        LyricsRequestTrace.Active?.Write("ai-cache-result", new { hit = cached is not null });
         token.ThrowIfCancellationRequested();
         if (!IsCurrent()) return document;
         if (cached is not null)
@@ -439,15 +439,15 @@ public sealed class AiLyricsService : IDisposable
             if (package is null || !StringComparer.Ordinal.Equals(package.BackendId, _backend.Id))
                 return LyricsLanguagePolicy.FailPending(document, "model-or-runtime-not-ready");
             SetState(statusGeneration, AiLyricsTranslationState.Translating);
-            LyricsRequestTrace.Record("ai-inference-start", new { policy = LyricsLanguagePolicy.Version,
+            LyricsRequestTrace.Active?.Write("ai-inference-start", new { policy = LyricsLanguagePolicy.Version,
                 eligible = LyricsLanguagePolicy.EligibleIndices(document, targetLanguage).Length });
             var result = await _backend.TranslateAsync(package with { CacheGeneration = cacheGeneration },
                 query, document, targetLanguage, token, guardedProgress).ConfigureAwait(false);
-            LyricsRequestTrace.Record("ai-inference-finished", new { outcome = result.Outcome.ToString(), result.FromCache });
+            LyricsRequestTrace.Active?.Write("ai-inference-finished", new { outcome = result.Outcome.ToString(), result.FromCache });
             token.ThrowIfCancellationRequested();
             if (!IsCurrent())
             {
-                LyricsRequestTrace.Record("ai-result-discarded", new { reason = "retired-source-target-or-generation" });
+                LyricsRequestTrace.Active?.Write("ai-result-discarded", new { reason = "retired-source-target-or-generation" });
                 SetState(statusGeneration, AiLyricsTranslationState.Ready);
                 return document;
             }

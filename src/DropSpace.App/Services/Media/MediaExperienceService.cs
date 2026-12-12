@@ -115,8 +115,8 @@ public sealed class MediaExperienceService : IAsyncDisposable
             ? new LyricsQuery("Happier", "Ed Sheeran", "", TimeSpan.FromSeconds(207))
             : LyricsQuery.FromSession(current);
         query = query with { PreferredTranslationLanguage = "zh-Hans" };
-        using var trace = LyricsRequestTrace.Begin(new { diagnostic = "qq-login-check", query.Title, query.Artist,
-            query.Album, duration = query.Duration.TotalSeconds });
+        using var trace = LyricsRequestTrace.Enabled ? LyricsRequestTrace.Begin(new { diagnostic = "qq-login-check", query.Title, query.Artist,
+            query.Album, duration = query.Duration.TotalSeconds }) : null;
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(token, _stop.Token);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(caller.Token);
         deadline.CancelAfter(TimeSpan.FromSeconds(12));
@@ -127,7 +127,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
                 Enabled = true, Mode = LyricsMode.Online, Provider = LyricsProviderKind.QqMusic,
                 BackupProvider = null, SearchRemainingProviders = false, SelectionMode = LyricsSelectionMode.Rules,
             }, deadline.Token, refresh: true).ConfigureAwait(false);
-            trace.Write("qq-login-result", new { status = result.Status.ToString(), result.TranslationLookupIncomplete,
+            trace?.Write("qq-login-result", new { status = result.Status.ToString(), result.TranslationLookupIncomplete,
                 document = LyricsRequestTrace.Describe(result.Document) });
         }, caller.Token).ConfigureAwait(false);
     }
@@ -510,12 +510,12 @@ public sealed class MediaExperienceService : IAsyncDisposable
 
     private async Task LoadLyricsAsync(MediaSessionSnapshot session, AppSettings settings, long generation, CancellationToken token, bool refresh, TimeSpan admissionDelay)
     {
-        using var trace = LyricsRequestTrace.Begin(new { generation, session.TrackTitle, session.Artist, session.AlbumArtist, session.AlbumTitle,
+        using var trace = LyricsRequestTrace.Enabled ? LyricsRequestTrace.Begin(new { generation, session.TrackTitle, session.Artist, session.AlbumArtist, session.AlbumTitle,
             duration = session.Timeline.Duration.TotalSeconds, session.SourceAppUserModelId, playback = session.PlaybackState.ToString(),
             cacheIdentity = LyricsRequestTrace.Key(session.LyricsCacheIdentity), language = settings.Language.ToString(),
             culture = System.Globalization.CultureInfo.CurrentUICulture.Name, refresh, settings.Lyrics.Enabled,
             provider = settings.Lyrics.Provider.ToString(), backup = settings.Lyrics.BackupProvider?.ToString(),
-            settings.Lyrics.SearchRemainingProviders, settings.Lyrics.SecondaryLyrics, settings.Lyrics.AiTranslationEnabled });
+            settings.Lyrics.SearchRemainingProviders, settings.Lyrics.SecondaryLyrics, settings.Lyrics.AiTranslationEnabled }) : null;
         LyricsQueryResult? sourceResult = null;
         var sourceGate = new object();
         LyricsDocument? observedSource = null;
@@ -553,7 +553,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
                             _document = cleaned;
                             _sourceDocument = cleaned;
                             _view.SetLyricsDocument(cleaned);
-                            trace.Write("ui-preview", LyricsRequestTrace.Describe(cleaned));
+                            trace?.Write("ui-preview", LyricsRequestTrace.Describe(cleaned));
                             _view.LyricsStatus = LyricsQueryStatus.Found;
                             RenderFrame();
                         });
@@ -562,7 +562,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
             Interlocked.Exchange(ref previewClosed, 1);
             // Provider previews only display source lyrics. The awaited, bounded source
             // stage must close before AI admission can resolve a model or invoke a worker.
-            trace.Write("source-stage-finished", new { result.TranslationLookupIncomplete });
+            trace?.Write("source-stage-finished", new { result.TranslationLookupIncomplete });
             // The initial view and every failure/retired-fence fallback share this cleaned source.
             var prepared = LyricsLanguagePolicy.IsAdmissionCurrent(result.Document, targetLanguage)
                 ? result.Document : await _languageIdentifier.PrepareAsync(result.Document, targetLanguage, token).ConfigureAwait(false);
@@ -580,7 +580,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
                 Volatile.Write(ref observedSource, finalSource);
             }
             sourceResult = result;
-            trace.Write("source-result", new { status = result.Status.ToString(), result.TranslationLookupIncomplete, document = LyricsRequestTrace.Describe(result.Document) });
+            trace?.Write("source-result", new { status = result.Status.ToString(), result.TranslationLookupIncomplete, document = LyricsRequestTrace.Describe(result.Document) });
             RecordLyricsDiagnostic(new(result.Document.Lines.Count > 0 ? result.Document.Provider :
                 settings.Lyrics.Mode == LyricsMode.LocalLrc ? LyricsProviderKind.LocalLrc : settings.Lyrics.Provider,
                 LyricsDiagnosticStage.Source, result.Status switch
@@ -602,7 +602,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
                     _document = result.Document;
                     _sourceDocument = result.Document;
                     _view.SetLyricsDocument(result.Document);
-                    trace.Write("ui-source", LyricsRequestTrace.Describe(result.Document));
+                    trace?.Write("ui-source", LyricsRequestTrace.Describe(result.Document));
                     _view.LyricsStatus = result.Status;
                     RenderFrame();
                 }
@@ -628,7 +628,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
                             _document = LyricsTranslationOutput.Reconcile(_sourceDocument, result.Document,
                                 update.Document, targetLanguage);
                             _view.SetLyricsDocument(_document);
-                            trace.Write("ui-ai-progress", LyricsRequestTrace.Describe(_document));
+                            trace?.Write("ui-ai-progress", LyricsRequestTrace.Describe(_document));
                             RenderFrame();
                         }
                         return Task.CompletedTask;
@@ -654,14 +654,14 @@ public sealed class MediaExperienceService : IAsyncDisposable
                                 ? LyricsTranslationOutput.Reconcile(_sourceDocument, result.Document, translated, targetLanguage)
                                 : _sourceDocument;
                             _view.SetLyricsDocument(_document);
-                            trace.Write("ui-ai-final", LyricsRequestTrace.Describe(_document));
+                            trace?.Write("ui-ai-final", LyricsRequestTrace.Describe(_document));
                             RenderFrame();
                         }
                         return Task.CompletedTask;
                     }).ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { trace.Write("cancelled", new { generation }); Interlocked.Exchange(ref previewClosed, 1); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { trace?.Write("cancelled", new { generation }); Interlocked.Exchange(ref previewClosed, 1); }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             Interlocked.Exchange(ref previewClosed, 1);

@@ -77,8 +77,7 @@ public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>
                 _health.RateLimited(provider, stage);
             else if (rejected) _health.Failed(provider, stage);
             else _health.Succeeded(provider, stage, healthRevision);
-            if (LyricsRequestTrace.Enabled)
-                LyricsRequestTrace.Record("http", new { provider = provider.ToString(), endpoint = uri.GetLeftPart(UriPartial.Path), status, code, rejected });
+            LyricsRequestTrace.Active?.Write("http", new { provider = provider.ToString(), endpoint = uri.GetLeftPart(UriPartial.Path), status, code, rejected });
             LyricsDiagnostics.Report(diagnostic, new(provider, stage,
                 rejected && (code == 429 || provider == DropSpace.Core.Models.LyricsProviderKind.NetEase && code == 405)
                     ? LyricsDiagnosticOutcome.RateLimited :
@@ -97,9 +96,8 @@ public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>
             var outcome = LyricsDiagnostics.Classify(error, token.IsCancellationRequested);
             var networkError = outcome == LyricsDiagnosticOutcome.TransportFailure && requestError?.StatusCode is null
                 ? requestError?.HttpRequestError : null;
-            if (LyricsRequestTrace.Enabled)
-                LyricsRequestTrace.Record("http-failure", new { provider = provider.ToString(), endpoint = uri.GetLeftPart(UriPartial.Path),
-                    status = (int?)requestError?.StatusCode, category = outcome.ToString(), networkError = networkError?.ToString() });
+            LyricsRequestTrace.Active?.Write("http-failure", new { provider = provider.ToString(), endpoint = uri.GetLeftPart(UriPartial.Path),
+                status = (int?)requestError?.StatusCode, category = outcome.ToString(), networkError = networkError?.ToString() });
             LyricsDiagnostics.Report(diagnostic, new(provider, stage,
                 outcome,
                 (long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds,

@@ -30,8 +30,7 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
         foreach (var terms in searches)
         {
             if (remaining == 0) break;
-            if (LyricsRequestTrace.Enabled)
-                LyricsRequestTrace.Record("search", new { provider = "NetEase", terms, remaining });
+            LyricsRequestTrace.Active?.Write("search", new { provider = "NetEase", terms, remaining });
             using var search = await _responses.GetAsync(
                 $"https://music.163.com/api/search/get/web?s={Escape(terms)}&type=1&offset=0&total=true&limit=30",
                 cancellationToken, query.BypassProviderResponseCache, query.PreferredTranslationLanguage);
@@ -43,8 +42,7 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
             {
                 if (remaining == 0) break;
                 remaining--;
-                if (LyricsRequestTrace.Enabled)
-                    LyricsRequestTrace.Record("candidate-request", new { provider = "NetEase", candidate.Id, candidate.Title, candidate.Artist, candidate.Album, candidate.Duration, candidate.Score });
+                LyricsRequestTrace.Active?.Write("candidate-request", new { provider = "NetEase", candidate.Id, candidate.Title, candidate.Artist, candidate.Album, candidate.Duration, candidate.Score });
                 var document = await requests.TryAsync(() => ReadLyricsAsync(candidate, query, cancellationToken));
                 if (document.Lines.Count == 0) continue;
                 if (languageIdentifier is not null && target.Length > 0)
@@ -71,13 +69,12 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
         token.ThrowIfCancellationRequested();
         var document = (lyric.Original ?? ParseLyrics(root)).Bind(query, candidate.Title, candidate.Artist, candidate.Album,
             candidate.Duration, candidate.Score, candidate.Id);
-        if (LyricsRequestTrace.Enabled)
-            LyricsRequestTrace.Record("parse", new { provider = "NetEase", candidate.Id,
-                fields = new[] { "lrc", "tlyric", "romalrc", "yrc", "ytlrc", "yromalrc" }.Select(field => new {
-                    field, present = root.TryGetProperty(field, out _),
-                    characters = NestedText(root, field, "lyric").Length,
-                    rows = NestedText(root, field, "lyric").Split('\n', StringSplitOptions.RemoveEmptyEntries).Length }),
-                document = LyricsRequestTrace.Describe(document) });
+        LyricsRequestTrace.Active?.Write("parse", new { provider = "NetEase", candidate.Id,
+            fields = new[] { "lrc", "tlyric", "romalrc", "yrc", "ytlrc", "yromalrc" }.Select(field => new {
+                field, present = root.TryGetProperty(field, out _),
+                characters = NestedText(root, field, "lyric").Length,
+                rows = NestedText(root, field, "lyric").Split('\n', StringSplitOptions.RemoveEmptyEntries).Length }),
+            document = LyricsRequestTrace.Describe(document) });
         token.ThrowIfCancellationRequested();
         return document with { Match = document.Match! with { ArtistAliases = candidate.ArtistAliases,
             CanonicalTitle = candidate.Title, TitleAliases = candidate.TitleAliases } };
@@ -121,8 +118,7 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
             throw new InvalidDataException("NetEase search returned an unsupported result shape.");
         var songs = Array(root, "result", "songs");
         if (!songs.Any()) songs = Array(root, "songs");
-        if (LyricsRequestTrace.Enabled)
-            LyricsRequestTrace.Record("search-result", new { provider = "NetEase", count = songs.Count() });
+        LyricsRequestTrace.Active?.Write("search-result", new { provider = "NetEase", count = songs.Count() });
         foreach (var song in songs)
         {
             token.ThrowIfCancellationRequested();
@@ -142,8 +138,7 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
             var canonical = Text(song, "name");
             if (LyricsMatcher.HasVersionConflict(query.Title, canonical))
             {
-                if (LyricsRequestTrace.Enabled)
-                    LyricsRequestTrace.Record("candidate", new { provider = "NetEase", id, title = canonical, artist, album, duration, reason = "version-conflict" });
+                LyricsRequestTrace.Active?.Write("candidate", new { provider = "NetEase", id, title = canonical, artist, album, duration, reason = "version-conflict" });
                 continue;
             }
             var titles = new List<string>();
@@ -156,10 +151,9 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
             var score = LyricsMatcher.CandidateScore(query, canonical, artist, album, duration, artistAliases, titleAliases);
             if (!string.IsNullOrWhiteSpace(canonical))
             {
-                if (LyricsRequestTrace.Enabled)
-                    LyricsRequestTrace.Record("candidate", new { provider = "NetEase", id, title = canonical, aliases = titles,
-                        artist, artistAliases, album, duration, score,
-                        reason = score >= 4 ? "eligible" : "canonical-recording-not-confirmed" });
+                LyricsRequestTrace.Active?.Write("candidate", new { provider = "NetEase", id, title = canonical, aliases = titles,
+                    artist, artistAliases, album, duration, score,
+                    reason = score >= 4 ? "eligible" : "canonical-recording-not-confirmed" });
                 yield return new(id, canonical, artist, album, duration, score, artistAliases, titleAliases);
             }
         }
