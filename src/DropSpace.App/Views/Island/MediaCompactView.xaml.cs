@@ -14,8 +14,7 @@ public sealed partial class MediaCompactView : UserControl
 {
     private MediaViewModel? _view;
     private bool _subscribed;
-    private readonly MediaRenderQueue _renderQueue = new();
-    private EventHandler<object>? _renderHandler;
+    private readonly MediaRenderQueue _renderQueue;
     private bool _presentationActive = true;
     internal long RefreshCount { get; private set; }
     private readonly TextBlock _measure = new() { FontSize = 13, TextWrapping = TextWrapping.NoWrap };
@@ -121,6 +120,7 @@ public sealed partial class MediaCompactView : UserControl
     public event EventHandler? TranslationVisibilityChanged;
     public MediaCompactView()
     {
+        _renderQueue = new(() => CanRender, Refresh);
         InitializeComponent();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
@@ -344,34 +344,12 @@ public sealed partial class MediaCompactView : UserControl
         NotifyTranslationVisibility();
     }
 
-    internal void RefreshForPresentation()
-    {
-        CancelRefresh();
-        if (_renderQueue.BeginImmediateRender()) Refresh();
-    }
+    internal void RefreshForPresentation() => _renderQueue.RenderPending();
 
-    private bool CanRender => IsLoaded && _presentationActive && Visibility == Visibility.Visible;
+    private bool CanRender => _presentationActive && IsLoaded && Visibility == Visibility.Visible;
 
-    private void RequestRefresh()
-    {
-        if (!_renderQueue.Request(CanRender, out var generation)) return;
-        EventHandler<object>? handler = null;
-        handler = (_, _) =>
-        {
-            CompositionTarget.Rendering -= handler;
-            if (ReferenceEquals(_renderHandler, handler)) _renderHandler = null;
-            if (_renderQueue.BeginRender(CanRender, generation)) Refresh();
-        };
-        _renderHandler = handler;
-        CompositionTarget.Rendering += handler;
-    }
-
-    private void CancelRefresh()
-    {
-        if (_renderHandler is not null) CompositionTarget.Rendering -= _renderHandler;
-        _renderHandler = null;
-        _renderQueue.Cancel();
-    }
+    private void RequestRefresh() => _renderQueue.Request();
+    private void CancelRefresh() => _renderQueue.Cancel();
 
     private void OnVisibilityChanged(DependencyObject sender, DependencyProperty property)
     {

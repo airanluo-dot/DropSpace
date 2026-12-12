@@ -1,48 +1,54 @@
+using Microsoft.UI.Xaml.Media;
+
 namespace DropSpace.App.Views.Island;
 
 /// <summary>Coalesces notification bursts into one frame and retains hidden-view invalidation.</summary>
-internal sealed class MediaRenderQueue
+internal sealed class MediaRenderQueue(Func<bool> canRender, Action render)
 {
     private bool _dirty;
     private bool _queued;
-    private long _generation;
+    private EventHandler<object>? _handler;
 
-    public bool Request(bool visible) => Request(visible, out _);
-
-    public bool Request(bool visible, out long generation)
+    public void Request()
     {
         _dirty = true;
-        generation = _generation;
-        if (!visible || _queued) return false;
+        if (_queued || !canRender()) return;
         _queued = true;
-        generation = ++_generation;
-        return true;
+        _handler ??= CreateHandler();
+        CompositionTarget.Rendering += _handler;
     }
 
-    public bool BeginRender(bool visible) => BeginRender(visible, _generation);
-
-    public bool BeginRender(bool visible, long generation)
+    private EventHandler<object> CreateHandler()
     {
-        if (generation != _generation) return false;
-        var queued = _queued;
-        _queued = false;
-        if (!queued || !visible || !_dirty) return false;
-        _dirty = false;
-        return true;
+        EventHandler<object>? handler = null;
+        handler = (_, _) =>
+        {
+            if (!_queued || !ReferenceEquals(handler, _handler)) return;
+            CompositionTarget.Rendering -= handler;
+            _queued = false;
+            if (!canRender()) return;
+            _dirty = false;
+            render();
+        };
+        return handler;
     }
 
     /// <summary>Consumes current invalidation before a host reads its first-frame geometry.</summary>
-    public bool BeginImmediateRender()
+    public void RenderPending()
     {
         Cancel();
-        if (!_dirty) return false;
+        if (!_dirty) return;
         _dirty = false;
-        return true;
+        render();
     }
 
     public void Cancel()
     {
+        if (!_queued) return;
+        CompositionTarget.Rendering -= _handler;
         _queued = false;
-        _generation++;
+        // WinUI may already have copied this callback for the current frame. Only
+        // a cancelled subscription needs a fresh identity on the next request.
+        _handler = null;
     }
 }

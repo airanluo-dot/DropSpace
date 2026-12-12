@@ -7,7 +7,6 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 
 namespace DropSpace.App.Views.Island;
 
@@ -30,8 +29,7 @@ public sealed partial class ExpandedIslandMusicView : UserControl
     }
 
     private MediaViewModel? _view;
-    private readonly MediaRenderQueue _renderQueue = new();
-    private EventHandler<object>? _renderHandler;
+    private readonly MediaRenderQueue _renderQueue;
     private bool _presentationActive = true;
     internal long RenderCount { get; private set; }
     internal bool HasPendingSeekWork => _seekCommitTimer.IsRunning ||
@@ -52,6 +50,7 @@ public sealed partial class ExpandedIslandMusicView : UserControl
     public event EventHandler? TranslationVisibilityChanged;
     public ExpandedIslandMusicView()
     {
+        _renderQueue = new(() => CanRender, Render);
         InitializeComponent();
         LayoutRoot.SizeChanged += (_, _) => UpdateAdaptiveLayout();
         OriginalLyric.SizeChanged += (_, _) => UpdateAdaptiveLayout();
@@ -129,30 +128,13 @@ public sealed partial class ExpandedIslandMusicView : UserControl
     }
     internal void RefreshForPresentation()
     {
-        CancelRender();
         _contentDirty = true;
-        if (_renderQueue.BeginImmediateRender()) Render();
+        _renderQueue.RenderPending();
     }
     private bool CanRender => _presentationActive && IsLoaded && Visibility == Visibility.Visible;
-    private void RequestRender()
-    {
-        if (!_renderQueue.Request(CanRender, out var generation)) return;
-        EventHandler<object>? handler = null;
-        handler = (_, _) =>
-        {
-            CompositionTarget.Rendering -= handler;
-            if (ReferenceEquals(_renderHandler, handler)) _renderHandler = null;
-            if (_renderQueue.BeginRender(CanRender, generation)) Render();
-        };
-        _renderHandler = handler;
-        CompositionTarget.Rendering += handler;
-    }
-    private void CancelRender()
-    {
-        if (_renderHandler is not null) CompositionTarget.Rendering -= _renderHandler;
-        _renderHandler = null;
-        _renderQueue.Cancel();
-    }
+    private void RequestRender() => _renderQueue.Request();
+    private void CancelRender() => _renderQueue.Cancel();
+
     private void OnVisibilityChanged(DependencyObject sender, DependencyProperty property)
     {
         _contentDirty = true;

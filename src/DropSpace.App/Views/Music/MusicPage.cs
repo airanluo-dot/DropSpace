@@ -53,7 +53,7 @@ public sealed class MusicPage : UserControl
     private sealed record SourceList(IReadOnlyList<string> Available, string[] Allowed, bool Restricted,
         string Language, string[] Displayed);
     private readonly LyricsRowCollection<StackPanel> _lyricRowCache;
-    private readonly MediaRenderQueue _refreshQueue = new();
+    private readonly MediaRenderQueue _refreshQueue;
     private bool _presentationActive;
     private string _lyricsTrackIdentity = string.Empty;
     private int _firstLyric;
@@ -63,6 +63,7 @@ public sealed class MusicPage : UserControl
         MediaExperienceService experience, MediaApplicationIconService icons, IAppStringLocalizer strings, nint windowHandle,
         Services.Dlc.DlcManagerService dlc, Action openDlc, Action? openMusicWindow = null)
     {
+        _refreshQueue = new(() => CanRefresh, Refresh);
         _editor = editor; _media = media; _sessions = sessions; _icons = icons; _strings = strings;
         _experience = experience;
         _lyricRowCache = new(MaximumDisplayedLyricsLines, CreateLyricRow, UpdateLyricRow);
@@ -348,20 +349,9 @@ public sealed class MusicPage : UserControl
         if (CanRefresh) RequestRefresh(); else CancelRefresh();
     }
     private bool CanRefresh => _presentationActive && IsLoaded && _pageStop is not null && Visibility == Visibility.Visible;
-    private void RequestRefresh()
-    {
-        if (_refreshQueue.Request(CanRefresh)) CompositionTarget.Rendering += OnRendering;
-    }
-    private void OnRendering(object? sender, object args)
-    {
-        CompositionTarget.Rendering -= OnRendering;
-        if (_refreshQueue.BeginRender(CanRefresh)) Refresh();
-    }
-    private void CancelRefresh()
-    {
-        CompositionTarget.Rendering -= OnRendering;
-        _refreshQueue.Cancel();
-    }
+    private void RequestRefresh() => _refreshQueue.Request();
+    private void CancelRefresh() => _refreshQueue.Cancel();
+
     private void OnVisibilityChanged(DependencyObject sender, DependencyProperty property)
     {
         _nowPlaying.SetActive(_presentationActive && Visibility == Visibility.Visible);

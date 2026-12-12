@@ -6,7 +6,6 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 
 namespace DropSpace.App.Views.Island;
 
@@ -19,7 +18,7 @@ public sealed partial class MediaExpandedView : UserControl
         string.Equals(TranslatedLyric.Text, _view?.SecondaryLyricText, StringComparison.Ordinal);
 
     private MediaViewModel? _view;
-    private readonly MediaRenderQueue _renderQueue = new();
+    private readonly MediaRenderQueue _renderQueue;
     private readonly MediaSeekInteraction _seekInteraction = new();
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _seekCommitTimer;
     private uint? _activePointerId;
@@ -32,6 +31,7 @@ public sealed partial class MediaExpandedView : UserControl
     private bool _presentationActive = true;
     public MediaExpandedView()
     {
+        _renderQueue = new(() => CanRender, Render);
         InitializeComponent();
         _seekCommitTimer = DispatcherQueue.CreateTimer();
         _seekCommitTimer.Interval = TimeSpan.FromMilliseconds(120);
@@ -97,20 +97,9 @@ public sealed partial class MediaExpandedView : UserControl
         }
     }
     private bool CanRender => _presentationActive && IsLoaded && Visibility == Visibility.Visible;
-    private void RequestRender()
-    {
-        if (_renderQueue.Request(CanRender)) CompositionTarget.Rendering += OnRendering;
-    }
-    private void OnRendering(object? sender, object args)
-    {
-        CompositionTarget.Rendering -= OnRendering;
-        if (_renderQueue.BeginRender(CanRender)) Render();
-    }
-    private void CancelRender()
-    {
-        CompositionTarget.Rendering -= OnRendering;
-        _renderQueue.Cancel();
-    }
+    private void RequestRender() => _renderQueue.Request();
+    private void CancelRender() => _renderQueue.Cancel();
+
     private void OnVisibilityChanged(DependencyObject sender, DependencyProperty property)
     {
         _contentDirty = true;

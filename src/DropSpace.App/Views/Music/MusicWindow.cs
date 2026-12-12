@@ -84,7 +84,7 @@ public sealed partial class MusicWindow : Window
     private long _audioResponseTick;
     private bool _lyricsIdle, _lyricFocusDirty = true;
     private long _controlsInteractionAt = Stopwatch.GetTimestamp(), _lyricInteractionAt = Stopwatch.GetTimestamp();
-    private readonly MediaRenderQueue _renderQueue = new();
+    private readonly MediaRenderQueue _renderQueue;
     private readonly MediaTimeline _timeline = new();
     private string? _displayedError, _seekHint, _volumeHint;
     private (string? Label, string? Text)? _displayedNext;
@@ -120,6 +120,7 @@ public sealed partial class MusicWindow : Window
     public MusicWindow(MediaViewModel media, NativeSettingsEditor editor, IAppStringLocalizer strings,
         WindowsVolumeActivityService volume, ILogger logger)
     {
+        _renderQueue = new(() => CanRender, Render);
         _media = media; _editor = editor; _strings = strings; _volume = volume; _logger = logger;
         _rows = new(LyricPageSize, CreateLyricRow, UpdateLyricRow);
         _seekCommit = Timer(120, OnSeekCommit);
@@ -624,13 +625,8 @@ public sealed partial class MusicWindow : Window
         RequestRender();
     }
 
-    private void RequestRender() { if (_renderQueue.Request(CanRender)) CompositionTarget.Rendering += OnRendering; }
-    private void OnRendering(object? sender, object args)
-    {
-        CompositionTarget.Rendering -= OnRendering;
-        if (_renderQueue.BeginRender(CanRender)) Render();
-    }
-    private void CancelRender() { CompositionTarget.Rendering -= OnRendering; _renderQueue.Cancel(); }
+    private void RequestRender() => _renderQueue.Request();
+    private void CancelRender() => _renderQueue.Cancel();
 
     private void Render()
     {
