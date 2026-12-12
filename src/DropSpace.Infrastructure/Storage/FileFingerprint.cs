@@ -9,6 +9,27 @@ public static class FileFingerprint
     public static async Task<string> ComputeAsync(FileStream file, long length, CancellationToken cancellationToken)
         => Convert.ToHexStringLower(await ComputeHashAsync(file, length, cancellationToken).ConfigureAwait(false));
 
+    // A verified path alone cannot identify a subsequent open. Return the
+    // same read-only, non-reparse handle at offset zero for the caller to own.
+    internal static async Task<FileStream?> OpenVerifiedAsync(string path, long length, byte[] expected,
+        CancellationToken token, int bufferSize = 1)
+    {
+        var file = ReparseSafeFileOpen.OpenRead(path, bufferSize);
+        try
+        {
+            if (file.Length == length && CryptographicOperations.FixedTimeEquals(
+                await ComputeHashAsync(file, length, token).ConfigureAwait(false), expected))
+            {
+                token.ThrowIfCancellationRequested();
+                file.Position = 0;
+                return file;
+            }
+        }
+        catch { await file.DisposeAsync().ConfigureAwait(false); throw; }
+        await file.DisposeAsync().ConfigureAwait(false);
+        return null;
+    }
+
     internal static async Task<byte[]> ComputeHashAsync(FileStream file, long length, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

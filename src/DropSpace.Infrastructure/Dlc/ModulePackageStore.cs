@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -145,13 +146,19 @@ public sealed class ModulePackageStore(string root, HttpRangeDownloader download
             var verified = await OpenVerifiedAsync(archivePath, package.Bytes, package.Sha256, cancellationToken, archive: true).ConfigureAwait(false);
             if (verified is null)
             {
-                DownloadStorage.CheckSpace(staging, checked(package.Bytes + MaximumExpandedBytes));
+                // A full-length candidate was already checked above. Discard
+                // only a failed full archive, retaining any resumable prefix.
+                if (new FileInfo(archivePath) is { Exists: true } staged && staged.Length == package.Bytes)
+                    File.Delete(archivePath);
+                // Reserve only the missing download and the retained ZIP.
+                // The pinned manifest gives the exact expansion size below.
+                DownloadStorage.CheckSpace(staging, checked(DownloadStorage.RemainingBodyBytes(archivePath, package.Bytes)
+                    + package.Bytes));
                 var uri = new Uri(package.Url);
                 var policy = new DownloadRequestPolicy(_client, destination => OfficialModuleCatalog.TrustedHop(destination, uri),
                     request => request.Headers.UserAgent.ParseAdd("DropSpace-official-module/1"));
-                await downloads.DownloadAsync(uri, archivePath, policy, null, cancellationToken, package.Bytes, package.Sha256,
-                    package.Bytes, TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(2)).ConfigureAwait(false);
-                verified = await OpenVerifiedAsync(archivePath, package.Bytes, package.Sha256, cancellationToken, archive: true).ConfigureAwait(false);
+                verified = await downloads.DownloadArchiveAsync(uri, archivePath, policy, null, cancellationToken,
+                    package.Bytes, package.Sha256, TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(2)).ConfigureAwait(false);
             }
             await using var source = verified ?? throw new InvalidDataException("ModuleArchiveIntegrity");
             var extracted = OwnedPath(Path.Combine("staging", package.Id, package.Version, "extracted"));
@@ -266,8 +273,10 @@ public sealed class ModulePackageStore(string root, HttpRangeDownloader download
         using var archive = new ZipArchive(archiveStream, ZipArchiveMode.Read, leaveOpen: true);
         var (manifest, declared) = await ReadArchiveManifestAsync(archive, package, token).ConfigureAwait(false);
         ValidateCompatibility(manifest, installed);
+        DownloadStorage.CheckSpace(directory, checked(package.Bytes + declared.Length + manifest.Files.Sum(file => file.Bytes)));
         var files = manifest.Files.ToDictionary(item => item.Path, StringComparer.OrdinalIgnoreCase);
-        var buffer = new byte[131072];
+        using var owner = MemoryPool<byte>.Shared.Rent(131072);
+        var buffer = owner.Memory;
         foreach (var entry in archive.Entries)
         {
             token.ThrowIfCancellationRequested();
@@ -287,12 +296,12 @@ public sealed class ModulePackageStore(string root, HttpRangeDownloader download
                     var remaining = files[entry.FullName].Bytes;
                     while (remaining != 0)
                     {
-                        var chunk = buffer.AsMemory(0, (int)Math.Min(remaining, buffer.Length));
+                        var chunk = buffer[..(int)Math.Min(remaining, buffer.Length)];
                         await source.ReadExactlyAsync(chunk, token).ConfigureAwait(false);
                         await target.WriteAsync(chunk, token).ConfigureAwait(false);
                         remaining -= chunk.Length;
                     }
-                    if (await source.ReadAsync(buffer.AsMemory(0, 1), token).ConfigureAwait(false) != 0)
+                    if (await source.ReadAsync(buffer[..1], token).ConfigureAwait(false) != 0)
                         throw new InvalidDataException("ModuleExpandedSizeLimit");
                 }
                 await target.FlushAsync(token).ConfigureAwait(false);
@@ -467,25 +476,13 @@ public sealed class ModulePackageStore(string root, HttpRangeDownloader download
         await using var verified = await OpenVerifiedAsync(file, bytes, sha256, token).ConfigureAwait(false);
         return verified is not null;
     }
-    private async Task<FileStream?> OpenVerifiedAsync(string file, long bytes, string sha256, CancellationToken token, bool archive = false)
+    private Task<FileStream?> OpenVerifiedAsync(string file, long bytes, string sha256, CancellationToken token, bool archive = false)
     {
         EnsureOwned(file);
-        if (!File.Exists(file)) return null;
+        if (!File.Exists(file)) return Task.FromResult<FileStream?>(null);
         // Buffer ZIP headers and short deflate reads. Payload verification
         // already reads full blocks through FileFingerprint.
-        var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, archive ? 65536 : 1, FileOptions.Asynchronous);
-        try
-        {
-            if (input.Length == bytes && CryptographicOperations.FixedTimeEquals(
-                await FileFingerprint.ComputeHashAsync(input, bytes, token).ConfigureAwait(false), Convert.FromHexString(sha256)))
-            {
-                input.Position = 0;
-                return input;
-            }
-        }
-        catch { await input.DisposeAsync().ConfigureAwait(false); throw; }
-        await input.DisposeAsync().ConfigureAwait(false);
-        return null;
+        return FileFingerprint.OpenVerifiedAsync(file, bytes, Convert.FromHexString(sha256), token, archive ? 65536 : 1);
     }
     private async Task<byte[]> ReadBoundedAsync(string file, int maximum, CancellationToken token)
     {

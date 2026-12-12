@@ -2,7 +2,6 @@ using Microsoft.Extensions.Logging;
 // File-only adaptation of NovaClip Beta8 HttpRangeDownloader. No media/authentication dependencies.
 using System.Net;
 using System.Net.Http.Headers;
-using System.Security.Cryptography;
 using DropSpace.Infrastructure.Storage;
 using System.Text.Json;
 using DropSpace.Core.Downloads;
@@ -32,9 +31,20 @@ public sealed partial class HttpRangeDownloader(ILogger<HttpRangeDownloader>? lo
         CancellationToken token, long bytes, string sha256, VerifiedDownloadAssembly assembly) =>
         DownloadCoreAsync(uri, stagingPath, policy, progress, token, bytes, sha256, bytes, null, null, assembly);
 
-    private async Task DownloadCoreAsync(Uri uri, string stagingPath, DownloadRequestPolicy policy,
+    /// <summary>Keep the validated archive handle open through extraction. The caller owns it.</summary>
+    internal async Task<FileStream> DownloadArchiveAsync(Uri uri, string path, DownloadRequestPolicy policy,
+        IProgress<TrackProgress>? progress, CancellationToken token, long bytes, string sha256,
+        TimeSpan? transferTimeout = null, TimeSpan? queueTimeout = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sha256);
+        return await DownloadCoreAsync(uri, path, policy, progress, token, bytes, sha256, bytes,
+            transferTimeout, queueTimeout, null, keepArchive: true).ConfigureAwait(false)
+            ?? throw new InvalidDataException("Missing verified archive.");
+    }
+
+    private async Task<FileStream?> DownloadCoreAsync(Uri uri, string stagingPath, DownloadRequestPolicy policy,
         IProgress<TrackProgress>? progress, CancellationToken token, long? expectedBytes, string? sha256,
-        long? maximumBytes, TimeSpan? transferTimeout, TimeSpan? queueTimeout, VerifiedDownloadAssembly? assembly)
+        long? maximumBytes, TimeSpan? transferTimeout, TimeSpan? queueTimeout, VerifiedDownloadAssembly? assembly, bool keepArchive = false)
     {
         ArgumentNullException.ThrowIfNull(uri);
         if (uri.Scheme is not ("http" or "https")) throw new ArgumentException("HTTP(S) is required.", nameof(uri));
@@ -69,6 +79,7 @@ public sealed partial class HttpRangeDownloader(ILogger<HttpRangeDownloader>? lo
         using var transfer = await AcquireTransferAsync(token, queueTimeout ?? TimeSpan.FromMinutes(30)).ConfigureAwait(false);
         var callerToken = token;
         var wroteToAssembly = false;
+        FileStream? archive = null;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         if (transferTimeout is { } duration) deadline.CancelAfter(duration);
         token = deadline.Token;
@@ -83,11 +94,7 @@ public sealed partial class HttpRangeDownloader(ILogger<HttpRangeDownloader>? lo
                 new FileInfo(stagingPath) is { Exists: true } staged && staged.Length == required)
             {
                 policy.EnsureTrusted(uri);
-                if (await VerifyAsync(required, expectedHash).ConfigureAwait(false))
-                {
-                    progress?.Report(new(TrackType.File, required, required, Stage: DownloadStage.Completed));
-                    return;
-                }
+                if (await VerifyAsync(required, expectedHash).ConfigureAwait(false)) return Complete(required);
                 // A rejected legacy import may have overwritten a shared
                 // region. No checkpoint for that region remains trustworthy.
                 if (assembly is not null)
@@ -123,22 +130,36 @@ public sealed partial class HttpRangeDownloader(ILogger<HttpRangeDownloader>? lo
                 DownloadStorage.Clean(stagingPath);
                 throw new InvalidDataException("Download hash mismatch.");
             }
-            progress?.Report(new(TrackType.File, received, expectedBytes, Stage: DownloadStage.Completed));
+            return Complete(received);
         }
         catch (OperationCanceledException error) when (!callerToken.IsCancellationRequested && deadline.IsCancellationRequested)
         { throw new DownloadTransferTimeoutException(error); }
+        finally
+        {
+            if (archive is not null) await archive.DisposeAsync().ConfigureAwait(false);
+        }
+
+        FileStream? Complete(long bytes)
+        {
+            progress?.Report(new(TrackType.File, bytes, expectedBytes, Stage: DownloadStage.Completed));
+            if (archive is null) return null;
+            token.ThrowIfCancellationRequested();
+            var result = archive;
+            archive = null;
+            return result;
+        }
 
         async Task<bool> VerifyAsync(long length, byte[] expectedHash)
         {
             progress?.Report(new(TrackType.File, length, expectedBytes, Stage: DownloadStage.Verifying));
             if (assembly is not null)
                 return await assembly.VerifyPartAsync(wroteToAssembly ? null : stagingPath, length, expectedHash, token).ConfigureAwait(false);
-            await using var input = new FileStream(stagingPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1,
-                FileOptions.Asynchronous | FileOptions.SequentialScan);
-            if (input.Length != length) return false;
-            var actual = await FileFingerprint.ComputeHashAsync(input, length, token).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
-            return CryptographicOperations.FixedTimeEquals(actual, expectedHash);
+            var input = await FileFingerprint.OpenVerifiedAsync(stagingPath, length, expectedHash, token,
+                keepArchive ? 65536 : 1).ConfigureAwait(false);
+            if (input is null) return false;
+            if (keepArchive) archive = input;
+            else await input.DisposeAsync().ConfigureAwait(false);
+            return true;
         }
 
         Task<long> DownloadSequentialAsync(HttpResponseMessage? first, IDisposable? probeLease) =>
