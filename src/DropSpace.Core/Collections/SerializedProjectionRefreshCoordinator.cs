@@ -7,10 +7,10 @@ namespace DropSpace.Core.Collections;
 public sealed class SerializedProjectionRefreshCoordinator<T> : IDisposable, IAsyncDisposable
 {
     private readonly object _gate = new();
-    private readonly Func<CancellationToken, Task<IReadOnlyList<T>>> _loadAsync;
-    private readonly Func<IReadOnlyList<T>, long, CancellationToken, Task> _applyAsync;
+    private readonly Func<CancellationToken, Task<T>> _loadAsync;
+    private readonly Func<T, long, CancellationToken, Task> _applyAsync;
     private readonly CancellationTokenSource _shutdown = new();
-    private readonly SortedDictionary<long, List<TaskCompletionSource>> _waiters = [];
+    private readonly SortedDictionary<long, TaskCompletionSource> _waiters = [];
     private Task? _workerTask;
     private long _requestedRevision = -1;
     private long _appliedRevision = -1;
@@ -18,8 +18,8 @@ public sealed class SerializedProjectionRefreshCoordinator<T> : IDisposable, IAs
     private bool _disposed;
 
     public SerializedProjectionRefreshCoordinator(
-        Func<CancellationToken, Task<IReadOnlyList<T>>> loadAsync,
-        Func<IReadOnlyList<T>, long, CancellationToken, Task> applyAsync)
+        Func<CancellationToken, Task<T>> loadAsync,
+        Func<T, long, CancellationToken, Task> applyAsync)
     {
         _loadAsync = loadAsync ?? throw new ArgumentNullException(nameof(loadAsync));
         _applyAsync = applyAsync ?? throw new ArgumentNullException(nameof(applyAsync));
@@ -48,14 +48,14 @@ public sealed class SerializedProjectionRefreshCoordinator<T> : IDisposable, IAs
             }
 
             _requestedRevision = Math.Max(_requestedRevision, revision);
-            var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            if (!_waiters.TryGetValue(revision, out var completions))
+            // Observers of the same revision share completion, while each
+            // caller's WaitAsync can still cancel only its own wait.
+            if (!_waiters.TryGetValue(revision, out var completion))
             {
-                completions = [];
-                _waiters.Add(revision, completions);
+                completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _waiters.Add(revision, completion);
             }
 
-            completions.Add(completion);
             waitTask = completion.Task;
             if (!_running)
             {
@@ -105,7 +105,7 @@ public sealed class SerializedProjectionRefreshCoordinator<T> : IDisposable, IAs
 
             _disposed = true;
             _shutdown.Cancel();
-            waiters = _waiters.Values.SelectMany(static values => values).ToList();
+            waiters = _waiters.Values.ToList();
             _waiters.Clear();
         }
 
@@ -137,7 +137,7 @@ public sealed class SerializedProjectionRefreshCoordinator<T> : IDisposable, IAs
 
             try
             {
-                var items = await _loadAsync(_shutdown.Token);
+                var snapshot = await _loadAsync(_shutdown.Token);
                 lock (_gate)
                 {
                     if (_requestedRevision > revision)
@@ -146,7 +146,7 @@ public sealed class SerializedProjectionRefreshCoordinator<T> : IDisposable, IAs
                     }
                 }
 
-                await _applyAsync(items, revision, _shutdown.Token);
+                await _applyAsync(snapshot, revision, _shutdown.Token);
                 CompleteThrough(revision);
             }
             catch (OperationCanceledException) when (_shutdown.IsCancellationRequested)
@@ -177,7 +177,7 @@ public sealed class SerializedProjectionRefreshCoordinator<T> : IDisposable, IAs
 
             foreach (var key in _waiters.Keys.Where(key => key <= revision).ToArray())
             {
-                completed.AddRange(_waiters[key]);
+                completed.Add(_waiters[key]);
                 _waiters.Remove(key);
             }
 
@@ -211,7 +211,7 @@ public sealed class SerializedProjectionRefreshCoordinator<T> : IDisposable, IAs
         lock (_gate)
         {
             _running = false;
-            waiters = _waiters.Values.SelectMany(static values => values).ToList();
+            waiters = _waiters.Values.ToList();
             _waiters.Clear();
         }
 

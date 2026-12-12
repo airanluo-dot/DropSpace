@@ -5,6 +5,7 @@ using DropSpace.Infrastructure.Storage;
 using DropSpace.App.Services;
 using DropSpace.Core.Abstractions;
 using DropSpace.Core.Actions;
+using DropSpace.Core.Collections;
 using DropSpace.Core.Models;
 using DropSpace.Core.Overlay;
 using DropSpace.Core.Preview;
@@ -69,6 +70,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     private int _itemCount;
     private int _spaceItemCount;
     private long _spaceRevision;
+    private long _spaceRequestRevision;
+    private readonly SerializedProjectionRefreshCoordinator<int> _spaceCountRefresh;
     private long _reloadRevision;
     private ProjectionLoadJournal? _clipboardReloadCaptures;
     private readonly HashSet<ProjectionLoadJournal> _projectionLoads = [];
@@ -131,6 +134,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         _updates = updates;
         _updateStatus = updates.Status;
         _dispatcher = dispatcher;
+        _spaceCountRefresh = new SerializedProjectionRefreshCoordinator<int>(
+            token => _repository.CountAsync(ItemSource.Space, cancellationToken: token),
+            ApplySpaceCountAsync);
         _strings = strings;
         _language = language;
         _logger = logger;
@@ -661,7 +667,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         await _settingsCoordinator.EnsureStartupStateAsync(Settings, cancellationToken);
         await _repository.InitializeAsync(cancellationToken);
         await _undo.RecoverStaleAsync(cancellationToken);
-        await RefreshSpaceItemCountAsync(cancellationToken);
+        await _spaceCountRefresh.RequestAsync(0, cancellationToken);
         await _clipboard.InitializeAsync(cancellationToken);
         ClipboardStatusText = FormatClipboardStatus(_clipboard.Status);
         UpdateStatus = await _updates.RecoverPendingAsync(cancellationToken);
@@ -1287,6 +1293,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         _recentItems.DirectorySettingsChanged -= OnRelayDirectorySettingsChanged;
         _updates.StatusChanged -= OnUpdateStatusChanged;
         _undo.StateChanged -= OnUndoStateChanged;
+        _spaceCountRefresh.Dispose();
         CancelAllMainCardAssets();
         _lifetimeCancellation.Cancel();
         _clipboardReloadCaptures = null;
@@ -1295,6 +1302,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     public async ValueTask DisposeAsync()
     {
         Dispose();
+        await _spaceCountRefresh.DisposeAsync().ConfigureAwait(false);
 
         while (true)
         {
@@ -1535,20 +1543,27 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         return true;
     }
 
-    private async Task RefreshSpaceItemCountAsync(CancellationToken cancellationToken)
-    {
-        SpaceItemCount = await _repository.CountAsync(
-            ItemSource.Space,
-            cancellationToken: cancellationToken);
-    }
+    // Reserve a revision before reading. A slow older count must never
+    // publish after a newer mutation or restore an outdated Island state.
+    private Task PublishSpaceProjectionChangedAsync(CancellationToken cancellationToken) =>
+        _disposed ? Task.CompletedTask : _spaceCountRefresh.RequestAsync(
+            Interlocked.Increment(ref _spaceRequestRevision), cancellationToken);
 
-    private async Task PublishSpaceProjectionChangedAsync(CancellationToken cancellationToken)
+    private Task ApplySpaceCountAsync(int count, long revision, CancellationToken cancellationToken)
     {
-        await RefreshSpaceItemCountAsync(cancellationToken);
-        var revision = Interlocked.Increment(ref _spaceRevision);
-        SpaceProjectionChanged?.Invoke(
-            this,
-            new SpaceProjectionChangedEventArgs(revision, SpaceItemCount));
+        return _dispatcher.HasThreadAccess ? ApplyAsync() : _dispatcher.EnqueueAsync(ApplyAsync);
+
+        Task ApplyAsync()
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            SpaceItemCount = count;
+            if (revision > 0)
+            {
+                Interlocked.Exchange(ref _spaceRevision, revision);
+                SpaceProjectionChanged?.Invoke(this, new SpaceProjectionChangedEventArgs(revision, count));
+            }
+            return Task.CompletedTask;
+        }
     }
 
     private void OnItemCaptured(object? sender, DropItem item)

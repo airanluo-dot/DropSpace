@@ -21,7 +21,7 @@ public sealed class OverlayViewModel : ObservableObject, IDisposable, IAsyncDisp
     private readonly DispatcherQueue _dispatcher;
     private readonly IAppStringLocalizer _strings;
     private readonly ILogger<OverlayViewModel> _logger;
-    private readonly SerializedProjectionRefreshCoordinator<ItemCardViewModel> _projectionRefresh;
+    private readonly SerializedProjectionRefreshCoordinator<IReadOnlyList<ItemCardViewModel>> _projectionRefresh;
     private OverlaySnapshot _snapshot;
     private AppSettings? _pendingSettings;
     private string? _activeMonitorId;
@@ -42,7 +42,7 @@ public sealed class OverlayViewModel : ObservableObject, IDisposable, IAsyncDisp
         _strings = strings;
         _logger = logger;
         _snapshot = stateMachine.Snapshot;
-        _projectionRefresh = new SerializedProjectionRefreshCoordinator<ItemCardViewModel>(
+        _projectionRefresh = new SerializedProjectionRefreshCoordinator<IReadOnlyList<ItemCardViewModel>>(
             cancellationToken => _mainViewModel.GetRecentSpaceItemsAsync(5, cancellationToken),
             ApplyRecentItemsAsync);
         _mainViewModel.UiSettingsPreflightAsync = ApplyUiSettingsAsync;
