@@ -301,8 +301,10 @@ database. A rollback requires the matching backup and does not include later edi
 - WAL connections use private page caches so active readers hold independent
   snapshots without taking table locks across pooled connections.
 - Pin changes return only rows whose boolean changed. Bulk requests use the
-  same GUID byte order as single-item writes. Recent retention returns the IDs
-  it actually removed, so pending arrivals without a row can still finish.
+  same GUID byte order as single-item writes. Clipboard retention returns the
+  deleted IDs so visible and pending pages can retire exactly those records.
+  Recent retention also returns the IDs it removed, allowing pending arrivals
+  without a row to finish.
 
 ## Cache and payload consistency
 
