@@ -772,7 +772,8 @@ public sealed class MediaExperienceService : IAsyncDisposable
         var lyricPosition = _view.Position - _view.Session.Timeline.Start;
         Interlocked.Exchange(ref _lyricPositionTicks, (lyricPosition +
             TimeSpan.FromMilliseconds(Math.Clamp(_view.Settings.Lyrics.DelayMilliseconds, -30_000, 30_000))).Ticks);
-        _view.Lyrics = _timeline.GetFrame(_document, lyricPosition, _view.Settings.Lyrics.DelayMilliseconds);
+        var frame = _timeline.GetFrame(_document, lyricPosition, _view.Settings.Lyrics.DelayMilliseconds, out var lineIndex);
+        _view.SetLyricFrame(frame, lineIndex);
         var observation = Volatile.Read(ref _spectrum);
         _view.Spectrum = SpectrumFreshnessPolicy.Apply(observation.Frame, Stopwatch.GetElapsedTime(observation.Timestamp),
             _view.Spectrum);
