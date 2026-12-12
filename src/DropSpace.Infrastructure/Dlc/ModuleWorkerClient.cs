@@ -14,6 +14,10 @@ public sealed class ModuleWorkerClient : IAsyncDisposable
     private readonly CancellationTokenSource _lifetime = new();
     private readonly string _session = Guid.NewGuid().ToString("N");
     private readonly Task _stderr;
+    // _requests serializes the pipe. Keep read-ahead private to this
+    // session, including any read that finishes after a cancellation.
+    private byte[] _response = new byte[4096];
+    private int _buffered;
     private long _nextId;
     private int _stopping, _activeRequests, _disposed, _asyncResourcesDisposed;
     private Task<bool>? _stopTask;
@@ -39,6 +43,8 @@ public sealed class ModuleWorkerClient : IAsyncDisposable
         {
             if (!_process.Start()) throw new IOException("ModuleStartFailed");
             _job.Assign(_process.Handle);
+            // The line terminator is outside the UTF-8 payload limit.
+            _process.StandardInput.NewLine = "\n";
         }
         catch { TryKill(); _process.Dispose(); _job.Dispose(); throw; }
         _stderr = DrainStderrAsync();
@@ -71,6 +77,7 @@ public sealed class ModuleWorkerClient : IAsyncDisposable
     public async Task<ModuleReply> RequestAsync(string method, JsonElement payload, CancellationToken token)
     {
         var entered = false;
+        var exchanging = false;
         lock (_stopSync)
         {
             if (!IsAlive || Volatile.Read(ref _disposed) != 0) throw new IOException("ModuleNotRunning");
@@ -83,16 +90,19 @@ public sealed class ModuleWorkerClient : IAsyncDisposable
             await _requests.WaitAsync(deadline.Token).ConfigureAwait(false);
             entered = true;
             if (!IsAlive) throw new IOException("ModuleNotRunning");
-            return await ExchangeAsync(method, payload, deadline.Token).ConfigureAwait(false);
+            var request = PrepareRequest(method, payload);
+            deadline.Token.ThrowIfCancellationRequested();
+            exchanging = true;
+            return await ExchangeAsync(request, deadline.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
             // Retire the entire session. A late result can never update a later generation.
             // A request canceled before admission has sent nothing and cannot leave a late result.
-            if (entered) RetireSession();
+            if (exchanging) RetireSession();
             throw new OperationCanceledException(token.IsCancellationRequested ? "ModuleCanceled" : "ModuleTimeout", token);
         }
-        catch { if (entered) RetireSession(); throw; }
+        catch { if (exchanging) RetireSession(); throw; }
         finally
         {
             if (entered) _requests.Release();
@@ -101,31 +111,54 @@ public sealed class ModuleWorkerClient : IAsyncDisposable
         }
     }
 
-    private async Task<ModuleReply> ExchangeAsync(string method, JsonElement payload, CancellationToken token)
+    private (string Id, string Message) PrepareRequest(string method, JsonElement payload)
     {
         var id = Interlocked.Increment(ref _nextId).ToString(System.Globalization.CultureInfo.InvariantCulture);
         var request = JsonSerializer.Serialize(new ModuleEnvelope(ModuleContract.Protocol, _session, id, method, payload));
         if (Encoding.UTF8.GetByteCount(request) > ModuleContract.MaximumMessageBytes) throw new InvalidDataException("ModuleMessageTooLarge");
-        await AwaitPipeAsync(_process.StandardInput.WriteLineAsync(request.AsMemory(), token), token).ConfigureAwait(false);
+        return (id, request);
+    }
+
+    private async Task<ModuleReply> ExchangeAsync((string Id, string Message) request, CancellationToken token)
+    {
+        await AwaitPipeAsync(_process.StandardInput.WriteLineAsync(request.Message.AsMemory(), token), token).ConfigureAwait(false);
         await AwaitPipeAsync(_process.StandardInput.FlushAsync(token), token).ConfigureAwait(false);
-        var responseBytes = new byte[ModuleContract.MaximumMessageBytes];
-        var count = 0;
-        var single = new byte[1];
-        var output = _process.StandardOutput.BaseStream;
-        // Bounded before decoding; ReadLineAsync would permit an unbounded allocation.
-        while (true)
-        {
-            var read = await AwaitPipeAsync(output.ReadAsync(single, token).AsTask(), token).ConfigureAwait(false);
-            if (read == 0) throw new IOException("ModuleDisconnected");
-            if (single[0] == (byte)'\n') break;
-            if (count == responseBytes.Length) throw new InvalidDataException("ModuleMessageTooLarge");
-            responseBytes[count++] = single[0];
-        }
-        var reply = JsonSerializer.Deserialize<ModuleEnvelope>(responseBytes.AsSpan(0, count)) ?? throw new InvalidDataException("ModuleProtocolInvalid");
-        if (reply.Protocol != ModuleContract.Protocol || reply.Session != _session || reply.Id != id || reply.Method != "result")
+        var reply = await ReadEnvelopeAsync(_process.StandardOutput.BaseStream, token).ConfigureAwait(false);
+        if (reply.Protocol != ModuleContract.Protocol || reply.Session != _session || reply.Id != request.Id || reply.Method != "result")
             throw new InvalidDataException("ModuleResultExpired");
         if (reply.ErrorCode is not null) throw new IOException("ModuleError:" + reply.ErrorCode);
         return reply.Payload.Deserialize<ModuleReply>() ?? throw new InvalidDataException("ModuleProtocolInvalid");
+    }
+
+    private async Task<ModuleEnvelope> ReadEnvelopeAsync(Stream output, CancellationToken token)
+    {
+        var scanned = 0;
+        while (true)
+        {
+            var end = Array.IndexOf(_response, (byte)'\n', scanned, _buffered - scanned);
+            if (end >= 0)
+            {
+                var reply = JsonSerializer.Deserialize<ModuleEnvelope>(_response.AsSpan(0, end))
+                    ?? throw new InvalidDataException("ModuleProtocolInvalid");
+                _buffered -= end + 1;
+                if (_buffered > 0) _response.AsSpan(end + 1, _buffered).CopyTo(_response);
+                return reply;
+            }
+
+            // The extra byte accepts a newline immediately after a full
+            // payload. Never grow or decode an unterminated line past it.
+            if (_buffered > ModuleContract.MaximumMessageBytes)
+                throw new InvalidDataException("ModuleMessageTooLarge");
+            if (_buffered == _response.Length)
+                Array.Resize(ref _response, Math.Min(_response.Length * 2 + 1, ModuleContract.MaximumMessageBytes + 1));
+
+            scanned = _buffered;
+            var read = output.ReadAsync(_response.AsMemory(_buffered), token);
+            var count = read.IsCompletedSuccessfully ? read.Result :
+                await AwaitPipeAsync(read.AsTask(), token).ConfigureAwait(false);
+            if (count == 0) throw new IOException("ModuleDisconnected");
+            _buffered += count;
+        }
     }
 
     private async Task DrainStderrAsync()
@@ -201,7 +234,7 @@ public sealed class ModuleWorkerClient : IAsyncDisposable
         {
             entered = await _requests.WaitAsync(TimeSpan.FromMilliseconds(200)).ConfigureAwait(false);
             if (entered && !_process.HasExited)
-                await ExchangeAsync("stop", JsonSerializer.SerializeToElement(new { }), deadline.Token).ConfigureAwait(false);
+                await ExchangeAsync(PrepareRequest("stop", JsonSerializer.SerializeToElement(new { })), deadline.Token).ConfigureAwait(false);
             await _process.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or JsonException or OperationCanceledException or InvalidOperationException) { }
