@@ -6,6 +6,7 @@ using DropSpace.App.Services;
 using DropSpace.Core.Abstractions;
 using DropSpace.Core.Collections;
 using DropSpace.Core.Models;
+using DropSpace.Core.Undo;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Dispatching;
 
@@ -24,6 +25,7 @@ public sealed class ClipboardIslandViewModel : ObservableObject, IAsyncDisposabl
     private readonly Task _worker;
     private bool _visible, _disposed;
     private long _visibilityGeneration;
+    private ItemReadLifetime? _activeRead;
     private AppUiMessage _error = AppUiMessage.Empty;
     private ClipboardErrorOrigin _errorOrigin;
     public ClipboardIslandViewModel(MainViewModel main, ClipboardCaptureService capture, IAppStringLocalizer strings, ILogger<ClipboardIslandViewModel> logger, DispatcherQueue dispatcher)
@@ -49,8 +51,9 @@ public sealed class ClipboardIslandViewModel : ObservableObject, IAsyncDisposabl
             // Another visible owner can still use the current read and cached cards.
             Interlocked.Increment(ref _visibilityGeneration);
             Volatile.Write(ref _visible, anyVisible);
+            if (anyVisible) _refresh.Writer.TryWrite(true);
+            else Volatile.Read(ref _activeRead)?.Cancel();
         }
-        if (anyVisible) _refresh.Writer.TryWrite(true);
     }
     public Task CopyAsync(ItemCardViewModel card) => ExecuteAsync(() => _main.CopyAsync(card), card);
     public async Task PinAsync(ItemCardViewModel card)
@@ -129,7 +132,10 @@ public sealed class ClipboardIslandViewModel : ObservableObject, IAsyncDisposabl
             foreach (var item in Items) item.RefreshLanguage();
             OnPropertyChanged(nameof(Error));
         }
-        if (_visible && args.PropertyName is nameof(MainViewModel.StatusMessage) or nameof(MainViewModel.Settings)) _refresh.Writer.TryWrite(true);
+        // Pinning in the main window publishes Undo state without a status toast.
+        if (_visible && (args.PropertyName is nameof(MainViewModel.StatusMessage) or nameof(MainViewModel.Settings) ||
+            args.PropertyName == nameof(MainViewModel.UndoState) && _main.UndoState?.Kind == UndoOperationKind.PinChange))
+            _refresh.Writer.TryWrite(true);
     }
     private async Task RunAsync()
     {
@@ -139,22 +145,28 @@ public sealed class ClipboardIslandViewModel : ObservableObject, IAsyncDisposabl
             {
                 if (!Volatile.Read(ref _visible)) continue;
                 var visibilityGeneration = Volatile.Read(ref _visibilityGeneration);
+                using var read = new ItemReadLifetime(_stop.Token);
+                Volatile.Write(ref _activeRead, read);
                 try
                 {
-                    var items = await _main.GetClipboardIslandItemsAsync(_stop.Token);
+                    if (!IsRefreshCurrent(visibilityGeneration)) continue;
+                    var items = await _main.GetClipboardIslandItemsAsync(read.Token);
+                    if (!IsRefreshCurrent(visibilityGeneration)) continue;
                     await _dispatcher.EnqueueAsync(() =>
                     {
                         if (IsRefreshCurrent(visibilityGeneration))
                         {
+                            var wasEmpty = Empty;
                             ApplyRecentItems(items);
                             // Reading the list successfully does not retry a failed user action.
                             if (_errorOrigin == ClipboardErrorOrigin.Refresh)
                                 SetError(AppUiMessage.Empty, ClipboardErrorOrigin.None);
-                            OnPropertyChanged(nameof(Empty));
+                            if (Empty != wasEmpty) OnPropertyChanged(nameof(Empty));
                         }
                         return Task.CompletedTask;
                     });
                 }
+                catch (OperationCanceledException) when (read.Token.IsCancellationRequested) { }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
                     _logger.LogWarning("Clipboard island refresh failed ({Category}).", exception.GetType().Name);
@@ -165,6 +177,7 @@ public sealed class ClipboardIslandViewModel : ObservableObject, IAsyncDisposabl
                         return Task.CompletedTask;
                     });
                 }
+                finally { Volatile.Write(ref _activeRead, null); }
             }
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
