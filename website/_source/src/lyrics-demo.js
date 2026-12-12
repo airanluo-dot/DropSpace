@@ -14,6 +14,7 @@
   const status = stage.querySelector('[data-lyrics-status]');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const contrast = matchMedia('(forced-colors: active)');
+  const main = stage.closest('main');
   const words = new Proxy({}, {get:(_, key) => window.DropSpaceI18n.t('demo.' + String(key))});
   function updateStatus() {
     status.textContent = reducedMotion.matches && stage.dataset.glowMode !== 'off' ? words.reduced : words[stage.dataset.glowMode];
@@ -175,14 +176,14 @@
   }
   function animate(now) {
     frame=0;
-    if(!visible || document.hidden || reducedMotion.matches || contrast.matches || stage.dataset.glowMode==='off') return;
+    if(!visible || document.hidden || main.inert || reducedMotion.matches || contrast.matches || stage.dataset.glowMode==='off') return;
     if (now - lastDraw >= 1000 / 30) draw(now);
     frame=requestAnimationFrame(animate);
   }
   function update() {
     cancelAnimationFrame(frame); frame=0;
     updateStatus();
-    if (!visible || document.hidden) return;
+    if (!visible || document.hidden || main.inert) return;
     if (!contrast.matches && stage.dataset.glowMode !== 'off') prepareHalo();
     draw(performance.now());
     if(!reducedMotion.matches && !contrast.matches && stage.dataset.glowMode!=='off') frame=requestAnimationFrame(animate);
@@ -219,6 +220,8 @@
     update();
   },{threshold:.05}).observe(stage);
   document.addEventListener('visibilitychange',()=>{ if(document.hidden) audio.pause(); update(); });
+  // The full-screen menu covers the canvas without changing its intersection.
+  new MutationObserver(update).observe(main, {attributes: true, attributeFilter: ['inert']});
   reducedMotion.addEventListener('change',update);
   contrast.addEventListener('change',update);
 })();

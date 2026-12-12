@@ -50,9 +50,13 @@ Production sync is fail-closed: `sync-releases` must fetch and validate authorit
 
 ## Shared controls and illustrations
 
-The homepage and changelog use the same `src/header.html` and `src/footer.html` partials. The build resolves their links for each page and hosting target. Keep the two-line product headlines short. Use the demos to show how the app works and the disclosures for details such as privacy, system requirements and package verification.
+The homepage and changelog use the same `src/header.html` and `src/footer.html` partials. The build resolves their links for each page and hosting target. Keep the two-line product headlines short and free of punctuation. The Simplified Chinese title uses two spaces in `拖进来  暂存好` and none in `需要时再取走`. Center each line independently. Use the demos to show how the app works and the disclosures for details such as privacy, system requirements and package verification.
 
 Button sizing, icon alignment and interaction states draw on [Fluent UI Button](https://github.com/microsoft/fluentui/blob/master/packages/react-components/react-button/library/src/components/Button/useButtonStyles.styles.ts) and [Radix Themes BaseButton](https://github.com/radix-ui/themes/blob/main/packages/radix-ui-themes/src/components/_internal/base-button.css). The implementation is local HTML and CSS. Standard actions have a minimum height of 48 px, with 44 px for compact controls. Keep keyboard focus and forced-colors outlines visible. The [Octicons GitHub mark](https://github.com/primer/octicons/blob/main/icons/mark-github-24.svg) includes its MIT license in `src/assets/github-mark.svg`.
+
+Motion is adapted from [HOYOPRO at 767f967](https://github.com/airanluo-dot/HOYOPRO/tree/767f9678efaf832f4301ce8ab9a7c56f331be05d/public). The local navigation module and stylesheet use its two-stroke icon, viewport timing, staggered links and forward and back transitions. The Features link leads to the first story. On mobile its arrow opens all four stories. On desktop, hover or press Arrow Down for those links. Escape closes the menu and restores focus.
+
+The two-line introduction uses the chapter keyframes from `style.css`. Section headings use the entry observer from `app.js`. The Island and selection markers share the travel easing from `gallery.mjs`, and the controls use the entrance from `gallery.css`. Reduced motion keeps the same actions and presents their final states immediately. The build serves every animation locally.
 
 The hero animation can be paused and stops outside the viewport. The Island combines widgets, music, files and clipboard in a single showcase. Select a page by pointer or with the arrow, Home and End keys. Selection never wraps or advances automatically. The old `#widgets` and `#music` links still open the matching panel. Clipboard filters use only the sample rows.
 
