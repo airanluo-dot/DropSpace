@@ -268,8 +268,8 @@ function checkFrozenLyrics(root, issues) {
   for (const line of required) if (lines.filter(actual => actual === line).length !== 1) issues.push(`${protocolPath}: frozen model-facing protocol changed`);
   const vocabulary = read(path.join(root, 'src/DropSpace.Core/Lyrics/LyricsLanguagePolicy.cs')).split(/\r?\n/).map(line => hash(line.trim()));
   for (const expected of ['a1491838c3fff5a19891656102552fa8442759624761e8bf279329f1dd743940', '0ec39eaf32fc5744d3d1e7a2c703249b5dd43e8e256ac525229f611daa429ab7', '1f918a8ce3629dea7b231ec70d21e146dd7c7a656eb527c94fd3fa637a5f16b5']) if (vocabulary.filter(actual => actual === expected).length !== 1) issues.push('LyricsLanguagePolicy.cs: frozen host classification vocabulary changed');
-  // Freeze actual latest-main bytes, rather than obsolete historical vocabulary lists.
-  for (const [file, expected] of [[protocolPath,'97c6e7645060a31d778a14ef098167ec1a56ee2df83950740cc6ee2554e2803d'],['src/DropSpace.Core/Lyrics/LyricsLanguagePolicy.cs','802ff6c072323845c4c039dfb07dff7845eae7ca76333f320d3480bbde337be7']]) if (hash(read(path.join(root,file)).replaceAll('\r\n','\n')) !== expected) issues.push(`${file}: protected lyric/model source differs from reviewed main baseline`);
+  // Pin both reviewed files in full. The 1.4 Beta 1 host comparison is in docs/dev/performance-1.4-beta-1.md.
+  for (const [file, expected] of [[protocolPath,'97c6e7645060a31d778a14ef098167ec1a56ee2df83950740cc6ee2554e2803d'],['src/DropSpace.Core/Lyrics/LyricsLanguagePolicy.cs','85c7e109769bce8877f204fb49d5ef2d1c4162ad45c06dcfa3838a557eb8c3b1']]) if (hash(read(path.join(root,file)).replaceAll('\r\n','\n')) !== expected) issues.push(`${file}: protected lyric/model source differs from reviewed baseline`);
 }
 function checkWebsite(root, manifest, source, policy, JSDOM, issues) {
   const sourceRoot = path.join(root, 'website/_source/src');
