@@ -265,13 +265,22 @@ public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>
         return Uri.EscapeDataString(text.AsSpan(0, length));
     }
 
+    internal static string ReadString(JsonElement value)
+    {
+        // GetString decodes escapes lazily. A bad string belongs to this
+        // response, so let the candidate reader continue with other matches.
+        try { return value.GetString() ?? string.Empty; }
+        catch (InvalidOperationException error) when (value.ValueKind == JsonValueKind.String)
+        { throw new JsonException("Invalid Unicode in a lyrics response.", error); }
+    }
+
     public static string Text(JsonElement element, string property) => element.ValueKind == JsonValueKind.Object && element.TryGetProperty(property, out var value)
-        ? value.ValueKind == JsonValueKind.String ? value.GetString() ?? string.Empty : value.ValueKind == JsonValueKind.Number ? value.GetRawText() : string.Empty : string.Empty;
+        ? value.ValueKind == JsonValueKind.String ? ReadString(value) : value.ValueKind == JsonValueKind.Number ? value.GetRawText() : string.Empty : string.Empty;
     public static double Number(JsonElement element, string property)
     {
         if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty(property, out var value)) return 0;
         if (value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number) && double.IsFinite(number)) return number;
-        if (value.ValueKind == JsonValueKind.String && double.TryParse(value.GetString(), System.Globalization.NumberStyles.Float,
+        if (value.ValueKind == JsonValueKind.String && double.TryParse(ReadString(value), System.Globalization.NumberStyles.Float,
             System.Globalization.CultureInfo.InvariantCulture, out number) && double.IsFinite(number)) return number;
         return 0;
     }

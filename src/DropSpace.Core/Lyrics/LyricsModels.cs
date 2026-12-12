@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using DropSpace.Core.Media;
 using DropSpace.Core.Models;
 
@@ -39,8 +40,16 @@ public sealed record LyricsQuery(
     // AlbumArtist often describes a compilation or the lead performer, rather
     // than this recording's complete vocal credits. It supplies missing SMTC
     // metadata; it cannot replace credits that are already present.
-    public IReadOnlyList<string> ArtistCandidates => LyricsMatcher.ExpandRecordingArtistCandidates(Title,
-        string.IsNullOrWhiteSpace(Artist) ? AlbumArtist : Artist);
+    // Each candidate on the same search sees the same immutable credits. Key by
+    // query instance so a record copy with new title/artist cannot inherit them.
+    private static readonly ConditionalWeakTable<LyricsQuery, IReadOnlyList<string>> Credits = new();
+    public IReadOnlyList<string> ArtistCandidates => Credits.GetValue(this, static query =>
+    {
+        var candidates = LyricsMatcher.ExpandRecordingArtistCandidates(query.Title,
+            string.IsNullOrWhiteSpace(query.Artist) ? query.AlbumArtist : query.Artist);
+        return candidates is List<string> list ? list.AsReadOnly() :
+            Array.AsReadOnly(candidates as string[] ?? candidates.ToArray());
+    });
 
     public bool HasDisambiguatingMetadata => ArtistCandidates.Count > 0 ||
         !string.IsNullOrWhiteSpace(Album) || Duration > TimeSpan.Zero;

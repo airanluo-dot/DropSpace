@@ -11,6 +11,8 @@ namespace DropSpace.Infrastructure.Lyrics;
 public sealed class QqMusicLyricsProvider(LyricsHttpClient http, ILyricsLanguageIdentifier? languageIdentifier = null) : IProgressiveLyricsProvider
 {
     public const int DataRevision = 4;
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+    private static readonly string[] StatusFields = ["code", "retcode", "subcode"];
     private static readonly Regex VocalCredit = new(
         @"^(?:演唱(?:\s*Artist)?|歌手|Artist|Vocals?|Singer)\s*[:：]\s*(.{1,128})$",
         RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(100));
@@ -31,6 +33,11 @@ public sealed class QqMusicLyricsProvider(LyricsHttpClient http, ILyricsLanguage
         var requests = new LyricsCandidateRequests();
         var original = LyricsDocument.Empty;
         var target = LyricsTranslationPolicy.NormalizeLanguage(query.PreferredTranslationLanguage);
+        // Only strip a featured credit for the bounded proof lookup. The
+        // original query still decides whether a returned recording is safe.
+        var proofQuery = query.Duration > TimeSpan.Zero && LyricsMatcher.HasFeaturedArtistCredit(query.Title)
+            ? query with { Title = LyricsMatcher.TitleWithoutFeaturedArtists(query.Title), CollectSelectionCandidates = false }
+            : null;
         foreach (var terms in LyricsMatcher.SearchTerms(query))
         {
             if (remaining == 0) break;
@@ -61,18 +68,21 @@ public sealed class QqMusicLyricsProvider(LyricsHttpClient http, ILyricsLanguage
                 throw;
             }
             LyricsRequestTrace.Active?.Write("search-result", new { provider = "QqMusic", count = songs.GetArrayLength() });
-            var candidates = songs.EnumerateArray().Take(100).Select(song => new
+            var candidates = songs.EnumerateArray().Take(100).Select(song =>
             {
-                Song = song,
-                Title = Field(song, "name", "songname"),
-                Artist = string.Join("; ", Array(song, "singer").Select(artist => Text(artist, "name"))),
-                Album = string.IsNullOrWhiteSpace(NestedText(song, "album", "name")) ? Text(song, "albumname") : NestedText(song, "album", "name"),
-                Duration = Number(song, "interval"),
-            }).Select(candidate => new
-            {
-                candidate.Song, candidate.Title, candidate.Artist, candidate.Album, candidate.Duration,
-                Score = LyricsMatcher.CandidateScore(query, candidate.Title, candidate.Artist, candidate.Album, candidate.Duration),
-                NeedsVocalProof = CanReadMissingFeaturedCredit(query, candidate.Title, candidate.Artist, candidate.Album, candidate.Duration),
+                cancellationToken.ThrowIfCancellationRequested();
+                var title = Field(song, "name", "songname");
+                var artist = string.Join("; ", Array(song, "singer").Select(item => Text(item, "name")));
+                var album = NestedText(song, "album", "name");
+                if (string.IsNullOrWhiteSpace(album)) album = Text(song, "albumname");
+                var duration = Number(song, "interval");
+                var score = LyricsMatcher.CandidateScore(query, title, artist, album, duration);
+                return new
+                {
+                    Song = song, Title = title, Artist = artist, Album = album, Duration = duration, Score = score,
+                    NeedsVocalProof = score < 4 && proofQuery is not null &&
+                        CanReadMissingFeaturedCredit(proofQuery, title, artist, album, duration),
+                };
             }).ToArray();
             if (LyricsRequestTrace.Active is { } trace)
                 foreach (var candidate in candidates)
@@ -121,15 +131,9 @@ public sealed class QqMusicLyricsProvider(LyricsHttpClient http, ILyricsLanguage
         return original;
     }
 
-    private static bool CanReadMissingFeaturedCredit(LyricsQuery query, string title, string artist, string album, double duration)
-    {
-        if (!LyricsMatcher.HasFeaturedArtistCredit(query.Title) || query.Duration <= TimeSpan.Zero ||
-            !double.IsFinite(duration) || duration <= 0 || Math.Abs(query.Duration.TotalSeconds - duration) > 3) return false;
-        // Remove only the featured-credit decoration for this bounded probe.
-        // Language, live/remix labels, base artist and duration remain mandatory.
-        var probe = query with { Title = LyricsMatcher.TitleWithoutFeaturedArtists(query.Title), CollectSelectionCandidates = false };
-        return LyricsMatcher.Score(probe, title, artist, album, duration) >= 4;
-    }
+    private static bool CanReadMissingFeaturedCredit(LyricsQuery probe, string title, string artist, string album, double duration) =>
+        double.IsFinite(duration) && duration > 0 && Math.Abs(probe.Duration.TotalSeconds - duration) <= 3 &&
+        LyricsMatcher.Score(probe, title, artist, album, duration) >= 4;
 
     private async Task<LyricsDocument> ReadLyricsAsync(string songId, CancellationToken token, Action<string[]> reportVocalCredits)
     {
@@ -180,7 +184,7 @@ public sealed class QqMusicLyricsProvider(LyricsHttpClient http, ILyricsLanguage
         {
             if (encoded && value.Length > 0)
             {
-                try { value = new UTF8Encoding(false, true).GetString(Convert.FromBase64String(value)); }
+                try { value = StrictUtf8.GetString(Convert.FromBase64String(value)); }
                 catch (Exception error) when (error is FormatException or DecoderFallbackException)
                 { throw new InvalidDataException("QQ lyrics returned invalid encoded text.", error); }
             }
@@ -192,10 +196,16 @@ public sealed class QqMusicLyricsProvider(LyricsHttpClient http, ILyricsLanguage
             translationPresent = translated.Length > 0, encoded });
         var document = LyricsParser.Parse(original, Kind, translated) with { ProviderDataRevision = DataRevision };
         // QQ's own renderer treats // as a missing translation, including credit rows.
-        document = document with { Lines = document.Lines.Select(line => line.Secondary?.Trim() == "//"
-            ? line with { Secondary = null, TranslationOrigin = LyricsTranslationOrigin.None,
-                TranslationLanguage = null, TranslationLanguageIsExplicit = null }
-            : line).ToArray() };
+        LyricsLine[]? cleaned = null;
+        for (var i = 0; i < document.Lines.Count; i++)
+        {
+            var line = document.Lines[i];
+            if (!line.Secondary.AsSpan().Trim().SequenceEqual("//")) continue;
+            cleaned ??= document.Lines.ToArray();
+            cleaned[i] = line with { Secondary = null, TranslationOrigin = LyricsTranslationOrigin.None,
+                TranslationLanguage = null, TranslationLanguageIsExplicit = null };
+        }
+        if (cleaned is not null) document = document with { Lines = cleaned };
         token.ThrowIfCancellationRequested();
         return document;
     }
@@ -231,14 +241,17 @@ public sealed class QqMusicLyricsProvider(LyricsHttpClient http, ILyricsLanguage
         return list;
     }
 
-    private static string Field(JsonElement item, string primary, string legacy) =>
-        string.IsNullOrWhiteSpace(Text(item, primary)) ? Text(item, legacy) : Text(item, primary);
+    private static string Field(JsonElement item, string primary, string legacy)
+    {
+        var value = Text(item, primary);
+        return string.IsNullOrWhiteSpace(value) ? Text(item, legacy) : value;
+    }
 
     private static void ThrowIfRejected(JsonElement root)
     {
         if (root.ValueKind != JsonValueKind.Object)
             throw new InvalidDataException("QQ returned an unsupported response shape.");
-        foreach (var property in new[] { "code", "retcode", "subcode" })
+        foreach (var property in StatusFields)
         {
             if (!root.TryGetProperty(property, out var value)) continue;
             if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var code))

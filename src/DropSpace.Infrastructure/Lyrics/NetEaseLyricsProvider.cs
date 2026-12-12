@@ -127,7 +127,6 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
             var artistItems = Array(song, "artists");
             if (!artistItems.Any()) artistItems = Array(song, "ar");
             var artist = string.Join("; ", artistItems.Select(value => Text(value, "name")).Where(value => !string.IsNullOrWhiteSpace(value)));
-            var artistAliases = ArtistAliases(artistItems, query, token);
             var album = NestedText(song, "album", "name");
             if (string.IsNullOrWhiteSpace(album)) album = NestedText(song, "al", "name");
             var duration = Number(song, "duration");
@@ -141,6 +140,7 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
                 LyricsRequestTrace.Active?.Write("candidate", new { provider = "NetEase", id, title = canonical, artist, album, duration, reason = "version-conflict" });
                 continue;
             }
+            var artistAliases = ArtistAliases(artistItems, query, token);
             var titles = new List<string>();
             AddTitle(titles, canonical);
             foreach (var property in AliasFields)
@@ -184,8 +184,9 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
         foreach (var value in values.EnumerateArray())
         {
             if (remaining-- == 0) break;
-            if (value.ValueKind == JsonValueKind.String && value.GetString() is { } text &&
-                !string.IsNullOrWhiteSpace(text)) yield return text;
+            if (value.ValueKind != JsonValueKind.String) continue;
+            var text = ReadString(value);
+            if (!string.IsNullOrWhiteSpace(text)) yield return text;
         }
     }
 
