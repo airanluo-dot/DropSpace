@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
+using System.IO.Enumeration;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Unicode;
 using DropSpace.Core.Lyrics;
 using DropSpace.Infrastructure.Storage;
 
@@ -30,7 +32,13 @@ public sealed class LyricsCache
     }
     private static readonly ConcurrentDictionary<string, RootState> Roots = new(
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        // A missing or null Lines collection must be rejected before invoking
+        // the LyricsDocument constructor, which derives quality from its count.
+        RespectRequiredConstructorParameters = true,
+        RespectNullableAnnotations = true,
+    };
     private readonly string _root;
     private readonly Func<long> _quota;
     private readonly RootState _state;
@@ -84,7 +92,7 @@ public sealed class LyricsCache
                 {
                     var quota = CurrentQuota();
                     if (quota == 0 || !Directory.Exists(_root)) break;
-                    var retainedBytes = Trim(quota);
+                    var retainedBytes = Trim(quota, token);
                     var latestQuota = CurrentQuota();
                     if (latestQuota == 0 || retainedBytes <= latestQuota) break;
                 }
@@ -101,7 +109,7 @@ public sealed class LyricsCache
 
     public async Task<LyricsDocument?> ReadDocumentAsync(string identity, CancellationToken token)
     {
-        var payload = await ReadAsync("source", identity, MaximumDocumentBytes, token).ConfigureAwait(false);
+        var payload = await ReadBytesAsync("source", identity, MaximumDocumentBytes, token).ConfigureAwait(false);
         if (payload is null) return null;
         try
         {
@@ -115,10 +123,17 @@ public sealed class LyricsCache
     public Task WriteDocumentAsync(string identity, LyricsDocument document, long generation, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(document);
-        return WriteAsync("source", identity, JsonSerializer.Serialize(document, Json), MaximumDocumentBytes, generation, token);
+        return WriteBytesAsync("source", identity, JsonSerializer.SerializeToUtf8Bytes(document, Json),
+            MaximumDocumentBytes, generation, token);
     }
 
     internal async Task<string?> ReadAsync(string category, string identity, int maximumBytes, CancellationToken token)
+    {
+        var bytes = await ReadBytesAsync(category, identity, maximumBytes, token).ConfigureAwait(false);
+        return bytes is null ? null : Encoding.UTF8.GetString(bytes);
+    }
+
+    private async Task<byte[]?> ReadBytesAsync(string category, string identity, int maximumBytes, CancellationToken token)
     {
         if (CurrentQuota() == 0) return null;
         var generation = Generation;
@@ -128,19 +143,16 @@ public sealed class LyricsCache
         {
             if (CurrentQuota() == 0 || generation != Generation || !File.Exists(path)) return null;
             ReparseSafePathPolicy.ResolveExistingContainedPath(_root, path);
-            string payload;
-            await using (var file = ReparseSafeFileOpen.OpenRead(path))
+            byte[] payload;
+            await using (var file = ReparseSafeFileOpen.OpenRead(path, bufferSize: 1))
             {
-                if (file.Length is <= 0 || file.Length > maximumBytes) return null;
-                using var memory = new MemoryStream((int)file.Length);
-                var buffer = new byte[8192];
-                int count;
-                while ((count = await file.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
-                {
-                    if (memory.Length + count > maximumBytes) return null;
-                    memory.Write(buffer, 0, count);
-                }
-                payload = new UTF8Encoding(false, true).GetString(memory.GetBuffer(), 0, checked((int)memory.Length));
+                var length = file.Length;
+                if (length <= 0 || length > maximumBytes) return null;
+                payload = GC.AllocateUninitializedArray<byte>((int)length);
+                await file.ReadExactlyAsync(payload, token).ConfigureAwait(false);
+                // Reject concurrent changes and malformed data, including bytes
+                // in unknown JSON fields a deserializer could otherwise skip.
+                if (file.Length != length || !Utf8.IsValid(payload)) return null;
             }
             // Optional filesystem metadata must not hold up synchronous policy publication.
             try { File.SetLastWriteTimeUtc(path, DateTime.UtcNow); }
@@ -149,14 +161,18 @@ public sealed class LyricsCache
             lock (_state.PolicyGate)
                 return CurrentQuota() == 0 || generation != Generation ? null : payload;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException or DecoderFallbackException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
         { return null; }
         finally { _gate.Release(); }
     }
 
-    internal async Task WriteAsync(string category, string identity, string payload, int maximumBytes, long generation, CancellationToken token, Func<bool>? isCurrent = null)
+    internal Task WriteAsync(string category, string identity, string payload, int maximumBytes, long generation,
+        CancellationToken token, Func<bool>? isCurrent = null) =>
+        WriteBytesAsync(category, identity, Encoding.UTF8.GetBytes(payload), maximumBytes, generation, token, isCurrent);
+
+    private async Task WriteBytesAsync(string category, string identity, byte[] bytes, int maximumBytes, long generation,
+        CancellationToken token, Func<bool>? isCurrent = null)
     {
-        var bytes = Encoding.UTF8.GetBytes(payload);
         if (bytes.Length > maximumBytes) throw new InvalidDataException("Lyrics cache entry exceeds its bounded size.");
         await _gate.WaitAsync(token).ConfigureAwait(false);
         string? temporary = null;
@@ -182,7 +198,7 @@ public sealed class LyricsCache
                 if (quota == 0 || generation != Generation || isCurrent?.Invoke() == false || bytes.LongLength > quota) return;
                 // The filesystem gate owns eviction; policy changes remain immediately
                 // available while scanning/deleting. Retry if the quota shrank meanwhile.
-                var retainedBytes = Trim(quota - bytes.LongLength, final, temporary);
+                var retainedBytes = Trim(quota - bytes.LongLength, token, final, temporary);
                 ReparseSafePathPolicy.RevalidatePreparedDestination(_root, final);
                 token.ThrowIfCancellationRequested();
                 lock (_state.PolicyGate)
@@ -214,12 +230,7 @@ public sealed class LyricsCache
         await _gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            if (!Directory.Exists(_root)) return;
-            foreach (var path in OwnedFiles().Concat(TemporaryFiles()))
-            {
-                token.ThrowIfCancellationRequested();
-                File.Delete(ReparseSafePathPolicy.ResolveOwnedFilePathForDeletion(_root, Path.GetFileName(path)));
-            }
+            DeleteEntries(token);
         }
         finally { _gate.Release(); }
     }
@@ -230,9 +241,7 @@ public sealed class LyricsCache
         _gate.Wait();
         try
         {
-            if (!Directory.Exists(_root)) return;
-            foreach (var path in OwnedFiles().Concat(TemporaryFiles()))
-                File.Delete(ReparseSafePathPolicy.ResolveOwnedFilePathForDeletion(_root, Path.GetFileName(path)));
+            DeleteEntries(CancellationToken.None);
         }
         finally { _gate.Release(); }
     }
@@ -254,47 +263,79 @@ public sealed class LyricsCache
         return Path.Combine(_root, category + "-" + hash + Extension);
     }
 
-    private IEnumerable<string> OwnedFiles() => SafeFiles("*" + Extension)
-        .Where(path => IsOwnedName(Path.GetFileName(path)));
+    private readonly record struct CacheEntry(string Name, long Length, DateTimeOffset Modified, bool Temporary);
 
-    private IEnumerable<string> TemporaryFiles() => SafeFiles("*.tmp").Where(path =>
-    {
-        var name = Path.GetFileName(path);
-        var suffixLength = 1 + 32 + 4;
-        return name.Length > suffixLength && name[^(suffixLength)] == '.' &&
-            Guid.TryParseExact(name.Substring(name.Length - 36, 32), "N", out _) &&
-            IsOwnedName(name[..^suffixLength]);
-    });
-
-    private IEnumerable<string> SafeFiles(string pattern)
+    private IEnumerable<CacheEntry> Entries()
     {
         if (File.GetAttributes(_root).HasFlag(FileAttributes.ReparsePoint))
             throw new InvalidDataException("Lyrics cache must not traverse a reparse point.");
-        return Directory.EnumerateFiles(_root, pattern,
-            new EnumerationOptions { RecurseSubdirectories = false, AttributesToSkip = FileAttributes.ReparsePoint });
+
+        // The Windows directory listing already includes size and last-write time.
+        // Inspect owned entries and abandoned temporary files in the same pass.
+        return new FileSystemEnumerable<CacheEntry>(_root, static (ref FileSystemEntry file) =>
+        {
+            var name = file.FileName.ToString();
+            return name.EndsWith(Extension, StringComparison.Ordinal)
+                ? new(name, file.Length, file.LastWriteTimeUtc, false) : new(name, 0, default, true);
+        }, new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = FileAttributes.ReparsePoint })
+        {
+            ShouldIncludePredicate = static (ref FileSystemEntry file) =>
+                !file.IsDirectory && (IsOwnedName(file.FileName) || IsTemporaryName(file.FileName)),
+        };
     }
 
-    private static bool IsOwnedName(string name)
+    private static bool IsTemporaryName(ReadOnlySpan<char> name)
+    {
+        const int suffixLength = 1 + 32 + 4;
+        return name.Length > suffixLength && name[^suffixLength] == '.' &&
+            name.EndsWith(".tmp", OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) &&
+            Guid.TryParseExact(name.Slice(name.Length - 36, 32), "N", out _) && IsOwnedName(name[..^suffixLength]);
+    }
+
+    private static bool IsOwnedName(ReadOnlySpan<char> name)
     {
         var separator = name.IndexOf('-');
         return separator > 0 && separator + 1 + 64 + Extension.Length == name.Length &&
-            name.EndsWith(Extension, StringComparison.Ordinal) &&
-            name.AsSpan(separator + 1, 64).ToString().All(Uri.IsHexDigit) &&
-            (name[..separator] is "source" or "ai");
+            name[..separator] is "source" or "ai" && name.EndsWith(Extension, StringComparison.Ordinal) &&
+            !name.Slice(separator + 1, 64).ContainsAnyExcept("0123456789ABCDEFabcdef");
     }
 
-    private long Trim(long quota, string? replacing = null, string? preserveTemporary = null)
+    private void DeleteEntries(CancellationToken token)
     {
-        foreach (var path in TemporaryFiles().Where(path => path != preserveTemporary))
-            File.Delete(ReparseSafePathPolicy.ResolveOwnedFilePathForDeletion(_root, Path.GetFileName(path)));
-        var files = OwnedFiles().Where(path => path != replacing).Select(path => new FileInfo(path)).OrderBy(file => file.LastWriteTimeUtc).ToArray();
-        var total = files.Sum(file => file.Length);
-        foreach (var file in files)
+        if (!Directory.Exists(_root)) return;
+        foreach (var entry in Entries())
         {
-            if (total <= quota) break;
-            var length = file.Length;
+            token.ThrowIfCancellationRequested();
+            File.Delete(ReparseSafePathPolicy.ResolveOwnedFilePathForDeletion(_root, entry.Name));
+        }
+    }
+
+    private long Trim(long quota, CancellationToken token, string? replacing = null, string? preserveTemporary = null)
+    {
+        var replacementName = Path.GetFileName(replacing);
+        var temporaryName = Path.GetFileName(preserveTemporary);
+        var files = new List<CacheEntry>();
+        long total = 0;
+        foreach (var entry in Entries())
+        {
+            token.ThrowIfCancellationRequested();
+            if (entry.Temporary)
+            {
+                if (entry.Name != temporaryName)
+                    File.Delete(ReparseSafePathPolicy.ResolveOwnedFilePathForDeletion(_root, entry.Name));
+                continue;
+            }
+            if (entry.Name == replacementName) continue;
+            total = checked(total + entry.Length);
+            files.Add(entry);
+        }
+        if (total <= quota) return total;
+        foreach (var file in files.OrderBy(file => file.Modified))
+        {
+            token.ThrowIfCancellationRequested();
             File.Delete(ReparseSafePathPolicy.ResolveOwnedFilePathForDeletion(_root, file.Name));
-            total -= length;
+            total -= file.Length;
+            if (total <= quota) break;
         }
         return total;
     }
@@ -302,15 +343,19 @@ public sealed class LyricsCache
     private static bool IsValidDocument(LyricsDocument? document)
     {
         if (document is not { Lines.Count: <= 10_000, Match: not null } || !Enum.IsDefined(document.Provider) ||
+            !Enum.IsDefined(document.BodyQuality) ||
             (document.Lines.Count == 0 && document.BodyQuality != LyricsBodyQuality.ConfirmedInstrumental)) return false;
         var match = document.Match;
         if (match.Title is null || match.Artist is null || match.Album is null || match.TrackIdentity is null ||
-            string.IsNullOrWhiteSpace(match.CandidateId) || !double.IsFinite(match.DurationSeconds) || !double.IsFinite(match.Score)) return false;
+            string.IsNullOrWhiteSpace(match.CandidateId) || !double.IsFinite(match.DurationSeconds) || !double.IsFinite(match.Score) ||
+            match.ArtistAliases is null || match.TitleAliases is null || match.ArtistAliases.Any(alias => alias is null) ||
+            match.TitleAliases.Any(alias => alias is null)) return false;
         TimeSpan? previous = null;
         foreach (var line in document.Lines)
         {
             if (line is null || line.Text is null || line.Words is null || line.End < line.Start ||
-                (previous is { } start && line.Start < start) || !Enum.IsDefined(line.TranslationOrigin)) return false;
+                (previous is { } start && line.Start < start) || !Enum.IsDefined(line.TranslationOrigin) ||
+                !Enum.IsDefined(line.TranslationState) || line.OriginalProviderTranslation is { Text: null }) return false;
             previous = line.Start;
             TimeSpan? previousWord = null;
             foreach (var word in line.Words)
