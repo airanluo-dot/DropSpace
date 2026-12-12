@@ -311,14 +311,16 @@ public sealed class ItemCardViewModel : ObservableObject
         }
     }
 
+    internal const int TextPreviewLength = 220;
+
     private static string CreateTextPreview(string value)
     {
         // Only the retained prefix needs replacing. A short line with no
         // surrounding whitespace can use the original immutable text.
         var retained = value.AsSpan().Trim();
-        var truncated = retained.Length > 220;
+        var truncated = retained.Length > TextPreviewLength;
         if (!truncated && retained.Length == value.Length && retained.IndexOfAny('\r', '\n') < 0) return value;
-        var length = truncated ? 219 : retained.Length;
+        var length = truncated ? TextPreviewLength - 1 : retained.Length;
         if (truncated && char.IsHighSurrogate(retained[length - 1]) && char.IsLowSurrogate(retained[length])) length--;
         return string.Create(length + (truncated ? 1 : 0), retained[..length], static (output, prefix) =>
         {

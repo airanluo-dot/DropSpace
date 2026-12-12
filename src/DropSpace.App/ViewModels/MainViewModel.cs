@@ -991,6 +991,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         Status = AppUiMessage.Resource("ItemRemoved");
     }
 
+    internal async Task<IReadOnlyList<ItemCardViewModel>> GetClipboardIslandItemsAsync(CancellationToken token)
+    {
+        // This list binds only title, preview and pin state. Copy resolves its
+        // selected payload on demand, including current file availability.
+        var rows = await _projection.LoadClipboardIslandAsync(ItemCardViewModel.TextPreviewLength, token);
+        token.ThrowIfCancellationRequested();
+        return rows.Select(row => new ItemCardViewModel(row, _strings)).ToArray();
+    }
+
     public async Task<IReadOnlyList<ItemCardViewModel>> GetRecentSpaceItemsAsync(
         int limit,
         CancellationToken cancellationToken = default)
@@ -1049,6 +1058,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     {
         ArgumentNullException.ThrowIfNull(card);
         var item = await RefreshFileAvailabilityAsync(card, cancellationToken);
+        if (item is { Source: ItemSource.Clipboard, Text: { InlineText: { } prefix } text } &&
+            prefix.Length < text.CharacterCount)
+        {
+            // Never copy a list preview. Pin and usage revisions may advance,
+            // but a removed or replaced record cannot supply the user's copy.
+            var generation = card.PresentationGeneration;
+            var full = await _repository.GetAsync(item.Id, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            item = !_disposed && card.IsPresentationCurrent(generation) &&
+                full is { Source: ItemSource.Clipboard, Text.InlineText: not null } &&
+                full.Fingerprint == item.Fingerprint ? full : null;
+        }
         if (item is null || item.Status != ItemStatus.Available)
             throw new InvalidOperationException("The selected item is no longer available for copying.");
         await _shell.CopyAsync(item, cancellationToken);

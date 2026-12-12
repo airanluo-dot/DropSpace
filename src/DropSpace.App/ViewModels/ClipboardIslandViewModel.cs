@@ -141,7 +141,7 @@ public sealed class ClipboardIslandViewModel : ObservableObject, IAsyncDisposabl
                 var visibilityGeneration = Volatile.Read(ref _visibilityGeneration);
                 try
                 {
-                    var items = await _main.GetRecentSourceItemsAsync(ItemSource.Clipboard, 20, _stop.Token);
+                    var items = await _main.GetClipboardIslandItemsAsync(_stop.Token);
                     await _dispatcher.EnqueueAsync(() =>
                     {
                         if (IsRefreshCurrent(visibilityGeneration))
