@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI;
 using Microsoft.UI.Xaml.Controls;
+using Vortice;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
@@ -22,6 +23,10 @@ internal sealed class LiquidGlassRenderer : IDisposable
     private ID3D11Buffer _constants = null!;
     private ID3D11SamplerState _sampler = null!;
     private Texture? _crop, _horizontal, _vertical;
+    private ID3D11RasterizerState _scissored = null!;
+    private ID3D11Texture2D? _sampledFrame;
+    private RawRect _sampledCrop, _copied, _blurred;
+    private float _blurSigma;
     private bool _disposed;
     internal long PresentedFrames { get; private set; }
     internal nint DiagnosticSwapChainAddress => _presenter.DiagnosticSwapChainAddress;
@@ -43,6 +48,10 @@ internal sealed class LiquidGlassRenderer : IDisposable
             _glass = Own(device.CreatePixelShader(Shaders.Pixel("Glass")));
             _constants = Own(device.CreateBuffer(Marshal.SizeOf<Constants>(), BindFlags.ConstantBuffer,
                 ResourceUsage.Default, CpuAccessFlags.None, ResourceOptionFlags.None, 0));
+            var rasterizer = RasterizerDescription.CullBack;
+            rasterizer.MultisampleEnable = false;
+            rasterizer.ScissorEnable = true;
+            _scissored = Own(device.CreateRasterizerState(rasterizer));
             _sampler = Own(device.CreateSamplerState(new SamplerDescription(Filter.MinMagMipLinear,
                 TextureAddressMode.Clamp, 0, 1, ComparisonFunction.Never, 0, float.MaxValue)));
         }
@@ -57,7 +66,7 @@ internal sealed class LiquidGlassRenderer : IDisposable
         RenderCore(frame, x, y, shape, options, panelScaleX, panelScaleY, readBack: false);
 
     private byte[]? RenderCore(ID3D11Texture2D frame, int x, int y, GlassFrame shape, GlassOptions options,
-        float panelScaleX, float panelScaleY, bool readBack)
+        float panelScaleX, float panelScaleY, bool readBack, bool fullRegion = false)
     {
         var desc = frame.Description;
         var padding = (int)Math.Ceiling((options.Blur * 3 + 64) * shape.Dpi);
@@ -66,10 +75,23 @@ internal sealed class LiquidGlassRenderer : IDisposable
         var right = Math.Clamp(x + shape.Width + padding, left + 1, desc.Width);
         var bottom = Math.Clamp(y + shape.Height + padding, top + 1, desc.Height);
         var w = right - left; var h = bottom - top;
-        Ensure(ref _crop, w, h, renderTarget: false);
-        _context.CopySubresourceRegion(_crop!.Image, 0, 0, 0, 0, frame, 0,
-            new Vortice.Mathematics.Box(left, top, 0, right, bottom, 1));
-        Measurement?.CopiedRegion(w, h);
+        // Each capture lease has its own managed texture wrapper. Never use
+        // the native pointer as an identity: WGC recycles pool buffers.
+        var crop = new RawRect(left, top, right, bottom);
+        var (background, horizontal, vertical) = SamplingBounds(x - left, y - top, w, h, shape, options);
+        if (fullRegion) background = new RawRect(0, 0, w, h);
+        var sameSource = !readBack && ReferenceEquals(frame, _sampledFrame) && crop.Equals(_sampledCrop) &&
+            Contains(_copied, background);
+        if (!sameSource)
+        {
+            _sampledFrame = null;
+            Ensure(ref _crop, w, h, renderTarget: false);
+            _context.CopySubresourceRegion(_crop!.Image, 0, background.Left, background.Top, 0, frame, 0,
+                new Vortice.Mathematics.Box(left + background.Left, top + background.Top, 0,
+                    left + background.Right, top + background.Bottom, 1));
+            _copied = background;
+            Measurement?.CopiedRegion(background.Right - background.Left, background.Bottom - background.Top);
+        }
         var constants = new Constants
         {
             Size = new(shape.Width, shape.Height, w, h),
@@ -80,20 +102,42 @@ internal sealed class LiquidGlassRenderer : IDisposable
         };
         _context.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
         _context.VSSetShader(_vertex); _context.PSSetConstantBuffer(0, _constants); _context.PSSetSampler(0, _sampler);
-        var source = _crop;
+        var source = _crop!;
         if (options.Blur > 0)
         {
-            Ensure(ref _horizontal, w, h);
-            Ensure(ref _vertical, w, h);
-            Pass(source, _horizontal!.Target!, w, h, _blur, constants);
+            if (!sameSource || _vertical is null || _blurSigma != constants.Shape.W || !Contains(_blurred, vertical))
+            {
+                _sampledFrame = null;
+                Ensure(ref _horizontal, w, h);
+                Ensure(ref _vertical, w, h);
+                // Keep the original viewport and interpolation. Only fragment
+                // coverage changes. Diagnostics retain an unscissored reference.
+                if (!fullRegion) _context.RSSetState(_scissored);
+                try
+                {
+                    if (!fullRegion) _context.RSSetScissorRect(horizontal);
+                    Pass(source, _horizontal!.Target!, w, h, _blur, constants);
+                    constants.Crop.Z = 0; constants.Crop.W = 1;
+                    if (!fullRegion) _context.RSSetScissorRect(vertical);
+                    Pass(_horizontal, _vertical!.Target!, w, h, _blur, constants);
+                }
+                finally
+                {
+                    if (!fullRegion) _context.RSSetState(null);
+                }
+                _blurred = vertical;
+                _blurSigma = constants.Shape.W;
+            }
+            // Keep the final material constants identical on a cache hit.
             constants.Crop.Z = 0; constants.Crop.W = 1;
-            Pass(_horizontal, _vertical!.Target!, w, h, _blur, constants);
-            source = _vertical;
+            source = _vertical!;
         }
         else
         {
             ReleaseBlurTextures();
         }
+        _sampledFrame = frame;
+        _sampledCrop = crop;
 
         _presenter.EnsureSize(shape.Width, shape.Height, panelScaleX, panelScaleY);
         Pass(source, _presenter.RenderTarget, shape.Width, shape.Height, _glass, constants);
@@ -107,6 +151,42 @@ internal sealed class LiquidGlassRenderer : IDisposable
         Device.DeviceRemovedReason.CheckError();
         PresentedFrames++;
         return pixels;
+    }
+
+    private static bool Contains(RawRect outer, RawRect inner) =>
+        outer.Left <= inner.Left && outer.Top <= inner.Top && outer.Right >= inner.Right && outer.Bottom >= inner.Bottom;
+
+    private static (RawRect Background, RawRect Horizontal, RawRect Vertical) SamplingBounds(
+        int x, int y, int width, int height, GlassFrame shape, GlassOptions options)
+    {
+        // LiquidGlass.hlsl: the unit refracted ray has -z >= eta = 1/1.46.
+        // Thus .8 * |ray.xy / ray.z| <= 1.168. Round out to 1.25, include
+        // the most displaced color channel and guard the linear filter footprint.
+        var bevel = Math.Max(1f, Math.Min(20 * shape.Dpi, Math.Min(shape.Width, shape.Height) * .32f));
+        var spread = 1 + Math.Abs(options.Dispersion / 200);
+        var displacement = 1.25f * bevel * Math.Abs(options.Refraction / 100) * spread;
+        // Each component of the normal points away from the center. Refraction
+        // bends inward, so only displacement beyond half the extent on that
+        // axis can leave the opposite side. Include three filter/rounding pixels.
+        var inward = options.Refraction >= 0 && spread <= 2;
+        int Margin(int extent) => 3 + (int)Math.Ceiling(Math.Max(0, displacement - (inward ? extent * .5f : 0)));
+        var dx = Margin(shape.Width);
+        var dy = Margin(shape.Height);
+        var left = Math.Clamp(x - dx, 0, width - 1);
+        var top = Math.Clamp(y - dy, 0, height - 1);
+        var right = Math.Clamp(x + shape.Width + dx, left + 1, width);
+        var bottom = Math.Clamp(y + shape.Height + dy, top + 1, height);
+        var vertical = new RawRect(left, top, right, bottom);
+        if (options.Blur <= 0) return (vertical, vertical, vertical);
+
+        // Walk back through the two 25-tap passes. Each reaches at most
+        // 12 * max(sigma/4, .25) pixels along its axis plus the linear filter.
+        var reach = (int)Math.Ceiling(Math.Max(3f, 3 * options.Blur * shape.Dpi)) + 2;
+        RawRect Extend(RawRect region, int padX, int padY) => new(
+            Math.Max(0, region.Left - padX), Math.Max(0, region.Top - padY),
+            Math.Min(width, region.Right + padX), Math.Min(height, region.Bottom + padY));
+        var horizontal = Extend(vertical, 2, reach);
+        return (Extend(horizontal, reach, 2), horizontal, vertical);
     }
 
     private void Pass(Texture source, ID3D11RenderTargetView target, int width, int height,
@@ -130,7 +210,10 @@ internal sealed class LiquidGlassRenderer : IDisposable
         using var fullCopy = Device.CreateTexture2D(description);
         CopyFrame(fullCopy, frame);
         var reference = RenderCore(fullCopy, x, y, shape, compareWidth ? options with { RefractionWidth = 100 } : options,
-            panelScaleX, panelScaleY, readBack: true)!;
+            panelScaleX, panelScaleY, readBack: true, fullRegion: true)!;
+        // Never let pixels from the full reference mask an undersized sampling
+        // region. This diagnostic gets independent intermediate textures.
+        ReleaseSamplingTextures();
         var direct = RenderCore(frame, x, y, shape, options, panelScaleX, panelScaleY, readBack: true)!;
         var changedPixels = 0;
         for (var offset = 0; offset < direct.Length; offset += 4)
@@ -203,14 +286,20 @@ internal sealed class LiquidGlassRenderer : IDisposable
         _vertical = _horizontal = null;
     }
 
+    private void ReleaseSamplingTextures()
+    {
+        ReleaseBlurTextures();
+        _crop?.Dispose();
+        _crop = null;
+        _sampledFrame = null;
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
         _context?.ClearState();
-        ReleaseBlurTextures();
-        _crop?.Dispose();
-        _crop = null;
+        ReleaseSamplingTextures();
         for (var i = _owned.Count - 1; i >= 0; i--) _owned[i].Dispose();
         _owned.Clear();
     }
