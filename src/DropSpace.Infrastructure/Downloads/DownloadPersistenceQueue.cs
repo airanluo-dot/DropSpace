@@ -1,5 +1,6 @@
 // Ported from NovaClip Beta8, b798c571dad1cae03c16129e4b4c43b85b428d7a.
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using DropSpace.Core.Downloads;
 
 namespace DropSpace.Infrastructure.Downloads;
@@ -17,7 +18,7 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
     private readonly List<Guid> _due = [];
     private long _sequence;
     private readonly Dictionary<Guid, ProgressCheckpoint> _checkpoints = [];
-    private readonly Dictionary<Guid, DateTimeOffset> _retryNotBefore = [];
+    private readonly Dictionary<Guid, long> _retryStarted = [];
     private readonly SemaphoreSlim _signal = new(0);
     private readonly CancellationTokenSource _stopSource = new();
     private readonly Task _worker;
@@ -134,7 +135,7 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
                                     _progress.Remove(snapshot.Id);
                             }
                             RecordCheckpoint(snapshot);
-                            _retryNotBefore.Remove(snapshot.Id);
+                            _retryStarted.Remove(snapshot.Id);
                         }
                         else
                         {
@@ -144,7 +145,7 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
                             // serialized deletion boundary so it cannot recreate history.
                             lock (_admissionGate) _progress.Remove(critical.DeleteId);
                             _checkpoints.Remove(critical.DeleteId);
-                            _retryNotBefore.Remove(critical.DeleteId);
+                            _retryStarted.Remove(critical.DeleteId);
                         }
                         critical.Completion.TrySetResult();
                     }
@@ -165,13 +166,13 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
 
     private async Task FlushDueProgressAsync()
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = Stopwatch.GetTimestamp();
         _due.Clear();
         lock (_admissionGate)
         {
             foreach (var pair in _progress)
             {
-                if (_retryNotBefore.TryGetValue(pair.Key, out var retryAt) && retryAt > now) continue;
+                if (RetryWait(pair.Key, now) > TimeSpan.Zero) continue;
                 if (ShouldPersist(pair.Value.Snapshot, now)) _due.Add(pair.Key);
             }
         }
@@ -191,43 +192,50 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
             {
                 await _repository.UpsertAsync(snapshot, CancellationToken.None).ConfigureAwait(false);
                 RecordCheckpoint(snapshot);
-                _retryNotBefore.Remove(snapshot.Id);
+                _retryStarted.Remove(snapshot.Id);
             }
             catch
             {
                 // A locked or unavailable database must not become a zero-delay
                 // retry loop that pins a CPU core while the UI appears frozen.
-                _retryNotBefore[snapshot.Id] = DateTimeOffset.UtcNow + ProgressCheckpointInterval;
+                _retryStarted[snapshot.Id] = Stopwatch.GetTimestamp();
                 lock (_admissionGate) QueueProgress(pending);
             }
         }
     }
 
+    // Only journal metadata uses civil time. Clock changes must not extend a
+    // 500 ms retry or checkpoint delay into a wait of minutes or hours.
+    private TimeSpan RetryWait(Guid id, long now) =>
+        _retryStarted.TryGetValue(id, out var started)
+            ? ProgressCheckpointInterval - Stopwatch.GetElapsedTime(started, now)
+            : TimeSpan.Zero;
+
     private TimeSpan? GetProgressWait()
     {
         if (_progress.Count == 0) return null;
 
-        var now = DateTimeOffset.UtcNow;
+        var now = Stopwatch.GetTimestamp();
         TimeSpan? shortest = null;
         foreach (var pair in _progress)
         {
-            if (_retryNotBefore.TryGetValue(pair.Key, out var retryAt) && retryAt > now)
+            var retryWait = RetryWait(pair.Key, now);
+            if (retryWait > TimeSpan.Zero)
             {
-                var retryWait = retryAt - now;
                 if (shortest is null || retryWait < shortest.Value) shortest = retryWait;
                 continue;
             }
             if (ShouldPersist(pair.Value.Snapshot, now)) return TimeSpan.Zero;
             if (!_checkpoints.TryGetValue(pair.Key, out var checkpoint)) return TimeSpan.Zero;
 
-            var remaining = checkpoint.PersistedAt + ProgressCheckpointInterval - now;
+            var remaining = ProgressCheckpointInterval - Stopwatch.GetElapsedTime(checkpoint.PersistedAt, now);
             if (shortest is null || remaining < shortest.Value) shortest = remaining;
         }
 
         return shortest is null || shortest.Value < TimeSpan.Zero ? TimeSpan.Zero : shortest;
     }
 
-    private bool ShouldPersist(DownloadTaskSnapshot snapshot, DateTimeOffset now)
+    private bool ShouldPersist(DownloadTaskSnapshot snapshot, long now)
     {
         if (!_checkpoints.TryGetValue(snapshot.Id, out var checkpoint)) return true;
         if (snapshot.RunId != checkpoint.RunId ||
@@ -238,7 +246,7 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
         }
 
         return snapshot.DownloadedBytes >= checkpoint.DownloadedBytes + ProgressCheckpointByteDelta ||
-            now - checkpoint.PersistedAt >= ProgressCheckpointInterval;
+            Stopwatch.GetElapsedTime(checkpoint.PersistedAt, now) >= ProgressCheckpointInterval;
     }
 
     private void RecordCheckpoint(DownloadTaskSnapshot snapshot)
@@ -249,7 +257,7 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
             snapshot.OperationState,
             snapshot.DownloadedBytes,
             snapshot.UpdatedAt,
-            DateTimeOffset.UtcNow);
+            Stopwatch.GetTimestamp());
     }
 
     private bool HasPending()
@@ -309,5 +317,5 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
         DurableOperationState OperationState,
         long DownloadedBytes,
         DateTimeOffset UpdatedAt,
-        DateTimeOffset PersistedAt);
+        long PersistedAt);
 }
