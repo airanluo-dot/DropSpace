@@ -311,8 +311,11 @@ public sealed class DownloadPanel : UserControl
         DispatcherQueue.TryEnqueue(() =>
         {
             if (!CanRefresh) return;
-            if (!_rowsById.TryGetValue(item.Id, out var row) || row.Snapshot.State != item.State) Render();
-            else row.Update(item);
+            // An earlier progress callback can reach the dispatcher after
+            // completion. Read the current run even if the wall clock moved.
+            var current = _editor.Downloads.FindTask(item.Id);
+            if (current is null || !_rowsById.TryGetValue(item.Id, out var row) || row.Snapshot.State != current.State) Render();
+            else row.Update(current);
         });
     }
     private sealed class TaskRow(DownloadTaskSnapshot snapshot)
@@ -321,8 +324,7 @@ public sealed class DownloadPanel : UserControl
         public event Action<DownloadTaskSnapshot>? Changed;
         public void Update(DownloadTaskSnapshot item)
         {
-            if (item.RunId < Snapshot.RunId ||
-                (item.RunId == Snapshot.RunId && (item.UpdatedAt < Snapshot.UpdatedAt || item == Snapshot))) return;
+            if (item.RunId < Snapshot.RunId || item == Snapshot) return;
             Snapshot = item; Changed?.Invoke(item);
         }
     }

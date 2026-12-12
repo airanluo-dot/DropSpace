@@ -14,7 +14,8 @@ public sealed class DownloadManager : IAsyncDisposable
     private readonly DownloadPersistenceWorker _persistence;
     private readonly OutputReservationService _reservations = new();
     private readonly Dictionary<Guid, Work> _work = [];
-    private readonly List<Guid> _order = [];
+    private readonly List<Work> _order = [];
+    private int _historyPrefix;
     private readonly IReadOnlyList<DownloadTaskSnapshot> _taskView;
     private readonly HashSet<Guid> _dirtyProgress = [];
     private readonly Timer _progressNotification;
@@ -42,16 +43,32 @@ public sealed class DownloadManager : IAsyncDisposable
     public event EventHandler? Changed;
     public event EventHandler<DownloadTaskSnapshot>? TaskChanged;
     public IReadOnlyList<DownloadTaskSnapshot> Tasks => _taskView;
+    public DownloadTaskSnapshot? FindTask(Guid id)
+    {
+        lock (_sync)
+            return _work.TryGetValue(id, out var item) && !item.Snapshot.HistoryRemovalPending ? item.Snapshot : null;
+    }
+    private static bool IsHistory(DownloadTaskState state) =>
+        state is DownloadTaskState.Completed or DownloadTaskState.Cancelled;
+
     public IReadOnlyList<DownloadTaskSnapshot> GetVisibleTasks(int historyLimit)
     {
         lock (_sync)
         {
-            var result = new List<DownloadTaskSnapshot>();
-            var history = 0;
-            for (var i = _order.Count - 1; i >= 0; i--)
+            // Completed and cancelled records cannot be resumed. Once the
+            // oldest consecutive rows are history, skip them on every refresh.
+            while (_historyPrefix < _order.Count && IsHistory(_order[_historyPrefix].Snapshot.State))
+                _historyPrefix++;
+            var history = Math.Clamp(historyLimit, 0, _order.Count);
+            var result = new List<DownloadTaskSnapshot>(history);
+            for (var i = _order.Count - 1; i >= 0 && (i >= _historyPrefix || history > 0); i--)
             {
-                var item = _work[_order[i]].Snapshot;
-                if (item.State is DownloadTaskState.Completed or DownloadTaskState.Cancelled && ++history > historyLimit) continue;
+                var item = _order[i].Snapshot;
+                if (IsHistory(item.State))
+                {
+                    if (history == 0) continue;
+                    history--;
+                }
                 result.Add(item);
             }
             return result;
@@ -72,9 +89,14 @@ public sealed class DownloadManager : IAsyncDisposable
             lock (_sync) item.Snapshot = item.Snapshot with { HistoryRemovalPending = true, UpdatedAt = DateTimeOffset.UtcNow };
             try { await _persistence.EnqueueCriticalAsync(item.Snapshot).ConfigureAwait(false); }
             catch { lock (_sync) item.Snapshot = previous; throw; }
-            lock (_sync) { _order.Remove(id); _dirtyProgress.Remove(id); }
-            if (await TryCleanupAsync(item).ConfigureAwait(false)) await DeleteHistoryRecordAsync(item).ConfigureAwait(false);
-            Changed?.Invoke(this, EventArgs.Empty);
+            lock (_sync) { _order.Remove(item); _historyPrefix = 0; _dirtyProgress.Remove(id); }
+            try
+            {
+                if (await TryCleanupAsync(item).ConfigureAwait(false)) await DeleteHistoryRecordAsync(item).ConfigureAwait(false);
+            }
+            // The durable removal is already visible, even if auxiliary
+            // cleanup or deletion has to retry in the background.
+            finally { Changed?.Invoke(this, EventArgs.Empty); }
         }
         finally { _actions.Release(); }
     }
@@ -116,7 +138,11 @@ public sealed class DownloadManager : IAsyncDisposable
             var token = _lifetime.Token;
             var reservation = await Task.Run(() => _reservations.ReserveAsync(
                 request.TaskId, request.OutputDirectory, request.OutputFileName, token), token).ConfigureAwait(false);
-            var item = new Work(new() { Id = request.TaskId, Request = request, OutputPath = reservation.OutputPath, State = DownloadTaskState.Queued });
+            var item = new Work(new()
+            {
+                Id = request.TaskId, Request = request, OutputPath = reservation.OutputPath,
+                CreatedAt = DateTimeOffset.UtcNow, State = DownloadTaskState.Queued
+            });
             item.Reservation = reservation;
             try { await _persistence.EnqueueCriticalAsync(item.Snapshot).ConfigureAwait(false); }
             catch
@@ -136,7 +162,7 @@ public sealed class DownloadManager : IAsyncDisposable
                 }
                 throw;
             }
-            lock (_sync) { _work.Add(request.TaskId, item); _order.Add(request.TaskId); }
+            lock (_sync) { _work.Add(request.TaskId, item); _order.Add(item); }
             Start(item);
         }
         finally { _actions.Release(); }
@@ -152,13 +178,25 @@ public sealed class DownloadManager : IAsyncDisposable
             if (_restored) return;
             var recovered = await _repository.GetAllAsync(token).ConfigureAwait(false);
             RecoveryError = _repository.RecoveryError;
-            if (!string.IsNullOrWhiteSpace(defaultOutputDirectory)) TryHideStaging(defaultOutputDirectory);
+            var directories = new Dictionary<string, bool>(StringComparer.Ordinal);
+            bool PrepareDirectory(string root)
+            {
+                if (directories.TryGetValue(root, out var available)) return available;
+                available = Directory.Exists(root);
+                directories.Add(root, available);
+                if (available) TryHideStaging(root);
+                return available;
+            }
+            if (!string.IsNullOrWhiteSpace(defaultOutputDirectory)) PrepareDirectory(defaultOutputDirectory);
             foreach (var snapshot in recovered)
             {
                 token.ThrowIfCancellationRequested();
-                var terminal = snapshot.State is DownloadTaskState.Completed or DownloadTaskState.Cancelled;
-                var item = new Work(snapshot with
+                var terminal = IsHistory(snapshot.State);
+                var settled = snapshot.CreatedAt is not null && snapshot.ActiveConnections == 0 && snapshot.BytesPerSecond == 0 &&
+                    snapshot.ErrorCode is null && (terminal || !snapshot.HistoryRemovalPending);
+                var item = new Work(settled ? snapshot : snapshot with
                 {
+                    CreatedAt = snapshot.CreatedAt ?? snapshot.UpdatedAt,
                     ActiveConnections = 0, BytesPerSecond = 0,
                     // Migrate old completed journals that classified cleanup as failure.
                     ErrorCode = terminal ? null : snapshot.ErrorCode,
@@ -172,20 +210,32 @@ public sealed class DownloadManager : IAsyncDisposable
                     // run, cancellation and reservation owner, including hidden cleanup
                     // work; a persisted snapshot cannot replace that live ownership.
                     if (_work.ContainsKey(snapshot.Id)) continue;
-                    if (!item.Snapshot.HistoryRemovalPending) _order.Add(snapshot.Id);
+                    if (!item.Snapshot.HistoryRemovalPending) _order.Add(item);
                     _work.Add(snapshot.Id, item);
                 }
                 try
                 {
-                TryHideStaging(snapshot.Request.OutputDirectory);
-                if (snapshot.State is DownloadTaskState.Completed or DownloadTaskState.Cancelled)
-                {
-                    if (await TryCleanupAsync(item).ConfigureAwait(false) && item.Snapshot.HistoryRemovalPending)
-                        await DeleteHistoryRecordAsync(item).ConfigureAwait(false);
-                    continue;
-                }
-                if (await ReconcileCommittedAsync(item, token).ConfigureAwait(false)) continue;
-                await SetAsync(item, snapshot.State == DownloadTaskState.Failed ? DownloadTaskState.Failed : DownloadTaskState.Paused).ConfigureAwait(false);
+                    var available = PrepareDirectory(snapshot.Request.OutputDirectory);
+                    if (terminal)
+                    {
+                        // Do not repeatedly probe two absent paths for every
+                        // completed download on a removed or disconnected volume.
+                        if (!available && !item.Snapshot.CleanupPending && !item.Snapshot.HistoryRemovalPending)
+                        {
+                            item.Cleaned = true;
+                            continue;
+                        }
+                        if (await TryCleanupAsync(item).ConfigureAwait(false) && item.Snapshot.HistoryRemovalPending)
+                            await DeleteHistoryRecordAsync(item).ConfigureAwait(false);
+                        continue;
+                    }
+                    if (await ReconcileCommittedAsync(item, token).ConfigureAwait(false)) continue;
+                    var state = snapshot.State == DownloadTaskState.Failed ? DownloadTaskState.Failed : DownloadTaskState.Paused;
+                    // A cold, paused task owns no active connection. Do not
+                    // rewrite an already settled journal or move its timestamp.
+                    if (state != snapshot.State || snapshot.ActiveConnections != 0 || snapshot.BytesPerSecond != 0 ||
+                        snapshot.HistoryRemovalPending)
+                        await SetAsync(item, state).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {
@@ -195,7 +245,8 @@ public sealed class DownloadManager : IAsyncDisposable
                     lock (_sync)
                     {
                         _work.Remove(snapshot.Id);
-                        _order.Remove(snapshot.Id);
+                        _order.Remove(item);
+                        _historyPrefix = 0;
                         _dirtyProgress.Remove(snapshot.Id);
                     }
                     throw;
@@ -209,6 +260,17 @@ public sealed class DownloadManager : IAsyncDisposable
                     _logger?.LogWarning("Download {TaskId} recovery deferred: {Reason}", snapshot.Id, error.GetType().Name);
                     // Do not attempt another throwing checkpoint while reporting a failed checkpoint.
                 }
+            }
+            // Directory enumeration order is arbitrary. Include tasks admitted
+            // before this recovery pass without replacing their live owners.
+            lock (_sync)
+            {
+                _order.Sort(static (left, right) =>
+                {
+                    var order = Nullable.Compare(left.Snapshot.CreatedAt, right.Snapshot.CreatedAt);
+                    return order != 0 ? order : left.Snapshot.Id.CompareTo(right.Snapshot.Id);
+                });
+                _historyPrefix = 0;
             }
             // Repository reads can return usable rows together with an enumeration/read
             // error. Preserve those owners, but allow a later restore to recover rows
@@ -300,13 +362,14 @@ public sealed class DownloadManager : IAsyncDisposable
             }
             if (!next.HistoryRemovalPending) NotifyTask(next);
         }
-        return cleanupError is null;
+        item.Cleaned = cleanupError is null;
+        return item.Cleaned;
     }
     private async Task DeleteHistoryRecordAsync(Work item)
     {
         try { await _persistence.DeleteAsync(item.Snapshot.Id).ConfigureAwait(false); }
         catch { ScheduleCleanupRetry(); throw; }
-        lock (_sync) { _work.Remove(item.Snapshot.Id); _order.Remove(item.Snapshot.Id); _dirtyProgress.Remove(item.Snapshot.Id); }
+        lock (_sync) { _work.Remove(item.Snapshot.Id); _dirtyProgress.Remove(item.Snapshot.Id); }
     }
     private void ScheduleCleanupRetry()
     {
@@ -568,14 +631,19 @@ public sealed class DownloadManager : IAsyncDisposable
             if (_stopping) return;
             _stopping = true;
             _cleanupRetry.Change(Timeout.Infinite, Timeout.Infinite);
+            // A successful cleanup already released the marker and staging
+            // directory. Keep unfinished runs and deferred deletions in the drain.
+            var pending = _work.Values.Where(item => !item.Run.IsCompletedSuccessfully || item.Reservation is not null ||
+                item.Snapshot.HistoryRemovalPending || item.Snapshot.CleanupPending ||
+                !item.Cleaned && IsHistory(item.Snapshot.State)).ToArray();
             try
             {
-                foreach (var item in _work.Values) await RequestStopAsync(item).ConfigureAwait(false);
+                foreach (var item in pending) await RequestStopAsync(item).ConfigureAwait(false);
             }
             finally
             {
-                await Task.WhenAll(_work.Values.Select(w => ObserveRunAsync(w.Run))).ConfigureAwait(false);
-                foreach (var item in _work.Values.ToArray())
+                await Task.WhenAll(pending.Select(w => ObserveRunAsync(w.Run))).ConfigureAwait(false);
+                foreach (var item in pending)
                 {
                     try
                     {
@@ -617,14 +685,14 @@ public sealed class DownloadManager : IAsyncDisposable
     private sealed class TaskView(DownloadManager owner) : IReadOnlyList<DownloadTaskSnapshot>
     {
         public int Count { get { lock (owner._sync) return owner._order.Count; } }
-        public DownloadTaskSnapshot this[int index] { get { lock (owner._sync) return owner._work[owner._order[index]].Snapshot; } }
+        public DownloadTaskSnapshot this[int index] { get { lock (owner._sync) return owner._order[index].Snapshot; } }
         public IEnumerator<DownloadTaskSnapshot> GetEnumerator()
         {
             for (var index = 0; ; index++)
             {
                 DownloadTaskSnapshot snapshot;
                 lock (owner._sync)
-                { if (index >= owner._order.Count) yield break; snapshot = owner._work[owner._order[index]].Snapshot; }
+                { if (index >= owner._order.Count) yield break; snapshot = owner._order[index].Snapshot; }
                 yield return snapshot;
             }
         }
@@ -633,6 +701,7 @@ public sealed class DownloadManager : IAsyncDisposable
     private sealed class Work(DownloadTaskSnapshot snapshot)
     {
         public DownloadTaskSnapshot Snapshot = snapshot;
+        public bool Cleaned;
         public OutputReservation? Reservation;
         public CancellationTokenSource? Stop;
         public Task? StopCallbacks;

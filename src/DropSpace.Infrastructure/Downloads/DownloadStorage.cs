@@ -75,7 +75,8 @@ internal static class DownloadStorage
         var directory = Path.Combine(outputDirectory, ".dropspace-downloads");
         if (!OperatingSystem.IsWindows() || !Directory.Exists(directory)) return;
         directory = ReparseSafePathPolicy.ResolveExistingContainedPath(outputDirectory, directory);
-        File.SetAttributes(directory, File.GetAttributes(directory) | FileAttributes.Hidden);
+        var attributes = File.GetAttributes(directory);
+        if (!attributes.HasFlag(FileAttributes.Hidden)) File.SetAttributes(directory, attributes | FileAttributes.Hidden);
     }
     public static void Clean(string staging)
     {

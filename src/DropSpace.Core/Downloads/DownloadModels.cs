@@ -26,6 +26,8 @@ public sealed record DownloadTaskSnapshot
     public DurableOperationState OperationState { get; init; }
     public DownloadStage Stage { get; init; }
     public long RunId { get; init; }
+    // Older journals have only the last update, used as their initial sort key.
+    public DateTimeOffset? CreatedAt { get; init; }
     public DateTimeOffset UpdatedAt { get; init; } = DateTimeOffset.UtcNow;
     public string OutputPath { get; init; } = "";
     public long DownloadedBytes { get; init; }
