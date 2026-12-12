@@ -3,15 +3,17 @@
   --bg: #050506;
   --surface: #0a0a0c;
   --surface-2: #101014;
-  --text: #f7f7f8;
-  --muted: #b4b5c0;
-  --faint: #9698a6;
+  --text: #f5f5f7;
+  --muted: #b6b6bc;
+  --faint: #a1a1a6;
   --line: #ffffff17;
   --orange: #ff8a24;
   --pink: #ec2b91;
   --blue: #168cff;
   --green: #5bdf78;
-  --brand: linear-gradient(110deg, var(--orange), var(--pink) 51%, var(--blue));
+  --brand: linear-gradient(110deg, var(--orange), var(--pink) 42%, #a568eb 70%, var(--blue));
+  /* A deeper version of the same spectrum keeps white labels readable at both ends. */
+  --action-fill: linear-gradient(110deg, #c45015, #c73756 24%, #b32983 47%, #7948c0 72%, #216ede);
   --shell: 1280px;
   --page-gutter: clamp(18px, 5vw, 72px);
   --header-height: 76px;
@@ -23,7 +25,7 @@
   --control-radius: 12px;
   --panel-radius: clamp(18px, 2vw, 26px);
   --ease: cubic-bezier(.2, .8, .2, 1);
-  --showcase-background: radial-gradient(ellipse at 50% 115%, #0a4387, #071629 48%, #090a0e 78%);
+  --showcase-background: radial-gradient(ellipse at 50% 115%, #12315a, #0a1322 48%, #090a0e 78%);
   --island-background: #040405;
   --island-shadow: 0 16px 48px #0009, 0 0 0 1px #ffffff10;
 }
@@ -105,10 +107,10 @@ summary::-webkit-details-marker { display: none; }
 .button-primary {
   /* Keep a solid color behind the gradient, including while backgrounds load. */
   color: white;
-  background: #a52c72 linear-gradient(108deg, #f3791d, #ce4019 14%, #c51d79 49%, #694dc6 79%, #167eef);
-  box-shadow: 0 5px 24px #dc388520, inset 0 1px #ffffff24;
+  background: #a52c72 var(--action-fill);
+  box-shadow: 0 4px 16px #b329831a;
 }
-.button-secondary, .language-control { background-color: #ffffff10; color: var(--text); }
+.button-secondary, .language-control { background-color: #18181a; color: var(--text); }
 .button-small, .language-control { --control-height: 44px; padding-inline: 16px; font-size: 14px; }
 .button-icon { padding: 0; min-width: 44px; min-height: 44px; color: var(--muted); }
 .text-link { padding-inline: 6px; min-height: 44px; color: #c6dfff; font-size: 14px; font-weight: 500; gap: 6px; }
@@ -154,7 +156,7 @@ summary::-webkit-details-marker { display: none; }
 @media (hover: hover) {
   .button-secondary:hover, .button-icon:hover, .language-control:hover,
   .segments button:hover, .filter-row button:hover { background-color: #ffffff19; color: white; }
-  .button-primary:hover { box-shadow: 0 6px 28px #ec2b9138, inset 0 0 0 60px #ffffff09; }
+  .button-primary:hover { box-shadow: 0 5px 20px #b329832e; }
   .text-link:hover { color: white; }
 }
 
@@ -199,7 +201,7 @@ main > section { padding-block: var(--section-space); }
 }
 .stable-line:hover { color: var(--text); }
 .stable-line .icon { width: 14px; height: 14px; }
-.release-live-dot { background: var(--green); width: 7px; height: 7px; border-radius: 50%; box-shadow: 0 0 12px #5bdf78a6; }
+.release-live-dot { background: var(--green); width: 7px; height: 7px; border-radius: 50%; box-shadow: 0 0 8px #5bdf7866; }
 .hero-stage {
   position: relative;
   isolation: isolate;
@@ -211,17 +213,17 @@ main > section { padding-block: var(--section-space); }
   position: absolute;
   inset: -86px -3%;
   z-index: -1;
-  background: radial-gradient(ellipse 24% 42% at 24% 42%, #ff8a2421, transparent),
-    radial-gradient(ellipse 44% 34% at 51% 34%, #ec2b9135, transparent),
-    radial-gradient(ellipse 28% 46% at 72% 52%, #168cff30, transparent);
+  background: radial-gradient(ellipse 26% 40% at 26% 42%, #ff8a2417, transparent),
+    radial-gradient(ellipse 40% 32% at 50% 34%, #ec2b9120, transparent),
+    radial-gradient(ellipse 30% 42% at 74% 46%, #168cff24, transparent);
   pointer-events: none;
 }
 .desktop-demo {
   overflow: hidden;
   background: radial-gradient(ellipse at 50% 130%, #123a60, transparent 66%), #090a0e;
-  border: 1px solid #343541;
+  border: 1px solid #ffffff24;
   border-radius: var(--panel-radius);
-  box-shadow: 0 36px 80px #0008, 0 0 0 6px #121217;
+  box-shadow: 0 30px 68px #0006, 0 0 0 4px #101013;
 }
 .screen-bar, .window-title {
   display: grid;
@@ -353,9 +355,14 @@ main > section { padding-block: var(--section-space); }
     95% { transform: translateY(clamp(150px, 17vw, 210px)); opacity: 0; }
   }
   @keyframes islandExpand {
-    0%, 23%, 100% { opacity: 1; transform: none; }
-    31%, 42% { opacity: 1; transform: scale(1.06); box-shadow: 0 0 0 1px #65b1ff80, 0 0 30px #168cff38; }
-    46%, 94% { opacity: 0; transform: scale(.96); }
+    /* Keep the edge light in the drop-ready interval, including on repeat. */
+    0%, 23%, 100% { opacity: 1; transform: none; box-shadow: var(--island-shadow); }
+    31%, 42% {
+      opacity: 1;
+      transform: scale(1.06);
+      box-shadow: -5px 0 14px #ff896130, 0 0 0 1px #b4caff55, 0 4px 16px #ce62c329, 5px 0 14px #479aff40;
+    }
+    46%, 94% { opacity: 0; transform: scale(.96); box-shadow: var(--island-shadow); }
   }
   /* Release the shared label slot before the next line enters. */
   @keyframes idleLabel { 0%, 21%, 100% { opacity: 1; } 24%, 94% { opacity: 0; } }
@@ -860,7 +867,7 @@ ol.release-body > li { display: grid; grid-template-columns: max-content minmax(
   .hero .actions .button { min-width: 0; width: 100%; }
   .hero .actions { gap: 10px; max-width: 390px; margin-inline: auto; }
   .hero-stage { margin-top: 28px; }
-  .desktop-demo { box-shadow: 0 20px 48px #0008, 0 0 0 4px #121217; }
+  .desktop-demo { box-shadow: 0 18px 42px #0006, 0 0 0 3px #101013; }
   .space-popover { padding: 16px 15px 6px; border-radius: 16px; }
   .file-row, .clip-row { gap: 10px; }
   .popover-head strong { font-size: 14px; }
@@ -877,7 +884,8 @@ ol.release-body > li { display: grid; grid-template-columns: max-content minmax(
   .native-stage, .lyrics-stage { padding: 30px 13px 22px; }
   .native-tabs { grid-auto-flow: row; grid-auto-rows: 1fr; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .native-tabs button { flex-direction: row; gap: 7px; }
-  html:lang(pt) .native-tabs button { flex-direction: column; }
+  html:lang(pt) .native-tabs button { flex-direction: column; padding-inline: 2px; }
+  html:lang(pt) .native-tabs button span { flex: auto; display: grid; align-items: center; }
   .native-panel > p { font-size: 13px; }
   .widget-board { gap: 5px; }
   .widget-tile { padding: 8px 3px; }
@@ -935,7 +943,7 @@ ol.release-body > li { display: grid; grid-template-columns: max-content minmax(
 }
 html:is(:lang(ja), :lang(ko)) .hero h1 { font-size: clamp(26px, 6.7vw, 76px); }
 html:is(:lang(zh), :lang(ja), :lang(ko)) :is(h1, h2) { line-height: 1.25; letter-spacing: 0; }
-html:lang(zh) .section-index { letter-spacing: .16em; }
+html:lang(zh) .section-index { letter-spacing: .08em; }
 html:lang(zh) .native-tabs { grid-auto-flow: column; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 /* Preserve the two lines and the original space between the first two phrases. */
 html:lang(zh) .hero { padding-top: 154px; }
@@ -943,17 +951,19 @@ html:lang(zh) .hero-copy { width: 100%; max-width: 960px; text-align: center; ma
 html:lang(zh-CN) .hero-copy { font-family: "Microsoft YaHei UI", "PingFang SC", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; }
 html:lang(zh-TW) .hero-copy { font-family: "Microsoft JhengHei UI", "PingFang TC", "Segoe UI", system-ui, sans-serif; }
 html:lang(zh) .hero-copy::before { width: 92px; margin-bottom: 28px; }
-html:lang(zh) .hero h1 { font-size: clamp(46px, 6.3vw, 90px); font-weight: 640; line-height: 1.2; letter-spacing: 0; }
-html:lang(zh) .hero-lead { max-width: 640px; margin-top: 30px; font-size: 19px; line-height: 1.8; }
-html:lang(zh) .hero .actions { margin-top: 32px; }
+html:lang(zh) .hero h1 { font-size: clamp(46px, 6.3vw, 86px); font-weight: 640; line-height: 1.2; letter-spacing: 0; }
+/* Use the font's half-width punctuation to center the visible line, including its final stop. */
+html:lang(zh) .hero-lead { max-width: 640px; margin-top: 24px; font-size: 19px; line-height: 1.5; font-feature-settings: "halt"; }
+html:lang(zh) .hero .actions { margin-top: 28px; }
 @media (max-width: 980px) {
   html:lang(zh) .hero { padding-top: 132px; }
 }
 @media (max-width: 680px) {
   html:lang(zh) .hero { padding-top: 120px; }
-  html:lang(zh) .hero-copy::before { width: 64px; }
+  html:lang(zh) .hero-copy::before { width: 64px; margin-bottom: 24px; }
   html:lang(zh) .hero h1 { font-size: 43px; }
-  html:lang(zh) .hero-lead { font-size: 15px; }
+  html:lang(zh) .hero-lead { margin-top: 20px; font-size: 16px; }
+  html:lang(zh) .hero .actions { margin-top: 24px; }
 }
 @media (max-width: 620px) {
   html:lang(zh) .native-tabs button { flex-direction: column; }
