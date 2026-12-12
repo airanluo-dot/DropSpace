@@ -15,10 +15,10 @@
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const contrast = matchMedia('(forced-colors: active)');
   const words = new Proxy({}, {get:(_, key) => window.DropSpaceI18n.t('demo.' + String(key))});
-  addEventListener('dropspace-language-change', () => {
+  function updateStatus() {
     status.textContent = reducedMotion.matches && stage.dataset.glowMode !== 'off' ? words.reduced : words[stage.dataset.glowMode];
-    stage.querySelector('[data-lyrics-play-label]').textContent = audio.paused ? words.play : words.pause;
-  });
+  }
+  addEventListener('dropspace-language-change', updateStatus);
   const reach = parseFloat(getComputedStyle(canvas).getPropertyValue('--halo-reach'));
   const overlap = 3, aroundSteps = 256, distanceSteps = (reach + overlap) * 3;
   const lookup = new Uint32Array(aroundSteps * distanceSteps);
@@ -52,12 +52,17 @@
   let image, pixels, offsets, indices, visible = false, frame = 0, lastDraw = -Infinity;
   let silentStart = performance.now(), silentOffset = 0;
   let phase = 0, brightness = .08, meanEnergy, pulse = 0;
-  function resize() {
+  // The artwork is fixed-size. Prepare its pixel map only on the first visible
+  // frame, and keep it across viewport changes at the same pixel density.
+  function prepareHalo() {
     const scale = Math.min(window.devicePixelRatio || 1, 2);
     const width = island.clientWidth, height = island.clientHeight;
+    const pixelWidth = Math.ceil((width + 2 * reach) * scale);
+    const pixelHeight = Math.ceil((height + 2 * reach) * scale);
+    if (image && canvas.width === pixelWidth && canvas.height === pixelHeight) return;
     const radius = parseFloat(getComputedStyle(island).borderTopLeftRadius);
-    canvas.width = Math.ceil((width + 2 * reach) * scale);
-    canvas.height = Math.ceil((height + 2 * reach) * scale);
+    canvas.width = pixelWidth;
+    canvas.height = pixelHeight;
     image = context.createImageData(canvas.width, canvas.height);
     pixels = new Uint32Array(image.data.buffer);
 
@@ -89,7 +94,6 @@
     }
     offsets = Uint32Array.from(pixelOffsets);
     indices = Uint32Array.from(lookupIndices);
-    draw(performance.now());
   }
   // Exactly the envelope used to synthesize assets/lyrics-demo.wav. Use the media
   // clock during playback so music and light do not drift apart or use a fake mic.
@@ -177,9 +181,11 @@
   }
   function update() {
     cancelAnimationFrame(frame); frame=0;
-    status.textContent=reducedMotion.matches && stage.dataset.glowMode!=='off' ? words.reduced : words[stage.dataset.glowMode];
+    updateStatus();
+    if (!visible || document.hidden) return;
+    if (!contrast.matches && stage.dataset.glowMode !== 'off') prepareHalo();
     draw(performance.now());
-    if(visible && !document.hidden && !reducedMotion.matches && !contrast.matches && stage.dataset.glowMode!=='off') frame=requestAnimationFrame(animate);
+    if(!reducedMotion.matches && !contrast.matches && stage.dataset.glowMode!=='off') frame=requestAnimationFrame(animate);
   }
   for (const button of stage.querySelectorAll('[data-glow-choice]')) button.addEventListener('click',()=>{
     stage.dataset.glowMode=button.dataset.glowChoice;
@@ -197,7 +203,6 @@
   fitPreview();
   function playbackState() {
     play.setAttribute('aria-pressed',String(!audio.paused));
-    stage.querySelector('[data-lyrics-play-label]').textContent=audio.paused?words.play:words.pause;
     if(audio.paused) { silentOffset=audio.currentTime; silentStart=performance.now(); }
   }
   play.addEventListener('click',async()=>{
@@ -207,7 +212,7 @@
   });
   audio.addEventListener('play',playbackState);
   audio.addEventListener('pause',playbackState);
-  new ResizeObserver(resize).observe(island);
+  stage.dataset.interactive = "";
   new IntersectionObserver(entries=>{
     visible=entries[0].isIntersecting;
     if(!visible) audio.pause();
@@ -216,5 +221,4 @@
   document.addEventListener('visibilitychange',()=>{ if(document.hidden) audio.pause(); update(); });
   reducedMotion.addEventListener('change',update);
   contrast.addEventListener('change',update);
-  resize();
 })();

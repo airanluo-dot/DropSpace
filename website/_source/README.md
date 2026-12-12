@@ -48,8 +48,16 @@ For subsequent copy changes: extract new/changed text, update only affected tran
 
 Production sync is fail-closed: `sync-releases` must fetch and validate authoritative GitHub Releases before deployment. Network, HTTP, JSON, contract, Stable-release or required-asset failures retain the previous successful Pages deployment. The committed `data/releases.json` is only a local/PR fixture and is never a production fallback. Asset names are content-hashed, Pages deployment is atomic, and the existing per-document CSP remains enforced.
 
-## Existing illustrations and static showcase
+## Shared controls and illustrations
 
-The native Island, widgets and music stories retain the existing shell, palette, backgrounds, borders, shadows and motion. The four-page showcase responds to pointer and keyboard selection without autoplay or wraparound. The lyric demo keeps its fixed logical 560 × 340 geometry, original sample audio and lyrics, playback consent, reduced motion and forced-colors behavior. It does not expose lyric font-size controls.
+The homepage and changelog use the same `src/header.html` and `src/footer.html` partials. The build resolves their links for each page and hosting target. Keep the two-line product headlines short. Use the demos to show how the app works and the disclosures for details such as privacy, system requirements and package verification.
+
+Button sizing, icon alignment and interaction states draw on [Fluent UI Button](https://github.com/microsoft/fluentui/blob/master/packages/react-components/react-button/library/src/components/Button/useButtonStyles.styles.ts) and [Radix Themes BaseButton](https://github.com/radix-ui/themes/blob/main/packages/radix-ui-themes/src/components/_internal/base-button.css). The implementation is local HTML and CSS. Standard actions have a minimum height of 48 px, with 44 px for compact controls. Keep keyboard focus and forced-colors outlines visible. The [Octicons GitHub mark](https://github.com/primer/octicons/blob/main/icons/mark-github-24.svg) includes its MIT license in `src/assets/github-mark.svg`.
+
+The hero animation can be paused and stops outside the viewport. The Island combines widgets, music, files and clipboard in a single showcase. Select a page by pointer or with the arrow, Home and End keys. Selection never wraps or advances automatically. The old `#widgets` and `#music` links still open the matching panel. Clipboard filters use only the sample rows.
+
+The lyric demo retains its logical 560 × 340 geometry, original sample audio and lyrics, opt-in playback, reduced motion and forced-colors behavior. It prepares the halo on first view and pauses playback when it leaves the viewport.
+
+## Static showcase
 
 `npm run build:static` creates `dist-static/` using the same template, complete ten-language resources and a unified `/index.html` homepage. It excludes live release polling, version stamps, latest-change content, changelog snapshots and release JSON endpoints. Its navigation uses explicit files, so hosts need no directory-index rewrite. Legacy `/en/index.html` and `/zh-cn/index.html` redirect to the unified file; release-history links lead to GitHub. The default origin remains `https://dropspace-static.arenvox.chatgpt.site`; `SITE_ORIGIN` can override it. Generating this artifact does not publish a Site or change sharing.
