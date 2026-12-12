@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Buffers.Text;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
@@ -414,14 +416,27 @@ public sealed class DropLinkClient(
 
     private async Task<TResponse> SendAuthenticatedJsonAsync<TRequest, TResponse>(AuthenticatedClient authenticated, string path, TRequest body, HttpMethod method, CancellationToken cancellationToken)
     {
-        var bytes = method == HttpMethod.Get ? Array.Empty<byte>() : JsonSerializer.SerializeToUtf8Bytes(body, JsonOptions);
-        using var content = new ByteArrayContent(bytes);
+        var bytes = method == HttpMethod.Get ? ReadOnlyMemory<byte>.Empty : SerializeBody(body);
+        using var content = new ReadOnlyMemoryContent(bytes);
         content.Headers.ContentType = new MediaTypeHeaderValue(DropLinkProtocolHeaders.JsonContentType);
-        using var request = CreateRequest(method, path, authenticated.Secret, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), authenticated.LocalDeviceId, content);
+        using var request = CreateRequest(method, path, authenticated.Secret, FingerprintService.ForBytes(bytes.Span), authenticated.LocalDeviceId, content);
         using var response = await authenticated.Client.SendAsync(request, cancellationToken).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<TResponse>(JsonOptions, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidDataException("The DropLink response body was empty.");
+    }
+
+    private static ReadOnlyMemory<byte> SerializeBody<TRequest>(TRequest body)
+    {
+        if (body is not ClipboardSyncRequest { Envelope.ImageBytes: { Length: >= 64 * 1024 } image })
+            return JsonSerializer.SerializeToUtf8Bytes(body, JsonOptions);
+
+        // Base64 dominates clipboard image requests. Reserve space for it and
+        // the small JSON envelope, then hash and send the same written slice.
+        var output = new ArrayBufferWriter<byte>(Base64.GetMaxEncodedToUtf8Length(image.Length) + 4096);
+        using (var writer = new Utf8JsonWriter(output))
+            JsonSerializer.Serialize(writer, body, JsonOptions);
+        return output.WrittenMemory;
     }
 
     private static HttpRequestMessage CreateRequest(HttpMethod method, string path, byte[] secret, string bodyHash, Guid peerId, HttpContent content)
