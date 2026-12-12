@@ -98,6 +98,8 @@ public sealed partial class MusicWindow : Window
     private LyricsRowOptions _lyricsOptions;
     private bool _loaded, _closed, _minimized, _lyricsVisible = true, _updating, _lyricsDirty = true, _metadataDirty = true;
     private bool _volumeDesiredActive, _volumeWriting, _volumeWriteFailed, _keyboardControlsIntent;
+    private bool _volumeDirty = true;
+    private int _volumeDispatchPending;
     private readonly HashSet<uint> _interactingPointers = [];
     private readonly HashSet<uint> _manualScrollPointers = [];
     private Point? _lastPointerPosition;
@@ -121,7 +123,7 @@ public sealed partial class MusicWindow : Window
         _media = media; _editor = editor; _strings = strings; _volume = volume; _logger = logger;
         _rows = new(LyricPageSize, CreateLyricRow, UpdateLyricRow);
         _seekCommit = Timer(120, OnSeekCommit);
-        _volumeCommit = Timer(100, (_, _) => { if (!_volumeWriting) _ = WriteVolumeAsync(); });
+        _volumeCommit = Timer(100, (_, _) => { if (!_volumeWriting && _queuedVolume is not null) _ = WriteVolumeAsync(); });
         _manualFollowTimer = Timer(5_000, (_, _) => CompleteManualScroll());
         _idleTimer = Timer(4_000, (_, _) => OnIdle());
         BuildContent();
@@ -741,6 +743,7 @@ public sealed partial class MusicWindow : Window
         AutomationProperties.SetName(_next, _strings.Get("MediaNext.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"));
         AutomationProperties.SetName(_seek, _strings.Get("MediaSeek.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"));
         AutomationProperties.SetName(_volumeSlider, _strings.Get("MusicWindowSystemVolume"));
+        _volumeDirty = true;
     }
 
     private static Microsoft.UI.Composition.CubicBezierEasingFunction Ease(Microsoft.UI.Composition.Compositor compositor) =>
@@ -940,13 +943,26 @@ public sealed partial class MusicWindow : Window
     {
         try { await previous; await _volume.SetControlActiveAsync(this, active); }
         catch (Exception exception) when (exception is not OutOfMemoryException) { _logger.LogDebug("Music volume observation unavailable ({Kind}).", exception.GetType().Name); }
-        if (!_closed) DispatcherQueue.TryEnqueue(RequestRender);
+        if (!_closed) QueueVolumeRefresh();
     }
-    private void OnVolumeChanged(object? sender, EventArgs args) => DispatcherQueue.TryEnqueue(() => { if (!_closed) RequestRender(); });
+    private void OnVolumeChanged(object? sender, EventArgs args) => QueueVolumeRefresh();
+    private void QueueVolumeRefresh()
+    {
+        if (Interlocked.Exchange(ref _volumeDispatchPending, 1) != 0) return;
+        if (!DispatcherQueue.TryEnqueue(() =>
+        {
+            Interlocked.Exchange(ref _volumeDispatchPending, 0);
+            if (_closed) return;
+            _volumeDirty = true;
+            RequestRender();
+        })) Interlocked.Exchange(ref _volumeDispatchPending, 0);
+    }
     private void RefreshVolume()
     {
+        if (!_volumeDirty) return;
+        _volumeDirty = false;
         var state = _volume.Current;
-        var enabled = _volume.IsAvailable && state is not null;
+        var enabled = state is not null;
         if (_volumeEnabled != enabled) { _volumeEnabled = enabled; _volumeSlider.IsEnabled = enabled; }
         var hint = _strings.Get(enabled ? "MusicWindowSystemVolume" : "MusicWindowVolumeUnavailable");
         if (_volumeHint != hint) ToolTipService.SetToolTip(_volumeSlider, _volumeHint = hint);
@@ -965,17 +981,27 @@ public sealed partial class MusicWindow : Window
             while (!_closed && !_minimized && _queuedVolume is { } value)
             {
                 _queuedVolume = null;
-                await _volume.SetMasterVolumeAsync(Math.Clamp(value, 0, 1), _stop.Token);
-                _volumeWriteFailed = false;
+                try
+                {
+                    await _volume.SetMasterVolumeAsync(Math.Clamp(value, 0, 1), _stop.Token);
+                    _volumeWriteFailed = false;
+                }
+                catch (OperationCanceledException) when (_stop.IsCancellationRequested) { break; }
+                catch (Exception exception) when (exception is not OutOfMemoryException)
+                {
+                    // A newer slider change may already have fired its timer
+                    // during this write. Consume only that new user input.
+                    _volumeWriteFailed = true;
+                    _logger.LogDebug("Music system volume update unavailable ({Kind}).", exception.GetType().Name);
+                }
             }
         }
-        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
+        finally
         {
-            _volumeWriteFailed = true;
-            _logger.LogDebug("Music system volume update unavailable ({Kind}).", exception.GetType().Name);
+            _volumeWriting = false;
+            _volumeDirty = true;
+            if (!_closed) RequestRender();
         }
-        finally { _volumeWriting = false; if (!_closed) RequestRender(); }
     }
 
     private void OnSeekChanged(object sender, RangeBaseValueChangedEventArgs args)
