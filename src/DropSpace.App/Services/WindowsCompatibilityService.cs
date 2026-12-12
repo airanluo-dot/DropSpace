@@ -1,5 +1,7 @@
 using System.Runtime.InteropServices;
 using DropSpace.Core.Compatibility;
+using Microsoft.UI.Composition;
+using Microsoft.UI.Dispatching;
 using Windows.Foundation.Metadata;
 
 namespace DropSpace.App.Services;
@@ -156,12 +158,16 @@ internal sealed class WindowsCapabilityService : IWindowsCapabilityService
     private readonly IApiAvailabilityService _api;
     private const int SystemMetricRemoteSession = 0x1000;
     private readonly RuntimeDependencyState _runtimeDependency;
+    private readonly DispatcherQueue _dispatcher;
+    private CompositionCapabilities? _uiComposition;
 
     public WindowsCapabilityService(
         IOsVersionPolicy osVersion,
         IApiAvailabilityService api,
-        IRuntimeDependencyProbe runtimeProbe)
+        IRuntimeDependencyProbe runtimeProbe,
+        DispatcherQueue dispatcher)
     {
+        _dispatcher = dispatcher;
         _osVersion = osVersion;
         _api = api;
         _runtimeDependency = runtimeProbe.Probe();
@@ -248,51 +254,48 @@ internal sealed class WindowsCapabilityService : IWindowsCapabilityService
             "Windows 11 supports the optional DWM corner and border attributes; each HRESULT is checked at the HWND boundary.");
     }
 
-    private WindowsCapabilityState GetTransientSystemBackdrop()
-    {
-        if (!_osVersion.IsAtLeast(WindowsCompatibilityPolicy.Windows11Build))
-        {
-            return new WindowsCapabilityState(
-                WindowsCapability.TransientSystemBackdrop,
-                CompatibilityStatus.UnsupportedByOs,
-                "System backdrop surfaces are limited to Windows 11; a solid visual is used on Windows 10.");
-        }
+    // Only the immutable descriptions are shared. The 250 ms preference poll
+    // must still observe policy changes, remote sessions and GPU transitions.
+    private static readonly WindowsCapabilityState TransientUnavailable = new(
+        WindowsCapability.TransientSystemBackdrop, CompatibilityStatus.UnsupportedByOs,
+        "System backdrop surfaces are limited to Windows 11; a solid visual is used on Windows 10.");
+    private static readonly WindowsCapabilityState TransientSupported = new(
+        WindowsCapability.TransientSystemBackdrop, CompatibilityStatus.Available,
+        "Windows 11 supports a bounded SystemBackdropElement surface when user effects permit it.");
+    private static readonly WindowsCapabilityState AcrylicUnavailable = new(
+        WindowsCapability.DesktopAcrylic, TransientUnavailable.Status, TransientUnavailable.Reason);
+    private static readonly WindowsCapabilityState AcrylicRemote = new(
+        WindowsCapability.DesktopAcrylic, CompatibilityStatus.BlockedByPolicy,
+        "Desktop Acrylic is disabled in an RDP session to keep the transient surface deterministic.",
+        IsRemoteSession: true);
+    private static readonly WindowsCapabilityState AcrylicSupported = new(
+        WindowsCapability.DesktopAcrylic, CompatibilityStatus.Available,
+        "Desktop Acrylic is supported by the current Windows App SDK/DWM environment.");
+    private static readonly WindowsCapabilityState AcrylicBlocked = new(
+        WindowsCapability.DesktopAcrylic, CompatibilityStatus.BlockedByPolicy,
+        "The current Windows App SDK/DWM environment does not support Desktop Acrylic.");
+    private static readonly WindowsCapabilityState EffectsFast = new(
+        WindowsCapability.CompositionEffects, CompatibilityStatus.Available,
+        "Composition effects are supported; fastEffects=True.", IsFast: true);
+    private static readonly WindowsCapabilityState EffectsSupported = new(
+        WindowsCapability.CompositionEffects, CompatibilityStatus.Available,
+        "Composition effects are supported; fastEffects=False.");
+    private static readonly WindowsCapabilityState EffectsBlocked = new(
+        WindowsCapability.CompositionEffects, CompatibilityStatus.BlockedByPolicy,
+        "Composition effects are not supported in the current graphics environment.");
 
-        return new WindowsCapabilityState(
-            WindowsCapability.TransientSystemBackdrop,
-            CompatibilityStatus.Available,
-            "Windows 11 supports a bounded SystemBackdropElement surface when user effects permit it.");
-    }
+    private WindowsCapabilityState GetTransientSystemBackdrop() =>
+        _osVersion.IsAtLeast(WindowsCompatibilityPolicy.Windows11Build) ? TransientSupported : TransientUnavailable;
 
     private WindowsCapabilityState GetDesktopAcrylic()
     {
-        var transient = GetTransientSystemBackdrop();
-        if (!transient.IsAvailable)
-        {
-            return new WindowsCapabilityState(
-                WindowsCapability.DesktopAcrylic,
-                transient.Status,
-                transient.Reason);
-        }
-
-        if (IsRemoteSession())
-        {
-            return new WindowsCapabilityState(
-                WindowsCapability.DesktopAcrylic,
-                CompatibilityStatus.BlockedByPolicy,
-                "Desktop Acrylic is disabled in an RDP session to keep the transient surface deterministic.",
-                IsRemoteSession: true);
-        }
+        if (!GetTransientSystemBackdrop().IsAvailable) return AcrylicUnavailable;
+        if (IsRemoteSession()) return AcrylicRemote;
 
         try
         {
-            var supported = Microsoft.UI.Composition.SystemBackdrops.DesktopAcrylicController.IsSupported();
-            return new WindowsCapabilityState(
-                WindowsCapability.DesktopAcrylic,
-                supported ? CompatibilityStatus.Available : CompatibilityStatus.BlockedByPolicy,
-                supported
-                    ? "Desktop Acrylic is supported by the current Windows App SDK/DWM environment."
-                    : "The current Windows App SDK/DWM environment does not support Desktop Acrylic.");
+            return Microsoft.UI.Composition.SystemBackdrops.DesktopAcrylicController.IsSupported()
+                ? AcrylicSupported : AcrylicBlocked;
         }
         catch (Exception exception) when (
             exception is COMException or InvalidOperationException or TypeInitializationException or TypeLoadException)
@@ -306,33 +309,35 @@ internal sealed class WindowsCapabilityService : IWindowsCapabilityService
 
     private WindowsCapabilityState GetCompositionEffects()
     {
-        // The Windows.UI.Composition metadata probe is valid for the OS-backed
-        // compositor. Microsoft.UI.Composition is a managed WinAppSDK surface and
-        // must never be passed to Windows Runtime ApiInformation.
-        if (!_api.IsTypePresent("Windows.UI.Composition.Compositor"))
-        {
-            return new WindowsCapabilityState(
-                WindowsCapability.CompositionEffects,
-                CompatibilityStatus.MissingRuntime,
-                "The optional composition compositor is not available; UI-thread animation remains the safe fallback.");
-        }
-
+        // Reuse the live probe only on its owning UI queue. Background callers
+        // need their own instance. Never retain a failed probe or its answers.
+        var onUiThread = false;
         try
         {
-            var capabilities = new Microsoft.UI.Composition.CompositionCapabilities();
-            var supported = capabilities.AreEffectsSupported();
-            var fast = supported && capabilities.AreEffectsFast();
-            return new WindowsCapabilityState(
-                WindowsCapability.CompositionEffects,
-                supported ? CompatibilityStatus.Available : CompatibilityStatus.BlockedByPolicy,
-                supported
-                    ? $"Composition effects are supported; fastEffects={fast}."
-                    : "Composition effects are not supported in the current graphics environment.",
-                IsFast: fast);
+            onUiThread = _dispatcher.HasThreadAccess;
+            var capabilities = onUiThread ? _uiComposition : null;
+            if (capabilities is null)
+            {
+                // ApiInformation can probe the OS compositor, not WinAppSDK types.
+                if (!_api.IsTypePresent("Windows.UI.Composition.Compositor"))
+                {
+                    return new WindowsCapabilityState(
+                        WindowsCapability.CompositionEffects,
+                        CompatibilityStatus.MissingRuntime,
+                        "The optional composition compositor is not available; UI-thread animation remains the safe fallback.");
+                }
+
+                capabilities = new CompositionCapabilities();
+                if (onUiThread) _uiComposition = capabilities;
+            }
+
+            if (!capabilities.AreEffectsSupported()) return EffectsBlocked;
+            return capabilities.AreEffectsFast() ? EffectsFast : EffectsSupported;
         }
         catch (Exception exception) when (
             exception is COMException or InvalidOperationException or TypeInitializationException or TypeLoadException)
         {
+            if (onUiThread) _uiComposition = null;
             return new WindowsCapabilityState(
                 WindowsCapability.CompositionEffects,
                 CompatibilityStatus.FailedRecoverably,
