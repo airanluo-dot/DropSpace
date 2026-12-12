@@ -78,7 +78,8 @@ public sealed class ModuleWorkerClient : IAsyncDisposable
                 moduleId = manifest.Id, moduleVersion = manifest.Version, hostInterface = ModuleContract.HostInterface,
                 protocol = ModuleContract.Protocol, dataVersion = manifest.Data.Version,
                 capabilities = manifest.RequiredCapabilities.Concat(manifest.OptionalCapabilities)
-                    .Where(c => ModuleContract.HasCapability(manifest, c.Id)).ToArray(),
+                    .Where(c => c.Version > 0 && ModuleContract.Capabilities.TryGetValue(c.Id, out var version)
+                        && c.Version <= version).ToArray(),
             }), token).ConfigureAwait(false);
             if (result.Result.GetProperty("moduleId").GetString() != manifest.Id ||
                 result.Result.GetProperty("moduleVersion").GetString() != manifest.Version ||

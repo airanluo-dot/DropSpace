@@ -51,6 +51,11 @@ public sealed class NativeLifetime
         while(await Console.In.ReadLineAsync() is { } line)
         {
             var message=JsonSerializer.Deserialize<ModuleEnvelope>(line)!;
+            if(message.Method=="hello")
+            {
+                var capabilities=message.Payload.GetProperty("capabilities");
+                if(capabilities.GetArrayLength()!=1||capabilities[0].GetProperty("Version").GetInt32()!=1)return 22;
+            }
             if(message.Method=="partial")
             {
                 Console.Write("{");
@@ -107,7 +112,8 @@ public sealed class NativeLifetime
             var scratch=Directory.CreateTempSubdirectory("模块 夹具 ");
             try
             {
-                var manifest=new ModuleManifest{Id=Id,Version=Version,Name=new("name"),EntryPoint=Path.GetFileName(Executable)};
+                var manifest=new ModuleManifest{Id=Id,Version=Version,Name=new("name"),EntryPoint=Path.GetFileName(Executable),
+                    RequiredCapabilities=[new("ui.settings",1)],OptionalCapabilities=[new("ui.settings",2,"omit")]};
                 await using var worker=await ModuleWorkerClient.StartAsync(Executable,scratch.FullName,manifest,default);
                 using var root=Process.GetProcessById(int.Parse(File.ReadAllText(Path.Combine(scratch.FullName,"root"))));
                 using var child=Process.GetProcessById(int.Parse(File.ReadAllText(Path.Combine(scratch.FullName,"child"))));
@@ -135,7 +141,12 @@ public sealed class NativeLifetime
                     await Until(()=>File.Exists(Path.Combine(scratch.FullName,"entered")));
                 }
                 var a=worker.StopAsync();var b=worker.StopAsync();
-                Assert.IsTrue(await a.WaitAsync(Deadline)&&await b.WaitAsync(Deadline),mode);
+                var success=await a.WaitAsync(Deadline)&&await b.WaitAsync(Deadline);
+                const System.Reflection.BindingFlags flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+                var job=typeof(ModuleWorkerClient).GetField("_job",flags)!.GetValue(worker)!;
+                var retained=(System.Collections.ICollection)typeof(ModuleProcessJob).GetField("_members",flags)!.GetValue(job)!;
+                Console.WriteLine($"{mode}: success={success} child={child.HasExited} root={root.HasExited} retained={retained.Count}");
+                Assert.IsTrue(success,mode);
                 if(pending!=null)await Assert.ThrowsAsync<OperationCanceledException>(async()=>await pending);
                 Assert.IsTrue(root.HasExited&&child.HasExited,mode);
                 using var released=File.Open(lease,FileMode.Open,FileAccess.ReadWrite,FileShare.None);
