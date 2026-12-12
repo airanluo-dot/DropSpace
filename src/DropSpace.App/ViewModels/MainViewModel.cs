@@ -79,6 +79,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     private ItemCardViewModel? _selectedItem;
     private AppSettings _settings = new();
     private AppUiMessage _storageSummary = AppUiMessage.Empty;
+    private long _storageRequest, _publishedStorageRequest;
     private UpdateStatusSnapshot _updateStatus;
     private int _updateRefreshQueued;
     private UndoOperationKind? _lastUndoKind;
@@ -1904,25 +1905,24 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
 
     public async Task RefreshStorageSummaryAsync(CancellationToken cancellationToken)
     {
+        if (_disposed) return;
+        var request = ++_storageRequest;
+        long? bytes;
         try
         {
-            var bytes = await _storageMetrics.GetByteLengthAsync(cancellationToken);
-            if (bytes is null)
-            {
-                StorageSummaryMessage = AppUiMessage.Resource("StorageUnavailable");
-                return;
-            }
-
-            StorageSummaryMessage = AppUiMessage.Bytes(bytes.Value);
+            bytes = await _storageMetrics.GetByteLengthAsync(cancellationToken);
         }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
+        catch (OperationCanceledException) { return; }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            StorageSummaryMessage = AppUiMessage.Resource("StorageUnavailable");
+            bytes = null;
         }
+
+        // A slow startup scan can finish after a refresh from Settings. A
+        // cancelled refresh should still allow the earlier scan to populate it.
+        if (_disposed || cancellationToken.IsCancellationRequested || request < _publishedStorageRequest) return;
+        _publishedStorageRequest = request;
+        StorageSummaryMessage = bytes.HasValue ? AppUiMessage.Bytes(bytes.Value) : AppUiMessage.Resource("StorageUnavailable");
     }
 }
 

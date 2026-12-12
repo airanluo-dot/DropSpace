@@ -1,3 +1,4 @@
+using System.IO.Enumeration;
 using DropSpace.Core.Abstractions;
 
 namespace DropSpace.Infrastructure.Storage;
@@ -33,25 +34,30 @@ public sealed class LocalStorageMetrics(AppStoragePaths paths) : ILocalStorageMe
                 IgnoreInaccessible = false,
             };
             long total = 0;
-            var pending = new Stack<string>();
-            pending.Push(paths.Root);
+            var pending = new Stack<(string Path, bool InDlc)>();
+            pending.Push((paths.Root, false));
             while (pending.TryPop(out var directory))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var isDlc = _dlcRoots.Any(root => string.Equals(directory, root, StringComparison.OrdinalIgnoreCase) ||
-                    directory.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
-                if (!dlc && isDlc) continue;
-                foreach (var child in Directory.EnumerateDirectories(directory, "*", enumeration))
-                {
-                    if (!dlc || isDlc || _dlcRoots.Any(root => string.Equals(root, child, StringComparison.OrdinalIgnoreCase) ||
-                        root.StartsWith(child + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))) pending.Push(child);
-                }
-                if (isDlc != dlc) continue;
-                foreach (var path in Directory.EnumerateFiles(directory, "*", enumeration))
+                // Windows already returns file lengths with the directory listing.
+                // Only directories need a managed path for the next traversal.
+                var entries = new FileSystemEnumerable<(string? Child, long Length)>(
+                    directory.Path, ReadEntry, enumeration);
+                if (dlc && !directory.InDlc)
+                    entries.ShouldIncludePredicate = static (ref FileSystemEntry entry) => entry.IsDirectory;
+
+                foreach (var (child, length) in entries)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    try { total = checked(total + new FileInfo(path).Length); }
-                    catch (FileNotFoundException) { /* A cache/transfer may finish during this snapshot. */ }
+                    if (child is null)
+                    {
+                        total = checked(total + length);
+                        continue;
+                    }
+
+                    var inside = directory.InDlc || _dlcRoots.Contains(child, StringComparer.OrdinalIgnoreCase);
+                    if (inside == dlc || (dlc && LeadsToDlc(child)))
+                        pending.Push((child, inside));
                 }
             }
 
@@ -62,4 +68,21 @@ public sealed class LocalStorageMetrics(AppStoragePaths paths) : ILocalStorageMe
             return null;
         }
     }, cancellationToken);
+
+    private static (string? Child, long Length) ReadEntry(ref FileSystemEntry entry)
+    {
+        if (entry.IsDirectory) return (entry.ToFullPath(), 0);
+        try { return (null, entry.Length); }
+        catch (FileNotFoundException) { return default; } // A cache write or transfer finished during the scan.
+    }
+
+    private bool LeadsToDlc(string directory)
+    {
+        foreach (var root in _dlcRoots)
+        {
+            if (root.Length > directory.Length && root[directory.Length] == Path.DirectorySeparatorChar &&
+                root.StartsWith(directory, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
 }
