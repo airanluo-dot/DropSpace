@@ -46,6 +46,15 @@ public enum QQMusicCookiePolicy {
         }
         return result
     }
+    /// Only this app's isolated, in-memory QQ Music login view supplies these
+    /// cookies. Browser profiles and exported credential files are never read.
+    public static func loginSession(_ cookies: [HTTPCookie]) -> [QQMusicCookie] {
+        validated(cookies.compactMap { cookie in
+            guard names.contains(cookie.name), cookie.path == "/" else { return nil }
+            return QQMusicCookie(name: cookie.name, value: cookie.value, domain: cookie.domain.lowercased(),
+                path: cookie.path, expires: cookie.expiresDate?.timeIntervalSince1970, httpOnly: cookie.isHTTPOnly)
+        })
+    }
     static func current(_ cookie: QQMusicCookie, now: Date) -> Bool {
         cookie.expires.map { $0 > floor(now.timeIntervalSince1970) } ?? true
     }
@@ -115,7 +124,7 @@ public struct QQMusicKeychainStorage: QQMusicCredentialStorage {
     public func remove() async throws { try await keychain.remove("qqmusic.session.v1") }
 }
 public struct QQMusicSessionStatus: Sendable, Equatable {
-    public enum State: Sendable { case signedOut, saved, connected, expired, rejected, storageError }
+    public enum State: String, Sendable { case signedOut, saved, connected, expired, rejected, storageError }
     public let state: State
     public let hasSavedSession: Bool
     public let generation: UInt64
@@ -180,16 +189,13 @@ public actor QQMusicSession {
             await gate.release(token)
         } catch { await gate.release(token); throw error }
     }
-    public func allowExplicitRetry(now: Date = Date()) {
-        if QQMusicCookiePolicy.usable(cookies, now: now) { state = .saved }
-    }
-    public func credentials(for url: URL, now: Date = Date()) async throws -> QQMusicRequestCredentials {
+    public func credentials(for url: URL, now: Date = Date(), verifying: Bool = false) async throws -> QQMusicRequestCredentials {
         guard QQMusicCookiePolicy.trusted(url) else { throw DropSpaceError.invalid("Untrusted QQ Music credential destination") }
         try await load(now: now)
         try Task.checkCancellation()
         if now < rateLimitUntil { throw QQMusicAccessError(code: 429) }
         if !cookies.isEmpty && !QQMusicCookiePolicy.usable(cookies, now: now) { state = .expired }
-        if state == .expired || state == .rejected { throw QQMusicAccessError(code: 2001) }
+        if state == .expired || state == .rejected && !verifying { throw QQMusicAccessError(code: 2001) }
         return QQMusicCookiePolicy.request(cookies, url: url, generation: generation, now: now)
     }
     public func reportAccess(generation run: UInt64, accepted: Bool, code: Int? = nil, now: Date = Date()) {
@@ -198,6 +204,10 @@ public actor QQMusicSession {
         guard QQMusicCookiePolicy.usable(cookies, now: now), state != .storageError else { return }
         if accepted { state = .connected }
         else if [1000, 2001, 101010, 401].contains(code ?? 0) { state = .expired }
+    }
+    func verificationRefused(generation run: UInt64) {
+        guard generation == run, state == .saved || state == .connected else { return }
+        state = .rejected
     }
     public func applyResponseCookies(_ headers: [String], from url: URL, generation run: UInt64, now: Date = Date()) async throws {
         guard QQMusicCookiePolicy.trusted(url) else { return }

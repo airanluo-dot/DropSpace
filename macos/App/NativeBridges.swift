@@ -30,6 +30,7 @@ struct DropContainer<Content: View>: NSViewRepresentable {
     let onFiles: ([URL]) -> Void
     let onText: (String) -> Void
     var onURL: ((String) -> Void)? = nil
+    var onImage: ((Data) -> Void)? = nil
     var onPromised: (([NSFilePromiseReceiver]) -> Bool)? = nil
     var onFailure: ((String) -> Void)? = nil
     var onDragPresence: ((Bool) -> Void)? = nil
@@ -37,13 +38,14 @@ struct DropContainer<Content: View>: NSViewRepresentable {
     @ViewBuilder let content: () -> Content
     func makeNSView(context: Context) -> NativeDropView<Content> { let view = NativeDropView(content: content(),onFiles: onFiles,onText: onText); configure(view); return view }
     func updateNSView(_ view: NativeDropView<Content>,context: Context) { view.host.rootView = content(); configure(view) }
-    private func configure(_ view: NativeDropView<Content>) { view.onFiles = onFiles; view.onText = onText; view.onURL = onURL; view.onPromised = onPromised; view.onFailure = onFailure; view.onDragPresence = onDragPresence; view.onDropAccepted = onDropAccepted }
+    private func configure(_ view: NativeDropView<Content>) { view.onFiles = onFiles; view.onText = onText; view.onURL = onURL; view.onImage = onImage; view.onPromised = onPromised; view.onFailure = onFailure; view.onDragPresence = onDragPresence; view.onDropAccepted = onDropAccepted }
 }
 final class NativeDropView<Content: View>: NSView {
     let host: NSHostingView<Content>
     var onFiles: ([URL]) -> Void
     var onText: (String) -> Void
     var onURL: ((String) -> Void)?
+    var onImage: ((Data) -> Void)? = nil
     var onPromised: (([NSFilePromiseReceiver]) -> Bool)?
     var onFailure: ((String) -> Void)?
     var onDragPresence: ((Bool) -> Void)?
@@ -51,13 +53,15 @@ final class NativeDropView<Content: View>: NSView {
     init(content: Content,onFiles: @escaping ([URL]) -> Void,onText: @escaping (String) -> Void) {
         host = NSHostingView(rootView: content); self.onFiles = onFiles; self.onText = onText
         super.init(frame: .zero)
+        host.safeAreaRegions = []
         host.translatesAutoresizingMaskIntoConstraints = false; addSubview(host)
         NSLayoutConstraint.activate([host.leadingAnchor.constraint(equalTo: leadingAnchor),host.trailingAnchor.constraint(equalTo: trailingAnchor),host.topAnchor.constraint(equalTo: topAnchor),host.bottomAnchor.constraint(equalTo: bottomAnchor)])
-        registerForDraggedTypes([.fileURL,.URL,.string] + NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) })
+        registerForDraggedTypes([.fileURL,.png,.tiff,.URL,.string] + NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) })
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        let accepts = sender.draggingPasteboard.availableType(from: [.fileURL,.URL,.string] + NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) }) != nil
+        let acceptedTypes: [NSPasteboard.PasteboardType] = onImage == nil ? [.fileURL, .URL, .string] : [.fileURL, .png, .tiff, .URL, .string]
+        let accepts = sender.draggingPasteboard.availableType(from: acceptedTypes + NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) }) != nil
         if accepts { onDragPresence?(true) }; return accepts ? .copy : []
     }
     override func draggingExited(_ sender: NSDraggingInfo?) { onDragPresence?(false) }
@@ -75,8 +79,56 @@ final class NativeDropView<Content: View>: NSView {
             if accepted { onDropAccepted?() }
             return accepted
         }
+        if let onImage, let type = board.availableType(from: [.png, .tiff]), let data = board.data(forType: type) {
+            onImage(data); onDropAccepted?(); return true
+        }
         if let url = board.string(forType: .URL) { (onURL ?? onText)(url); onDropAccepted?(); return true }
         if let text = board.string(forType: .string) { onText(text); onDropAccepted?(); return true }
         return false
+    }
+}
+
+/// Route keyboard equivalents before the Edit menu can consume them. The
+/// observer is present only while this native collection is in a window.
+struct WorkspaceKeyboard: NSViewRepresentable {
+    let model: WorkspaceModel
+    let focused: Bool
+
+    func makeNSView(context: Context) -> Receiver { Receiver() }
+    func updateNSView(_ view: Receiver, context: Context) { view.model = model; view.focused = focused }
+    static func dismantleNSView(_ view: Receiver, coordinator: ()) { view.retire() }
+
+    final class Receiver: NSView {
+        weak var model: WorkspaceModel?
+        var focused = false
+        private var monitor: Any?
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil { retire(); return }
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, focused, let window, event.window === window, window.isKeyWindow,
+                      window.attachedSheet == nil, !(window.firstResponder is NSText), let model else { return event }
+                let flags = event.modifierFlags.intersection([.command, .control, .shift, .option])
+                let key = event.charactersIgnoringModifiers?.lowercased()
+                if key == "a", flags == .command {
+                    model.selection = Set(model.batchProjection.visible.map(\.id))
+                } else if key == "c", flags == .command || flags == [.command, .shift] {
+                    let chosen = model.selected
+                    guard !chosen.isEmpty else { return event }
+                    model.copy(chosen, pathOnly: flags.contains(.shift))
+                } else if key == "p", flags == .command {
+                    let chosen = model.selected
+                    guard !chosen.isEmpty else { return event }
+                    model.pin(chosen, chosen.contains { !$0.isPinned })
+                } else { return event }
+                return nil
+            }
+        }
+        func retire() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
     }
 }

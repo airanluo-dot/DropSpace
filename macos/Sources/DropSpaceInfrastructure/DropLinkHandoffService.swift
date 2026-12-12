@@ -19,7 +19,7 @@ public actor DropLinkHandoffHost {
         do {
             try HandoffMessagePolicy.validate(message)
             guard let created = DropLinkHandoffJSON.utcDate(message.createdAtUtc), created >= now.addingTimeInterval(-600), created <= now.addingTimeInterval(60) else { return try response("expired") }
-            guard await replay.reserve(peer: peer, session: message.sessionId, now: now) else { return try response("duplicate-session") }
+            guard await replay.reserve(peer: peer, session: message.sessionId, now: now, created: created) else { return try response("duplicate-session") }
             guard let receive else { return try response("handoff-receiver-unavailable") }
             try Task.checkCancellation()
             guard try await receive(message) else { return try response("rejected") }
@@ -35,13 +35,9 @@ public struct DropLinkHandoffClient: Sendable {
     public init(identity: DropLinkIdentity, peers: DropLinkPeerStore) { self.identity = identity; self.peers = peers }
     public func send(peer: DropLinkPeer, endpoint: URL, kind: HandoffMessageKind, payload: String, label: String? = nil) async throws -> HandoffMessageResponse {
         let message = try HandoffMessagePolicy.create(sender: identity.deviceID, name: identity.displayName, kind: kind, payload: payload, label: label)
-        guard let secret = try await peers.secretForTrustedPeer(peer.id) else { throw DropSpaceError.unavailable("Device is no longer trusted") }
         let body = try DropLinkHandoffJSON.encode(HandoffMessageRequest(peerId: identity.deviceID, message: message))
-        let nonce = UUID().dropLinkN, hash = Digests.sha256(body), path = DropLinkRoute.handoffText
-        let response = try await DropLinkHTTPClient(endpoint: endpoint, fingerprint: peer.identityFingerprint).send(method: "POST", path: path, headers: [
-            "x-droplink-device": identity.deviceID.dropLinkD, "x-droplink-nonce": nonce, "x-droplink-body-sha256": hash,
-            "x-droplink-auth": DropLinkCrypto.authentication(secret: secret, method: "POST", path: path, nonce: nonce, bodyHash: hash)
-        ], body: body)
+        let response = try await DropLinkHTTPClient(endpoint: endpoint, fingerprint: peer.identityFingerprint)
+            .sendAuthenticated(identity: identity, peers: peers, peer: peer, method: "POST", path: DropLinkRoute.handoffText, body: body)
         guard response.status == 200 else { throw DropSpaceError.unavailable("Device handoff HTTP \(response.status)") }
         let result = try DropLinkHandoffJSON.decode(HandoffMessageResponse.self, from: response.body)
         guard result.sessionId == message.sessionId else { throw DropSpaceError.invalid("Handoff response session") }; return result

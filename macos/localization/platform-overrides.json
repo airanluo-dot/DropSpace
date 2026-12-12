@@ -46,5 +46,17 @@
     "es-ES": "Al cerrar esta ventana, DropSpace permanece en la barra de menús. El registro del portapapeles continúa según tus ajustes actuales. Usa la barra de menús para volver a abrir o salir de DropSpace. En Ajustes puedes elegir que la aplicación se cierre al cerrar la ventana.",
     "pt-BR": "Ao fechar esta janela, o DropSpace permanece na barra de menus. O registro da área de transferência continua conforme os ajustes atuais. Use a barra de menus para reabrir ou encerrar o DropSpace. Nos Ajustes, você pode optar por encerrar o aplicativo ao fechar a janela.",
     "ru-RU": "После закрытия окна DropSpace остаётся в строке меню. Запись буфера обмена продолжается согласно текущим настройкам. Через строку меню можно снова открыть DropSpace или выйти из приложения. В настройках можно выбрать выход при закрытии окна."
+  },
+  "OverlayExpandedSubtitle.Text": {
+    "en-US": "Recent items · drag directly into Finder",
+    "zh-CN": "最近项目 · 可直接拖到访达",
+    "zh-TW": "最近的項目 · 可直接拖到 Finder",
+    "ja-JP": "最近の項目 · Finder に直接ドラッグ",
+    "ko-KR": "최근 항목 · Finder로 바로 드래그",
+    "de-DE": "Zuletzt verwendet · Direkt in den Finder ziehen",
+    "fr-FR": "Éléments récents · Glissez-les dans le Finder",
+    "es-ES": "Elementos recientes · Arrastra al Finder",
+    "pt-BR": "Itens recentes · Arraste para o Finder",
+    "ru-RU": "Недавние объекты · Перетяните прямо в Finder"
   }
 }

@@ -8,8 +8,25 @@ struct IslandView: View {
     let model: WorkspaceModel
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var scheme
+    private var appearance: IslandAppearanceSettings { model.settings.islandAppearance }
+    private var islandScheme: ColorScheme {
+        switch appearance.theme { case .light: .light; case .dark: .dark; case .system: scheme }
+    }
     var body: some View {
-        DropContainer(onFiles: model.intake, onText: model.addText, onPromised: model.intakePromised, onFailure: { model.error = $0 },
+        Group {
+            if controller.wrapsCamera {
+                // Only the sibling panels have hit regions. The camera and its
+                // system controls remain above this non-activating backdrop.
+                RoundedRectangle(cornerRadius: controller.motion.radius, style: .continuous)
+                    .fill(.black).allowsHitTesting(false).accessibilityHidden(true)
+            } else {
+                surface.environment(\.colorScheme, islandScheme)
+            }
+        }
+    }
+    private var surface: some View {
+        DropContainer(onFiles: model.intake, onText: model.addText, onImage: model.addImage, onPromised: model.intakePromised, onFailure: { model.error = $0 },
                       onDragPresence: controller.dragPresence, onDropAccepted: controller.dropAccepted) {
             ZStack {
                 if controller.motion.compact > 0.001 {
@@ -27,7 +44,7 @@ struct IslandView: View {
                     }.opacity(controller.motion.drag).allowsHitTesting(false)
                 }
                 if controller.motion.expanded > 0.001 {
-                    expanded.frame(width: 560, height: 340).scaleEffect(controller.expandedScale).opacity(controller.motion.expanded).allowsHitTesting(controller.expanded)
+                    expanded.frame(width: controller.expandedGeometry.width, height: controller.expandedGeometry.height).scaleEffect(controller.expandedScale).opacity(controller.motion.expanded).allowsHitTesting(controller.expanded)
                 }
                 if controller.experience.expandedDropActive {
                     VStack(spacing: 5) {
@@ -45,7 +62,7 @@ struct IslandView: View {
                     }.frame(maxWidth: .infinity, maxHeight: .infinity).background(.regularMaterial)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background { if reduceTransparency { Color(nsColor: .windowBackgroundColor) } else { Rectangle().fill(.regularMaterial) } }
+                .background { IslandMaterial(appearance: appearance, radius: controller.motion.radius, opaque: reduceTransparency || contrast == .increased) }
                 .overlay { if controller.hovered && controller.snapshot.state == .compact { Color.primary.opacity(0.035).allowsHitTesting(false) } }
                 .clipShape(RoundedRectangle(cornerRadius: controller.motion.radius))
                 .overlay { if contrast == .increased { RoundedRectangle(cornerRadius: controller.motion.radius).stroke(.primary, lineWidth: 1) } }
@@ -57,11 +74,11 @@ struct IslandView: View {
         case .music:
             let media = model.media.snapshot
             guard model.settings.lyrics.enabled, model.settings.islandActivity.showLyricsInCompact,
-                  let document = model.lyrics?.document, document.match?.trackIdentity == media.trackID else { return media.title }
+                  let document = model.lyrics?.document, document.match?.trackIdentity == media.trackID else { return media.displayTitle }
             let display = LyricsDisplay.presentation(document, position: media.position, delay: model.settings.lyrics.delayMilliseconds)
-            guard !display.interlude, let index = display.lineIndex else { return media.title }
+            guard !display.interlude, let index = display.lineIndex else { return media.displayTitle }
             let line = document.lines[index]
-            return media.title + "\n" + line.text + (LyricsDisplay.secondary(line, target: model.settings.lyricsTranslationTarget.rawValue,
+            return media.displayTitle + "\n" + line.text + (LyricsDisplay.secondary(line, target: model.settings.lyricsTranslationTarget.rawValue,
                 enabled: model.settings.lyrics.secondaryLyrics, showAI: model.settings.lyrics.showAiLyricsLabel).map { "\n" + $0 } ?? "")
         case .notification, .volume:
             return model.activities.current.map { $0.title + "\n" + $0.body } ?? ""
@@ -71,6 +88,10 @@ struct IslandView: View {
         }
     }
     @ViewBuilder private var compact: some View {
+        if controller.isVertical { verticalCompact }
+        else { horizontalCompact }
+    }
+    @ViewBuilder private var horizontalCompact: some View {
         switch controller.snapshot.content {
         case .notification, .volume:
             if let activity = model.activities.current {
@@ -92,20 +113,74 @@ struct IslandView: View {
         default:
             if controller.snapshot.variant == .singleFile || controller.snapshot.variant == .multipleFiles {
                 HStack(spacing: 12) {
-                    IslandLogo().frame(width: 24, height: 24)
+                    if let item = model.islandSpace.first { ItemThumbnail(item: item, model: model, side: 30) }
+                    else { IslandLogo().frame(width: 24, height: 24) }
                     Text(model.islandSpaceCount == 1 ? model.islandSpace.first?.title ?? "" : model.ui("OverlayItemCount", String(model.islandSpaceCount))).fontWeight(.semibold).lineLimit(1).frame(maxWidth: .infinity)
                     Image(systemName: "chevron.down").font(.system(size: 16)).foregroundStyle(.secondary)
                 }.padding(.horizontal, 18)
             } else if controller.snapshot.variant == .idle, model.settings.islandAppearance.resident,
                       let contribution = model.modules?.contributions.first, let manifest = contribution.manifest, let content = contribution.island {
                 HStack(spacing: 8) {
-                    if model.settings.islandAppearance.showLogoWhenIdle { IslandLogo().frame(width: 24, height: 24) }
+                    if appearance.idleContent == .logo { IslandLogo().frame(width: 24, height: 24) }
                     Text(ModuleContract.text(manifest, content.compact, language: model.ui.language)).lineLimit(1)
                 }.padding(.horizontal, 14)
-            } else if model.settings.islandAppearance.showLogoWhenIdle { IslandLogo().frame(width: 24, height: 24) }
+            } else { idle }
         }
     }
-    private var expanded: some View {
+    @ViewBuilder private var idle: some View {
+        switch appearance.idleContent {
+        case .empty: Color.clear
+        case .logo: IslandLogo().frame(width: 24, height: 24)
+        case .clock:
+            TimelineView(.everyMinute) { context in
+                Group {
+                    if controller.isVertical {
+                        VStack(spacing: 2) {
+                            Text(context.date, format: .dateTime.hour(.twoDigits(amPM: .omitted)))
+                            Text(context.date, format: .dateTime.minute(.twoDigits))
+                        }
+                    } else { Text(context.date, style: .time) }
+                }
+                .font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+            }
+        }
+    }
+    private var verticalCompact: some View {
+        VStack(spacing: 10) {
+            switch controller.snapshot.content {
+            case .music:
+                if model.settings.islandActivity.showArtwork { IslandArtwork(model: model, side: 24, radius: 6) }
+                CompactLyricsView(model: model, vertical: true)
+                if model.settings.islandActivity.showSpectrum && model.spectrum.hasPresentation {
+                    SpectrumView(model: model, active: controller.snapshot.state == .compact, height: 22, width: 30)
+                }
+            case .notification, .volume:
+                if let activity = model.activities.current {
+                    Image(systemName: activity.volume == nil ? "bell.fill" : activity.volume?.muted == true ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .font(.title2)
+                    IslandColumnLabel(text: [activity.title, activity.body].filter { !$0.isEmpty }.joined(separator: " · "))
+                    if let volume = activity.volume { ProgressView(value: Double(volume.percent), total: 100).padding(.horizontal, 10) }
+                }
+            case .files where model.islandSpaceCount > 0:
+                if let item = model.islandSpace.first { ItemThumbnail(item: item, model: model, side: 30) }
+                IslandColumnLabel(text: compactAccessibleValue)
+                Image(systemName: "chevron.down").font(.caption)
+            default:
+                if let module = model.modules?.contributions.first, let manifest = module.manifest, let content = module.island {
+                    if appearance.idleContent == .logo { IslandLogo().frame(width: 24, height: 24) }
+                    IslandColumnLabel(text: ModuleContract.text(manifest, content.compact, language: model.ui.language))
+                } else { idle }
+            }
+        }.padding(.vertical, 14)
+    }
+    @ViewBuilder private var expanded: some View {
+        switch controller.detail {
+        case .retrieval: IslandRetrievalView(model: model, state: controller.retrieval)
+        case .history: IslandReleaseHistory(model: model, controller: controller)
+        case nil: pages
+        }
+    }
+    private var pages: some View {
         ZStack {
             ForEach(IslandPage.allCases, id: \.rawValue) { page in
                 if controller.pages[page.rawValue] > 0.001 {
@@ -114,41 +189,47 @@ struct IslandView: View {
             }
             if controller.page != .widgets { rail(previous: true).frame(maxWidth: .infinity, alignment: .leading) }
             if controller.page != .clipboard { rail(previous: false).frame(maxWidth: .infinity, alignment: .trailing) }
-            if controller.page != .files {
-                Button(action: controller.collapse) { Image(systemName: "chevron.up").frame(width: 34, height: 34) }.buttonStyle(.plain)
-                    .accessibilityLabel("Collapse").accessibilityIdentifier("island-collapse")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(.top, 4).padding(.trailing, 22)
+            HStack(spacing: 3) {
+                Button { controller.showFromHotkey() } label: { Image(systemName: "magnifyingglass").frame(width: 30, height: 30) }
+                    .accessibilityIdentifier("island-retrieval-open")
+                    .help(model.ui("RetrievalOpen.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"))
+                Button(action: controller.collapse) { Image(systemName: "chevron.up").frame(width: 30, height: 30) }
+                    .accessibilityIdentifier("island-collapse")
+                    .help(model.ui("OverlayCollapseButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"))
             }
+            .buttonStyle(.plain).font(.body.weight(.medium))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(.top, 6).padding(.trailing, 20)
         }
     }
     @ViewBuilder private func pageView(_ page: IslandPage) -> some View {
         switch page {
-        case .files: IslandItems(model: model, clipboard: false, collapse: controller.collapse)
-        case .clipboard: IslandItems(model: model, clipboard: true, collapse: controller.collapse).padding(.horizontal, 18)
+        case .files: IslandItems(model: model, clipboard: false)
+        case .clipboard: IslandItems(model: model, clipboard: true).padding(.horizontal, 18)
         case .music: IslandMusicView(model: model, active: controller.snapshot.state == .expanded && controller.page == .music).padding(.horizontal, 18)
         case .widgets:
             Group { if model.settings.widgets.enabled { WidgetGrid(model: model, runtime: controller.runtime) } else { Text(model.ui("WidgetsEmpty.Text")) } }
-                .padding(.horizontal, 40).padding(.vertical, 28)
+                .padding(.horizontal, 40).padding(.top, 38).padding(.bottom, 20)
                 .overlay(alignment: .bottom) { if let modules = model.modules, !modules.contributions.isEmpty { ModuleIslandStrip(model: model, modules: modules) } }
         }
     }
     private func rail(previous: Bool) -> some View {
         Button { if let page = IslandPage(rawValue: controller.page.rawValue + (previous ? -1 : 1)) { controller.choosePage(page) } }
         label: { Capsule().fill(.secondary).frame(width: 4, height: 38).frame(width: 22, height: 100) }
-            .buttonStyle(.plain).accessibilityLabel(previous ? "Previous page" : "Next page")
+            .buttonStyle(.plain).accessibilityLabel(model.ui((previous ? "IslandPreviousPage" : "IslandNextPage") + ".[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"))
             .accessibilityIdentifier(previous ? "island-previous-page" : "island-next-page")
     }
 }
 struct IslandLogo: View {
-    private var image: NSImage { Bundle.main.url(forResource: "DropSpaceLogo", withExtension: "png").flatMap(NSImage.init(contentsOf:)) ?? NSApp.applicationIconImage }
-    var body: some View { Image(nsImage: image).resizable().scaledToFit().accessibilityHidden(true) }
+    private static let image: NSImage = Bundle.main.url(forResource: "DropSpaceLogo", withExtension: "png")
+        .flatMap(NSImage.init(contentsOf:)) ?? NSApp.applicationIconImage
+    var body: some View { Image(nsImage: Self.image).resizable().scaledToFit().accessibilityHidden(true) }
 }
 struct IslandArtwork: View {
     let model: WorkspaceModel
     let side: CGFloat, radius: CGFloat
     var body: some View {
         Group {
-            if let bytes = model.media.snapshot.artwork, let image = NSImage(data: bytes) { Image(nsImage: image).resizable().scaledToFill() }
+            if let image = model.media.coverImage { Image(nsImage: image).resizable().scaledToFill() }
             else { Image(systemName: "music.note").resizable().scaledToFit().padding(side / 5) }
         }.frame(width: side, height: side).background(.quaternary).clipShape(RoundedRectangle(cornerRadius: radius)).accessibilityHidden(true)
     }
@@ -156,18 +237,17 @@ struct IslandArtwork: View {
 struct IslandItems: View {
     let model: WorkspaceModel
     let clipboard: Bool
-    let collapse: () -> Void
     private var items: [DropItem] { clipboard ? model.islandClipboard : model.islandSpace }
     var body: some View {
         VStack(spacing: clipboard ? 8 : 12) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(model.ui(clipboard ? "ClipboardIslandTitle.Text" : "OverlayExpandedTitle.Text")).font(.system(size: clipboard ? 20 : 18, weight: .semibold))
-                    if !clipboard { Text(model.ui("OverlayExpandedSubtitle.Text").replacingOccurrences(of: "Explorer", with: "Finder")).font(.system(size: 12)).foregroundStyle(.secondary) }
+                    if !clipboard { Text(model.ui("OverlayExpandedSubtitle.Text")).font(.system(size: 12)).foregroundStyle(.secondary) }
                 }
                 Spacer()
-                if clipboard { Button(model.ui(model.settings.clipboardPaused ? "ClipboardIslandResume" : "ClipboardIslandPause")) { model.update { $0.clipboardPaused.toggle() } }.padding(.trailing, 24) }
-                else { Button(action: collapse) { Image(systemName: "chevron.up").frame(width: 34, height: 34) }.buttonStyle(.plain).accessibilityLabel("Collapse").accessibilityIdentifier("island-collapse") }
+                if clipboard { Button(model.ui(model.settings.clipboardPaused ? "ClipboardIslandResume" : "ClipboardIslandPause")) { model.update { $0.clipboardPaused.toggle() } } }
+                Color.clear.frame(width: 58, height: 2)
             }
             ScrollView { LazyVStack(alignment: .leading, spacing: 4) { ForEach(items) {
                 IslandItemRow(item: $0, model: model, clipboard: clipboard)
@@ -189,17 +269,19 @@ struct IslandItemRow: View {
     let item: DropItem; let model: WorkspaceModel; let clipboard: Bool
     var body: some View {
         HStack(spacing: clipboard ? 8 : 10) {
-            if !clipboard { ItemThumbnail(item: item, model: model, side: 36) }
+            ItemThumbnail(item: item, model: model, side: clipboard ? 30 : 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title).lineLimit(1)
-                Text(item.text ?? item.file?.path ?? "").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                Text(item.previewText).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                 if !clipboard { IslandQuickActions(item: item, model: model) }
             }.frame(maxWidth: .infinity, alignment: .leading)
             if clipboard { Button(model.ui("ClipboardIslandCopy.Content")) { model.copy([item]) } }
-            else { Button { model.open(item) } label: { Image(systemName: "arrow.up.forward") }.help("Open") }
-            Button { model.pin([item], !item.isPinned) } label: { Image(systemName: item.isPinned ? "pin.fill" : "pin") }.help(item.isPinned ? "Unpin" : "Pin")
-            Button { model.remove([item]) } label: { Image(systemName: "xmark") }.help("Remove reference")
+            else { Button { model.open(item) } label: { Image(systemName: "arrow.up.forward") }.help(model.ui("OverlayOpenItemButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name")) }
+            Button { model.pin([item], !item.isPinned) } label: { Image(systemName: item.isPinned ? "pin.fill" : "pin") }.help(model.ui(item.isPinned ? "ItemUnpin" : "ItemPin"))
+            Button { model.remove([item]) } label: { Image(systemName: "xmark") }.help(model.ui("OverlayRemoveItemButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"))
         }.buttonStyle(.borderless).padding(.horizontal, clipboard ? 0 : 8).padding(.vertical, 5).frame(minHeight: clipboard ? 44 : 48)
+            .contentShape(Rectangle())
+            .contextMenu { WorkspaceItemMenu(item: item, model: model, useSelection: false) }
     }
 }
 struct IslandQuickActions: View {
@@ -207,5 +289,33 @@ struct IslandQuickActions: View {
     var body: some View {
         let partition = QuickActionRules.partition(available: QuickActionRules.localCapabilities([item]), items: [item], preferences: model.settings.quickActionPreferences)
         HStack(spacing: 4) { ForEach(partition.primary, id: \.self) { action in Button(model.ui(action.labelResource)) { model.perform(action, [item]) }.font(.system(size: 11)) } }
+    }
+}
+
+private struct IslandMaterial: View {
+    let appearance: IslandAppearanceSettings
+    let radius: CGFloat
+    let opaque: Bool
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        if opaque || appearance.glassStyle == .solid {
+            shape.fill(Color(nsColor: .windowBackgroundColor))
+        } else {
+            let reversed = appearance.glassStyle == .invertedInk
+            let ink = scheme == .dark ? Color.black : Color.white
+            let edge = scheme == .dark ? Color.white : Color.black
+            Color.clear
+                .glassEffect(.regular.tint(ink.opacity(appearance.glassTint)), in: shape)
+                .overlay {
+                    if appearance.glassStyle != .glass {
+                        shape.fill(LinearGradient(colors: [ink.opacity(0.38), ink.opacity(0.07), edge.opacity(0.08)],
+                                                  startPoint: reversed ? .bottomTrailing : .topLeading,
+                                                  endPoint: reversed ? .topLeading : .bottomTrailing))
+                    }
+                }
+                .overlay { shape.strokeBorder(edge.opacity(0.13), lineWidth: 0.7) }
+        }
     }
 }

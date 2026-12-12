@@ -5,6 +5,7 @@ public enum LyricsDisplay {
         public var lineIndex: Int?
         public var waiting: Bool
         public var interlude: Bool
+        public var beforeLine = false
         public init(lineIndex: Int?, waiting: Bool, interlude: Bool) {
             self.lineIndex = lineIndex; self.waiting = waiting; self.interlude = interlude
         }
@@ -17,30 +18,36 @@ public enum LyricsDisplay {
             return .init(lineIndex: index, waiting: false, interlude: false)
         }
         let effective = position + Double(min(30000, max(-30000, delay))) / 1000
-        var low = 0, high = document.lines.count - 1, previous = -1
-        while low <= high {
-            let middle = low + (high - low) / 2
-            if document.lines[middle].start <= effective { previous = middle; low = middle + 1 } else { high = middle - 1 }
-        }
-        let index = max(0, previous), anchor = document.lines[index]
-        let gapStart = previous < 0 ? 0 : max(anchor.start, anchor.end)
-        return .init(lineIndex: index, waiting: true, interlude: effective - gapStart >= 3)
+        let cue = document.timeline.at(effective)
+        guard let index = cue.anchor else { return .init(lineIndex: nil, waiting: false, interlude: false) }
+        var result = Presentation(lineIndex: index, waiting: true, interlude: cue.active == nil && effective - cue.start >= 3)
+        result.beforeLine = effective < document.lines[index].start
+        return result
     }
     public static func nextLine(_ document: LyricsDocument, position: Double, delay: Int) -> Int? {
-        guard let current = presentation(document, position: position, delay: delay).lineIndex else { return nil }
-        let lines = document.lines, start = lines[current].start
-        var low = current + 1
-        while low < lines.count, lines[low].start <= start { low += 1 }
-        while low < lines.count {
-            let next = lines[low].start
-            var result: Int?
-            repeat {
-                if !lines[low].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { result = low }
-                low += 1
-            } while low < lines.count && lines[low].start == next
-            if let result { return result }
+        guard position.isFinite else { return nil }
+        return document.timeline.at(position + Double(min(30000, max(-30000, delay))) / 1000).next
+    }
+
+    /// UTF-16 offsets in the displayed original. Untimed punctuation and word
+    /// separators belong to the text and must not shift the next word's mask.
+    public static func wordTextRanges(_ line: LyricLine) -> [NSRange] {
+        let text = line.text as NSString
+        var cursor = 0, result = [NSRange]()
+        result.reserveCapacity(line.words.count)
+        for word in line.words {
+            var value = word.text
+            if cursor == 0 { value = String(value.drop(while: \.isWhitespace)) }
+            if cursor + value.utf16.count > text.length {
+                value = String(value.reversed().drop(while: \.isWhitespace).reversed())
+            }
+            if value.isEmpty { result.append(NSRange(location: cursor, length: 0)); continue }
+            let found = text.range(of: value, options: .literal, range: NSRange(location: cursor, length: text.length - cursor))
+            guard found.location != NSNotFound else { return [] }
+            result.append(found)
+            cursor = NSMaxRange(found)
         }
-        return nil
+        return result
     }
     public static func primaryOffset(line: LyricLine, position: Double, delay: Int, wordSynced: Bool,
                                      highlightWidth: Double, textWidth: Double, viewportWidth: Double) -> Double {
@@ -52,7 +59,8 @@ public enum LyricsDisplay {
         return min(max(0, textWidth - viewportWidth), max(0, offset))
     }
     public static func compact(_ text: String) -> String {
-        text.replacingOccurrences(of: "\r\n", with: " ")
+        if text.rangeOfCharacter(from: .newlines) == nil { return text }
+        return text.replacingOccurrences(of: "\r\n", with: " ")
             .unicodeScalars.map { [0x0d, 0x0a, 0x85, 0x2028, 0x2029].contains($0.value) ? " " : String($0) }.joined()
     }
     public static func secondary(_ line: LyricLine, target: String, enabled: Bool, showAI: Bool) -> String? {

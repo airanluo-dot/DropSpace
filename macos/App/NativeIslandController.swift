@@ -5,13 +5,16 @@ import DropSpaceCore
 import DropSpacePlatform
 
 @MainActor @Observable final class IslandController {
+    enum Detail { case retrieval, history }
     weak var model: WorkspaceModel?
     private(set) var experience = IslandExperience()
     private(set) var motion = IslandMotion()
     private(set) var pages = [0.0, 0, 1, 0]
-    var editingPosition = false
-    var hovered = false
+    private(set) var detail: Detail?
+    private(set) var editingPosition = false
+    private(set) var hovered = false
     let runtime = WidgetRuntime()
+    let retrieval: IslandRetrieval
     var snapshot: IslandExperienceSnapshot { experience.current }
     var expanded: Bool { snapshot.state == .expanded }
     var page: IslandPage { snapshot.page }
@@ -24,88 +27,204 @@ import DropSpacePlatform
     private var moveOrigin: CGRect?
     private var mouseMonitor: Any?
     private var observers: [NSObjectProtocol] = []
-    private let drag = SmartDragObserver()
+    let drag = SmartDragObserver()
     private var selectedScreen: NSScreen?
+    private var editingScreenID: String?
     private var animationTimer: Timer?
     private var lastFrame = ContinuousClock.now
     private var stagedDrop = false
     private(set) var compactGeometry = IslandGeometry.compact(.idle)
+    private(set) var expandedGeometry = IslandGeometry.files(.expanded)
     private(set) var compactScale = 1.0
     private(set) var expandedScale = 1.0
+    private(set) var isVertical = false
+    private(set) var wrapsCamera = false
+    private let systemRegion = IslandSystemRegion()
+    private var exclusion: IslandExclusion?
+    private var wings: IslandWings?
+    private var hiddenForSleep = false
+    private var foregroundID: pid_t?
+    private var fullscreenChecked = Date.distantPast
+    private var fullscreen = false
+
     init(model: WorkspaceModel) {
         self.model = model
+        retrieval = IslandRetrieval(model: model)
         let panel = IslandPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.title = "DropSpace Island"; panel.identifier = NSUserInterfaceItemIdentifier("dropspace-island")
+        panel.title = "DropSpace Island"; panel.identifier = .init("dropspace-island")
         panel.isFloatingPanel = true; panel.hidesOnDeactivate = false; panel.backgroundColor = .clear; panel.isOpaque = false
         panel.hasShadow = true; panel.level = .floating; panel.isMovableByWindowBackground = false
-        panel.contentView = NSHostingView(rootView: IslandView(controller: self, model: model)); self.panel = panel
+        panel.isExcludedFromWindowsMenu = true
+        let host = NSHostingView(rootView: IslandView(controller: self, model: model))
+        host.sizingOptions = []; host.safeAreaRegions = []
+        panel.contentView = host; self.panel = panel
         glow = IslandGlow(island: self, owner: panel)
-        panel.onEscape = { [weak self] in if self?.editingPosition == true { self?.cancelPosition() } else { self?.dismiss() } }
+        systemRegion.onChange = { [weak self] in self?.apply() }
+        panel.onEscape = { [weak self] in self?.escape() }
+        panel.onClose = { [weak self] in self?.dismiss() }
+        panel.onArrow = { [weak self] x, y in self?.arrow(x: x, y: y) ?? false }
         drag.onWake = { [weak self] point in
-            guard let self else { return }
+            guard let self, !editingPosition else { return }
             selectedScreen = NSScreen.screens.first { $0.frame.contains(point) }
             experience.beginDrag(visible: panel.isVisible, now: Date()); apply()
         }
         drag.onEnd = { [weak self] in self?.experience.cancelDrag(now: Date()); self?.apply() }; drag.start()
-        runtime.metrics.start(); runtime.onTimerCompleted = { [weak model] name in Task { await model?.activities.notify(title: name, body: "Time is up") } }
-        for name in [NSApplication.didChangeScreenParametersNotification, NSWorkspace.didWakeNotification,
-                     NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
-            let center = name == NSApplication.didChangeScreenParametersNotification ? NotificationCenter.default : NSWorkspace.shared.notificationCenter
-            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } })
+        runtime.onTimerCompleted = { [weak model] name in
+            Task {
+                guard let model else { return }
+                await model.activities.notify(title: model.ui(name), body: model.ui("Mac.Widget.TimeUp"))
+            }
+        }
+        observe(NSApplication.didChangeScreenParametersNotification, center: .default)
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.willSleepNotification,
+                     NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification,
+                     NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification,
+                     NSWorkspace.accessibilityDisplayOptionsDidChangeNotification] {
+            observe(name, center: NSWorkspace.shared.notificationCenter)
         }
         mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .rightMouseUp, .rightMouseDragged]) { [weak self] event in
-            guard let self, event.window === self.panel else { return event }
+            guard let self, event.window === self.panel || self.wings?.owns(event.window) == true else { return event }
             return self.rightPointer(event) ? nil : event
         }
         refresh()
     }
-    func refresh() {
-        guard let model, let panel else { return }
-        let now = Date(); drag.settings = model.settings
-        let screen = display
-        panel.appearance = model.settings.islandAppearance.theme == .system ? nil : NSAppearance(named: model.settings.islandAppearance.theme == .dark ? .darkAqua : .aqua)
-        let fullscreen = screen.map { Self.foregroundCoversDisplay($0) } ?? false
-        experience.updateSettings(model.settings.islandAppearance, priority: model.settings.islandContentPriority,
-                                  fullscreenAllows: model.settings.islandAppearance.forceShowOverFullscreen || !fullscreen, now: now)
+    private func observe(_ name: Notification.Name, center: NotificationCenter) {
+        observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                switch name {
+                case NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification:
+                    hiddenForSleep = true
+                    wings?.hide(); panel?.orderOut(nil); systemRegion.stop(); runtime.setVisible(false)
+                    return
+                case NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification:
+                    hiddenForSleep = false
+                case NSApplication.didChangeScreenParametersNotification:
+                    if let editingScreenID, !NSScreen.screens.contains(where: { Self.screenKey($0) == editingScreenID }) {
+                        cancelPosition()
+                    }
+                default: break
+                }
+                fullscreenChecked = .distantPast
+                refresh()
+            }
+        })
+    }
+    func refresh(musicWindowActivated: Bool = false) {
+        guard let model, let panel, !hiddenForSleep else { return }
+        let now = Date(), appearance = model.settings.islandAppearance
+        if drag.settings != model.settings { drag.settings = model.settings }
+        panel.appearance = appearance.theme == .system ? nil : NSAppearance(named: appearance.theme == .dark ? .darkAqua : .aqua)
+        let foreground = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        if foregroundID != foreground || now.timeIntervalSince(fullscreenChecked) > 1 {
+            foregroundID = foreground; fullscreenChecked = now
+            fullscreen = display.map(Self.foregroundCoversDisplay) ?? false
+        }
+        experience.updateSettings(appearance, priority: model.settings.islandContentPriority,
+                                  fullscreenAllows: appearance.forceShowOverFullscreen || !fullscreen,
+                                  musicWindowVisible: model.musicWindow.isVisible && !editingPosition,
+                                  musicWindowActivated: musicWindowActivated, now: now)
         experience.updateFiles(model.islandSpaceCount, now: now)
         let media = model.media.snapshot
-        experience.updateMedia(available: !media.title.isEmpty, playing: media.playing, enabled: model.settings.islandActivity.enableMediaActivity, identity: media.trackID, now: now)
+        experience.updateMedia(available: media.hasSession, playing: media.playing, enabled: model.settings.islandActivity.enableMediaActivity,
+                               identity: media.trackID, now: now)
         experience.activities(notificationUntil: model.activities.notification?.expiresAt, volumeUntil: model.activities.volumeActivity?.expiresAt, now: now)
         if stagedDrop { stagedDrop = false; experience.completeDrop(model.islandSpaceCount, now: now) }
-        if !model.settings.islandAppearance.rightClickHoldToMove { rightHoldTask?.cancel(); rightOrigin = nil }
+        if !appearance.rightClickHoldToMove { rightHoldTask?.cancel(); rightOrigin = nil }
         apply()
     }
-    func showFromHotkey() {
-        if NSApp.keyWindow !== panel { previousKeyWindow = NSApp.keyWindow }
-        selectedScreen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
+    func showFromHotkey(query: String? = nil, filter: Int? = nil) {
+        guard !editingPosition else { return }
+        rememberFocus()
+        detail = .retrieval
+        retrieval.open(query: query, filter: filter)
         experience.open(now: Date()); apply(); panel?.makeKey()
     }
-    func open() { experience.open(now: Date()); apply() }
-    func collapse() { experience.collapse(now: Date()); apply() }
-    func dismiss() { experience.dismiss(now: Date()); apply() }
-    func choosePage(_ value: IslandPage) { experience.select(value, now: Date()); apply() }
+    func showReleaseHistory() {
+        guard !editingPosition else { return }
+        rememberFocus()
+        detail = .history
+        experience.open(now: Date()); apply(); panel?.makeKey()
+    }
+    private func rememberFocus() {
+        if NSApp.keyWindow !== panel { previousKeyWindow = NSApp.keyWindow }
+        selectedScreen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
+    }
+    func closeDetail() { detail = nil; apply() }
+    func updateLayout() { apply() }
+    func open() { openPage(nil) }
+    func openPage(_ value: IslandPage?) {
+        detail = nil
+        if NSApp.keyWindow !== panel { previousKeyWindow = NSApp.keyWindow }
+        experience.open(value, now: Date()); apply()
+    }
+    func collapse() { detail = nil; experience.collapse(now: Date()); apply() }
+    func dismiss() { detail = nil; experience.dismiss(now: Date()); apply() }
+    func choosePage(_ value: IslandPage) { detail = nil; experience.select(value, now: Date()); apply() }
     func activityChanged() { refresh() }
-    func hover(_ value: Bool) { hovered = value } // Windows hover feedback never opens the panel.
+    func hover(_ value: Bool) { hovered = value }
+    private func escape() {
+        if editingPosition { cancelPosition() }
+        else if detail == .retrieval { retrieval.escape() }
+        else { dismiss() }
+    }
+    private func arrow(x: Int, y: Int) -> Bool {
+        if editingPosition, let panel, let screen = display {
+            let frame = panel.frame.offsetBy(dx: CGFloat(x * 10), dy: CGFloat(y * 10))
+            panel.setFrame(Self.clamped(frame, to: screen.visibleFrame), display: true)
+            return true
+        }
+        guard expanded, detail == nil, x != 0, let next = IslandPage(rawValue: page.rawValue + x) else { return false }
+        choosePage(next)
+        return true
+    }
     func dragPresence(_ inside: Bool) {
-        if inside && experience.fileState != .dragApproaching && experience.fileState != .dragReady && !experience.expandedDropActive { experience.beginDrag(visible: true, now: Date()) }
+        guard !editingPosition else { return }
+        if inside && experience.fileState != .dragApproaching && experience.fileState != .dragReady && !experience.expandedDropActive {
+            experience.beginDrag(visible: true, now: Date())
+        }
         experience.dragReady(inside, now: Date()); apply()
     }
-    func dropAccepted() { stagedDrop = true; experience.cancelDrag(now: Date()); apply() }
-    func beginPositionEdit() {
-        editingPosition = true; deadlineTask?.cancel(); experience.open(now: Date()); apply()
-        panel?.isMovableByWindowBackground = true
+    func dropAccepted() { drag.markDropAccepted(); stagedDrop = true; experience.cancelDrag(now: Date()); apply() }
+    func beginPositionEdit(displayID: String? = nil) {
+        guard let screen = displayID.flatMap({ id in NSScreen.screens.first { Self.screenKey($0) == id } }) ?? display,
+              let panel else { return }
+        editingScreenID = Self.screenKey(screen)
+        let oldFrame = panel.frame
+        let width = min(560, screen.visibleFrame.width), height = min(340, screen.visibleFrame.height)
+        let saved = model?.settings.overlayPlacements[Self.screenKey(screen)]
+        let useCurrent = screen.frame.intersects(oldFrame) && panel.isVisible
+        let center = useCurrent ? oldFrame.midX : saved?.custom == true ? screen.frame.minX + (saved?.x ?? 0) : screen.visibleFrame.midX
+        let top = useCurrent ? oldFrame.maxY : saved?.custom == true ? screen.frame.maxY - (saved?.y ?? 0) : screen.visibleFrame.maxY - 8
+        let frame = CGRect(x: center - width / 2, y: top - height, width: width, height: height)
+        panel.setFrame(Self.clamped(frame, to: screen.visibleFrame), display: true)
+        detail = nil; editingPosition = true; deadlineTask?.cancel(); experience.open(now: Date()); apply()
+        panel.isMovableByWindowBackground = true; panel.makeKey()
     }
     func savePosition() {
-        guard let screen = panel?.screen, let frame = panel?.frame else { return }
-        let key = screenKey(screen)
-        model?.update { $0.overlayPlacements[key] = .init(custom: true, x: frame.midX - screen.frame.minX, y: screen.frame.maxY - frame.maxY) }
-        editingPosition = false; panel?.isMovableByWindowBackground = false; moveOrigin = nil; rightOrigin = nil
-        refresh()
+        guard let screen = display, let frame = panel?.frame, let model else { return }
+        let key = Self.screenKey(screen)
+        let placement = MonitorPlacement(custom: true, x: frame.midX - screen.frame.minX, y: screen.frame.maxY - frame.maxY)
+        Task { [weak self] in
+            await model.update { $0.overlayPlacements[key] = placement }.value
+            guard let self, editingScreenID == key, model.settings.overlayPlacements[key] == placement else { return }
+            selectedScreen = screen
+            cancelPosition()
+        }
     }
-    func cancelPosition() { editingPosition = false; panel?.isMovableByWindowBackground = false; moveOrigin = nil; rightOrigin = nil; refresh() }
-    func resetPosition() { guard let screen = panel?.screen ?? display else { return }; let key = screenKey(screen); model?.update { $0.overlayPlacements.removeValue(forKey: key) } }
+    func cancelPosition() {
+        editingPosition = false; editingScreenID = nil
+        panel?.isMovableByWindowBackground = false; moveOrigin = nil; rightOrigin = nil
+        experience.collapse(now: Date()); refresh()
+    }
+    func resetPosition() {
+        guard let screen = panel?.screen ?? display else { return }
+        let key = Self.screenKey(screen)
+        model?.update { $0.overlayPlacements.removeValue(forKey: key) }
+    }
     private func rightPointer(_ event: NSEvent) -> Bool {
-        if event.type == .rightMouseDown, model?.settings.islandAppearance.rightClickHoldToMove == true, !editingPosition {
+        if event.type == .rightMouseDown, snapshot.state == .compact,
+           model?.settings.islandAppearance.rightClickHoldToMove == true, !editingPosition {
             rightOrigin = NSEvent.mouseLocation; rightHoldTask?.cancel()
             rightHoldTask = Task { [weak self] in
                 do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
@@ -117,47 +236,113 @@ import DropSpacePlatform
         if event.type == .rightMouseUp { rightHoldTask?.cancel(); rightOrigin = nil; moveOrigin = nil; return editingPosition }
         if event.type == .rightMouseDragged, editingPosition, let origin = rightOrigin, let frame = moveOrigin {
             let point = NSEvent.mouseLocation
-            panel?.setFrameOrigin(.init(x: frame.minX + point.x - origin.x, y: frame.minY + point.y - origin.y)); return true
+            if let screen = display { panel?.setFrame(Self.clamped(frame.offsetBy(dx: point.x - origin.x, dy: point.y - origin.y), to: screen.visibleFrame), display: true) }
+            return true
         }
         return false
     }
     private var display: NSScreen? {
         guard let primary = NSScreen.screens.first else { return nil }
-        return model?.settings.overlayMonitor == "primary" ? primary : selectedScreen.flatMap { old in NSScreen.screens.first { screenKey($0) == screenKey(old) } } ?? NSScreen.main ?? primary
+        if let editingScreenID, let target = NSScreen.screens.first(where: { Self.screenKey($0) == editingScreenID }) { return target }
+        if model?.settings.overlayMonitor == "primary" { return primary }
+        if let id = model?.settings.overlayMonitor, id != "automatic",
+           let target = NSScreen.screens.first(where: { Self.screenKey($0) == id }) { return target }
+        if let selectedScreen {
+            let id = Self.screenKey(selectedScreen)
+            if let current = NSScreen.screens.first(where: { Self.screenKey($0) == id }) { return current }
+        }
+        return NSScreen.main ?? primary
     }
-    private func screenKey(_ screen: NSScreen) -> String {
-        guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID, let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue() else { return screen.localizedName }
+    static func screenKey(_ screen: NSScreen) -> String {
+        guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
+              let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue() else { return screen.localizedName }
         return CFUUIDCreateString(nil, uuid) as String
     }
+    private static func clamped(_ rect: CGRect, to frame: CGRect) -> CGRect {
+        var result = rect
+        result.origin.x = min(max(frame.minX, rect.minX), max(frame.minX, frame.maxX - rect.width))
+        result.origin.y = min(max(frame.minY, rect.minY), max(frame.minY, frame.maxY - rect.height))
+        return result
+    }
     private func apply() {
-        guard let model, let panel, let screen = display else { return }
-        let reduced = model.settings.overlayMotion == .reduced || model.settings.overlayMotion == .system && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        compactGeometry = snapshot.variant == .music ? musicGeometry(model, screen: screen) : .compact(snapshot.variant)
+        guard let model, let panel, let screen = display, !hiddenForSleep else { return }
+        let settings = model.settings
+        let appearance = settings.islandAppearance
+        let reduced = settings.overlayMotion == .reduced || settings.overlayMotion == .system && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let custom = settings.overlayPlacements[Self.screenKey(screen)]?.custom == true
+        let visible = snapshot.state != .hidden && snapshot.state != .dismissing
+        isVertical = appearance.orientation == .vertical
+        exclusion = systemRegion.update(screen: screen, visible: visible && !editingPosition && appearance.avoidNativeIsland && !custom && !isVertical,
+                                        playing: model.media.snapshot.playing, extra: appearance.nativeIslandPadding)
+        let available = screen.visibleFrame
+        let freeHeight = max(1, min(available.maxY, exclusion?.expandedTop ?? available.maxY) - available.minY)
         func fit(_ value: Double, _ geometry: IslandGeometry) -> Double {
-            min(value, min(max(1, screen.visibleFrame.width - 36) / geometry.width, max(1, screen.visibleFrame.height - 34) / geometry.height))
+            min(value, min(max(1, available.width - 36) / geometry.width, max(1, freeHeight - 34) / geometry.height))
         }
-        compactScale = fit(model.settings.islandAppearance.compactScale, compactGeometry)
-        expandedScale = fit(model.settings.islandAppearance.expandedScale, .files(.expanded))
-        var geometry = snapshot.state == .compact ? compactGeometry : .files(snapshot.state)
-        let scale = snapshot.state == .expanded ? expandedScale : snapshot.state == .compact ? compactScale : 1
+        var compact: IslandGeometry
+        switch snapshot.variant {
+        case .music:
+            compact = musicGeometry(model, screen: screen)
+        case .idle where model.modules?.contributions.first != nil:
+            compact = .init(width: 180, height: 40, radius: 20)
+        default:
+            compact = .compact(snapshot.variant)
+        }
+        if isVertical {
+            compact = .init(width: compact.height, height: compact.width, radius: compact.radius)
+        }
+        compactGeometry = compact
+        compactScale = fit(appearance.compactScale, compact)
+        switch detail {
+        case .history:
+            expandedGeometry = .init(width: min(920, max(320, available.width - 48)),
+                                     height: min(640, max(240, freeHeight - 64)), radius: 28)
+        case .retrieval where retrieval.showingPreview:
+            expandedGeometry = .init(width: 760, height: 580, radius: 28)
+        default:
+            expandedGeometry = .files(.expanded)
+        }
+        expandedScale = fit(detail == .history ? 1 : appearance.expandedScale, expandedGeometry)
+        var geometry: IslandGeometry
+        if snapshot.state == .expanded { geometry = expandedGeometry }
+        else if snapshot.state == .compact { geometry = compact }
+        else { geometry = .files(snapshot.state) }
+        let scale = expanded ? expandedScale : snapshot.state == .compact ? compactScale : fit(1, geometry)
         geometry.width *= scale; geometry.height *= scale; geometry.radius *= scale
+        if snapshot.state == .compact, let attached = exclusion?.compact(compact, scale: compactScale) {
+            geometry = attached
+            if wings == nil { wings = IslandWings(controller: self, model: model) }
+            wrapsCamera = true
+        } else {
+            wrapsCamera = false
+            wings?.hide()
+        }
+        let level: NSWindow.Level = wrapsCamera ? .statusBar : .floating
+        if panel.level != level { panel.level = level }
+        panel.ignoresMouseEvents = wrapsCamera || !visible
+        panel.hasShadow = !wrapsCamera
         motion.target(geometry, state: snapshot.state, reduced: reduced)
-        if reduced || snapshot.state != .expanded || motion.expanded < 0.01 { pages = IslandPage.allCases.map { $0 == page ? 1 : 0 } }
-        panel.collectionBehavior = model.settings.islandAppearance.forceShowOverFullscreen || experience.manuallyOpen ? [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary] : [.canJoinAllSpaces, .stationary]
-        panel.acceptsKeyboardFocus = snapshot.state == .expanded
+        if reduced || !expanded || motion.expanded < 0.01 { pages = IslandPage.allCases.map { $0 == page ? 1 : 0 } }
+        panel.collectionBehavior = appearance.forceShowOverFullscreen || experience.manuallyOpen
+            ? [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary] : [.canJoinAllSpaces, .stationary]
+        panel.acceptsKeyboardFocus = expanded
         if !panel.acceptsKeyboardFocus, panel.isKeyWindow {
             panel.resignKey()
-            if let previousKeyWindow, previousKeyWindow.isVisible { previousKeyWindow.makeKey() }
-            else if let main = NSApp.mainWindow, main !== panel, main.isVisible { main.makeKey() }
+            if NSApp.isActive, let previousKeyWindow, previousKeyWindow.isVisible { previousKeyWindow.makeKey() }
+            previousKeyWindow = nil
         }
-        if snapshot.state != .hidden { panel.orderFrontRegardless() }
+        if !experience.manuallyOpen && !editingPosition { detail = nil }
+        retrieval.setActive(expanded && detail == .retrieval && !experience.expandedDropActive)
+        runtime.setVisible(expanded && page == .widgets && detail == nil && settings.widgets.enabled && !editingPosition)
+        if visible && !panel.isVisible { panel.orderFrontRegardless() }
         position()
         deadlineTask?.cancel()
         if !editingPosition, let deadline = snapshot.nextDeadline {
             let generation = experience.hideGeneration
             deadlineTask = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) } catch { return }
-                guard let self, !Task.isCancelled else { return }; experience.deadline(generation: generation, expected: deadline, now: Date()); apply()
+                guard let self, !Task.isCancelled else { return }
+                experience.deadline(generation: generation, expected: deadline, now: Date()); apply()
             }
         }
         if motion.animating || pages[page.rawValue] < 0.999 { startAnimation() }
@@ -165,7 +350,10 @@ import DropSpacePlatform
     }
     private func startAnimation() {
         guard animationTimer == nil else { return }; lastFrame = .now
-        let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.frame() } }
+        let rate = max(30, min(120, display?.maximumFramesPerSecond ?? 60))
+        let timer = Timer(timeInterval: 1.0 / Double(rate), repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.frame() }
+        }
         animationTimer = timer; RunLoop.main.add(timer, forMode: .common)
     }
     private func frame() {
@@ -180,36 +368,45 @@ import DropSpacePlatform
     }
     private func settle() {
         if snapshot.state == .dismissing { experience.completeDismissal(generation: experience.hideGeneration, now: Date()) }
-        if snapshot.state == .hidden { panel?.orderOut(nil) }
+        if snapshot.state == .hidden { panel?.orderOut(nil); wings?.hide() }
         glow?.refresh()
     }
     private func position() {
-        guard let model, let panel, let screen = display else { return }
+        guard let model, let panel, let screen = display, !hiddenForSleep else { return }
         defer { glow?.refresh() }
         panel.alphaValue = motion.opacity
+        let size = CGSize(width: motion.width, height: motion.height)
+        var frame: CGRect
         if editingPosition {
-            // Movement belongs to the edit session, including a native left-button
-            // window drag. Passive data refresh must never restore saved coordinates.
-            let center = panel.frame.midX, top = panel.frame.maxY
-            let size = CGSize(width: motion.width, height: motion.height)
-            panel.setFrame(.init(x: center - size.width / 2, y: top - size.height, width: size.width, height: size.height), display: true)
+            frame = Self.clamped(.init(x: panel.frame.midX - size.width / 2, y: panel.frame.maxY - size.height,
+                                       width: size.width, height: size.height), to: screen.visibleFrame)
+        } else if wrapsCamera, let exclusion {
+            // Widen the gap *before* moving the sides during a change. No part
+            // of a spring transition may move interactive content over macOS.
+            let layout = exclusion.frames(width: size.width, height: size.height)
+            frame = layout.body
+            if panel.frame != frame { panel.setFrame(frame, display: true) }
+            wings?.present(layout, owner: panel, alpha: motion.opacity * motion.compact)
             return
+        } else {
+            let placement = model.settings.overlayPlacements[Self.screenKey(screen)]
+            let custom = placement?.custom == true ? placement : nil
+            let center = custom.map { screen.frame.minX + $0.x } ?? screen.visibleFrame.midX
+            let top = custom.map { screen.frame.maxY - $0.y } ??
+                min(screen.visibleFrame.maxY - 8, exclusion?.expandedTop ?? screen.frame.maxY - screen.safeAreaInsets.top - 8)
+            frame = Self.clamped(.init(x: center - size.width / 2, y: top - size.height,
+                                       width: size.width, height: size.height), to: screen.visibleFrame)
         }
-        let size = CGSize(width: motion.width, height: motion.height), placement = model.settings.overlayPlacements[screenKey(screen)]
-        let center = placement?.custom == true ? screen.frame.minX + placement!.x : screen.visibleFrame.midX
-        let top = placement?.custom == true ? screen.frame.maxY - placement!.y : min(screen.visibleFrame.maxY, screen.frame.maxY - screen.safeAreaInsets.top) - 18
-        let x = min(max(screen.visibleFrame.minX, center - size.width / 2), max(screen.visibleFrame.minX, screen.visibleFrame.maxX - size.width))
-        let y = min(max(screen.visibleFrame.minY, top - size.height), max(screen.visibleFrame.minY, screen.visibleFrame.maxY - size.height))
-        panel.setFrame(.init(origin: .init(x: x, y: y), size: size), display: true)
+        if panel.frame != frame { panel.setFrame(frame, display: true) }
     }
     private func musicGeometry(_ model: WorkspaceModel, screen: NSScreen) -> IslandGeometry {
         let media = model.media.snapshot, settings = model.settings
         let showLyrics = settings.islandActivity.showLyricsInCompact && settings.lyrics.enabled
         let document = model.lyrics?.document
         let presentation = showLyrics && document?.match?.trackIdentity == media.trackID ?
-            document.map { LyricsDisplay.presentation($0, position: media.position, delay: settings.lyrics.delayMilliseconds) } : nil
+            document.map { LyricsDisplay.presentation($0, position: media.interpolatedPosition(), delay: settings.lyrics.delayMilliseconds) } : nil
         let line = presentation?.lineIndex.flatMap { document?.lines[$0] }
-        let text = LyricsDisplay.compact(showLyrics ? line?.text ?? media.title : media.title)
+        let text = LyricsDisplay.compact(showLyrics ? line?.text ?? media.displayTitle : media.displayTitle)
         let secondary = LyricsDisplay.compact(showLyrics ? line.flatMap {
             LyricsDisplay.secondary($0, target: settings.lyricsTranslationTarget.rawValue,
                 enabled: settings.lyrics.secondaryLyrics, showAI: settings.lyrics.showAiLyricsLabel)
@@ -217,15 +414,21 @@ import DropSpacePlatform
         let font = NSFont.systemFont(ofSize: showLyrics ? settings.lyrics.fontSize : 13), smaller = NSFont.systemFont(ofSize: settings.lyrics.fontSize * 0.875)
         let primarySize = (text as NSString).size(withAttributes: [.font: font])
         let secondarySize = (secondary as NSString).size(withAttributes: [.font: smaller])
-        let width = max(primarySize.width, secondarySize.width) + 4
-        let available = max(40, screen.visibleFrame.width / settings.islandAppearance.compactScale - 36)
+        let width: CGFloat
+        if isVertical {
+            width = max(VerticalLyricRun.advance(of: text, font: font), VerticalLyricRun.advance(of: secondary, font: smaller)) + 4
+        } else { width = max(primarySize.width, secondarySize.width) + 4 }
+        let length = isVertical ? screen.visibleFrame.height : screen.visibleFrame.width
+        let available = max(40, length / settings.islandAppearance.compactScale - 36)
         let maximum = settings.lyrics.unlimitedScrollingWidth ? available : Double(settings.lyrics.scrollingMaxWidth)
         let textWidth = settings.islandActivity.compactDynamicWidth ? min(width, maximum) : 180
         let spectrumWidth = settings.islandActivity.showSpectrum && model.spectrum.hasPresentation ? 45.0 : 12.0
-        let naturalWidth = min(available, presentation?.interlude == true ? 280 :
+        let naturalWidth = min(available, presentation?.interlude == true ? 40 * 476.0 / 110 :
             max(180, 28 + ceil(textWidth * screen.backingScaleFactor) / screen.backingScaleFactor + (settings.islandActivity.showArtwork ? 36 : 12) + spectrumWidth))
         let height = presentation?.interlude == true ? 40 : max(40, min(340, max(28, primarySize.height) + (secondary.isEmpty ? 0 : secondarySize.height) + 12))
-        return .init(width: naturalWidth, height: height, radius: min(naturalWidth, height) / 2)
+        let lengthNeeded = exclusion == nil ? naturalWidth : min(available, max(184, 2 * (textWidth + 20)))
+        let cross = isVertical && spectrumWidth > 12 ? max(48, height) : height
+        return .init(width: lengthNeeded, height: cross, radius: min(lengthNeeded, cross) / 2)
     }
     private static func foregroundCoversDisplay(_ screen: NSScreen) -> Bool {
         guard let application = NSWorkspace.shared.frontmostApplication, application.processIdentifier != getpid(),
@@ -240,22 +443,51 @@ import DropSpacePlatform
     }
     func stop() {
         deadlineTask?.cancel(); rightHoldTask?.cancel(); animationTimer?.invalidate(); animationTimer = nil
+        retrieval.setActive(false)
+        systemRegion.stop(); wings?.stop(); wings = nil
         glow?.stop(); glow = nil
-        drag.stop(); runtime.stopTimers(); runtime.metrics.stop(); panel?.close(); panel = nil
+        drag.stop(); runtime.stopTimers(); runtime.setVisible(false)
+        panel?.contentView = nil; panel?.close(); panel = nil
         if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }; mouseMonitor = nil
-        for observer in observers { NotificationCenter.default.removeObserver(observer); NSWorkspace.shared.notificationCenter.removeObserver(observer) }; observers.removeAll()
+        for observer in observers {
+            NotificationCenter.default.removeObserver(observer)
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+        }
+        observers.removeAll()
     }
 }
+
 final class IslandPanel: NSPanel {
     var onEscape: (() -> Void)?
+    var onClose: (() -> Void)?
+    var onArrow: ((Int, Int) -> Bool)?
     var acceptsKeyboardFocus = false
     override var canBecomeKey: Bool { acceptsKeyboardFocus }
     override var canBecomeMain: Bool { false }
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        // The controller clamps floating content itself. The system's default
+        // constraint would always push the two camera-side panels below the bar.
+        frameRect
+    }
     override func cancelOperation(_ sender: Any?) { onEscape?() }
+    override func performClose(_ sender: Any?) { onClose?() }
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        // This hosting view is outside a SwiftUI Window scene. Give the app's
-        // configured menu commands the same route while the Island owns focus.
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command && event.charactersIgnoringModifiers == "w" {
+            onClose?(); return true
+        }
         if NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
         return super.performKeyEquivalent(with: event)
+    }
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { onEscape?(); return }
+        let direction: (Int, Int)? = switch event.keyCode {
+        case 123: (-1, 0)
+        case 124: (1, 0)
+        case 125: (0, -1)
+        case 126: (0, 1)
+        default: nil
+        }
+        if let direction, onArrow?(direction.0, direction.1) == true { return }
+        super.keyDown(with: event)
     }
 }

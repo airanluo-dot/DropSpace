@@ -6,7 +6,14 @@ struct SettingsNavigation: View {
     let model: WorkspaceModel
     let categories: [String]
     @Binding var selection: String
-    private func title(_ category: String) -> String { model.ui("SettingsPage" + (category == "DLC" ? "Dlc" : category)) }
+    private func title(_ category: String) -> String {
+        switch category {
+        case "Agents": model.ui("AgentConnectionsTitle")
+        case "Relay": model.ui("RelayTitle")
+        case "DLC": model.ui("SettingsPageDlc")
+        default: model.ui("SettingsPage" + category)
+        }
+    }
     var body: some View {
         GeometryReader { geometry in
             let widths = categories.map { (title($0) as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width + 32 }
@@ -23,7 +30,7 @@ struct SettingsNavigation: View {
                 }
                 if count < categories.count {
                     Menu { ForEach(Array(categories.dropFirst(count)), id: \.self) { category in Button(title(category)) { selection = category } } }
-                    label: { Image(systemName: "ellipsis").frame(width: 36, height: 44) }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel("More settings pages")
+                    label: { Image(systemName: "ellipsis").frame(width: 36, height: 44) }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel(model.ui("MoreItemButton.Content"))
                 }
                 Spacer(minLength: 0)
             }
@@ -65,6 +72,7 @@ struct SettingsValueSlider: View {
     let write: (inout AppSettings, Double) -> Void
     let range: ClosedRange<Double>
     let step: Double
+    let logarithmic: Bool
     let format: (Double) -> String
     @State private var draft: Double
     @State private var editing = false
@@ -77,10 +85,10 @@ struct SettingsValueSlider: View {
                   range: range, step: step, format: format)
     }
     init(title: String, model: WorkspaceModel, read: @escaping (AppSettings) -> Double,
-         write: @escaping (inout AppSettings, Double) -> Void, range: ClosedRange<Double>, step: Double,
+         write: @escaping (inout AppSettings, Double) -> Void, range: ClosedRange<Double>, step: Double, logarithmic: Bool = false,
          format: @escaping (Double) -> String) {
         self.title = title; self.model = model; self.read = read; self.write = write
-        self.range = range; self.step = step; self.format = format
+        self.range = range; self.step = step; self.logarithmic = logarithmic; self.format = format
         _draft = State(initialValue: read(model.settings))
     }
     var body: some View {
@@ -88,7 +96,16 @@ struct SettingsValueSlider: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                 HStack(spacing: 12) {
-                    Slider(value: Binding(get: { draft }, set: queue), in: range, step: step, onEditingChanged: { value in editing = value; if !value { flush() } })
+                    Group {
+                        if logarithmic {
+                            Slider(value: Binding(get: { log2(max(1, draft)) }, set: { queue(exp2($0)) }),
+                                   in: log2(range.lowerBound)...log2(range.upperBound), onEditingChanged: edit)
+                                .onKeyPress(.leftArrow) { queue(draft - step); return .handled }
+                                .onKeyPress(.rightArrow) { queue(draft + step); return .handled }
+                        } else {
+                            Slider(value: Binding(get: { draft }, set: queue), in: range, step: step, onEditingChanged: edit)
+                        }
+                    }
                         .focused($focused)
                         .accessibilityLabel(title).accessibilityValue(format(draft))
                     Text(format(draft)).frame(width: 160, alignment: .leading).help(format(draft))
@@ -97,6 +114,10 @@ struct SettingsValueSlider: View {
         }.onChange(of: read(model.settings)) { _, value in if !editing && !pending { draft = value } }
             .onChange(of: focused) { _, value in if !value { editing = false; flush() } }
             .onDisappear { flush() }
+    }
+    private func edit(_ value: Bool) {
+        editing = value
+        if !value { flush() }
     }
     private func queue(_ value: Double) {
         draft = min(range.upperBound, max(range.lowerBound, (value / step).rounded() * step)); pending = true; revision += 1

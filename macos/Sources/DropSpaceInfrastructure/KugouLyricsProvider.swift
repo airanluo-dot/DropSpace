@@ -10,10 +10,10 @@ public struct KugouLyricsProvider: LyricsSource {
     }
     public func query(_ query: LyricsQuery, progress: LyricsSourceProgress) async throws -> LyricsDocument {
         guard query.duration.isFinite, query.duration < Double(Int64.max / 1000) else { throw DropSpaceError.invalid("Invalid recording duration") }
-        var remaining = 3, catalogRemaining = 3, attempted = Set<String>(), hashes = Set<String>()
+        var remaining = LyricsSelection.maximumCandidates, catalogRemaining = 3, attempted = Set<String>(), hashes = Set<String>()
         var failure: (any Error)?
         var best = LyricsDocument(lines: [], provider: kind)
-        func readCandidates(_ root: LyricsJSON, recording: LyricsMatch? = nil) async throws -> LyricsDocument {
+        func readCandidates(_ root: LyricsJSON, recording: LyricsMatch? = nil) async throws {
             for (candidate, key) in Self.choose(root, query: query, recording: recording) {
                 if remaining == 0 { break }
                 let id = candidate.candidateID!
@@ -33,19 +33,18 @@ public struct KugouLyricsProvider: LyricsSource {
                         guard content.utf16.count <= 2 * 1024 * 1024, let bytes = Data(base64Encoded: content.filter { !$0.isWhitespace }) else { throw DropSpaceError.invalid("Invalid or oversized Kugou lyric content") }
                         document = try LyricsParser.parse(String(decoding: bytes, as: UTF8.self), provider: kind)
                     }
-                    try Task.checkCancellation(); document.providerDataRevision = 1
+                    try Task.checkCancellation(); document.providerDataRevision = 2
                     if !document.lines.isEmpty {
                         document = try await progress.prepare(document.binding(candidate, to: query), query: query)
-                        if !LyricsSelection.needsLookup(document, target: query.preferredTranslationLanguage) { return document }
-                        best = LyricsSelection.choose(best, document, target: query.preferredTranslationLanguage, primary: kind, backup: nil)
+                        best = LyricsSelection.choose(best, document, query: query, primary: kind)
                     }
                 } catch { if !LyricsCandidateFailure.canContinue(error) { throw error }; failure = error }
             }
-            return LyricsDocument(lines: [], provider: kind)
         }
         let direct = try await http.get(LyricsHTTP.url("https://lyrics.kugou.com/search", [("ver", "1"), ("man", "yes"), ("client", "pc"), ("keyword", query.title), ("duration", String(Int64(max(0, query.duration) * 1000)))]))
         try Self.validate(direct, field: "candidates", shape: .array)
-        let first = try await readCandidates(direct); if !first.lines.isEmpty { return first }
+        try await readCandidates(direct)
+        if !LyricsSelection.needsLookup(best, target: query.preferredTranslationLanguage) { return best }
         for terms in LyricsMatcher.searchTerms(query) {
             if remaining == 0 || catalogRemaining == 0 { break }
             let search = try await http.get(LyricsHTTP.url("https://songsearch.kugou.com/song_search_v2", [("keyword", terms), ("page", "1"), ("pagesize", "20"), ("platform", "WebFilter"), ("filter", "2"), ("iscorrection", "1"), ("privilege_filter", "0")]))
@@ -54,10 +53,17 @@ public struct KugouLyricsProvider: LyricsSource {
             var matches: [LyricsMatch] = []
             for item in search["data"]["lists"].array {
                 let title = Self.catalogTitle(item), artist = item["SingerName"].text, album = item["AlbumName"].text, duration = item["Duration"].number
-                let score = LyricsMatcher.score(query, title: title, artist: artist, album: album, duration: duration)
-                if score >= 4, !item["FileHash"].text.isEmpty { matches.append(.init(title: title, artist: artist, album: album, duration: duration, score: score, candidateID: item["FileHash"].text)) }
+                let singers = item["Singers"].array.map { [$0["name"].text, $0["hl"].text] }
+                let canonical = singers.map { $0[0] }.joined(separator: "; ")
+                let aliases = singers.contains(where: { !$0[1].isEmpty }) && singers.allSatisfy({ !$0[0].isEmpty }) &&
+                    LyricsMatcher.areArtistCreditsCompatible(artist, canonical) ? LyricsMatcher.projectArtists(query, sourceArtists: singers) : []
+                let score = LyricsMatcher.score(query, title: title, artist: artist, album: album, duration: duration, artistAliases: aliases)
+                if score >= 4, !item["FileHash"].text.isEmpty {
+                    var match = LyricsMatch(title: title, artist: artist, album: album, duration: duration, score: score, candidateID: item["FileHash"].text)
+                    match.artistAliases = aliases; matches.append(match)
+                }
             }
-            let ordered = matches.enumerated().sorted { $0.element.score == $1.element.score ? $0.offset < $1.offset : $0.element.score > $1.element.score }.map(\.element)
+            let ordered = LyricsSelection.ordered(matches, query: query) { $0 }
             for recording in ordered {
                 if remaining == 0 || catalogRemaining == 0 { break }
                 let hash = recording.candidateID!
@@ -65,36 +71,44 @@ public struct KugouLyricsProvider: LyricsSource {
                 do {
                     let reply = try await http.get(LyricsHTTP.url("https://lyrics.kugou.com/search", [("ver", "1"), ("man", "yes"), ("client", "pc"), ("hash", hash)]))
                     try Self.validate(reply, field: "candidates", shape: .array)
-                    let result = try await readCandidates(reply, recording: recording)
-                    if !result.lines.isEmpty { return result }
+                    try await readCandidates(reply, recording: recording)
                 } catch { if !LyricsCandidateFailure.canContinue(error) { throw error }; failure = error }
             }
+            if !LyricsSelection.needsLookup(best, target: query.preferredTranslationLanguage) { break }
         }
-        if let failure { throw failure }; return best
+        if let failure, LyricsSelection.needsLookup(best, target: query.preferredTranslationLanguage) { throw failure }
+        return best
     }
     private static func choose(_ root: LyricsJSON, query: LyricsQuery, recording: LyricsMatch?) -> [(LyricsMatch, String)] {
         var candidates: [(LyricsMatch, String)] = []
         for item in root["candidates"].array {
             let title = item["song"].text, artist = item["singer"].text
             var album = item["album"].text, duration = item["duration"].number / 1000
+            var aliases = [String]()
             if let recording, LyricsMatcher.areTitlesEquivalent(recording.title, title), LyricsMatcher.areArtistCreditsCompatible(recording.artist, artist) {
+                aliases = recording.artistAliases
                 if duration <= 0 { duration = recording.duration }
                 if album.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { album = recording.album }
             }
-            let score = LyricsMatcher.score(query, title: title, artist: artist, album: album, duration: duration)
+            let score = LyricsMatcher.score(query, title: title, artist: artist, album: album, duration: duration, artistAliases: aliases)
             if score >= 4, !item["id"].text.isEmpty, !item["accesskey"].text.isEmpty {
-                candidates.append((.init(title: title, artist: artist, album: album, duration: duration, score: score, candidateID: item["id"].text), item["accesskey"].text))
+                var match = LyricsMatch(title: title, artist: artist, album: album, duration: duration, score: score, candidateID: item["id"].text)
+                match.artistAliases = aliases
+                candidates.append((match, item["accesskey"].text))
             }
         }
-        return candidates.enumerated().sorted { $0.element.0.score == $1.element.0.score ? $0.offset < $1.offset : $0.element.0.score > $1.element.0.score }.map(\.element)
+        return LyricsSelection.ordered(candidates, query: query) { $0.0 }
+    }
+    static func accepted(field: String, code: Int, catalog: Bool) -> Bool {
+        field == "status" ? code == (catalog ? 1 : 200) : field == "errcode" && !catalog ? [0, 200].contains(code) : code == 0
     }
     private enum Shape { case array, object, text }
     private static func validate(_ value: LyricsJSON, field: String, shape: Shape, catalog: Bool = false) throws {
         guard value.isObject else { throw DropSpaceError.invalid("Unsupported Kugou response shape") }
         for property in ["error_code", "errcode", "status"] where !value[property].isNull {
             guard case .number = value[property], value[property].number.rounded() == value[property].number else { throw DropSpaceError.invalid("Unsupported Kugou response status") }
-            let code = value[property].number
-            let success = property == "status" ? code == (catalog ? 1 : 200) : property == "errcode" && !catalog ? [0, 200].contains(code) : code == 0
+            let code = Int(value[property].text) ?? -1
+            let success = accepted(field: property, code: code, catalog: catalog)
             if !success { throw DropSpaceError.unavailable("Kugou rejected the request (\(value[property].text))") }
         }
         switch (shape, value[field]) {

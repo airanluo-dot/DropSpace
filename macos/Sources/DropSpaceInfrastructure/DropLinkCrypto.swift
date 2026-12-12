@@ -41,16 +41,14 @@ public enum DropLinkCrypto {
     private static func authBytes(method: String,path: String,nonce: String,bodyHash: String) -> Data { Data(["DropLink:v1",method.uppercased(),path,nonce,bodyHash].joined(separator:"\n").utf8) }
     private static func ordered(_ a: PairingHello,_ b: PairingHello) -> (PairingHello,PairingHello) { a.deviceId.dropLinkN <= b.deviceId.dropLinkN ? (a,b) : (b,a) }
 }
+
 public actor DropLinkNonceCache {
-    private var entries: [String:Date] = [:]
+    private var reservations = DropLinkReservations<String>(capacity: 16_384, perPeer: 4_096)
     public init() {}
-    public func reserve(peer: UUID,nonce: String,now: Date = Date()) -> Bool {
-        guard peer != .zero,!nonce.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,nonce.utf16.count <= 256 else { return false }
-        entries = entries.filter { now.timeIntervalSince($0.value) <= 600 }
-        let prefix = peer.dropLinkN + ":", key = prefix + nonce
-        guard entries[key] == nil,entries.count < 16384,entries.keys.filter({ $0.hasPrefix(prefix) }).count < 4096 else { return false }
-        entries[key] = now; return true
+    public func reserve(peer: UUID, nonce: String, now: Date = Date()) -> Bool {
+        guard peer != .zero, !nonce.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, nonce.utf16.count <= 256 else { return false }
+        return reservations.reserve(peer: peer, value: nonce, now: now)
     }
-    public func release(peer: UUID,nonce: String) { entries.removeValue(forKey: peer.dropLinkN + ":" + nonce) }
-    public func clear() { entries.removeAll() }
+    public func release(peer: UUID, nonce: String) { reservations.release(peer: peer, value: nonce) }
+    public func clear() { reservations.clear() }
 }

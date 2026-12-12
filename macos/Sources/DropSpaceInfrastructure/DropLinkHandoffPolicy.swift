@@ -2,7 +2,7 @@ import Foundation
 import CryptoKit
 import DropSpaceCore
 
-/// Windows Core/Transfer/HandoffMessagePolicy.cs at the fixed Beta 7 baseline.
+/// Windows Core/Transfer/HandoffMessagePolicy.cs, DropLink v1.
 public enum HandoffMessagePolicy {
     public static let maximumTextBytes = 1024 * 1024, maximumURLBytes = 32 * 1024
     public static func create(sender: UUID, name: String, kind: HandoffMessageKind, payload: String, label: String? = nil, now: Date = Date()) throws -> HandoffMessage {
@@ -106,15 +106,11 @@ public enum HandoffMessagePolicy {
 }
 
 public actor DropLinkHandoffReplayCache {
-    private struct Key: Hashable { let peer: UUID; let session: UUID }
-    private var entries: [Key: Date] = [:]
+    private var reservations = DropLinkReservations<UUID>(capacity: 4_096, perPeer: 256)
     public init() {}
-    public func reserve(peer: UUID, session: UUID, now: Date = Date()) -> Bool {
+    public func reserve(peer: UUID, session: UUID, now: Date = Date(), created: Date? = nil) -> Bool {
         guard peer != .zero, session != .zero else { return false }
-        entries = entries.filter { now.timeIntervalSince($0.value) <= 600 }
-        let key = Key(peer: peer, session: session)
-        guard entries[key] == nil, entries.count < 4096, entries.keys.filter({ $0.peer == peer }).count < 256 else { return false }
-        entries[key] = now; return true
+        return reservations.reserve(peer: peer, value: session, now: now, created: created)
     }
-    public func clear() { entries.removeAll() }
+    public func clear() { reservations.clear() }
 }

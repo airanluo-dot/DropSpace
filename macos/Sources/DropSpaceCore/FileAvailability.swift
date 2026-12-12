@@ -32,6 +32,6 @@ public struct FileStatusRefresh: Sendable {
 
 extension FileReference {
     public func hasSameIdentity(as other: FileReference) -> Bool {
-        path == other.path && bookmark == other.bookmark && volumeID == other.volumeID && size == other.size
+        path == other.path && bookmark == other.bookmark && volumeID == other.volumeID && size == other.size && modifiedAt == other.modifiedAt
     }
 }

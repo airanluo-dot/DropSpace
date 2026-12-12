@@ -10,8 +10,11 @@ public struct QQMusicLyricsProvider: LyricsSource {
         try await self.query(query, progress: .init())
     }
     public func query(_ query: LyricsQuery, progress: LyricsSourceProgress) async throws -> LyricsDocument {
-        var attempted = Set<String>(), remaining = 3, failure: (any Error)?
+        var attempted = Set<String>(), remaining = LyricsSelection.maximumCandidates, failure: (any Error)?
         var best = LyricsDocument(lines: [], provider: kind)
+        var probe = query
+        let checkFeatured = query.duration > 0 && LyricsMatcher.hasFeaturedArtistCredit(query.title)
+        if checkFeatured { probe.title = LyricsMatcher.titleWithoutFeaturedArtists(query.title) }
         for terms in LyricsMatcher.searchTerms(query) {
             if remaining == 0 { break }
             let search = try await call(module: "music.search.SearchCgiService", method: "DoSearchForQQMusicDesktop", parameters: ["query": terms, "search_type": 0, "num_per_page": 20, "page_num": 1])
@@ -22,11 +25,10 @@ public struct QQMusicLyricsProvider: LyricsSource {
                 let album = song["album"]["name"].text.isEmpty ? song["albumname"].text : song["album"]["name"].text
                 let duration = song["interval"].number, id = Self.field(song, "mid", "songmid")
                 let score = LyricsMatcher.score(query, title: title, artist: artist, album: album, duration: duration)
-                var probe = query; probe.title = LyricsMatcher.titleWithoutFeaturedArtists(query.title)
-                let needsVocal = LyricsMatcher.hasFeaturedArtistCredit(query.title) && query.duration > 0 && duration > 0 && abs(query.duration - duration) <= 3 && LyricsMatcher.score(probe, title: title, artist: artist, album: album, duration: duration) >= 4
+                let needsVocal = score < 4 && checkFeatured && duration > 0 && abs(query.duration - duration) <= 3 && LyricsMatcher.score(probe, title: title, artist: artist, album: album, duration: duration) >= 4
                 if score >= 4 || needsVocal { candidates.append(.init(title: title, artist: artist, album: album, duration: duration, score: score, candidateID: id)) }
             }
-            let ranked = candidates.enumerated().sorted { $0.element.score == $1.element.score ? $0.offset < $1.offset : $0.element.score > $1.element.score }.map(\.element)
+            let ranked = LyricsSelection.ordered(candidates, query: query) { $0 }
             for var candidate in ranked {
                 guard let id = candidate.candidateID, !id.isEmpty, attempted.insert(id).inserted else { continue }
                 if remaining == 0 { break }; remaining -= 1
@@ -49,16 +51,40 @@ public struct QQMusicLyricsProvider: LyricsSource {
                     }
                     guard candidate.score >= 4 else { continue }
                     let document = try await progress.prepare(parsed.binding(candidate, to: query), query: query)
-                    if !LyricsSelection.needsLookup(document, target: query.preferredTranslationLanguage) { return document }
-                    best = LyricsSelection.choose(best, document, target: query.preferredTranslationLanguage, primary: kind, backup: nil)
+                    best = LyricsSelection.choose(best, document, query: query, primary: kind)
                 } catch { if !LyricsCandidateFailure.canContinue(error) { throw error }; failure = error }
             }
+            if !LyricsSelection.needsLookup(best, target: query.preferredTranslationLanguage) { break }
         }
-        if let failure { throw failure }; return best
+        if let failure, LyricsSelection.needsLookup(best, target: query.preferredTranslationLanguage) { throw failure }
+        return best
     }
-    private func call(module: String, method: String, parameters: [String: any Sendable]) async throws -> LyricsJSON {
+    /// The fixed, public verification query contains no current playback metadata.
+    public func verifySession() async throws {
+        guard let session else { throw QQMusicAccessError(code: 2001) }
+        try await session.load()
+        let previous = await session.status
+        guard previous.hasSavedSession, previous.state != .storageError else { throw QQMusicAccessError(code: 2001) }
+        if let transport = http as? LyricsHTTP { await transport.retryTransientFailures(.qqMusic) }
+        do {
+            let result = try await call(module: "music.search.SearchCgiService", method: "DoSearchForQQMusicDesktop",
+                parameters: ["query": "Happier", "search_type": 0, "num_per_page": 20, "page_num": 1], verifying: true)
+            if try Self.searchSongs(result).isEmpty { throw QQMusicResponseError(code: -2) }
+        } catch let error as LyricsHTTPError where error.status == 403 {
+            try Task.checkCancellation()
+            await session.verificationRefused(generation: previous.generation)
+            throw error
+        }
+    }
+    package func anonymousRefusal(_ error: any Error) async -> Bool {
+        let code = (error as? QQMusicResponseError)?.code ?? (error as? LyricsHTTPError)?.status
+        guard let code, [-2, 1000, 2001, 101010, 401, 403].contains(code) else { return false }
+        if let session { return await session.status.state == .signedOut }
+        return true
+    }
+    private func call(module: String, method: String, parameters: [String: any Sendable], verifying: Bool = false) async throws -> LyricsJSON {
         let url = URL(string: "https://u.y.qq.com/cgi-bin/musicu.fcg")!
-        let credentials = try await session?.credentials(for: url)
+        let credentials = try await session?.credentials(for: url, verifying: verifying)
         let body: [String: Any] = [
             "comm": ["ct": 24, "cv": 4747474, "format": "json", "inCharset": "utf-8", "outCharset": "utf-8", "notice": 0, "platform": "yqq.json", "needNewCode": 1, "uin": credentials?.uin ?? "0", "g_tk": credentials?.gtk ?? 5381, "g_tk_new_20200303": credentials?.gtk ?? 5381] as [String: Any],
             "req_1": ["module": module, "method": method, "param": parameters]
@@ -69,7 +95,7 @@ public struct QQMusicLyricsProvider: LyricsSource {
                 guard let transport = http as? any QQMusicAuthenticatedTransport else {
                     throw DropSpaceError.unavailable("This QQ transport cannot accept a session")
                 }
-                result = try await transport.requestQQMusic(json: bytes, credentials: credentials, session: session)
+                result = try await transport.requestQQMusic(json: bytes, search: method == "DoSearchForQQMusicDesktop", credentials: credentials, session: session)
                 guard await session.isCurrent(credentials.generation) else { throw CancellationError() }
             } else { result = try await http.request(url, json: bytes, referer: URL(string: "https://y.qq.com/")) }
             try Self.validate(result)
@@ -98,10 +124,10 @@ public struct QQMusicLyricsProvider: LyricsSource {
             return LyricsEntityDecoder.decode(decoded)
         }
         var document = try LyricsParser.parse(decode(body["lyric"].text), provider: .qqMusic, secondary: decode(body["trans"].text))
-        document.providerDataRevision = 3
+        document.providerDataRevision = 4
         for index in document.lines.indices where document.lines[index].secondary?.trimmingCharacters(in: .whitespacesAndNewlines) == "//" {
-            document.lines[index].secondary = nil; document.lines[index].translationOrigin = .none
-            document.lines[index].translationLanguage = nil; document.lines[index].translationLanguageIsExplicit = nil
+            document.translationRows[index].secondary = nil; document.translationRows[index].translationOrigin = .none
+            document.translationRows[index].translationLanguage = nil; document.translationRows[index].translationLanguageIsExplicit = nil
         }
         return document
     }
@@ -110,7 +136,10 @@ public struct QQMusicLyricsProvider: LyricsSource {
         let modern = !root["req_1"].isNull, reply = modern ? root["req_1"] : root
         try validate(reply); let data = reply["data"]
         guard data.isObject else { throw DropSpaceError.invalid("QQ search returned unsupported data") }
-        if data["meta"].isObject, data["meta"]["is_filter"].number < 0 || data["meta"]["ret"].number != 0 { throw DropSpaceError.unavailable("QQ search result access was rejected") }
+        if data["meta"].isObject {
+            let filter = data["meta"]["is_filter"].number, code = data["meta"]["ret"].number
+            if filter < 0 || code != 0 { throw QQMusicResponseError(code: Int(exactly: code != 0 ? code : filter) ?? -2) }
+        }
         let body = modern ? data["body"] : data
         guard body.isObject, body["song"].isObject, case .array = body["song"]["list"] else { throw DropSpaceError.invalid("QQ search returned an unsupported result shape") }
         return body["song"]["list"].array

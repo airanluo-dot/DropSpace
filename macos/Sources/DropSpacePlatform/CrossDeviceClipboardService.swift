@@ -5,7 +5,7 @@ import DropSpaceInfrastructure
 
 public actor CrossDeviceClipboardService {
     public typealias Discover = @Sendable (TimeInterval) async throws -> [DropLinkDevice]
-    public typealias Receiver = @Sendable (ClipboardEnvelope) async throws -> Void
+    public typealias Receiver = @Sendable (AdmittedClipboardEvent) async throws -> Void
     private struct Channel: Equatable {
         let peer: DropLinkPeer
         let endpoint: URL
@@ -33,6 +33,7 @@ public actor CrossDeviceClipboardService {
         receipts = try ClipboardLoopGuard()
     }
     public func setFailureHandler(_ handler: @escaping @Sendable (String) async -> Void) { failure = handler }
+    public func channelEndpoints() -> [UUID: URL] { channels.mapValues(\.endpoint) }
     public func configure(_ value: AppSettings, identity: DropLinkIdentity?) async throws {
         let permit = try await lifecycle.acquire()
         do {
@@ -49,7 +50,7 @@ public actor CrossDeviceClipboardService {
                 await lifecycle.release(permit); return
             }
             self.identity = identity; generation += 1; let run = generation
-            if !value.clipboardPeerModes.isEmpty { try await refresh(seconds: 3) }
+            nextRefresh = .distantPast
             try Task.checkCancellation()
             let queue = ClipboardPropagationQueue(propagate: { [weak self] item in try await self?.propagate(item, run: run) }, failure: { [failure] error in await failure(error.localizedDescription) })
             self.queue = queue; enabled = true
@@ -60,9 +61,9 @@ public actor CrossDeviceClipboardService {
     }
     public func receiver() -> Receiver? {
         guard enabled else { return nil }; let run = generation
-        return { [weak self] envelope in
+        return { [weak self] event in
             guard let self else { throw ClipboardReceiveError.unavailable }
-            try await receive(envelope, run: run)
+            try await receive(event.envelope, run: run)
         }
     }
     private func receive(_ envelope: ClipboardEnvelope, run: Int) async throws {
@@ -71,9 +72,8 @@ public actor CrossDeviceClipboardService {
             guard enabled, !disposed, run == generation, let identity else { throw ClipboardReceiveError.unavailable }
             if envelope.originDeviceId == identity.deviceID { await lifecycle.release(permit); return }
             guard !(await capture.isPaused) else { throw ClipboardReceiveError.paused }
-            try ClipboardEnvelopePolicy.validate(envelope)
             if await receipts.accept(envelope) {
-                do { try await capture.importRemote(envelope) }
+                do { try await capture.importValidatedRemote(envelope) }
                 catch { await receipts.remove(envelope); throw error }
             }
             await lifecycle.release(permit)
@@ -93,21 +93,37 @@ public actor CrossDeviceClipboardService {
     }
     private func propagate(_ item: DropItem, run: Int) async throws {
         guard enabled, generation == run, let identity, !(await capture.isPaused) else { return }
-        if !settings.clipboardPeerModes.isEmpty, Date() >= nextRefresh {
+        let kind: ClipboardPayloadKind
+        if item.text != nil { kind = item.kind == .url ? .url : .text }
+        else if item.kind == .image, item.payloadPath != nil { kind = .image }
+        else { return }
+        let eligible = Set<UUID>(settings.clipboardPeerModes.compactMap { key, mode in
+            kind.supportsAutomatic(mode) ? UUID(uuidString: key) : nil
+        })
+        guard !eligible.isEmpty else { return }
+        if Date() >= nextRefresh {
             nextRefresh = Date().addingTimeInterval(30)
             try await refresh(seconds: 2)
         }
         try Task.checkCancellation()
-        guard enabled, generation == run, !(await capture.isPaused), let envelope = try await makeEnvelope(item, identity: identity, maximum: ClipboardEnvelopePolicy.automaticImageBytes) else { return }
+        // A newly paired device must never inherit a clipboard event that was
+        // already loading. Skip the image read entirely without a receiver.
+        let selected = channels.values.filter {
+            eligible.contains($0.peer.id) && kind.supportsAutomatic($0.mode) && $0.peer.capabilities.contains(kind.capability)
+        }
+        guard !selected.isEmpty, enabled, generation == run, !(await capture.isPaused),
+              let envelope = try await makeEnvelope(item, identity: identity, maximum: ClipboardEnvelopePolicy.automaticImageBytes),
+              ClipboardEnvelopePolicy.allowedAutomatically(envelope, mode: selected[0].mode) else { return }
         try Task.checkCancellation()
         guard enabled, generation == run, !(await capture.isPaused), await receipts.accept(envelope) else { return }
-        let selected = Array(channels.values)
+        let client = DropLinkClipboardClient(identity: identity, peers: peers)
+        let prepared = try client.prepare(envelope)
         for channel in selected {
             try Task.checkCancellation()
             guard enabled, generation == run, !(await capture.isPaused) else { return }
-            guard channels[channel.peer.id] == channel, ClipboardEnvelopePolicy.allowedAutomatically(envelope, mode: channel.mode) else { continue }
+            guard channels[channel.peer.id] == channel else { continue }
             do {
-                let response = try await DropLinkClipboardClient(identity: identity, peers: peers).send(peer: channel.peer, endpoint: channel.endpoint, envelope: envelope)
+                let response = try await client.send(peer: channel.peer, endpoint: channel.endpoint, prepared: prepared)
                 if !response.accepted { await failure("Clipboard sync to \(channel.peer.displayName): \(response.errorCategory ?? "not accepted")") }
             } catch is CancellationError { throw CancellationError() }
             catch { await failure("Clipboard sync to \(channel.peer.displayName): \(error.localizedDescription)") }
@@ -119,7 +135,7 @@ public actor CrossDeviceClipboardService {
         try Task.checkCancellation()
         channels.removeAll()
         for peer in trusted where peer.trustState == .trusted {
-            if let mode = mode(for: peer.id), let device = found.first(where: { $0.id == peer.id && $0.identityFingerprint.lowercased() == peer.identityFingerprint.lowercased() }) {
+            if let mode = mode(for: peer.id), let device = found.first(where: { $0.matches(peer) }) {
                 channels[peer.id] = Channel(peer: peer, endpoint: device.endpoint, mode: mode)
             }
         }
@@ -135,12 +151,16 @@ public actor CrossDeviceClipboardService {
         let owned = Task.detached(priority: .utility) {
             let file = try FileHandle(forReadingFrom: url); defer { try? file.close() }
             let size = try file.seekToEnd(); try file.seek(toOffset: 0)
-            guard size <= maximum else { throw DropSpaceError.limit("Clipboard image exceeds the transfer read budget") }
-            var data = Data()
-            while let bytes = try file.read(upToCount: 81920), !bytes.isEmpty {
+            guard size > 0, size <= maximum else { throw DropSpaceError.limit("Clipboard image is empty or exceeds the transfer read budget") }
+            var data = Data(capacity: Int(size))
+            while data.count < size {
                 try Task.checkCancellation()
-                guard data.count <= maximum - bytes.count else { throw DropSpaceError.limit("Clipboard image exceeds the transfer read budget") }; data.append(bytes)
+                guard let bytes = try file.read(upToCount: min(512 * 1024, Int(size) - data.count)), !bytes.isEmpty else {
+                    throw DropSpaceError.invalid("Clipboard image changed during transfer")
+                }
+                data.append(bytes)
             }
+            guard try file.seekToEnd() == size else { throw DropSpaceError.invalid("Clipboard image changed during transfer") }
             return data
         }
         let bytes = try await withTaskCancellationHandler { try await owned.value } onCancel: { owned.cancel() }

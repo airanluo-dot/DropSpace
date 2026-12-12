@@ -1,5 +1,6 @@
 import AppKit
 import CoreAudio
+import AudioToolbox
 import Observation
 import UserNotifications
 import DropSpaceCore
@@ -15,7 +16,13 @@ public struct VolumeSnapshot: Equatable, Sendable {
     public private(set) var current: VolumeSnapshot?
     public private(set) var unavailableReason: String?
     public var onChange: ((VolumeSnapshot) -> Void)?
+    public private(set) var canWriteVolume = false
+    public private(set) var canMute = false
+    public private(set) var outputRevision = 0
+    private var volumeProperty: AudioObjectPropertyAddress?
     private var enabled = false
+    private var observeActivities = false
+    private var controls = Set<UUID>()
     private var device: AudioObjectID = 0
     private var generation = 0
     private var systemListener: AudioObjectPropertyListenerBlock?
@@ -24,8 +31,21 @@ public struct VolumeSnapshot: Equatable, Sendable {
     public init() {}
 
     public func setEnabled(_ value: Bool) {
+        observeActivities = value
+        updateObservation()
+    }
+
+    /// Activity display and explicit controls share the same listener. Attaching
+    /// for a music window or an agent read does not emit an activity.
+    public func setControl(_ owner: UUID, active: Bool) {
+        if active { controls.insert(owner) } else { controls.remove(owner) }
+        updateObservation()
+    }
+
+    private func updateObservation() {
+        let value = observeActivities || !controls.isEmpty
         guard enabled != value else { return }
-        stop(); enabled = value
+        detach(); enabled = value
         guard value else { return }
         var address = Self.address(kAudioHardwarePropertyDefaultOutputDevice, scope: kAudioObjectPropertyScopeGlobal)
         let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
@@ -46,8 +66,16 @@ public struct VolumeSnapshot: Equatable, Sendable {
             unavailableReason = "No default audio output"; return
         }
         device = output; generation += 1; let run = generation
-        let candidates = [Self.address(kAudioDevicePropertyVolumeScalar), Self.address(kAudioDevicePropertyVolumeScalar, element: 1),
-                          Self.address(kAudioDevicePropertyVolumeScalar, element: 2), Self.address(kAudioDevicePropertyMute)]
+        // Virtual main volume preserves channel balance on devices without
+        // a physical master control. HDMI and fixed-level outputs stay read-only.
+        let master = [Self.address(kAudioHardwareServiceDeviceProperty_VirtualMainVolume),
+                      Self.address(kAudioDevicePropertyVolumeScalar)]
+        volumeProperty = master.first(where: { writable($0) })
+        canWriteVolume = volumeProperty != nil
+        canMute = writable(Self.address(kAudioDevicePropertyMute))
+        let candidates = master + [Self.address(kAudioDevicePropertyVolumeScalar, element: 1),
+                                   Self.address(kAudioDevicePropertyVolumeScalar, element: 2),
+                                   Self.address(kAudioDevicePropertyMute)]
         for var property in candidates where AudioObjectHasProperty(device, &property) {
             let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
                 Task { @MainActor in self?.scheduleRead(run: run) }
@@ -56,6 +84,48 @@ public struct VolumeSnapshot: Equatable, Sendable {
         }
         current = read()
         unavailableReason = current == nil ? "This output device does not expose volume through Core Audio" : nil
+    }
+
+    private func writable(_ property: AudioObjectPropertyAddress) -> Bool {
+        var address = property, result = DarwinBoolean(false)
+        return AudioObjectHasProperty(device, &address) &&
+            AudioObjectIsPropertySettable(device, &address, &result) == noErr && result.boolValue
+    }
+
+    @discardableResult public func setVolume(percent: Int) throws -> VolumeSnapshot {
+        guard (0...100).contains(percent), var address = volumeProperty else {
+            throw DropSpaceError.unavailable("System volume control unavailable")
+        }
+        try checkOutput()
+        var scalar = Float32(percent) / 100
+        let status = AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<Float32>.size), &scalar)
+        guard status == noErr else { throw DropSpaceError.unavailable("System volume update failed (\(status))") }
+        if percent > 0, current?.muted == true { return try setMuted(false) }
+        return try readAfterWrite()
+    }
+
+    @discardableResult public func setMuted(_ muted: Bool) throws -> VolumeSnapshot {
+        guard canMute else { throw DropSpaceError.unavailable("Mute unavailable") }
+        try checkOutput()
+        var address = Self.address(kAudioDevicePropertyMute)
+        var flag: UInt32 = muted ? 1 : 0
+        let status = AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<UInt32>.size), &flag)
+        guard status == noErr else { throw DropSpaceError.unavailable("Mute failed (\(status))") }
+        return try readAfterWrite()
+    }
+
+    private func checkOutput() throws {
+        var address = Self.address(kAudioHardwarePropertyDefaultOutputDevice, scope: kAudioObjectPropertyScopeGlobal)
+        var output: AudioObjectID = 0, bytes = UInt32(MemoryLayout<AudioObjectID>.size)
+        guard enabled, device != 0,
+              AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &bytes, &output) == noErr,
+              output == device else { throw DropSpaceError.unavailable("Audio output changed") }
+    }
+
+    private func readAfterWrite() throws -> VolumeSnapshot {
+        guard let value = read() else { throw DropSpaceError.unavailable("System volume unavailable") }
+        if value != current { current = value; onChange?(value) }
+        return value
     }
 
     private func scheduleRead(run: Int) {
@@ -70,25 +140,36 @@ public struct VolumeSnapshot: Equatable, Sendable {
         }
     }
     private func read() -> VolumeSnapshot? {
-        func scalar(_ element: AudioObjectPropertyElement) -> Float32? {
-            var property = Self.address(kAudioDevicePropertyVolumeScalar, element: element)
+        func scalar(_ element: AudioObjectPropertyElement, property selector: AudioObjectPropertySelector = kAudioDevicePropertyVolumeScalar) -> Float32? {
+            var property = Self.address(selector, element: element)
             var value: Float32 = 0; var bytes = UInt32(MemoryLayout<Float32>.size)
             guard AudioObjectGetPropertyData(device, &property, 0, nil, &bytes, &value) == noErr, value.isFinite else { return nil }
             return value
         }
-        let channels = [scalar(1), scalar(2)].compactMap { $0 }
-        guard let volume = scalar(kAudioObjectPropertyElementMain) ?? (channels.isEmpty ? nil : channels.reduce(0, +) / Float32(channels.count)) else { return nil }
+        let master = scalar(kAudioObjectPropertyElementMain, property: volumeProperty?.mSelector ?? kAudioDevicePropertyVolumeScalar)
+        let volume: Float32
+        if let master { volume = master }
+        else {
+            let channels = [scalar(1), scalar(2)].compactMap { $0 }
+            guard !channels.isEmpty else { return nil }
+            volume = channels.reduce(0, +) / Float32(channels.count)
+        }
         var muted: UInt32 = 0; var muteBytes = UInt32(MemoryLayout<UInt32>.size)
         var muteProperty = Self.address(kAudioDevicePropertyMute)
         _ = AudioObjectGetPropertyData(device, &muteProperty, 0, nil, &muteBytes, &muted)
         return VolumeSnapshot(percent: Int((min(1, max(0, Double(volume))) * 100).rounded(.toNearestOrEven)), muted: muted != 0)
     }
     private func detachDevice() {
-        generation += 1; readScheduled = false
+        generation += 1; outputRevision &+= 1; readScheduled = false
+        volumeProperty = nil; canMute = false; canWriteVolume = false
         for (var address, listener) in listeners { AudioObjectRemovePropertyListenerBlock(device, &address, .main, listener) }
         listeners.removeAll(); device = 0; current = nil
     }
     public func stop() {
+        observeActivities = false; controls.removeAll()
+        detach()
+    }
+    private func detach() {
         enabled = false; detachDevice()
         if let systemListener {
             var address = Self.address(kAudioHardwarePropertyDefaultOutputDevice, scope: kAudioObjectPropertyScopeGlobal)
@@ -181,7 +262,10 @@ public struct NativeActivity: Identifiable, Sendable {
             publish()
         }
     }
+    public func clear() {
+        notification = nil; volumeActivity = nil; publish()
+    }
     public func stop() {
-        generation += 1; expiry?.cancel(); volume.stop(); notification = nil; volumeActivity = nil; onChange?()
+        generation += 1; volume.stop(); clear()
     }
 }

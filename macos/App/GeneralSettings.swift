@@ -1,0 +1,199 @@
+import AppKit
+import ServiceManagement
+import SwiftUI
+import DropSpaceCore
+import DropSpacePlatform
+
+struct GeneralSettings: View {
+    let model: WorkspaceModel
+    private var config: AppSettings { model.settings }
+    private var sharing: Bool { config.enableDeviceHandoff || config.enableCrossDeviceClipboard || config.enableNearbySharing || config.enableInternetSharing }
+    var body: some View {
+        SettingsGroup(model.ui("ClipboardPrivacySection.Text")) {
+            SettingsSwitch(model: model, title: "PauseRecordingTitle.Text", key: \.clipboardPaused, help: "PauseRecordingDescription.Text")
+            SettingsSwitch(model: model, title: "CaptureImagesTitle.Text", key: \.captureImages, help: "CaptureImagesDescription.Text")
+            if config.captureImages {
+                limit("MaxImageMegabytesLabel.Text", \.maxImageBytes, 256)
+                limit("MaxImageMegapixelsLabel.Text", \.maxImagePixels, 200, unit: 1_000_000)
+            }
+            SettingsSwitch(model: model, title: "CaptureFilesTitle.Text", key: \.captureFiles, help: "Mac.Clipboard.Files")
+            if config.captureFiles {
+                SettingsSwitch(model: model, title: "CaptureFoldersTitle.Text", key: \.captureFolders, help: "CaptureFoldersDescription.Text")
+                SettingsValueSlider(title: model.ui("MaxClipboardFileItemsLabel.Text"), model: model,
+                                    read: { Double($0.maxClipboardFileItems) }, write: { $0.maxClipboardFileItems = Int($1) },
+                                    range: 1...1000, step: 1) { String(Int($0)) }
+                limit("MaxClipboardFileMegabytesLabel.Text", \.maxClipboardFileBytes, 1_048_576, logarithmic: true)
+                limit("MaxClipboardFileTotalMegabytesLabel.Text", \.maxClipboardFileTotalBytes, 4_194_304, logarithmic: true)
+                Text(model.ui("MaxClipboardFileTotalMegabytesDescription.Text")).font(.callout).foregroundStyle(.secondary)
+            }
+            integer("Mac.Clipboard.TextLimit", \.maxTextCharacters, 1024...16_777_216)
+            if let missed = model.clipboard?.missedObservations, missed > 0 {
+                Text(model.ui("Mac.Clipboard.Skipped", String(missed))).foregroundStyle(.secondary)
+            }
+            Label(model.ui("ClipboardPrivacyWarning.Message"), systemImage: "hand.raised").font(.callout).foregroundStyle(.secondary)
+        }
+        SettingsGroup(model.ui("RetentionSection.Text")) {
+            integer("RetentionDaysLabel.Text", \.retentionDays, 1...3650)
+            integer("RetentionCountLabel.Text", \.retentionItemCount, 10...100_000)
+        }
+        appearance
+        SettingsGroup(model.ui("QuickActionsSection")) {
+            Text(model.ui("QuickActionsDescription")).foregroundStyle(.secondary)
+            ForEach(["file", "image", "text", "url"], id: \.self) { profile in
+                SettingsCard { QuickActionEditor(model: model, profile: profile) }
+            }
+            Button(model.ui("ResetAllQuickActions")) { model.update { $0.quickActionPreferences = AppSettings().quickActionPreferences } }
+                .accessibilityIdentifier("quick-actions-reset-all")
+        }
+        StoragePreferences(model: model)
+    }
+    private var appearance: some View {
+        SettingsGroup(model.ui("AppearanceSection.Text")) {
+            SettingsSwitch(model: model, title: "Mac.StartAtLogin", key: \.startAtLogin)
+            if SMAppService.mainApp.status == .requiresApproval {
+                Button(model.ui("Mac.SystemSettings")) { SMAppService.openSystemSettingsLoginItems() }
+            }
+            SettingsRow(title: model.ui("LanguageTitle.Text")) {
+                Picker(model.ui("LanguageTitle.Text"), selection: model.preference(\.language)) {
+                    Text(model.ui("LanguageSystem.Content")).tag("system")
+                    ForEach(AppSettings.languages, id: \.self) { code in
+                        Text(Locale(identifier: code).localizedString(forIdentifier: code) ?? code).tag(code)
+                    }
+                }.frame(width: 224).help(model.ui("LanguageDescription.Text"))
+            }
+            SettingsRow(title: model.ui("ThemeTitle.Text")) {
+                ThemeChoice(model: model, key: \.theme)
+            }
+            SettingsSwitch(model: model, title: "ShowFileRelaySettingsPage", key: \.showFileRelaySettingsPage)
+                .disabled(config.recentFiles.hasEnabledFolders)
+            SettingsSwitch(model: model, title: "ShowDeviceSharingSettingsPage", key: \.showDeviceSharingSettingsPage)
+                .disabled(sharing)
+            SettingsRow(title: model.ui("CloseBehaviorTitle.Text")) {
+                Picker(model.ui("CloseBehaviorTitle.Text"), selection: model.preference(\.closeBehavior)) {
+                    Text(model.ui("Mac.KeepRunning")).tag(CloseBehavior.hideToMenuBar)
+                    Text(model.ui("CloseBehaviorExit.Content")).tag(CloseBehavior.exit)
+                }.frame(width: 224)
+            }
+            SettingsRow(title: model.ui("Mac.LaunchPage")) {
+                Picker(model.ui("Mac.LaunchPage"), selection: model.preference(\.launchPage)) {
+                    Text(model.ui("NavSpace.Content")).tag("space")
+                    Text(model.ui("NavClipboard.Content")).tag("clipboard")
+                    Text(model.ui("NavPinned.Content")).tag("pinned")
+                    Text(model.ui("NavMusic.Content")).tag("music")
+                    Text(model.ui("ItemSourceRecent")).tag("recent")
+                }.frame(width: 224)
+            }
+        }
+    }
+    private func integer(_ title: String, _ key: WritableKeyPath<AppSettings, Int>, _ range: ClosedRange<Int>) -> some View {
+        SettingsRow(title: model.ui(title)) {
+            SettingsNumber(title: model.ui(title), current: config[keyPath: key], range: range) { value in
+                try await model.updateChecked { $0[keyPath: key] = value }
+            }
+        }
+    }
+    private func limit(_ title: String, _ key: WritableKeyPath<AppSettings, Int64>, _ maximum: Double,
+                       unit: Double = 1_048_576, logarithmic: Bool = false) -> some View {
+        SettingsValueSlider(title: model.ui(title), model: model,
+            read: { Double($0[keyPath: key]) / unit }, write: { $0[keyPath: key] = Int64($1 * unit) },
+            range: 1...maximum, step: 1, logarithmic: logarithmic) { Int($0).formatted() }
+    }
+}
+
+struct ThemeChoice: View {
+    let model: WorkspaceModel
+    let key: WritableKeyPath<AppSettings, Theme>
+    var body: some View {
+        Picker(model.ui("ThemeTitle.Text"), selection: model.preference(key)) {
+            Text(model.ui("ThemeSystem.Content")).tag(Theme.system)
+            Text(model.ui("ThemeLight.Content")).tag(Theme.light)
+            Text(model.ui("ThemeDark.Content")).tag(Theme.dark)
+        }.frame(width: 224)
+    }
+}
+
+private struct StoragePreferences: View {
+    let model: WorkspaceModel
+    @State private var request: ClipboardClearRequest?
+    @State private var summary = ""
+    @State private var checking = false
+    private var title: String {
+        guard let request, request.count > 0 else { return model.ui("ClearNothingTitle") }
+        return model.ui("ClearConfirmTitle", model.ui(request.rangeResource))
+    }
+    var body: some View {
+        SettingsGroup(model.ui("LocalDataSection.Text")) {
+            SettingsCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(summary.isEmpty ? model.ui("StorageCalculating") : summary)
+                    Text(model.paths.root.path).font(.caption).textSelection(.enabled)
+                    Button(model.ui("StorageLocationTitle.Text")) { NSWorkspace.shared.open(model.paths.root) }
+                }
+            }
+            Text(model.ui("ClearHistoryDescription.Text")).foregroundStyle(.secondary)
+            HStack {
+                clearButton(.lastHour, "ClearLastHourButton.Content")
+                clearButton(.today, "ClearTodayButton.Content")
+                clearButton(.all, "ClearAllButton.Content")
+                if model.undoReceipt != nil { Button(model.ui("UndoButton.Content")) { model.undo() } }
+            }.disabled(checking)
+        }
+        .task(id: model.undoReceipt?.id) {
+            do {
+                let bytes = try await SettingsStorage.shared.size(of: model.paths.root)
+                summary = model.ui("StorageSummary", ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+            } catch is CancellationError {} catch { summary = model.ui("StorageUnavailable") }
+        }
+        .alert(title, isPresented: Binding(get: { request != nil }, set: { if !$0 { request = nil } }), presenting: request) { result in
+            if result.count > 0 {
+                Button(model.ui("ClearConfirmButton"), role: .destructive) { model.clearClipboard(result) }
+                Button(model.ui("CommonCancel"), role: .cancel) {}
+            } else { Button(model.ui("CommonClose"), role: .cancel) {} }
+        } message: { result in
+            Text(result.count > 0 ? model.ui("ClearConfirmContent", String(result.count)) : model.ui("ClearNothingContent"))
+        }
+    }
+    private func clearButton(_ range: ClipboardClearRange, _ key: String) -> some View {
+        Button(model.ui(key), role: .destructive) {
+            checking = true
+            Task {
+                defer { checking = false }
+                do { request = try await model.prepareClear(range) }
+                catch { model.error = error.localizedDescription }
+            }
+        }
+    }
+}
+struct QuickActionEditor: View {
+    let model: WorkspaceModel; let profile: String
+    var preference: QuickActionPreference { model.settings.quickActionPreferences[profile] ?? .init() }
+    var body: some View {
+        DisclosureGroup(model.ui(["file": "QuickActionFiles", "image": "QuickActionImages", "text": "QuickActionText", "url": "QuickActionUrls"][profile] ?? "QuickActionsSection")) {
+            Toggle(model.ui("QuickActionAutomatic"),isOn: Binding(get: { preference.automatic },set: { value in model.update {
+                if value { $0.quickActionPreferences[profile] = .init() }
+                else { $0.quickActionPreferences[profile,default: .init()].automatic = false }
+            } })).accessibilityIdentifier("quick-actions-automatic-" + profile)
+            HStack {
+                ForEach(0..<3,id: \.self) { index in
+                    Picker(model.ui("QuickActionSlot", String(index + 1)),selection: Binding(get: { preference.actions.indices.contains(index) ? preference.actions[index]?.rawValue ?? "" : "" },set: { value in
+                        model.update { settings in
+                            var current = settings.quickActionPreferences[profile,default: .init()]
+                            while current.actions.count < 3 { current.actions.append(nil) }
+                            let selected = QuickAction(rawValue: value)
+                            current.actions[index] = current.actions.enumerated().contains { $0.offset != index && selected != nil && $0.element == selected } ? nil : selected
+                            settings.quickActionPreferences[profile] = current
+                        }
+                    })) {
+                        Text(model.ui("QuickActionNone")).tag("")
+                        ForEach(QuickActionRules.registeredLocalActions, id: \.self) { Text(model.ui($0.labelResource)).tag($0.rawValue) }
+                        // Keep older defined-but-unregistered saved IDs readable.
+                        if let saved = preference.actions.indices.contains(index) ? preference.actions[index] : nil,
+                           !QuickActionRules.registeredLocalActions.contains(saved) { Text(model.ui(saved.labelResource)).tag(saved.rawValue) }
+                    }.disabled(preference.automatic).accessibilityIdentifier("quick-actions-\(profile)-\(index)")
+                }
+            }
+            Button(model.ui("ResetQuickActions")) { model.update { $0.quickActionPreferences[profile] = .init() } }
+                .accessibilityIdentifier("quick-actions-reset-" + profile)
+        }
+    }
+}

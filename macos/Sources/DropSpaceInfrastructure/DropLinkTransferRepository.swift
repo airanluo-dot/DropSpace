@@ -26,6 +26,7 @@ public struct DropLinkTransferRecord: Codable, Sendable, Identifiable {
 }
 public actor DropLinkTransferRepository {
     private let db: SQLiteConnection
+    private var observers: [UUID: AsyncStream<DropLinkTransferRecord>.Continuation] = [:]
     public init(directory: URL) throws {
         _ = try TransferFileSystem.directory(directory, create: true)
         db = try SQLiteConnection(url: directory.appendingPathComponent("transfers.sqlite"))
@@ -41,17 +42,51 @@ public actor DropLinkTransferRepository {
             return record
         }.sorted { $0.createdAt > $1.createdAt }
     }
+    /// The UI and the local agent never need each chunk of every old transfer.
+    /// rowid is stable across updates to a single transfer's metadata.
+    public func recent(offset: Int = 0, limit: Int = 100) throws -> [DropLinkTransferRecord] {
+        guard offset >= 0, (1...500).contains(limit) else { throw DropSpaceError.invalid("Transfer page") }
+        return try metadata("SELECT record FROM transfer_history ORDER BY rowid DESC LIMIT ? OFFSET ?",
+                            [.integer(Int64(limit)), .integer(Int64(offset))])
+    }
+    public func record(_ id: UUID) throws -> DropLinkTransferRecord? {
+        try metadata("SELECT record FROM transfer_history WHERE id=?", [.text(id.dropLinkD)]).first
+    }
+    func pendingRecovery() throws -> [DropLinkTransferRecord] {
+        try metadata("SELECT record FROM transfer_history WHERE json_extract(record,'$.pendingCleanup') = 1")
+    }
+    private func metadata(_ query: String, _ parameters: [SQLValue] = []) throws -> [DropLinkTransferRecord] {
+        let decoder = JSONDecoder()
+        return try db.rows(query, parameters).map { try decoder.decode(DropLinkTransferRecord.self, from: Data($0["record"]!.utf8)) }
+    }
+    public func changes() -> AsyncStream<DropLinkTransferRecord> {
+        let id = UUID()
+        return AsyncStream { continuation in
+            observers[id] = continuation
+            continuation.onTermination = { [weak self] _ in Task { await self?.removeObserver(id) } }
+        }
+    }
+    private func removeObserver(_ id: UUID) { observers[id] = nil }
+    private func publish(_ record: DropLinkTransferRecord) {
+        for observer in observers.values { observer.yield(record) }
+    }
     func create(_ record: DropLinkTransferRecord) throws {
         try db.execute("INSERT INTO transfer_history(id,record) VALUES(?,?)", [.text(record.id.dropLinkD), .text(try encode(record))])
+        publish(record)
     }
     func save(_ record: DropLinkTransferRecord) throws {
-        try db.execute("UPDATE transfer_history SET record=? WHERE id=?", [.text(try encode(record)), .text(record.id.dropLinkD)])
+        try update(record)
+        publish(record)
     }
     func commitChunk(_ record: DropLinkTransferRecord, item: UUID, index: Int32, length: Int) throws {
         try db.transaction {
             try db.execute("INSERT INTO transfer_chunks(session,item,chunk,length) VALUES(?,?,?,?)", [.text(record.id.dropLinkD), .text(item.dropLinkD), .integer(Int64(index)), .integer(Int64(length))])
-            try save(record)
+            try update(record)
         }
+        publish(record)
+    }
+    private func update(_ record: DropLinkTransferRecord) throws {
+        try db.execute("UPDATE transfer_history SET record=? WHERE id=?", [.text(try encode(record)), .text(record.id.dropLinkD)])
     }
     func contains(_ id: UUID) throws -> Bool { !(try db.rows("SELECT id FROM transfer_history WHERE id=?", [.text(id.dropLinkD)])).isEmpty }
     private func encode(_ record: DropLinkTransferRecord) throws -> String {

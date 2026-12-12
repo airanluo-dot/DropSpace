@@ -2,6 +2,9 @@ import Foundation
 import DropSpaceCore
 
 public enum DropLinkTransferStage: Sendable { case preparing, waitingForApproval, transferring, finalizing }
+public enum DropLinkTransferFailure: Error, Sendable {
+    case expired, remoteStatus(Int)
+}
 public struct DropLinkTransferProgress: Sendable {
     public let sessionID: UUID
     public let itemID: UUID
@@ -39,6 +42,8 @@ public struct DropLinkTransferClient: Sendable {
                 try await Task.sleep(for: .milliseconds(500)); status = try await self.status(peer: peer, endpoint: endpoint, session: session)
             }
             if resume, status.state == .verifying {
+                await progress(.init(sessionID: session, itemID: .zero, transferredBytes: manifest.totalBytes, totalBytes: manifest.totalBytes, stage: .finalizing))
+                try Task.checkCancellation()
                 let result: TransferCompleteResponse = try await json(peer: peer, endpoint: endpoint, method: "POST", path: DropLinkRoute.transfer(session, action: "complete"), body: Data("{}".utf8))
                 guard result.sessionId == session else { throw DropSpaceError.invalid("Transfer completion response session") }; return result
             }
@@ -55,8 +60,8 @@ public struct DropLinkTransferClient: Sendable {
                         let offset = Int64(index) * Int64(manifest.chunkBytes), count = Int(min(Int64(manifest.chunkBytes), item.size - offset))
                         if !received.contains(index) {
                             let data = try await reader.read(offset: offset, count: count)
-                            let response = try await request(peer: peer, endpoint: endpoint, method: "PUT", path: DropLinkRoute.chunk(session, item: item.id, index: Int(index)), body: data, additional: ["x-droplink-chunk-sha256": Digests.sha256(data)])
-                            guard response.status == 200 else { throw DropSpaceError.unavailable("Transfer chunk HTTP \(response.status)") }
+                            let response = try await request(peer: peer, endpoint: endpoint, method: "PUT", path: DropLinkRoute.chunk(session, item: item.id, index: Int(index)), body: data)
+                            guard response.status == 200 else { throw DropLinkTransferFailure.remoteStatus(response.status) }
                             guard try ModuleJSON.decode(response.body)["accepted"] == .boolean(true) else { throw DropSpaceError.invalid("Peer did not acknowledge the transfer chunk") }
                         }
                         transferred += Int64(count)
@@ -76,7 +81,7 @@ public struct DropLinkTransferClient: Sendable {
         }
     }
     public func status(peer: DropLinkPeer, endpoint: URL, session: UUID) async throws -> TransferStatusResponse {
-        let result: TransferStatusResponse = try await json(peer: peer, endpoint: endpoint, method: "GET", path: DropLinkRoute.transfer(session, action: "status"), body: Data("{}".utf8))
+        let result: TransferStatusResponse = try await json(peer: peer, endpoint: endpoint, method: "GET", path: DropLinkRoute.transfer(session, action: "status"), body: Data())
         guard result.sessionId == session else { throw DropSpaceError.invalid("Transfer status response session") }; return result
     }
     public func cancel(peer: DropLinkPeer, endpoint: URL, session: UUID) async throws -> TransferStatusResponse {
@@ -97,16 +102,13 @@ public struct DropLinkTransferClient: Sendable {
     }
     private func json<T: Decodable>(peer: DropLinkPeer, endpoint: URL, method: String, path: String, body: Data) async throws -> T {
         let response = try await request(peer: peer, endpoint: endpoint, method: method, path: path, body: body)
-        guard response.status == 200 else { throw DropSpaceError.unavailable("File transfer HTTP \(response.status)") }
+        if response.status == 404 { throw DropLinkTransferFailure.expired }
+        guard response.status == 200 else { throw DropLinkTransferFailure.remoteStatus(response.status) }
         return try DropLinkTransferJSON.decode(T.self, from: response.body)
     }
-    private func request(peer: DropLinkPeer, endpoint: URL, method: String, path: String, body: Data, additional: [String: String] = [:]) async throws -> DropLinkHTTPResponse {
-        guard let secret = try await peers.secretForTrustedPeer(peer.id) else { throw DropSpaceError.unavailable("Device is no longer trusted") }
-        let nonce = UUID().dropLinkN, hash = Digests.sha256(body)
-        var headers = additional
-        headers["x-droplink-device"] = identity.deviceID.dropLinkD; headers["x-droplink-nonce"] = nonce
-        headers["x-droplink-body-sha256"] = hash; headers["x-droplink-auth"] = DropLinkCrypto.authentication(secret: secret, method: method, path: path, nonce: nonce, bodyHash: hash)
-        return try await DropLinkHTTPClient(endpoint: endpoint, fingerprint: peer.identityFingerprint).send(method: method, path: path, headers: headers, body: body, maximumResponseBytes: 16 * 1024 * 1024)
+    private func request(peer: DropLinkPeer, endpoint: URL, method: String, path: String, body: Data) async throws -> DropLinkHTTPResponse {
+        try await DropLinkHTTPClient(endpoint: endpoint, fingerprint: peer.identityFingerprint)
+            .sendAuthenticated(identity: identity, peers: peers, peer: peer, method: method, path: path, body: body, maximumResponseBytes: 16 * 1024 * 1024)
     }
 }
 

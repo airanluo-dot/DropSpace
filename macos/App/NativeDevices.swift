@@ -4,48 +4,65 @@ import DropSpaceCore
 import DropSpaceInfrastructure
 import DropSpacePlatform
 
+/// One native listener and Bonjour registration per enabled device service.
+/// The persisted switch expresses intent even while the Mac is offline.
 @MainActor @Observable final class NativeDevices {
     private(set) var enabled = false
     private(set) var changing = false
     private(set) var discovering = false
     private(set) var pairing = false
     private(set) var sending = 0
+    private(set) var searched = false
     private(set) var clipboardStatus: String?
     private(set) var devices: [DropLinkDevice] = []
     private(set) var peers: [DropLinkPeer] = []
     private(set) var endpoint: URL?
     private(set) var fingerprint: String?
-    var error: String? { didSet { if let error { onError?(error) } } }
+    private(set) var pairedName: String?
+    private(set) var unavailableReason: String?
+    private(set) var error: String? { didSet { if let error { onError?(error) } } }
     var onError: (@MainActor (String) -> Void)?
     var selected: UUID?
     let prompts = NativePairingPrompts()
     let fileTransfers = NativeFileTransfers()
     private(set) var receivedTransfers: [DropLinkTransferRecord] = []
+    private(set) var hasOlderTransfers = false
+    private(set) var loadingTransfers = false
+    var activeReceives: Int { receivedTransfers.filter { !$0.state.isTerminal }.count }
     var onReceive: (@MainActor (HandoffMessage) async throws -> Void)?
     var onPaired: (@MainActor (DropLinkPeer) -> Void)?
     var onUnpaired: (@MainActor (UUID) -> Void)?
+    var clipboardEnabled: Bool { enabled && settings.enableCrossDeviceClipboard }
+
     private let clipboard: CrossDeviceClipboardService
     private let clipboardBrowser: DropLinkBonjourBrowser
     private let identities: DropLinkIdentityStore
     private let peerStore: DropLinkPeerStore
     private let registration = DropLinkBonjourRegistration()
     private let browser = DropLinkBonjourBrowser()
+    private let networkChanges = DropLinkNetworkObserver()
+    private let lifecycle = DownloadPermitPool(limit: 1)
+    private var boundNetwork: DropLinkNetworkInterface?
+    private var settings = AppSettings()
     private var identity: DropLinkIdentity?
     private var host: DropLinkPairingHost?
     private var server: DropLinkHTTPServer?
     private var transferHost: DropLinkTransferHost?
     private let transferDirectory: URL
-    private let receiveDestination: URL
-    private let transferRepository: DropLinkTransferRepository
+    let receiveDestination: URL
+    let transferRepository: DropLinkTransferRepository
+    private var observation: Task<Void, Never>?
     private let resolveReference: @MainActor (DropItem) async throws -> URL
     private var jobs: [UUID: Task<Void, Never>] = [:]
-    private var failureTask: Task<Void, Never>?
+    private var operations = Set<UUID>()
+    private var reconnect: Task<Void, Never>?
+    private var listenerID = UUID()
     private var stopped = false
     private var retiring = false
     private let loopbackValidation: Bool
-    // Advertise only connected business capabilities; this grows as their real
-    // receivers/senders are integrated, never by claiming unsupported actions.
-    private let capabilities: PeerCapabilities = [.handoffFiles, .handoffFolders, .handoffText, .handoffURL, .clipboardText, .clipboardURL, .clipboardImage]
+    private var ui: Localizer { Localizer(prompts.language) }
+    private let capabilities: PeerCapabilities = [.handoffFiles, .handoffFolders, .handoffText, .handoffURL, .clipboardText, .clipboardURL, .clipboardImage, .nearbyBrowserShare]
+
     init(directory: URL, validationNamespace: String?, capture: ClipboardCapture, payloads: PayloadStore,
          resolveReference: @escaping @MainActor (DropItem) async throws -> URL) throws {
         self.resolveReference = resolveReference
@@ -62,179 +79,418 @@ import DropSpacePlatform
         let keychain = KeychainStore(service: service)
         identities = DropLinkIdentityStore(keychain: keychain)
         peerStore = try DropLinkPeerStore(directory: directory, keychain: keychain)
-        let clipboardBrowser = DropLinkBonjourBrowser(); self.clipboardBrowser = clipboardBrowser
-        clipboard = try CrossDeviceClipboardService(capture: capture, payloads: payloads, peers: peerStore, discover: { seconds in try await clipboardBrowser.discover(seconds: seconds) })
+        let clipboardBrowser = DropLinkBonjourBrowser()
+        self.clipboardBrowser = clipboardBrowser
+        clipboard = try CrossDeviceClipboardService(capture: capture, payloads: payloads, peers: peerStore,
+            discover: { seconds in try await clipboardBrowser.discover(seconds: seconds) })
         registration.onFailure = { [weak self] code in
             guard let self, enabled else { return }
-            error = "Bonjour registration stopped: \(code)"
-            failureTask = Task { [weak self] in await self?.disable() }
+            listenerFailed(id: listenerID, reason: "Bonjour (\(code))")
         }
     }
-    func configure(_ settings: AppSettings) async throws {
-        await failureTask?.value; failureTask = nil
-        guard !stopped else { throw CancellationError() }
-        await clipboard.setFailureHandler { [weak self] message in await self?.clipboardFailed(message) }
-        prompts.language = settings.language
-        if !settings.enableDeviceHandoff { await disable(); try await refreshPeers(); return }
-        if enabled { try await clipboard.configure(settings, identity: identity); return }
-        changing = true; defer { changing = false }
+
+    func configure(_ value: AppSettings) async throws {
+        let permit = try await lifecycle.acquire()
         do {
-            try await refreshPeers()
-            let identity = try await identities.getOrCreate(name: Host.current().localizedName ?? "Mac")
+            guard !stopped else { throw CancellationError() }
+            let firstStart = observation == nil
+            let wasRequested = settings.enableDeviceHandoff
+            if value.enableCrossDeviceClipboard != settings.enableCrossDeviceClipboard ||
+                value.clipboardPeerModes != settings.clipboardPeerModes { clipboardStatus = nil }
+            settings = value
+            prompts.language = value.language
+            if firstStart {
+                await startObservingTransfers()
+                await clipboard.setFailureHandler { [weak self] message in await self?.clipboardFailed(message) }
+                try await refreshPeers()
+            }
+            if !value.enableDeviceHandoff {
+                networkChanges.stop()
+                reconnect?.cancel()
+                if enabled || wasRequested { await disable() }
+                unavailableReason = nil
+            } else if enabled {
+                try await clipboard.configure(value, identity: identity)
+            } else if firstStart || !wasRequested {
+                if !loopbackValidation { networkChanges.start { [weak self] in self?.networkChanged() } }
+                await connect()
+            }
+            if firstStart && !enabled { try await transferService().retryCleanup() }
+            await lifecycle.release(permit)
+        } catch {
+            await lifecycle.release(permit)
+            throw error
+        }
+    }
+
+    /// Wait for the system's grouped IPv4 changes to settle. A new address
+    /// replaces the previous listener; unrelated changes leave transfers alone.
+    private func networkChanged() {
+        guard settings.enableDeviceHandoff, !stopped else { return }
+        scheduleReconnect(force: false)
+    }
+    func retryConnection() { scheduleReconnect(force: true) }
+    private func scheduleReconnect(force: Bool) {
+        reconnect?.cancel()
+        reconnect = Task { [weak self] in
+            if !force {
+                do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+            }
+            guard let self, let permit = try? await lifecycle.acquire() else { return }
+            if !Task.isCancelled, settings.enableDeviceHandoff, !stopped,
+               force || !enabled || (try? DropLinkNetworkInterface.preferred()) != boundNetwork {
+                await disable()
+                await connect()
+            }
+            await lifecycle.release(permit)
+        }
+    }
+    private func listenerFailed(id: UUID, reason: String) {
+        guard id == listenerID, !retiring, !stopped else { return }
+        unavailableReason = reason
+        enabled = false
+        // Do not spin on denied Local Network access. The next network event
+        // or an explicit retry creates a new listener.
+        Task { [weak self] in
+            guard let self, let permit = try? await lifecycle.acquire() else { return }
+            if listenerID == id { await disable() }
+            await lifecycle.release(permit)
+        }
+    }
+    private func connect() async {
+        changing = true
+        unavailableReason = nil
+        defer { changing = false }
+        do {
             let network = loopbackValidation ? nil : try DropLinkNetworkInterface.preferred()
+            let identity = try await identities.getOrCreate(name: Host.current().localizedName ?? "Mac")
             let host = DropLinkPairingHost(identity: identity, capabilities: capabilities, peers: peerStore) { [weak self] offer in
-                guard let self else { throw CancellationError() }
-                let accepted = try await self.prompts.ask(offer, incoming: true)
-                // The router commits after this callback. The native peer list is
-                // refreshed on discovery and when the settings page is revisited.
-                return accepted
+                guard let self, await self.enabled else { throw CancellationError() }
+                return try await self.prompts.ask(offer, incoming: true)
             }
             let auth = DropLinkAuthenticator { [peerStore] in try await peerStore.secretForTrustedPeer($0) }
-            let transfers = try DropLinkTransferHost(directory: transferDirectory, destination: receiveDestination) { [weak self] offer in
-                guard let self, await self.enabled else { throw CancellationError() }
-                return try await self.prompts.receiveFiles(offer.manifest)
-            }
-            self.transferHost = transfers; try await transfers.start()
+            let transfers = try transferService()
+            try await transfers.start()
             let handoff = DropLinkHandoffHost { [weak self] message in
                 guard let self, await self.enabled else { throw CancellationError() }
                 return try await self.receive(message)
             }
+            let id = UUID()
+            listenerID = id
             let server = DropLinkHTTPServer(identity: identity, admit: { try await auth.admit($0, address: $1) }, handler: { [weak self] request in
                 if request.head.path.lowercased().hasPrefix("/v1/transfers/") { return try await transfers.handle(request) }
-                if request.head.method == "POST", request.head.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased() == "v1/handoff/text" {
-                    return try await handoff.handle(request)
-                }
-                if request.head.method == "POST", request.head.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased() == "v1/clipboard" {
+                let route = request.head.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+                if request.head.method == "POST", route == "v1/handoff/text" { return try await handoff.handle(request) }
+                if request.head.method == "POST", route == "v1/clipboard" {
                     let receiver = await self?.clipboard.receiver()
                     return try await DropLinkClipboardHost(receive: receiver).handle(request)
                 }
                 let response = try await host.handle(request)
-                if request.head.path.lowercased().contains("pairing/confirm"), !Task.isCancelled { await self?.pairingDidChange() }
+                if route == "v1/pairing/confirm", !Task.isCancelled { await self?.reloadPeers() }
                 return response
-            })
-            self.identity = identity; self.host = host; self.server = server
-            let endpoint = try await server.start(address: network?.address ?? "127.0.0.1"); await host.setEndpoint(endpoint)
+            }, onInvalidated: { [weak self] reason in await self?.listenerFailed(id: id, reason: reason) })
+            self.identity = identity
+            self.host = host
+            self.server = server
+            let endpoint = try await server.start(address: network?.address ?? "127.0.0.1")
+            await host.setEndpoint(endpoint)
             if let network {
-                try await registration.publish(.init(deviceID: identity.deviceID, name: identity.displayName, platform: .macOS, capabilities: capabilities, fingerprint: identity.fingerprint, endpoint: endpoint), interface: network)
+                try await registration.publish(.init(deviceID: identity.deviceID, name: identity.displayName, platform: .macOS,
+                    capabilities: capabilities, fingerprint: identity.fingerprint, endpoint: endpoint), interface: network)
             }
             try Task.checkCancellation()
-            self.endpoint = endpoint; fingerprint = identity.fingerprint; enabled = true
-            try await clipboard.configure(settings, identity: identity); error = nil
-        } catch { await disable(); self.error = error.localizedDescription; throw error }
+            guard !stopped, unavailableReason == nil else { throw CancellationError() }
+            try await clipboard.configure(settings, identity: identity)
+            self.endpoint = endpoint
+            boundNetwork = network
+            fingerprint = identity.fingerprint
+            enabled = true
+            error = nil
+        } catch {
+            if !(error is CancellationError) { unavailableReason = error.localizedDescription }
+            await disable()
+        }
     }
+
     func discover() {
-        guard !discovering else { return }
-        guard enabled else { error = "Enable device handoff before discovering devices."; return }
+        run(operation: true) { owner in _ = try await owner.discover(seconds: 3) }
+    }
+    @discardableResult func discover(seconds: Double) async throws -> [DropLinkDevice] {
+        guard enabled, let identity else { throw DropSpaceError.unavailable(ui("DevicesDisabledContent")) }
+        guard !discovering else { throw DropSpaceError.unavailable(ui("TransferBusyContent")) }
         discovering = true
-        run { owner in
-            defer { owner.discovering = false }
-            do {
-                let found = try await owner.browser.discover(seconds: 3)
-                guard owner.enabled, !Task.isCancelled else { return }
-                owner.devices = found.filter { $0.id != owner.identity?.deviceID }
-                if !owner.devices.contains(where: { $0.id == owner.selected }) { owner.selected = nil }
-                try await owner.refreshPeers(); owner.error = nil
-            } catch is CancellationError {} catch { owner.error = error.localizedDescription }
-        }
-    }
-    func pairSelected() {
-        guard !pairing, enabled, let identity, let device = devices.first(where: { $0.id == selected }) else { return }
-        pairing = true
-        run { owner in
-            defer { owner.pairing = false }
-            do {
-                let client = DropLinkPairingClient(identity: identity, peers: owner.peerStore)
-                let peer = try await client.pair(endpoint: device.endpoint, fingerprint: device.identityFingerprint, expectedDevice: device.id, capabilities: owner.capabilities) { [weak owner] offer in
-                    guard let owner else { throw CancellationError() }; return try await owner.prompts.ask(offer, incoming: false)
-                }
-                try await owner.refreshPeers(); owner.onPaired?(peer); owner.error = nil
-            } catch is CancellationError {} catch { owner.error = error.localizedDescription }
-        }
-    }
-    func unpair(_ peer: DropLinkPeer) {
-        run { owner in do { try await owner.peerStore.remove(peer.id); try await owner.refreshPeers(); owner.onUnpaired?(peer.id) } catch { owner.error = error.localizedDescription } }
-    }
-    private func clipboardFailed(_ message: String) { clipboardStatus = message }
-    private func receive(_ message: HandoffMessage) async throws -> Bool {
-        guard let onReceive else { throw DropSpaceError.unavailable("Handoff receiver unavailable") }
-        guard try await prompts.receive(message) else { return false }
+        pairedName = nil
+        defer { discovering = false }
+        let found = try await browser.discover(seconds: seconds)
         try Task.checkCancellation()
         guard enabled else { throw CancellationError() }
-        try await onReceive(message); return true
+        devices = found.filter { $0.id != identity.deviceID }
+        searched = true
+        if !devices.contains(where: { $0.id == selected }) { selected = nil }
+        try await refreshPeers()
+        error = nil
+        return devices
+    }
+    func pairSelected() {
+        guard let device = devices.first(where: { $0.id == selected }) else { return }
+        run(operation: true) { owner in _ = try await owner.pair(device) }
+    }
+    func pair(_ device: DropLinkDevice) async throws -> DropLinkPeer {
+        guard !pairing, enabled, let identity else { throw DropSpaceError.unavailable(ui("DeviceServiceStarting")) }
+        pairing = true
+        defer { pairing = false }
+        let client = DropLinkPairingClient(identity: identity, peers: peerStore)
+        let peer = try await client.pair(endpoint: device.endpoint, fingerprint: device.identityFingerprint, expectedDevice: device.id,
+                                         capabilities: capabilities) { [weak self] offer in
+            guard let self else { throw CancellationError() }
+            return try await self.prompts.ask(offer, incoming: false)
+        }
+        try await refreshPeers()
+        onPaired?(peer)
+        pairedName = peer.displayName
+        selected = nil
+        error = nil
+        return peer
+    }
+    func unpair(_ peer: DropLinkPeer) {
+        run { owner in try await owner.removePeer(peer.id) }
+    }
+    func removePeer(_ id: UUID) async throws {
+        try Task.checkCancellation()
+        try await peerStore.remove(id)
+        fileTransfers.forget(peer: id)
+        await transferHost?.cancelIncoming(from: id)
+        try await refreshPeers()
+        onUnpaired?(id)
+        pairedName = nil
+    }
+    private func clipboardFailed(_ message: String) { clipboardStatus = message }
+    func clearClipboardStatus() { clipboardStatus = nil }
+    private func receive(_ message: HandoffMessage) async throws -> Bool {
+        guard let onReceive else { throw DropSpaceError.unavailable(ui("ActionUnavailable")) }
+        let sender = peers.first { $0.id == message.senderDeviceId }?.displayName ?? message.senderDisplayName
+        guard try await prompts.receive(message, sender: sender) else { return false }
+        try Task.checkCancellation()
+        guard enabled, try await peerStore.secretForTrustedPeer(message.senderDeviceId) != nil else { throw CancellationError() }
+        try await onReceive(message)
+        return true
+    }
+    private func requestFiles(_ offer: IncomingTransferOffer) async throws -> Bool {
+        guard enabled else { throw CancellationError() }
+        let sender = peers.first { $0.id == offer.peerID }?.displayName ?? offer.peerID.dropLinkD
+        guard try await prompts.receiveFiles(offer.manifest, sender: sender, destination: receiveDestination) else { return false }
+        try Task.checkCancellation()
+        return enabled && peers.contains { $0.id == offer.peerID && $0.trustState == .trusted }
+    }
+
+    struct Target: Sendable {
+        let peer: DropLinkPeer
+        let endpoint: URL
+    }
+    var reachable: [Target] {
+        peers.compactMap { peer in
+            guard let device = devices.first(where: { $0.matches(peer) }) else { return nil }
+            return Target(peer: peer, endpoint: device.endpoint)
+        }
+    }
+    func clipboardChannels() async -> [(Target, ClipboardSyncMode)] {
+        var endpoints = await clipboard.channelEndpoints()
+        for target in reachable { endpoints[target.peer.id] = target.endpoint }
+        return peers.compactMap { peer in
+            guard peer.trustState == .trusted, let endpoint = endpoints[peer.id],
+                  let mode = settings.clipboardPeerModes.first(where: { UUID(uuidString: $0.key) == peer.id })?.value else { return nil }
+            return (Target(peer: peer, endpoint: endpoint), mode)
+        }
+    }
+    func resolve(_ peerID: UUID) async throws -> Target {
+        try await discover(seconds: 3)
+        guard let target = reachable.first(where: { $0.peer.id == peerID }) else { throw DropSpaceError.unavailable(ui("Mac.DeviceOffline")) }
+        return target
     }
     func send(_ item: DropItem, selection: [DropItem] = []) {
-        let ui = Localizer(prompts.language)
-        guard enabled, let identity else { error = ui("DevicesDisabledContent"); return }
-        guard !discovering, sending + fileTransfers.activeCount < 2 else { error = ui("TransferBusyContent"); return }
-        guard item.file != nil || item.text != nil || item.kind == .image && item.payloadPath != nil else { error = ui("ActionUnavailable"); return }
-        sending += 1; discovering = true
-        run { owner in
-            defer { owner.sending -= 1 }
-            do {
-                let found: [DropLinkDevice]
-                do { found = try await owner.browser.discover(seconds: 3); owner.discovering = false }
-                catch { owner.discovering = false; throw error }
-                try await owner.refreshPeers(); try Task.checkCancellation()
-                let reachable = owner.peers.filter { peer in peer.trustState == .trusted && found.contains { $0.id == peer.id && $0.identityFingerprint.lowercased() == peer.identityFingerprint.lowercased() } }
-                guard !reachable.isEmpty else { try await owner.prompts.inform(title: ui("NoPairedDevicesTitle"), content: ui("NoPairedDevicesContent")); return }
-                guard let id = try await owner.prompts.choose(reachable), let peer = reachable.first(where: { $0.id == id }), let device = found.first(where: { $0.id == id && $0.identityFingerprint.lowercased() == peer.identityFingerprint.lowercased() }) else { return }
-                try Task.checkCancellation()
-                guard owner.enabled else { throw CancellationError() }
-                if item.file != nil {
-                    let selected = !selection.isEmpty && selection.allSatisfy({ $0.file != nil }) ? selection : [item]
-                    var urls: [URL] = []
-                    for value in selected { urls.append(try await owner.resolveReference(value)) }
-                    let required: PeerCapabilities = selected.contains(where: { $0.kind == .folder }) ? [.handoffFiles, .handoffFolders] : [.handoffFiles]
-                    guard peer.capabilities.isSuperset(of: required) else { throw DropSpaceError.unavailable("This device does not support the selected file transfer capability.") }
-                    owner.fileTransfers.start(client: .init(identity: identity, peers: owner.peerStore), peer: peer, endpoint: device.endpoint, sources: urls, name: selected.map(\.title).joined(separator: ", "))
-                    return
-                }
-                let accepted: Bool, category: String?
-                if let text = item.text {
-                    let payload = try item.kind == .url ? HandoffMessagePolicy.normalizeURL(text.trimmingCharacters(in: .whitespacesAndNewlines)) : text
-                    let result = try await DropLinkHandoffClient(identity: identity, peers: owner.peerStore).send(peer: peer, endpoint: device.endpoint, kind: item.kind == .url ? .url : .text, payload: payload, label: item.title)
-                    accepted = result.accepted; category = result.errorCategory
+        guard enabled else { error = ui(settings.enableDeviceHandoff ? "Mac.DeviceOffline" : "DevicesDisabledContent"); return }
+        let selected = selection.isEmpty ? [item] : selection
+        let required: PeerCapabilities
+        if selected.allSatisfy({ $0.file != nil }) {
+            required = selected.contains(where: { $0.kind == .folder }) ? [.handoffFiles, .handoffFolders] : [.handoffFiles]
+        } else if selected.count > 1 { error = ui("Mac.MixedHandoff"); return }
+        else if item.text != nil { required = item.kind == .url ? .handoffURL : .handoffText }
+        else if item.kind == .image, item.payloadPath != nil {
+            guard clipboardEnabled else { error = ui("Mac.ManualImageSetup"); return }
+            required = .clipboardImage
+        } else { error = ui("ActionUnavailable"); return }
+        run(operation: true) { owner in
+            try await owner.discover(seconds: 3)
+            let targets = owner.reachable.filter { $0.peer.capabilities.isSuperset(of: required) }
+            guard !targets.isEmpty else {
+                let paired = owner.peers.contains { $0.trustState == .trusted }
+                try await owner.prompts.inform(title: owner.ui(paired ? "TransferUnavailableTitle" : "NoPairedDevicesTitle"),
+                    content: owner.ui(paired ? "Mac.DeviceOffline" : "Mac.PairInstructions"))
+                return
+            }
+            guard let id = try await owner.prompts.choose(targets.map(\.peer)), let target = targets.first(where: { $0.peer.id == id }) else { return }
+            try Task.checkCancellation()
+            if item.file != nil {
+                _ = try await owner.sendFiles(selected, to: target)
+                return
+            }
+            let accepted: Bool, category: String?
+            if let text = item.text {
+                let result = try await owner.sendText(text, kind: item.kind == .url ? .url : .text, label: item.title, to: target)
+                accepted = result.accepted; category = result.errorCategory
+            } else {
+                let result = try await owner.sendClipboard(item, to: target)
+                accepted = result.accepted; category = result.errorCategory
+            }
+            let key = category == "rejected" ? "FileTransferRejected" : category == "clipboard-paused" ? "Mac.PeerPaused" : "ActionUnavailable"
+            try await owner.prompts.inform(title: owner.ui(accepted ? "TransferSentTitle" : "TransferUnavailableTitle"),
+                                            content: owner.ui(accepted ? "TransferSentContent" : key))
+        }
+    }
+
+    private func beginSend(to target: Target, requires capability: PeerCapabilities) throws -> DropLinkIdentity {
+        try Task.checkCancellation()
+        guard enabled, let identity else { throw DropSpaceError.unavailable(ui("DevicesDisabledContent")) }
+        guard sending + fileTransfers.activeCount < 2 else { throw DropSpaceError.unavailable(ui("TransferBusyContent")) }
+        guard target.peer.capabilities.isSuperset(of: capability) else { throw DropSpaceError.unavailable(ui("ActionUnavailable")) }
+        sending += 1
+        return identity
+    }
+    func sendFiles(_ items: [DropItem], to target: Target) async throws -> UUID {
+        let required: PeerCapabilities = items.contains { $0.kind == .folder } ? [.handoffFiles, .handoffFolders] : [.handoffFiles]
+        let identity = try beginSend(to: target, requires: required)
+        defer { sending -= 1 }
+        var urls: [URL] = []
+        for item in items {
+            try Task.checkCancellation()
+            guard item.file != nil || item.payloadPath != nil else { throw DropSpaceError.unavailable(ui("ActionUnavailable")) }
+            urls.append(try await resolveReference(item))
+        }
+        try Task.checkCancellation()
+        guard enabled else { throw CancellationError() }
+        let name = items.map(\.title).joined(separator: ", ")
+        return try fileTransfers.start(client: .init(identity: identity, peers: peerStore), peer: target.peer,
+                                       endpoint: target.endpoint, sources: urls, name: name)
+    }
+    func sendText(_ text: String, kind: HandoffMessageKind, label: String?, to target: Target) async throws -> HandoffMessageResponse {
+        let identity = try beginSend(to: target, requires: kind == .url ? .handoffURL : .handoffText)
+        defer { sending -= 1 }
+        return try await DropLinkHandoffClient(identity: identity, peers: peerStore).send(peer: target.peer, endpoint: target.endpoint,
+            kind: kind, payload: kind == .url ? text.trimmingCharacters(in: .whitespacesAndNewlines) : text, label: label)
+    }
+    func sendClipboard(_ item: DropItem, to target: Target) async throws -> ClipboardSyncResponse {
+        let capability: PeerCapabilities = item.text != nil ? (item.kind == .url ? .clipboardURL : .clipboardText) : .clipboardImage
+        _ = try beginSend(to: target, requires: capability)
+        defer { sending -= 1 }
+        guard clipboardEnabled else { throw DropSpaceError.unavailable(ui("NetworkActionSetupRequired")) }
+        return try await clipboard.sendManual(peer: target.peer, endpoint: target.endpoint, item: item)
+    }
+    func resumeTransfer(_ id: UUID) {
+        guard let peerID = fileTransfers.resumablePeer(id) else { return }
+        run(operation: true) { owner in
+            let target = try await owner.resolve(peerID)
+            guard owner.enabled, owner.fileTransfers.activeCount + owner.sending < 2 else { throw DropSpaceError.unavailable(owner.ui("TransferBusyContent")) }
+            try owner.fileTransfers.resume(id, peer: target.peer, endpoint: target.endpoint)
+        }
+    }
+    func reloadPeers() { run { try await $0.refreshPeers() } }
+    func refreshPeers() async throws {
+        try await peerStore.recover()
+        peers = try await peerStore.peers()
+    }
+    func cancelOperations() {
+        for id in operations { jobs[id]?.cancel() }
+        browser.stop()
+    }
+    private func startObservingTransfers() async {
+        let updates = await transferRepository.changes()
+        await refreshTransfers()
+        observation = Task { [weak self] in
+            for await record in updates {
+                guard let self, !Task.isCancelled else { return }
+                if let index = receivedTransfers.firstIndex(where: { $0.id == record.id }) {
+                    receivedTransfers[index] = record
                 } else {
-                    let result = try await owner.clipboard.sendManual(peer: peer, endpoint: device.endpoint, item: item)
-                    accepted = result.accepted; category = result.errorCategory
+                    receivedTransfers.insert(record, at: 0)
+                    receivedTransfers.sort { $0.createdAt > $1.createdAt }
                 }
-                owner.error = nil
-                try await owner.prompts.inform(title: ui(accepted ? "TransferSentTitle" : "TransferUnavailableTitle"), content: accepted ? ui("TransferSentContent") : category ?? ui("ActionUnavailable"))
-            } catch is CancellationError {} catch { owner.error = error.localizedDescription }
+            }
         }
     }
-    func reloadPeers() { run { owner in do { try await owner.refreshPeers() } catch { owner.error = error.localizedDescription } } }
-    private func pairingDidChange() { if enabled { reloadPeers() } }
-    func cancelOperations() { for job in jobs.values { job.cancel() }; fileTransfers.cancelAll(); browser.stop(); prompts.stop() }
-    func refreshTransfers() async { do { receivedTransfers = try await transferRepository.history() } catch { self.error = error.localizedDescription } }
+    func refreshTransfers(more: Bool = false) async {
+        guard !loadingTransfers else { return }
+        loadingTransfers = true
+        defer { loadingTransfers = false }
+        do {
+            let offset = more ? receivedTransfers.count : 0
+            let records = try await transferRepository.recent(offset: offset, limit: 101)
+            let combined = (more ? receivedTransfers : []) + Array(records.prefix(100))
+            var ids = Set<UUID>()
+            receivedTransfers = combined.filter { ids.insert($0.id).inserted }
+            hasOlderTransfers = records.count > 100
+        } catch { self.error = error.localizedDescription }
+    }
+    func respond(to session: UUID, accepted: Bool) async throws -> Bool {
+        try Task.checkCancellation()
+        guard enabled, let transferHost else { return false }
+        return try await transferHost.respond(to: session, accepted: accepted)
+    }
+    func cancelReceive(_ session: UUID) {
+        run { owner in _ = try await owner.transferHost?.cancelIncoming(session) }
+    }
+    private func transferService() throws -> DropLinkTransferHost {
+        if let transferHost { return transferHost }
+        let service = try DropLinkTransferHost(directory: transferDirectory, destination: receiveDestination, repository: transferRepository) { [weak self] offer in
+            guard let self else { throw CancellationError() }
+            return try await self.requestFiles(offer)
+        }
+        transferHost = service
+        return service
+    }
     func retryTransferCleanup() {
-        run { owner in
-            do {
-                if let host = owner.transferHost { try await host.retryCleanup() }
-                else {
-                    let recovery = try DropLinkTransferHost(directory: owner.transferDirectory, destination: owner.receiveDestination) { _ in false }
-                    try await recovery.retryCleanup()
-                }
-                await owner.refreshTransfers()
-            } catch { owner.error = error.localizedDescription }
-        }
+        run { owner in try await owner.transferService().retryCleanup() }
     }
-    func shutdown() async { stopped = true; await failureTask?.value; failureTask = nil; await disable(); await clipboard.shutdown() }
+    func shutdown() async {
+        stopped = true
+        networkChanges.stop()
+        reconnect?.cancel()
+        registration.stop()
+        prompts.stop()
+        guard let permit = try? await lifecycle.acquire() else { return }
+        await disable()
+        observation?.cancel()
+        await observation?.value
+        observation = nil
+        await clipboard.shutdown()
+        await lifecycle.release(permit)
+    }
     private func disable() async {
-        retiring = true; defer { retiring = false }
-        enabled = false; registration.stop(); browser.stop(); clipboardBrowser.stop(); prompts.stop()
+        retiring = true
+        defer { retiring = false }
+        listenerID = UUID()
+        enabled = false
+        registration.stop(); browser.stop(); clipboardBrowser.stop(); prompts.stop()
         for job in jobs.values { job.cancel() }
-        await fileTransfers.shutdown(); await transferHost?.stop()
-        await server?.stop(); await host?.shutdown()
+        await fileTransfers.shutdown()
+        await transferHost?.stop()
+        await server?.stop()
+        await host?.shutdown()
         try? await clipboard.configure(AppSettings(), identity: nil)
-        let owned = Array(jobs.values); for job in owned { job.cancel() }
+        let owned = Array(jobs.values)
         for job in owned { await job.value }
-        server = nil; host = nil; transferHost = nil; endpoint = nil; fingerprint = nil
-        devices.removeAll(); selected = nil
+        server = nil; host = nil; endpoint = nil; fingerprint = nil; boundNetwork = nil; identity = nil
+        devices.removeAll(); selected = nil; searched = false; pairedName = nil; clipboardStatus = nil
     }
-    private func refreshPeers() async throws { try await peerStore.recover(); peers = try await peerStore.peers() }
-    private func run(_ action: @escaping @MainActor (NativeDevices) async -> Void) {
+    private func run(operation: Bool = false, _ action: @escaping @MainActor (NativeDevices) async throws -> Void) {
         guard !stopped, !retiring else { return }
-        let id = UUID(); jobs[id] = Task { [weak self] in guard let self else { return }; await action(self); jobs[id] = nil }
+        let id = UUID()
+        if operation { operations.insert(id) }
+        jobs[id] = Task { [weak self] in
+            guard let self else { return }
+            defer { jobs[id] = nil; operations.remove(id) }
+            do { try await action(self) }
+            catch is CancellationError {}
+            catch { self.error = error.localizedDescription }
+        }
     }
 }

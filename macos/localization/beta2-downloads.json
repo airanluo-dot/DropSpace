@@ -1,0 +1,86 @@
+{
+  "Mac.UpdateSecurity": {
+    "en-US": "Updates use HTTPS and SHA-256. Local ad hoc signing verifies file integrity only. This beta has no Developer ID signature or Apple notarization. Use the DMG for manual installation.",
+    "zh-CN": "更新通过 HTTPS 下载并校验 SHA-256。本地临时签名仅检查文件完整性。此测试版没有 Developer ID 签名和 Apple 公证。可使用 DMG 手动安装。",
+    "zh-TW": "更新透過 HTTPS 下載並驗證 SHA-256。本機臨時簽章只檢查檔案完整性。此測試版沒有 Developer ID 簽章和 Apple 公證。可使用 DMG 手動安裝。",
+    "ja-JP": "更新には HTTPS と SHA-256 を使用します。ローカルのアドホック署名はファイルの整合性のみを検証します。このベータ版には Developer ID 署名も Apple の公証もありません。手動でインストールする場合は DMG を使用してください。",
+    "ko-KR": "업데이트는 HTTPS와 SHA-256을 사용합니다. 로컬 임시 서명은 파일 무결성만 확인합니다. 이 베타 버전에는 Developer ID 서명과 Apple 공증이 없습니다. 수동 설치에는 DMG를 사용하세요.",
+    "de-DE": "Updates verwenden HTTPS und SHA-256. Die lokale Ad-hoc-Signatur prüft nur die Dateiintegrität. Diese Beta hat weder eine Developer-ID-Signatur noch eine Beglaubigung von Apple. Für die manuelle Installation die DMG verwenden.",
+    "fr-FR": "Les mises à jour utilisent HTTPS et SHA-256. La signature ad hoc locale vérifie seulement l’intégrité des fichiers. Cette bêta n’a ni signature Developer ID ni notarisation Apple. Utilisez le DMG pour une installation manuelle.",
+    "es-ES": "Las actualizaciones usan HTTPS y SHA-256. La firma ad hoc local solo verifica la integridad de los archivos. Esta beta no tiene firma Developer ID ni certificación de Apple. Usa el DMG para la instalación manual.",
+    "pt-BR": "As atualizações usam HTTPS e SHA-256. A assinatura ad hoc local verifica apenas a integridade dos arquivos. Esta versão beta não tem assinatura Developer ID nem autenticação da Apple. Use o DMG para instalar manualmente.",
+    "ru-RU": "Обновления используют HTTPS и SHA-256. Локальная подпись ad hoc проверяет только целостность файлов. У этой бета-версии нет подписи Developer ID и нотариального заверения Apple. Для ручной установки используйте DMG."
+  },
+  "Mac.InstallRestart": {
+    "en-US": "DropSpace will quit and restart to install the verified update. Automatic installation is experimental in this beta.",
+    "zh-CN": "安装通过校验的更新时，DropSpace 会退出并重新启动。此测试版中的自动安装为实验功能。",
+    "zh-TW": "安裝通過驗證的更新時，DropSpace 會結束並重新啟動。此測試版的自動安裝為實驗功能。",
+    "ja-JP": "検証済みの更新をインストールするため、DropSpace が終了して再起動します。このベータ版の自動インストールは試験的な機能です。",
+    "ko-KR": "확인된 업데이트를 설치할 때 DropSpace가 종료된 후 다시 시작됩니다. 이 베타 버전의 자동 설치는 실험적 기능입니다.",
+    "de-DE": "DropSpace wird beendet und neu gestartet, um das geprüfte Update zu installieren. Die automatische Installation ist in dieser Beta experimentell.",
+    "fr-FR": "DropSpace va quitter et redémarrer pour installer la mise à jour vérifiée. L’installation automatique est expérimentale dans cette bêta.",
+    "es-ES": "DropSpace se cerrará y reiniciará para instalar la actualización verificada. La instalación automática es experimental en esta beta.",
+    "pt-BR": "O DropSpace será fechado e reiniciado para instalar a atualização verificada. A instalação automática é experimental nesta versão beta.",
+    "ru-RU": "Для установки проверенного обновления DropSpace закроется и запустится снова. В этой бета-версии автоматическая установка работает в экспериментальном режиме."
+  },
+  "Mac.ManualUpdate": {
+    "en-US": "Unable to replace this copy. Quit DropSpace, open the official DMG and copy DropSpace to a writable Applications folder.",
+    "zh-CN": "无法替换当前应用。请退出 DropSpace，打开官方 DMG，将 DropSpace 复制到有写入权限的“应用程序”文件夹。",
+    "zh-TW": "無法替換目前的 App。請結束 DropSpace，開啟官方 DMG，將 DropSpace 複製到可寫入的「應用程式」資料夾。",
+    "ja-JP": "このアプリを置き換えられません。DropSpace を終了し、公式の DMG を開いて、書き込み可能な「アプリケーション」フォルダに DropSpace をコピーしてください。",
+    "ko-KR": "현재 앱을 교체할 수 없습니다. DropSpace를 종료하고 공식 DMG를 열어 쓰기 가능한 응용 프로그램 폴더에 복사하세요.",
+    "de-DE": "Diese Kopie lässt sich nicht ersetzen. DropSpace beenden, das offizielle DMG öffnen und DropSpace in einen beschreibbaren Programme-Ordner kopieren.",
+    "fr-FR": "Impossible de remplacer cette copie. Quittez DropSpace, ouvrez le DMG officiel et copiez DropSpace dans un dossier Applications accessible en écriture.",
+    "es-ES": "No se puede reemplazar esta copia. Cierra DropSpace, abre el DMG oficial y copia DropSpace a una carpeta Aplicaciones con permiso de escritura.",
+    "pt-BR": "Não foi possível substituir esta cópia. Feche o DropSpace, abra o DMG oficial e copie o DropSpace para uma pasta Aplicativos com permissão de gravação.",
+    "ru-RU": "Не удалось заменить эту копию. Закройте DropSpace, откройте официальный DMG и скопируйте DropSpace в доступную для записи папку «Программы»."
+  },
+  "Mac.UpdateHistory": {
+    "en-US": "Installation history",
+    "zh-CN": "安装记录",
+    "zh-TW": "安裝記錄",
+    "ja-JP": "インストール履歴",
+    "ko-KR": "설치 기록",
+    "de-DE": "Installationsverlauf",
+    "fr-FR": "Historique d’installation",
+    "es-ES": "Historial de instalación",
+    "pt-BR": "Histórico de instalação",
+    "ru-RU": "История установки"
+  },
+  "Mac.UpdateBackup": {
+    "en-US": "Show the previous app in Finder",
+    "zh-CN": "在访达中显示上一版本",
+    "zh-TW": "在 Finder 中顯示上一個版本",
+    "ja-JP": "以前のバージョンを Finder に表示",
+    "ko-KR": "Finder에서 이전 버전 보기",
+    "de-DE": "Vorherige Version im Finder zeigen",
+    "fr-FR": "Afficher la version précédente dans le Finder",
+    "es-ES": "Mostrar la versión anterior en Finder",
+    "pt-BR": "Mostrar versão anterior no Finder",
+    "ru-RU": "Показать предыдущую версию в Finder"
+  },
+  "Mac.UpdateCompleted": {
+    "en-US": "Installed successfully",
+    "zh-CN": "安装成功",
+    "zh-TW": "安裝成功",
+    "ja-JP": "インストール完了",
+    "ko-KR": "설치됨",
+    "de-DE": "Erfolgreich installiert",
+    "fr-FR": "Installation réussie",
+    "es-ES": "Instalación correcta",
+    "pt-BR": "Instalação concluída",
+    "ru-RU": "Установка завершена"
+  },
+  "Mac.UpdateRolledBack": {
+    "en-US": "Launch failed. DropSpace restored the previous version.",
+    "zh-CN": "启动失败，已恢复到上一版本。",
+    "zh-TW": "啟動失敗，已還原為上一個版本。",
+    "ja-JP": "起動に失敗したため以前のバージョンに戻しました。",
+    "ko-KR": "시작하지 못해 이전 버전으로 복원했습니다.",
+    "de-DE": "Start fehlgeschlagen. Die vorherige Version wurde wiederhergestellt.",
+    "fr-FR": "Échec du lancement. La version précédente a été restaurée.",
+    "es-ES": "Se produjo un error al iniciar. Se restauró la versión anterior.",
+    "pt-BR": "Falha ao iniciar. A versão anterior foi restaurada.",
+    "ru-RU": "Не удалось запустить приложение. Восстановлена предыдущая версия."
+  }
+}

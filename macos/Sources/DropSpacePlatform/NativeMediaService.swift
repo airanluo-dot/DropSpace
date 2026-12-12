@@ -2,142 +2,290 @@ import AppKit
 import Carbon
 import Observation
 import DropSpaceCore
+import DropSpaceInfrastructure
 
 @MainActor @Observable public final class NativeMediaService: MediaSessionService {
+    public static let players = [
+        "com.apple.Music": "Apple Music", "com.spotify.client": "Spotify",
+        NativeNeteaseControls.bundleID: "NetEase Cloud Music",
+        "com.tencent.QQMusicMac": "QQ Music", "com.kugou.mac.Music": "Kugou Music"
+    ]
     public private(set) var snapshot = MediaSnapshot() { didSet { onChange?(snapshot) } }
+    public private(set) var coverImage: NSImage?
+    public private(set) var artworkPalette: MediaArtworkPalette?
+    public private(set) var heldSeek: Double?
     public var onChange: ((MediaSnapshot) -> Void)?
     public private(set) var error: String?
     public private(set) var availablePlayers: [String] = []
-    private var timer: Timer?
-    private var task: Task<Void,Never>?
-    private var controlTask: Task<Void, Error>?
+    public private(set) var needsConnection: Set<String> = []
+    public let neteaseControls: NativeNeteaseControls
+    private let accessible: [String: NativeNeteaseControls]
     private let scripts = MediaScripts()
-    private var settings = AppSettings()
-    private var generation = 0
-    private var suspended = false
-    private var playbackClock = NativePlaybackClock()
-    public init() {}
-    public static let players = ["com.apple.Music": "Apple Music", "com.spotify.client": "Spotify"]
-    public func start(settings: AppSettings) {
-        if self.settings.islandActivity != settings.islandActivity {
-            generation += 1; task?.cancel(); task = nil; controlTask?.cancel()
+    @ObservationIgnored private var downloads: MediaArtworkTransport?
+    @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var controlTask: Task<Void, Error>?
+    @ObservationIgnored private var coverTask: Task<Void, Never>?
+    @ObservationIgnored private var retired: Task<Void, Never>?
+    @ObservationIgnored private var nextCoverAttempt = ContinuousClock.now
+    @ObservationIgnored private var coverRevision = 0
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var suspended = false
+    @ObservationIgnored private var settings = AppSettings()
+    @ObservationIgnored private var playbackClock = NativePlaybackClock()
+
+    public init() {
+        let netease = NativeNeteaseControls()
+        neteaseControls = netease
+        var owners = [NativeNeteaseControls.bundleID: netease]
+        for id in NativeNeteaseControls.sources where id != NativeNeteaseControls.bundleID {
+            owners[id] = NativeNeteaseControls(sourceID: id)
         }
-        self.settings = settings
-        if !MediaSourcePolicy.allows(snapshot.sourceID, settings: settings.islandActivity) {
-            playbackClock.reset(); snapshot = .init()
-        }
-        guard !suspended else { return }
-        guard settings.islandActivity.enableMediaActivity else { stop(); return }
-        guard timer == nil else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: 1,repeats: true) { [weak self] _ in Task { @MainActor in self?.poll() } }
-        poll()
+        accessible = owners
     }
-    public func stop() { generation += 1; timer?.invalidate(); timer = nil; task?.cancel(); task = nil; controlTask?.cancel(); playbackClock.reset(); error = nil; snapshot = .init() }
-    /// Prevent readers/settings changes from restarting native work during retirement.
+    public func configureDownloads(_ budget: DownloadBudget) { downloads = MediaArtworkTransport(budget: budget) }
+    public func controls(for source: String) -> NativeNeteaseControls? { accessible[source] }
+
+    public func start(settings: AppSettings) {
+        let old = self.settings.islandActivity, new = settings.islandActivity
+        self.settings = settings
+        guard !suspended else { return }
+        guard new.enableMediaActivity else { stop(); return }
+        let changed = old.useMediaSourceAllowList != new.useMediaSourceAllowList ||
+            old.allowedMediaSourceAppIDs != new.allowedMediaSourceAppIDs ||
+            old.accessibilityPlayerIDs != new.accessibilityPlayerIDs
+        if changed { invalidateRead() }
+        configurePlayers()
+        let source = snapshot.sourceID
+        if !MediaSourcePolicy.allows(source, settings: new) || accessible[source]?.connected == false {
+            controlTask?.cancel()
+            clearSession()
+        } else if !new.showArtwork, old.showArtwork {
+            clearArtwork()
+            if snapshot.artwork != nil { snapshot.artwork = nil }
+        }
+        if timer == nil {
+            let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.poll() }
+            }
+            timer.tolerance = 0.1
+            RunLoop.main.add(timer, forMode: .common)
+            self.timer = timer
+            poll()
+        } else if changed || old.showArtwork != new.showArtwork { poll() }
+    }
+
+    private func configurePlayers() {
+        let activity = settings.islandActivity
+        for (id, controls) in accessible {
+            controls.configure(MediaSourcePolicy.allows(id, settings: activity) && activity.accessibilityPlayerIDs.contains(id))
+        }
+    }
+
+    private func invalidateRead() {
+        generation &+= 1
+        guard let previous = task else { return }
+        previous.cancel()
+        task = nil
+        retire(previous)
+    }
+    private func retire(_ operation: Task<Void, Never>) {
+        let prior = retired
+        retired = Task { await prior?.value; await operation.value }
+    }
+    private func clearArtwork() {
+        coverRevision &+= 1
+        if let pending = coverTask {
+            pending.cancel()
+            retire(pending)
+            coverTask = nil
+        }
+        coverImage = nil; artworkPalette = nil
+        nextCoverAttempt = .now
+    }
+    private func clearSession() {
+        clearArtwork()
+        playbackClock.reset()
+        heldSeek = nil
+        if snapshot.hasSession { snapshot = .init() }
+    }
+
+    public func stop() {
+        timer?.invalidate(); timer = nil
+        invalidateRead()
+        controlTask?.cancel()
+        for controls in accessible.values { controls.configure(false) }
+        clearSession()
+        error = nil; needsConnection = []; availablePlayers = []
+    }
     public func suspend() { suspended = true; stop() }
     public func resume() { suspended = false; start(settings: settings) }
     public func drain() async {
-        // Retain the control slot until its bounded native call has returned.
-        // Cancellation cannot undo an already delivered player command.
-        let operation = controlTask
-        _ = try? await operation?.value
-        await scripts.resetArtwork()
+        // Cancellation cannot undo a command already delivered to a player.
+        _ = try? await controlTask?.value
+        await retired?.value
+        for controls in accessible.values { await controls.drain() }
     }
     public func reconnect() async throws {
         guard suspended else { throw DropSpaceError.unavailable("Music must retire before reconnecting") }
         try Task.checkCancellation()
-        await scripts.resetArtwork()
-        try Task.checkCancellation()
-        // Disabled media is a valid configured state, not a reason to enable it.
         guard settings.islandActivity.enableMediaActivity else { return }
+        configurePlayers()
         try await readPlayers(generation: generation)
     }
     public func connect(_ bundleID: String) async {
-        guard !suspended, Self.players[bundleID] != nil else { return }
+        guard !suspended, settings.islandActivity.enableMediaActivity, availablePlayers.contains(bundleID),
+              MediaSourcePolicy.allows(bundleID, settings: settings.islandActivity) else { return }
+        if let controls = accessible[bundleID] {
+            if controls.connected { controls.requestPermission() }
+            return
+        }
         let run = generation
-        let result = await scripts.permission(bundleID,ask: true)
+        let result = await scripts.permission(bundleID, ask: true)
         guard generation == run, !suspended, !Task.isCancelled else { return }
-        if result != noErr { error = "Automation permission was not granted (\(result)). Open Privacy & Security → Automation." }
+        if result != noErr { error = Localizer(settings.language)("Mac.MediaAutomationDenied", Self.players[bundleID] ?? bundleID) }
         else { error = nil; poll() }
     }
+
     private func poll() {
-        guard !suspended, settings.islandActivity.enableMediaActivity, task == nil else { return }
+        guard !suspended, settings.islandActivity.enableMediaActivity, task == nil, controlTask == nil else { return }
         let run = generation
         task = Task { [weak self] in
-            guard let self else { return }; defer { if generation == run { task = nil } }
+            guard let self else { return }
+            defer { if generation == run { task = nil } }
             do { try await readPlayers(generation: run) }
             catch is CancellationError { }
             catch { if generation == run { self.error = error.localizedDescription } }
         }
     }
+
     private func readPlayers(generation run: Int) async throws {
         try Task.checkCancellation()
-        availablePlayers = NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier).filter { Self.players[$0] != nil }.sorted()
-        let players = availablePlayers.filter { MediaSourcePolicy.allows($0, settings: settings.islandActivity) }
+        let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        let available = Self.players.keys.filter(running.contains).sorted()
+        if availablePlayers != available { availablePlayers = available }
+        for (source, controls) in accessible where !running.contains(source) { controls.playerDidExit() }
         var candidates: [MediaSnapshot] = []
-        var failures: [String] = []
-        for player in players {
-            let permission = await scripts.permission(player, ask: false)
-            try Task.checkCancellation(); guard generation == run else { throw CancellationError() }
-            guard permission == noErr else {
-                failures.append("Automation access unavailable for \(Self.players[player] ?? player) (\(permission)).")
-                continue
-            }
-            do { candidates.append(try await scripts.read(player)) }
-            catch is CancellationError { throw CancellationError() }
-            catch { failures.append(error.localizedDescription) }
+        var artwork: [String: URL] = [:]
+        var connections: Set<String> = []
+        var failure: String?
+        let ui = Localizer(settings.language)
+        for id in available where MediaSourcePolicy.allows(id, settings: settings.islandActivity) {
+            try Task.checkCancellation()
+            do {
+                if let controls = accessible[id] {
+                    if let reading = try await controls.snapshot() {
+                        candidates.append(reading.snapshot)
+                        artwork[id] = reading.artworkURL
+                    } else if !controls.connected || controls.state == .needsPermission {
+                        connections.insert(id)
+                        if controls.connected { failure = ui("Mac.PlayerNeedsAccessibility") }
+                    }
+                } else {
+                    let status = await scripts.permission(id, ask: false)
+                    try Task.checkCancellation()
+                    guard status == noErr else {
+                        connections.insert(id)
+                        failure = ui("Mac.MediaAutomationDenied", Self.players[id] ?? id)
+                        continue
+                    }
+                    let reading = try await scripts.read(id)
+                    candidates.append(reading.snapshot)
+                    artwork[id] = reading.artworkURL
+                }
+            } catch is CancellationError { throw CancellationError() }
+            catch { failure = ui("Mac.PlayerControlFailure") }
         }
-        try Task.checkCancellation(); guard generation == run else { throw CancellationError() }
-        let current = candidates.first { $0.sourceID == snapshot.sourceID && $0.playing }
-        let selected = current ?? candidates.first(where: \.playing) ?? candidates.first(where: { $0.sourceID == snapshot.sourceID }) ?? candidates.first ?? .init()
-        var metadata = playbackClock.observe(selected)
-        if settings.islandActivity.showArtwork, snapshot.trackID == selected.trackID { metadata.artwork = snapshot.artwork }
-        snapshot = metadata // Optional artwork must never hold up current metadata.
-        guard !candidates.isEmpty || failures.isEmpty else { throw DropSpaceError.unavailable(failures.joined(separator: "\n")) }
+        try Task.checkCancellation()
+        guard generation == run else { throw CancellationError() }
+        if needsConnection != connections { needsConnection = connections }
+        let selected = PlayerSessionSelection.select(candidates, current: snapshot.sourceID)
+        guard selected.hasSession else {
+            if snapshot.hasSession { clearSession() }
+            error = failure
+            if let failure, candidates.isEmpty { throw DropSpaceError.unavailable(failure) }
+            return
+        }
+
         error = nil
-        let cover = await scripts.cover(selected, enabled: settings.islandActivity.showArtwork)
-        try Task.checkCancellation(); guard generation == run, snapshot.trackID == selected.trackID else { throw CancellationError() }
-        snapshot.artwork = cover
+        if snapshot.trackID != selected.trackID { clearArtwork() }
+        var metadata = playbackClock.observe(selected)
+        if settings.islandActivity.showArtwork, snapshot.trackID == metadata.trackID { metadata.artwork = snapshot.artwork }
+        snapshot = metadata
+        requestArtwork(metadata, url: artwork[metadata.sourceID])
     }
+
+    private func requestArtwork(_ selected: MediaSnapshot, url: URL?) {
+        guard settings.islandActivity.showArtwork, !selected.title.isEmpty, selected.artwork == nil,
+              coverTask == nil, .now >= nextCoverAttempt else { return }
+        let local = selected.sourceID == "com.apple.Music"
+        guard local || url != nil else { return }
+        let revision = coverRevision
+        let scripts = scripts, downloads = downloads
+        coverTask = Task { [weak self] in
+            let asset: NativeMediaArtwork?
+            if local { asset = await scripts.cover(selected) }
+            else if let url { asset = try? await downloads?.fetch(url, player: selected.sourceID) }
+            else { asset = nil }
+            guard let self, !Task.isCancelled, revision == coverRevision, snapshot.trackID == selected.trackID else { return }
+            coverTask = nil
+            guard let asset, let image = NSImage(data: asset.data) else {
+                nextCoverAttempt = .now.advanced(by: .seconds(local ? 5 : 30))
+                return
+            }
+            coverImage = image; artworkPalette = asset.palette
+            snapshot.artwork = asset.data
+        }
+    }
+
     public func command(_ command: MediaCommand) async throws {
         try await self.command(command, expectedTrackIdentity: snapshot.trackID)
     }
     public func command(_ command: MediaCommand, expectedTrackIdentity: String) async throws {
         guard !suspended, expectedTrackIdentity == snapshot.trackID, settings.islandActivity.enableMediaActivity,
-              MediaSourcePolicy.allows(snapshot.sourceID, settings: settings.islandActivity) else { throw DropSpaceError.unavailable("The media source changed before the command") }
-        guard Self.players[snapshot.sourceID] != nil else { throw DropSpaceError.unavailable("No connected media source") }
+              MediaSourcePolicy.allows(snapshot.sourceID, settings: settings.islandActivity) else {
+            throw DropSpaceError.unavailable("The media source changed before the command")
+        }
+        guard snapshot.hasSession, Self.players[snapshot.sourceID] != nil else { throw DropSpaceError.unavailable("No connected media source") }
         guard controlTask == nil else { throw DropSpaceError.unavailable("A playback command is still completing") }
         switch command {
-        case .seek(let seconds): guard snapshot.canSeek, seconds.isFinite, seconds >= 0, seconds <= snapshot.duration else { throw DropSpaceError.invalid("Seeking unavailable") }
+        case .seek(let seconds):
+            guard snapshot.canSeek, (0...snapshot.duration).contains(seconds) else { throw DropSpaceError.invalid("Seeking unavailable") }
+            heldSeek = seconds
         case .playPause: guard snapshot.canPlayPause else { throw DropSpaceError.unavailable("Playback control unavailable") }
-        case .next,.previous: guard snapshot.canSkip else { throw DropSpaceError.unavailable("Track control unavailable") }
+        case .next: guard snapshot.canSkipNext else { throw DropSpaceError.unavailable("Next track unavailable") }
+        case .previous: guard snapshot.canSkipPrevious else { throw DropSpaceError.unavailable("Previous track unavailable") }
         }
-        let run = generation
-        let expected = snapshot, scripts = scripts
-        let operation = Task { try await scripts.command(expected, command) }
+        invalidateRead()
+        let expected = snapshot, scripts = scripts, controls = accessible[expected.sourceID]
+        let operation = Task {
+            if let controls { try await controls.command(command, expected: expected) }
+            else { try await scripts.command(expected, command) }
+        }
         controlTask = operation
-        defer { controlTask = nil }
+        defer { heldSeek = nil; controlTask = nil; poll() }
         try await withTaskCancellationHandler {
             try await operation.value
         } onCancel: { operation.cancel() }
         try Task.checkCancellation()
-        guard generation == run, !suspended else { throw CancellationError() }
-        // A completed command invalidates any earlier queued poll/cover response.
-        // Even a subsecond explicit seek must not be mistaken for polling jitter.
-        generation += 1; task?.cancel(); task = nil
-        if case .seek = command { playbackClock.didSeek() }
-        poll()
+        guard !suspended, snapshot.trackID == expected.trackID else { throw CancellationError() }
+        if case .seek(let seconds) = command {
+            let now = ProcessInfo.processInfo.systemUptime
+            playbackClock.acceptSeek(seconds, uptime: now)
+            var pending = snapshot
+            pending.position = seconds; pending.observedUptime = now; pending.observedAt = Date()
+            pending.marqueePosition = seconds; pending.timelineRevision &+= 1
+            snapshot = pending
+        }
     }
 }
+
 private actor MediaScripts {
-    private var artworkKey: String?
-    private var artwork: Data?
-    func resetArtwork() { artworkKey = nil; artwork = nil }
     func permission(_ id: String,ask: Bool) -> OSStatus {
         let descriptor = NSAppleEventDescriptor(bundleIdentifier: id)
         return AEDeterminePermissionToAutomateTarget(descriptor.aeDesc,typeWildCard,typeWildCard,ask)
     }
-    func read(_ id: String) throws -> MediaSnapshot {
+    func read(_ id: String) throws -> (snapshot: MediaSnapshot, artworkURL: URL?) {
         try Task.checkCancellation()
         let script: String
         if id == "com.apple.Music" {
@@ -154,27 +302,39 @@ private actor MediaScripts {
             end tell
             """
         } else {
-            script = "tell application id \"com.spotify.client\" to return {player state as text, name of current track, artist of current track, album of current track, (duration of current track) / 1000, player position, id of current track, \"\"}"
+            script = """
+            tell application id "com.spotify.client"
+                if player state is stopped then return {"stopped"}
+                set coverLink to ""
+                try
+                    set coverLink to artwork url of current track
+                end try
+                return {player state as text, name of current track, artist of current track, album of current track, (duration of current track) / 1000, player position, id of current track, "", coverLink}
+            end tell
+            """
         }
         let result = try execute(script)
+        guard result.atIndex(1)?.stringValue != "stopped" else { return (.init(), nil) }
         var snapshot = MediaSnapshot()
         snapshot.sourceID = id; snapshot.sourceName = id == "com.apple.Music" ? "Apple Music" : "Spotify"
         snapshot.playing = result.atIndex(1)?.stringValue == "playing"
         snapshot.title = result.atIndex(2)?.stringValue ?? ""; snapshot.artist = result.atIndex(3)?.stringValue ?? ""
         snapshot.album = result.atIndex(4)?.stringValue ?? ""
         snapshot.sourceTrackID = result.atIndex(7)?.stringValue ?? ""; snapshot.albumArtist = result.atIndex(8)?.stringValue ?? ""
-        snapshot.duration = result.atIndex(5)?.doubleValue ?? 0; snapshot.position = result.atIndex(6)?.doubleValue ?? 0
-        snapshot.canPlayPause = !snapshot.title.isEmpty; snapshot.canSkip = snapshot.canPlayPause
-        snapshot.canSeek = snapshot.duration.isFinite && snapshot.position.isFinite && snapshot.duration > 0 && snapshot.position >= 0
-        return snapshot
+        if let duration = result.atIndex(5)?.doubleValue, let position = result.atIndex(6)?.doubleValue,
+           let timeline = PlaybackTimeline(position: position, duration: duration) {
+            snapshot.duration = timeline.duration; snapshot.position = timeline.position
+            snapshot.canSeek = true
+        } else { snapshot.positionEstimated = true }
+        snapshot.canPlayPause = !snapshot.title.isEmpty
+        snapshot.canSkip = snapshot.canPlayPause
+        let url = result.atIndex(9)?.stringValue.flatMap { URL(string: $0) }
+        return (snapshot, url)
     }
-    func cover(_ snapshot: MediaSnapshot, enabled: Bool) -> Data? {
-        guard enabled else { artworkKey = nil; artwork = nil; return nil }
-        guard !Task.isCancelled, snapshot.sourceID == "com.apple.Music", !snapshot.title.isEmpty else { return nil }
-        if artworkKey != snapshot.trackID { artworkKey = snapshot.trackID; artwork = nil }
-        if let artwork { return artwork }
-        // Missing artwork is retried on later polls. Guard both sides of the
-        // optional read so a track transition cannot attach the next cover.
+    func cover(_ snapshot: MediaSnapshot) -> NativeMediaArtwork? {
+        guard !Task.isCancelled else { return nil }
+        // Guard both sides of the optional read so a track transition cannot
+        // attach the next recording's cover.
         let check = Self.trackGuard(snapshot)
         let source = """
         tell application id "com.apple.Music"
@@ -185,9 +345,9 @@ private actor MediaScripts {
         end tell
         """
         if let bytes = try? execute(source, timeout: 1).data, !Task.isCancelled {
-            artwork = NativeMediaArtwork.decode(bytes)
+            return NativeMediaArtwork.decode(bytes)
         }
-        return artwork
+        return nil
     }
     func command(_ expected: MediaSnapshot, _ command: MediaCommand) throws {
         try Task.checkCancellation()
@@ -195,7 +355,7 @@ private actor MediaScripts {
         guard ["com.apple.Music", "com.spotify.client"].contains(id) else { throw DropSpaceError.invalid("Unknown player") }
         let body: String
         switch command {
-        case .playPause: body = "playpause"
+        case .playPause: body = expected.playing ? "if player state is playing then pause" : "if player state is paused then play"
         case .next: body = "next track"
         case .previous: body = "previous track"
         case .seek(let seconds):

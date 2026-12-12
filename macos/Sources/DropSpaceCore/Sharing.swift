@@ -1,5 +1,19 @@
 import Foundation
 
+/// Operator configuration accepts an HTTPS origin, never a user-facing
+/// download link containing a fragment key. Older environment values may
+/// contain a path, which the Worker resolves relative to the origin.
+public enum ShareServiceAddress {
+    public static func parse(_ text: String?, environment: Bool = false) -> URL? {
+        guard let raw = text?.trimmingCharacters(in: .whitespacesAndNewlines),
+              raw.utf16.count <= 2048, let url = URL(string: raw, encodingInvalidCharacters: false),
+              url.scheme?.lowercased() == "https", url.host?.isEmpty == false, url.user == nil, url.password == nil,
+              url.query == nil, url.fragment == nil, (1...65535).contains(url.port ?? 443),
+              environment || url.path.isEmpty || url.path == "/" else { return nil }
+        return url
+    }
+}
+
 public struct ShareLimits: Sendable {
     public var nearbyTokenBytes = 24, nearbyTTLMinutes = 10, maxNearbyReceivers = 2, maxNearbyShares = 128
     public var internetMaxBytes: Int64 = 2 * 1024 * 1024 * 1024

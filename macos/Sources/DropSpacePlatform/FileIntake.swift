@@ -34,13 +34,15 @@ public enum FileIntake {
         var item = DropItem(source: source, kind: .file, title: url.lastPathComponent.isEmpty ? url.path : url.lastPathComponent, file: .init(path: url.path))
         var caseSensitive = true
         do {
-            let values = try url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .volumeUUIDStringKey, .nameKey, .volumeSupportsCaseSensitiveNamesKey])
+            let values = try url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .volumeUUIDStringKey, .nameKey, .volumeSupportsCaseSensitiveNamesKey, .contentModificationDateKey])
             caseSensitive = values.volumeSupportsCaseSensitiveNames ?? true
             item.kind = values.isDirectory == true ? .folder : .file
             item.title = values.name ?? item.title
             // Directory inode sizes are neither file bytes nor a recursive total.
             item.file?.size = item.kind == .folder ? nil : values.fileSize.map(Int64.init)
             item.file?.volumeID = values.volumeUUIDString
+            item.file?.caseSensitive = values.volumeSupportsCaseSensitiveNames
+            item.file?.modifiedAt = values.contentModificationDate
             // A bookmark is a native relocation aid. Failure to create one must
             // not discard an otherwise usable path reference.
             item.file?.bookmark = try? url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: [.volumeUUIDStringKey], relativeTo: nil)

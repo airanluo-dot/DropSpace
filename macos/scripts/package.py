@@ -45,6 +45,7 @@ def main():
         run("swift", "build", "--package-path", ROOT, "-c", "release", "--product", "DropSpaceUpdateHelper")
     helper_bin = subprocess.check_output(["swift", "build", "--package-path", str(ROOT), "-c", "release", "--show-bin-path"], text=True).strip()
     sources = {
+        "DropSpaceAgentClient": pathlib.Path(helper_bin) / "DropSpaceAgentClient",
         "DropSpaceUpdateHelper": pathlib.Path(helper_bin) / "DropSpaceUpdateHelper",
         "plain-lyrics-worker": ROOT / "build/workers/bin/plain-lyrics-worker",
         "language-worker": ROOT / "build/language-worker/bin/language-worker",
@@ -117,7 +118,7 @@ def main():
         manifest = {"schemaVersion": 1, "platform": "macos", "architecture": "arm64", "tag": tag,
             "channel": "beta" if "-beta." in tag else "stable", "bundleID": info["CFBundleIdentifier"],
             "bundleVersion": info["CFBundleVersion"], "minimumOS": info["LSMinimumSystemVersion"],
-            "windowsBaseline": "v0.3.2-beta.7", "signing": "ad-hoc", "notarized": False,
+            "windowsBaseline": info["DropSpaceWindowsBaseline"], "signing": "ad-hoc", "notarized": False,
             "archive": asset(archive), "installer": asset(dmg), "releaseNotes": notes,
             "releaseURL": f"https://github.com/airanluo-dot/DropSpace/releases/tag/{tag}"}
         manifest_file = output / "update-manifest-macos.json"

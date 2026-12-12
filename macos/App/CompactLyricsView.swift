@@ -1,10 +1,12 @@
 import AppKit
+import CoreText
 import SwiftUI
 import DropSpaceCore
 
 /// Two independent, clipped native text rows; playback time is the only marquee clock.
 struct CompactLyricsView: View {
     let model: WorkspaceModel
+    var vertical = false
     // TimelineView may remount its representable when the schedule pauses.
     // Motion belongs to the lyric presentation, not to that temporary NSView.
     @State private var renderState = CompactLyricRenderState()
@@ -22,7 +24,7 @@ struct CompactLyricsView: View {
             let secondary = display.interlude ? "" : line.flatMap { LyricsDisplay.secondary($0, target: model.settings.lyricsTranslationTarget.rawValue,
                 enabled: show && model.settings.lyrics.secondaryLyrics, showAI: model.settings.lyrics.showAiLyricsLabel) } ?? ""
             let size = show ? model.settings.lyrics.fontSize : 13
-            let primary = display.interlude ? "" : LyricsDisplay.compact(line?.text ?? media.title)
+            let primary = display.interlude ? "" : LyricsDisplay.compact(line?.text ?? media.displayTitle)
             let primaryHeight = max(28, CompactLyricTextView.measure(primary, font: NSFont.systemFont(ofSize: size)).height)
             let secondaryHeight = secondary.isEmpty ? 0 : CompactLyricTextView.measure(LyricsDisplay.compact(secondary),
                 font: NSFont.systemFont(ofSize: model.settings.lyrics.fontSize * 0.875)).height
@@ -35,8 +37,10 @@ struct CompactLyricsView: View {
                 delay: model.settings.lyrics.delayMilliseconds, wordSynced: show && model.settings.lyrics.wordSyncedHighlighting,
                 scrolling: show && model.settings.lyrics.scrolling,
                 reduced: model.settings.overlayMotion == .reduced || model.settings.overlayMotion == .system && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-                geometrySettled: model.island?.motion.animating != true, active: active))
-                .frame(maxWidth: .infinity).frame(height: display.interlude ? 28 : primaryHeight + secondaryHeight)
+                geometrySettled: model.island?.motion.animating != true, active: active, vertical: vertical))
+                .frame(maxWidth: vertical ? nil : .infinity, maxHeight: vertical ? .infinity : nil)
+                .frame(width: vertical ? (display.interlude ? 28 : primaryHeight + secondaryHeight) : nil,
+                       height: vertical ? nil : (display.interlude ? 28 : primaryHeight + secondaryHeight))
                 .help(model.ui(model.settings.lyrics.translationScrollMode == .adaptive ?
                     "Mac.LyricsAdaptiveScrollHelp" : "Mac.LyricsScrollBaseline"))
         }
@@ -56,7 +60,7 @@ private struct CompactLyricInput: Equatable {
     var primary: String, secondary: String
     var fontSize: Double, secondarySize: Double
     var delay: Int
-    var wordSynced: Bool, scrolling: Bool, reduced: Bool, geometrySettled: Bool, active: Bool
+    var wordSynced: Bool, scrolling: Bool, reduced: Bool, geometrySettled: Bool, active: Bool, vertical: Bool
 }
 private struct CompactLyricText: NSViewRepresentable {
     let model: WorkspaceModel
@@ -76,13 +80,17 @@ private struct CompactLyricText: NSViewRepresentable {
 private final class CompactLyricRenderState {
     let identity = UUID()
     var primaryOffset = 0.0, secondaryOffset = 0.0
-    var primaryKey = ""
+    var measuredLine: LyricLine?
+    var measuredTrack = ""
+    var measuredFont = 0.0
+    var measuredVertical = false
+    var measuredText = ""
+    var wordWidths: [(start: Double, end: Double)] = []
     var secondarySession = LyricsMarqueeSession()
     var adaptiveSession = LyricsAdaptiveScrollSession()
     var timelineRevision: UInt64?
     var scrollMode: LyricsTranslationScrollMode?
     var lastMarqueePosition = 0.0
-    var prefixWidths: [String: Double] = [:]
     var interludeOpacity = 0.0
     var previousTick = ProcessInfo.processInfo.systemUptime
 }
@@ -92,12 +100,12 @@ private final class CompactLyricTextView: NSView {
     private var input: CompactLyricInput?
     private var primaryOffset: Double { get { state.primaryOffset } set { state.primaryOffset = newValue } }
     private var secondaryOffset: Double { get { state.secondaryOffset } set { state.secondaryOffset = newValue } }
-    private var primaryKey: String { get { state.primaryKey } set { state.primaryKey = newValue } }
     private var secondarySession: LyricsMarqueeSession { get { state.secondarySession } set { state.secondarySession = newValue } }
-    private var prefixWidths: [String: Double] { get { state.prefixWidths } set { state.prefixWidths = newValue } }
     private var interludeOpacity: Double { get { state.interludeOpacity } set { state.interludeOpacity = newValue } }
     private var previousTick: Double { get { state.previousTick } set { state.previousTick = newValue } }
     private var highlighted = 0.0
+    private var column: VerticalLyricRun?, secondaryColumn: VerticalLyricRun?
+    private var rtl = false, secondaryRTL = false
     private var primaryWidth = 0.0, secondaryWidth = 0.0, primaryHeight = 28.0, secondaryHeight = 0.0
     #if DEBUG
     private var tracedAt = 0.0
@@ -126,15 +134,24 @@ private final class CompactLyricTextView: NSView {
         glow?.register(translation)
     }
     func update(_ value: CompactLyricInput) {
+        if input?.primary != value.primary || input?.secondary != value.secondary ||
+            input?.vertical != value.vertical || input?.fontSize != value.fontSize || input?.secondarySize != value.secondarySize {
+            let font = NSFont.systemFont(ofSize: value.fontSize), subfont = NSFont.systemFont(ofSize: value.secondarySize)
+            let first = Self.measure(value.primary, font: font), second = Self.measure(value.secondary, font: subfont)
+            column = value.vertical ? VerticalLyricRun.layout(value.primary, font: font) : nil
+            secondaryColumn = value.vertical ? VerticalLyricRun.layout(value.secondary, font: subfont) : nil
+            primaryWidth = (column?.length ?? first.width) + 4
+            primaryHeight = max(28, first.height)
+            secondaryWidth = (secondaryColumn?.length ?? second.width) + 4
+            secondaryHeight = value.secondary.isEmpty ? 0 : second.height
+            rtl = VerticalText.rightToLeft(value.primary)
+            secondaryRTL = VerticalText.rightToLeft(value.secondary)
+            setAccessibilityLabel(value.primary + (value.secondary.isEmpty ? "" : "\n" + value.secondary))
+        }
         input = value
-        let first = Self.measure(value.primary, font: .systemFont(ofSize: value.fontSize))
-        let second = Self.measure(value.secondary, font: .systemFont(ofSize: value.secondarySize))
-        primaryWidth = first.width + 4; primaryHeight = max(28, first.height)
-        secondaryWidth = second.width + 4; secondaryHeight = value.secondary.isEmpty ? 0 : second.height
         let now = ProcessInfo.processInfo.systemUptime, elapsed = now - previousTick; previousTick = now
         let amount = !value.playing || value.reduced ? 1 : min(1, max(0, elapsed / 0.167))
         interludeOpacity += min(amount, max(-amount, (value.interlude ? 1 : 0) - interludeOpacity))
-        setAccessibilityLabel(value.primary + (value.secondary.isEmpty ? "" : "\n" + value.secondary))
         recalculate()
     }
     override func layout() { super.layout(); recalculate() }
@@ -144,28 +161,34 @@ private final class CompactLyricTextView: NSView {
     private func recalculate() {
         guard let input, let window, bounds.width > 0, bounds.height > 0 else { return }
         let scale = window.backingScaleFactor
-        let key = "\(input.track)|\(input.line?.start ?? -1)|\(input.fontSize)|\(scale)|\(input.line?.text ?? input.primary)"
-        if key != primaryKey { primaryKey = key; primaryOffset = 0; prefixWidths.removeAll(keepingCapacity: true) }
+        if state.measuredTrack != input.track || state.measuredFont != input.fontSize ||
+            state.measuredVertical != input.vertical || state.measuredText != input.primary ||
+            state.measuredLine?.start != input.line?.start || state.measuredLine?.text != input.line?.text ||
+            state.measuredLine?.words != input.line?.words {
+            state.measuredLine = input.line; state.measuredTrack = input.track; state.measuredFont = input.fontSize
+            state.measuredVertical = input.vertical; state.measuredText = input.primary
+            primaryOffset = 0
+            state.wordWidths = input.line.map { Self.wordWidths($0, size: input.fontSize, column: column) } ?? []
+        }
         highlighted = primaryWidth
         let effective = input.position + Double(min(30000, max(-30000, input.delay))) / 1000
-        if input.waiting, let line = input.line, effective < line.start { highlighted = 0 }
-        if input.wordSynced, !input.waiting, let line = input.line, !line.words.isEmpty {
+        let beforeLine = input.waiting && effective < (input.line?.start ?? 0)
+        if beforeLine { highlighted = 0 }
+        if input.wordSynced, !input.waiting, !state.wordWidths.isEmpty {
             highlighted = 0
-            if let index = input.frame.wordIndex, line.words.indices.contains(index) {
-                let before = LyricsDisplay.compact(line.words.prefix(index).map(\.text).joined())
-                let end = before + LyricsDisplay.compact(line.words[index].text)
-                let beforeWidth = prefixWidth(before)
-                highlighted = beforeWidth + (prefixWidth(end) - beforeWidth) * input.frame.wordProgress
+            if let index = input.frame.wordIndex, state.wordWidths.indices.contains(index) {
+                let word = state.wordWidths[index]
+                highlighted = word.start + (word.end - word.start) * input.frame.wordProgress
             }
         }
-        let pixelWidth = (bounds.width * scale).rounded() / scale
+        let pixelWidth = ((input.vertical ? bounds.height : bounds.width) * scale).rounded() / scale
         func viewport(_ width: Double) -> Double { width <= pixelWidth + 0.5 / max(1, scale) ? max(width, pixelWidth) : pixelWidth }
         if state.timelineRevision != input.timelineRevision || state.scrollMode != input.scrollMode {
             state.timelineRevision = input.timelineRevision; state.scrollMode = input.scrollMode
             state.lastMarqueePosition = input.marqueePosition
             secondarySession.reset(); state.adaptiveSession.reset()
         } else { state.lastMarqueePosition = max(state.lastMarqueePosition, input.marqueePosition) }
-        if !input.scrolling || input.reduced || !input.active {
+        if !input.scrolling || input.reduced || !input.active || beforeLine {
             primaryOffset = 0; secondaryOffset = 0; secondarySession.reset(); state.adaptiveSession.reset()
         }
         else if input.interlude { /* Retain the line's layout while its text is hidden. */ }
@@ -187,7 +210,9 @@ private final class CompactLyricTextView: NSView {
             if primaryWidth <= viewport(primaryWidth) { primaryOffset = 0 }
             if secondaryWidth <= viewport(secondaryWidth) { secondaryOffset = 0 }
         }
-        translation.frame = .init(x: 0, y: primaryHeight, width: min(bounds.width, secondaryWidth), height: secondaryHeight)
+        translation.frame = input.vertical ?
+            .init(x: 0, y: max(0, (bounds.height - secondaryWidth) / 2), width: secondaryHeight, height: min(bounds.height, secondaryWidth)) :
+            .init(x: max(0, (bounds.width - secondaryWidth) / 2), y: primaryHeight, width: min(bounds.width, secondaryWidth), height: secondaryHeight)
         translation.track = input.track; translation.start = input.line?.start ?? 0
         translation.text = input.line?.secondary ?? ""; translation.origin = input.line?.translationOrigin ?? .none
         translation.compact = true; translation.active = !input.secondary.isEmpty && interludeOpacity < 0.99
@@ -198,17 +223,30 @@ private final class CompactLyricTextView: NSView {
             tracedAt = now; tracedPlaying = input.playing
             NSLog("DropSpaceLyrics position=%.3f marqueePosition=%.3f playing=%d waiting=%d interlude=%d settled=%d viewport=%.2f primaryWidth=%.2f secondaryWidth=%.2f primaryOffset=%.2f secondaryOffset=%.2f highlight=%.2f revision=%llu adaptive=%d",
                 input.position, input.marqueePosition, input.playing ? 1 : 0, input.waiting ? 1 : 0, input.interlude ? 1 : 0, input.geometrySettled ? 1 : 0,
-                bounds.width, primaryWidth, secondaryWidth, primaryOffset, secondaryOffset, highlighted, input.timelineRevision,
+                pixelWidth, primaryWidth, secondaryWidth, primaryOffset, secondaryOffset, highlighted, input.timelineRevision,
                 input.scrollMode == .adaptive && input.line?.timeBasis == .timed ? 1 : 0)
         }
         #endif
         needsDisplay = true
     }
-    private func prefixWidth(_ text: String) -> Double {
-        if let value = prefixWidths[text] { return value }
-        let value = Self.measure(text, font: .systemFont(ofSize: input?.fontSize ?? 13)).width + 4
-        prefixWidths[text] = value
-        return value
+    private static func wordWidths(_ line: LyricLine, size: Double, column: VerticalLyricRun?) -> [(start: Double, end: Double)] {
+        guard !line.words.isEmpty else { return [] }
+        // Shape the entire row once, preserving kerning and punctuation. Use
+        // compact text for both layout and UTF-16 ranges, including CRLF.
+        var compact = line
+        compact.text = LyricsDisplay.compact(line.text)
+        compact.words = line.words.map { LyricWord(LyricsDisplay.compact($0.text), start: $0.start, end: $0.end) }
+        if let column {
+            return LyricsDisplay.wordTextRanges(compact).map { (column.prefix($0.location) + 2, column.prefix(NSMaxRange($0)) + 2) }
+        }
+        let attributed = NSAttributedString(string: compact.text, attributes: [.font: NSFont.systemFont(ofSize: size)])
+        let shaped = CTLineCreateWithAttributedString(attributed)
+        let origin = CTLineGetOffsetForStringIndex(shaped, 0, nil)
+        return LyricsDisplay.wordTextRanges(compact).map { range in
+            let start = CTLineGetOffsetForStringIndex(shaped, range.location, nil)
+            let end = CTLineGetOffsetForStringIndex(shaped, NSMaxRange(range), nil)
+            return (abs(start - origin) + 2, abs(end - origin) + 2)
+        }
     }
     override func draw(_ dirtyRect: NSRect) {
         guard let input else { return }
@@ -216,7 +254,12 @@ private final class CompactLyricTextView: NSView {
         NSBezierPath(rect: bounds).addClip()
         let font = NSFont.systemFont(ofSize: input.fontSize)
         let textSize = Self.measure(input.primary, font: font)
-        let point = CGPoint(x: 2 - primaryOffset, y: max(0, (primaryHeight - textSize.height) / 2))
+        func start(_ width: CGFloat, _ offset: CGFloat, _ rtl: Bool) -> CGFloat {
+            let extra = bounds.width - width
+            return extra >= 0 ? extra / 2 : rtl ? extra + offset : -offset
+        }
+        let x = start(primaryWidth, primaryOffset, rtl)
+        let point = CGPoint(x: 2 + x, y: max(0, (primaryHeight - textSize.height) / 2))
         let alpha = 1 - interludeOpacity
         func drawText(_ text: String, font: NSFont, color: NSColor, at point: CGPoint) {
             (text as NSString).draw(at: point, withAttributes: [.font: font, .foregroundColor: color])
@@ -225,20 +268,31 @@ private final class CompactLyricTextView: NSView {
         // to the drawing context so it does not erase their contrast distinction.
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current?.cgContext.setAlpha(alpha)
-        drawText(input.primary, font: font, color: .secondaryLabelColor, at: point)
-        NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(rect: .init(x: -primaryOffset, y: 0, width: max(0, highlighted), height: primaryHeight)).addClip()
-        drawText(input.primary, font: font, color: .labelColor, at: point)
-        NSGraphicsContext.restoreGraphicsState()
-        drawText(input.secondary, font: .systemFont(ofSize: input.secondarySize),
-            color: .secondaryLabelColor, at: .init(x: 2 - secondaryOffset, y: primaryHeight))
+        if let column {
+            let main = CGRect(x: secondaryHeight, y: 0, width: primaryHeight, height: bounds.height)
+            column.draw(in: main, offset: primaryOffset, color: .secondaryLabelColor)
+            column.draw(in: main, offset: primaryOffset, color: .labelColor, highlight: highlighted)
+            secondaryColumn?.draw(in: .init(x: 0, y: 0, width: secondaryHeight, height: bounds.height),
+                                  offset: secondaryOffset, color: .secondaryLabelColor)
+        } else {
+            drawText(input.primary, font: font, color: .secondaryLabelColor, at: point)
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(rect: .init(x: rtl ? x + primaryWidth - highlighted : x, y: 0,
+                                     width: max(0, highlighted), height: primaryHeight)).addClip()
+            drawText(input.primary, font: font, color: .labelColor, at: point)
+            NSGraphicsContext.restoreGraphicsState()
+            drawText(input.secondary, font: .systemFont(ofSize: input.secondarySize), color: .secondaryLabelColor,
+                     at: .init(x: 2 + start(secondaryWidth, secondaryOffset, secondaryRTL), y: primaryHeight))
+        }
         NSGraphicsContext.restoreGraphicsState()
         if interludeOpacity > 0 {
-            let center = CGPoint(x: bounds.midX, y: min(28, bounds.height) / 2)
+            let center = CGPoint(x: bounds.midX, y: bounds.midY)
             for index in 0..<3 {
                 let opacity = input.reduced ? 0.65 : 0.55 + 0.35 * sin(input.position * .pi - Double(index) * 0.5)
                 NSColor.labelColor.withAlphaComponent(interludeOpacity * opacity).setFill()
-                NSBezierPath(ovalIn: .init(x: center.x + Double(index - 1) * 9 - 2, y: center.y - 2, width: 4, height: 4)).fill()
+                let offset = Double(index - 1) * 9
+                NSBezierPath(ovalIn: .init(x: center.x + (input.vertical ? 0 : offset) - 2,
+                                           y: center.y + (input.vertical ? offset : 0) - 2, width: 4, height: 4)).fill()
             }
         }
     }

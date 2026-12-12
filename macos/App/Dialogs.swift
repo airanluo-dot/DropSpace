@@ -7,28 +7,65 @@ struct TextIntakeView: View {
     let model: WorkspaceModel
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
+    @FocusState private var focused: Bool
     var body: some View {
-        VStack(alignment: .leading,spacing: 16) {
-            Text("Add Text or URL").font(.title2)
+        let limit = model.settings.maxTextCharacters
+        let overLimit = text.utf16.count > limit
+        VStack(alignment: .leading, spacing: 16) {
+            Text(model.ui("AddTextUrlTitle")).font(.title2)
             TextEditor(text: $text).font(.body).border(.quaternary).frame(minHeight: 220)
-            HStack { Spacer(); Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction); Button("Add to Temporary Space") { model.addText(text); dismiss() }.keyboardShortcut(.defaultAction).disabled(text.isEmpty) }
+                .overlay(alignment: .topLeading) {
+                    if text.isEmpty {
+                        Text(model.ui("AddTextUrlPlaceholder")).foregroundStyle(.tertiary).padding(6).allowsHitTesting(false)
+                    }
+                }
+                .focused($focused).onAppear { focused = true }
+                .accessibilityLabel(model.ui("AddTextUrlPlaceholder")).accessibilityIdentifier("workspace-text-intake")
+            HStack {
+                Text(String(text.utf16.count) + " / " + String(limit)).font(.caption).monospacedDigit()
+                    .foregroundStyle(overLimit ? Color.red : Color.secondary)
+                Spacer()
+                Button(model.ui("CommonCancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(model.ui("AddTextUrlConfirm")) { model.addText(text); dismiss() }
+                    .keyboardShortcut(.defaultAction).disabled(overLimit || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
         }.padding(24).frame(width: 560)
     }
 }
 struct OnboardingView: View {
     let model: WorkspaceModel
-    @State private var clipboard = true
-    @State private var login = true
+    @State private var clipboard = false
+    @State private var login = false
+    @State private var saving = false
     var body: some View {
-        VStack(alignment: .leading,spacing: 20) {
-            Label("Welcome to DropSpace",systemImage: "tray.and.arrow.down").font(.title2)
-            Text("Temporary Space keeps file references. Clipboard history is stored locally on this Mac.")
-            Toggle("Record clipboard history",isOn: $clipboard)
-            Toggle("Open DropSpace at login",isOn: $login)
-            Text("macOS may ask for permission when you use clipboard history, player controls, or other system integrations.").font(.callout).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 18) {
+            Label(model.ui("FirstRunPrivacyTitle"), systemImage: "lock.shield").font(.title2.bold())
+            Text(model.ui("Mac.FirstRun.Privacy")).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 12) {
+                Toggle(model.ui("FirstRunClipboardChoice"), isOn: $clipboard)
+                    .accessibilityIdentifier("first-run-clipboard")
+                Toggle(model.ui("Mac.StartAtLogin"), isOn: $login)
+                    .accessibilityIdentifier("first-run-login")
+            }.toggleStyle(.checkbox)
             if let error = model.error { Text(error).foregroundStyle(.red).font(.caption).textSelection(.enabled) }
-            HStack { Spacer(); Button("Continue") { model.update { $0.clipboardPaused = !clipboard; $0.startAtLogin = login; $0.privacyChoicesCompleted = true } }.keyboardShortcut(.defaultAction).disabled(model.savingSettings) }
-        }.padding(28).frame(width: 460)
+            HStack {
+                Button(model.ui("FirstRunSkip")) { save(false) }.keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("first-run-skip")
+                Spacer()
+                Button(model.ui("FirstRunContinue")) { save(true) }.keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("first-run-continue")
+            }
+        }.padding(26).frame(minWidth: 520, idealWidth: 550)
+            .disabled(saving)
+    }
+    private func save(_ enabled: Bool) {
+        saving = true
+        let operation = model.update {
+            $0.clipboardPaused = !(enabled && clipboard)
+            $0.startAtLogin = enabled && login
+            $0.privacyChoicesCompleted = true
+        }
+        Task { await operation.value; saving = false }
     }
 }
 struct ImageTransformView: View {
@@ -100,5 +137,71 @@ struct ImageTransformView: View {
         }
         if let window = NSApp.keyWindow { panel.beginSheetModal(for: window, completionHandler: completed) }
         else { panel.begin(completionHandler: completed) }
+    }
+}
+
+struct WorkspaceDialogs: ViewModifier {
+    @Bindable var model: WorkspaceModel
+
+    private struct PreviewItem: Identifiable {
+        let url: URL
+        var id: URL { url }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $model.showsTextIntake) { TextIntakeView(model: model) }
+            .sheet(isPresented: $model.showsOnboarding) { OnboardingView(model: model).interactiveDismissDisabled() }
+            .sheet(item: Binding(get: { model.imageExport.request }, set: { if $0 == nil { model.imageExport.dismiss() } })) { request in
+                ImageTransformView(model: model, request: request)
+            }
+            .sheet(item: $model.textPreview) { item in
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(item.title).font(.title2).lineLimit(1).truncationMode(.middle)
+                    NativeTextPreview(text: item.text ?? "", monospaced: item.kind == .code).frame(minWidth: 540, minHeight: 320)
+                    HStack {
+                        Button(model.ui("CopyItemButton.Content")) { model.copy([item]) }
+                        if item.canReference {
+                            Button(model.ui("RetrievalReference.Content")) {
+                                model.textPreview = nil
+                                model.openReference(item)
+                            }
+                        }
+                        Spacer()
+                        Button(model.ui("CommonClose")) { model.textPreview = nil }.keyboardShortcut(.cancelAction)
+                    }
+                }.padding(24).frame(idealWidth: 680, idealHeight: 480)
+            }
+            .sheet(item: Binding(get: { model.previewURL.map(PreviewItem.init) }, set: { model.previewURL = $0?.url })) { item in
+                VStack {
+                    QuickLookPreview(url: item.url).frame(minWidth: 600, minHeight: 380)
+                    Button(model.ui("CommonClose")) { model.previewURL = nil }.keyboardShortcut(.cancelAction).padding()
+                }.frame(idealWidth: 760, idealHeight: 540)
+            }
+            .sheet(isPresented: Binding(get: { model.hashResult != nil }, set: { if !$0 { model.hashResult = nil } })) {
+                if let digest = model.hashResult {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("SHA-256").font(.title2.weight(.semibold))
+                        Text(model.ui("HashResultDescription")).foregroundStyle(.secondary)
+                        Text(digest).font(.system(.body, design: .monospaced)).textSelection(.enabled)
+                            .padding(12).background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                        HStack {
+                            Button(model.ui("CopyHashResult")) {
+                                model.copy([DropItem(source: .space, kind: .text, title: "SHA-256", text: digest)])
+                            }
+                            if let url = model.hashOutputURL {
+                                Button(model.ui("OpenOutputFolder")) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                            }
+                            Spacer()
+                            Button(model.ui("CommonClose")) { model.hashResult = nil }.keyboardShortcut(.cancelAction)
+                        }
+                    }.padding(24).frame(width: 600)
+                }
+            }
+            .alert(model.ui("ActionCompleted"), isPresented: Binding(get: { model.lastOutput != nil },
+                    set: { if !$0 { model.lastOutput = nil } }), presenting: model.lastOutput) { output in
+                Button(model.ui("OpenOutputFolder")) { NSWorkspace.shared.activateFileViewerSelecting([output]) }
+                Button(model.ui("CommonAcknowledge"), role: .cancel) { }
+            } message: { output in Text(model.ui("ActionOutputSaved", output.path)) }
     }
 }

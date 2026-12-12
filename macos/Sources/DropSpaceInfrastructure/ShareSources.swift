@@ -7,10 +7,10 @@ public enum ShareSourceInput: Sendable {
 }
 public struct ShareSource: Sendable, Identifiable {
     public let id: UUID
-    public let name: String, mime: String, length: Int64, sha256: String
+    public let name: String, mime: String, length: Int64, sha256: String?
     let storage: Storage
-    enum Storage: Sendable { case file(URL), bytes(Data) }
-    init(name: String, mime: String, length: Int64, hash: String, storage: Storage) {
+    enum Storage: Sendable { case file(TransferSource), bytes(Data) }
+    init(name: String, mime: String, length: Int64, hash: String?, storage: Storage) {
         id = UUID(); self.name = name; self.mime = mime; self.length = length; sha256 = hash; self.storage = storage
     }
     func validate() throws {
@@ -23,15 +23,22 @@ public struct ShareSource: Sendable, Identifiable {
 /// a fetch. File reads are descriptor-relative and cannot follow user symlinks.
 public actor ShareSourcePreparation {
     public init() {}
-    public func prepare(_ inputs: [ShareSourceInput]) throws -> [ShareSource] { try Self.build(inputs) }
-    private static func build(_ inputs: [ShareSourceInput]) throws -> [ShareSource] {
+    public func prepare(_ inputs: [ShareSourceInput], includeHash: Bool = true) throws -> [ShareSource] {
         guard (1...100).contains(inputs.count) else { throw DropSpaceError.limit("Share item count") }
         var result: [ShareSource] = []
+        var remaining = ShareLimits().internetMaxBytes
+        func reserve(_ length: Int64) throws {
+            guard result.count < 100, length >= 0, length <= remaining else { throw DropSpaceError.limit("Share item count or size") }
+            remaining -= length
+        }
         func addFile(_ url: URL, name: String, mime: String? = nil) throws {
             let file = try TransferFileSystem.file(url), info = try file.info(), source = TransferSource(url: url, info: info)
-            let hash = try TransferFileSystem.hash(file, size: info.st_size); try source.validate(file.info())
-            result.append(.init(name: safeName(name), mime: mime ?? guessMime(url), length: info.st_size, hash: hash, storage: .file(url)))
-            guard result.count <= 100 else { throw DropSpaceError.limit("Share item count") }
+            try reserve(info.st_size)
+            // A Nearby link represents a live, read-only reference. Do not
+            // read gigabytes just to create its URL.
+            let hash = includeHash ? try TransferFileSystem.hash(file, size: info.st_size) : nil
+            if includeHash { try source.validate(file.info()) }
+            result.append(.init(name: Self.safeName(name), mime: mime ?? Self.guessMime(url), length: info.st_size, hash: hash, storage: .file(source)))
         }
         for input in inputs {
             try Task.checkCancellation()
@@ -40,8 +47,9 @@ public actor ShareSourcePreparation {
             case .payload(let url, let name, let mime): try addFile(url, name: name, mime: mime)
             case .text(let text, let name, let isURL):
                 guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+                try reserve(Int64(text.utf8.count))
                 let bytes = Data(text.utf8)
-                result.append(.init(name: safeName(name + ".txt"), mime: isURL ? "text/uri-list" : "text/plain", length: Int64(bytes.count), hash: Digests.sha256(bytes), storage: .bytes(bytes)))
+                result.append(.init(name: Self.safeName(name + ".txt"), mime: isURL ? "text/uri-list" : "text/plain", length: Int64(bytes.count), hash: includeHash ? Digests.sha256(bytes) : nil, storage: .bytes(bytes)))
             case .folder(let root):
                 _ = try TransferFileSystem.directory(root)
                 var queue: [(URL, Int)] = [(root, 0)], cursor = 0, entries = 0, files = 0
@@ -57,7 +65,7 @@ public actor ShareSourcePreparation {
                         } else {
                             files += 1; guard files <= 100 else { throw DropSpaceError.limit("Share folder file count") }
                             let relative = String(url.path.dropFirst(root.path.count + 1)).replacingOccurrences(of: "/", with: "_")
-                            try addFile(url, name: safeName(root.lastPathComponent) + " - " + relative)
+                            try addFile(url, name: Self.safeName(root.lastPathComponent) + " - " + relative)
                         }
                     }
                 }
@@ -71,10 +79,10 @@ public actor ShareSourcePreparation {
         // Native filenames permit characters forbidden on Windows. Slash is
         // still excluded from a download filename; never split a surrogate pair.
         var value = "", count = 0
-        for scalar in name.unicodeScalars where scalar != "/" {
+        for scalar in name.unicodeScalars where scalar != "/" && scalar != "\\" && scalar.properties.generalCategory != .control {
             let width = scalar.value > 0xffff ? 2 : 1; if count + width > 512 { break }; value.unicodeScalars.append(scalar); count += width
         }
-        return value
+        return value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "DropSpace item" : value
     }
     private static func guessMime(_ url: URL) -> String {
         switch url.pathExtension.lowercased() {
@@ -92,9 +100,10 @@ actor ShareSourceReader {
     private var file: TransferDescriptor?
     init(_ source: ShareSource) throws {
         self.source = source
-        if case .file(let url) = source.storage {
-            let descriptor = try TransferFileSystem.file(url)
-            guard try descriptor.info().st_size == source.length else { throw DropSpaceError.invalid("Share source length changed") }; file = descriptor
+        if case .file(let snapshot) = source.storage {
+            let descriptor = try TransferFileSystem.file(snapshot.url)
+            try snapshot.validate(descriptor.info())
+            file = descriptor
         }
     }
     func read(offset: Int64, count: Int) throws -> Data {

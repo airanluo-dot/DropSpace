@@ -17,18 +17,10 @@ public actor SettingsStore: SettingsPersistence {
     private let file: URL
     public init(file: URL) { self.file = file }
     public func load() throws -> AppSettings {
-        guard FileManager.default.fileExists(atPath: file.path) else { return AppSettings() }
+        guard FileManager.default.fileExists(atPath: file.path) else { return try AppSettings().validated() }
         let data = try Data(contentsOf: file)
         guard data.count <= 2 * 1024 * 1024 else { throw DropSpaceError.storage("Settings file exceeds limit; original was preserved") }
-        let stored = try JSONSerialization.jsonObject(with: data)
-        let defaults = try JSONSerialization.jsonObject(with: JSONEncoder().encode(AppSettings()))
-        func merge(_ base: Any, _ value: Any) -> Any {
-            guard var base = base as? [String: Any], let value = value as? [String: Any] else { return value }
-            for (key,item) in value { base[key] = base[key].map { merge($0,item) } ?? item }
-            return base
-        }
-        let merged = try JSONSerialization.data(withJSONObject: merge(defaults,stored))
-        return try JSONDecoder().decode(AppSettings.self,from: merged).validated()
+        return try SettingsMerge.decodeStored(data)
     }
     public func save(_ settings: AppSettings) throws {
         let validated = try settings.validated()
@@ -67,6 +59,17 @@ public actor PayloadStore {
         let attributes = try? FileManager.default.attributesOfItem(atPath: value.path)
         guard attributes?[.type] as? FileAttributeType != .typeSymbolicLink else { throw DropSpaceError.invalid("Linked payload") }
         return value
+    }
+    public func availability(_ name: String) throws -> FileAvailability {
+        let value = try url(name)
+        do {
+            guard try value.resourceValues(forKeys: [.isReadableKey]).isReadable == true else {
+                return .init(status: .unavailable, reason: .accessDenied)
+            }
+            return .init(status: .available, resolvedURL: value)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return .init(status: .missing, reason: .missing)
+        } catch { return .init(status: .unavailable, reason: .storageUnavailable) }
     }
     public func remove(_ name: String) throws {
         let value = try url(name)

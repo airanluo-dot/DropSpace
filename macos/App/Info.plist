@@ -8,11 +8,12 @@
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>DropSpace.icns</string>
 <key>CFBundleShortVersionString</key><string>0.1.0</string>
-<key>CFBundleVersion</key><string>1</string>
-<key>DropSpaceReleaseTag</key><string>macos-v0.1.0-beta.1</string>
-<key>DropSpaceVersionLabel</key><string>v0.1.0 Beta 1</string>
-<key>DropSpaceWindowsBaseline</key><string>v0.3.2 Beta 7</string>
+<key>CFBundleVersion</key><string>2</string>
+<key>DropSpaceReleaseTag</key><string>macos-v0.1.0-beta.2</string>
+<key>DropSpaceVersionLabel</key><string>v0.1.0 Beta 2</string>
+<key>DropSpaceWindowsBaseline</key><string>v1.4.0-beta.1</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
+<key>NSPrefersDisplaySafeAreaCompatibilityMode</key><false/>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>NSAppleEventsUsageDescription</key><string>DropSpace reads track information and controls playback only in players you explicitly connect.</string>

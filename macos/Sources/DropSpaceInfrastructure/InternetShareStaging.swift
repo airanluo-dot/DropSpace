@@ -25,20 +25,20 @@ actor InternetShareStaging {
         guard sources.count == count, snapshots.isEmpty else { throw DropSpaceError.invalid("Share staging input count") }
         try ownership()
         for (index, source) in sources.enumerated() {
-            try Task.checkCancellation(); try source.validate()
+            try Task.checkCancellation()
             let output = try TransferDescriptor(openat(directory.raw, Self.name(index), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600))
             let input: TransferDescriptor?, original: TransferSource?
             switch source.storage {
-            case .file(let url):
-                let file = try TransferFileSystem.file(url), info = try file.info()
-                guard info.st_size == source.length else { throw DropSpaceError.invalid("Share source length changed") }
-                input = file; original = TransferSource(url: url, info: info)
+            case .file(let snapshot):
+                let file = try TransferFileSystem.file(snapshot.url)
+                try snapshot.validate(file.info())
+                input = file; original = snapshot
             case .bytes: input = nil; original = nil
             }
             var digest = SHA256(), offset: Int64 = 0
             while offset < source.length {
                 try Task.checkCancellation()
-                let length = Int(min(81920, source.length - offset))
+                let length = Int(min(512 * 1024, source.length - offset))
                 var bytes: Data
                 if let input { bytes = try TransferFileSystem.read(input, offset: offset, count: length) }
                 else if case .bytes(let data) = source.storage { bytes = data.subdata(in: Int(offset)..<(Int(offset) + length)) }

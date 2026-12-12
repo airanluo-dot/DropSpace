@@ -20,8 +20,9 @@ public actor DropLinkTransferHost {
     private var stopping = false
     private var shutdown: Task<Void, Never>?
     private let admission = DownloadPermitPool(limit: 1)
-    public init(directory: URL, destination: URL, approval: @escaping Approval) throws {
-        repository = try .init(directory: directory); staging = directory.appendingPathComponent("transfers"); self.destination = destination; self.approval = approval
+    public init(directory: URL, destination: URL, repository: DropLinkTransferRepository? = nil, approval: @escaping Approval) throws {
+        self.repository = try repository ?? DropLinkTransferRepository(directory: directory)
+        staging = directory.appendingPathComponent("transfers"); self.destination = destination; self.approval = approval
     }
     public func start() async throws {
         await shutdown?.value
@@ -40,6 +41,24 @@ public actor DropLinkTransferHost {
         } catch { await admission.release(permit); throw error }
     }
     public func history() async throws -> [DropLinkTransferRecord] { try await repository.history() }
+    /// These entry points are local only. A remote /accept request must
+    /// never be able to authorize the receiver's file writes.
+    public func respond(to sessionID: UUID, accepted: Bool) async throws -> Bool {
+        guard running, !stopping, let session = sessions[sessionID], try await session.approve(accepted) else { return false }
+        notifications[sessionID]?.cancel()
+        return true
+    }
+    public func cancelIncoming(_ sessionID: UUID) async throws -> Bool {
+        guard running, !stopping, let session = sessions[sessionID], try await session.cancel() else { return false }
+        notifications[sessionID]?.cancel()
+        return true
+    }
+    public func cancelIncoming(from peer: UUID) async {
+        for (id, session) in sessions where session.peer == peer {
+            notifications[id]?.cancel()
+            _ = try? await session.cancel()
+        }
+    }
     public func retryCleanup() async throws {
         let permit = try await admission.acquire()
         do {
@@ -48,7 +67,7 @@ public actor DropLinkTransferHost {
         } catch { await admission.release(permit); throw error }
     }
     private func recover() async throws {
-        for var record in try await repository.history() where sessions[record.id] == nil {
+        for var record in try await repository.pendingRecovery() where sessions[record.id] == nil {
             if !record.state.isTerminal {
                 record.state = .failed; record.completedAt = Date(); record.errorCategory = "process-interrupted"
                 try await repository.save(record)
@@ -137,7 +156,9 @@ public actor DropLinkTransferHost {
             guard running, !stopping, !Task.isCancelled else { sessions[id] = nil; await session.retire(); throw CancellationError() }
             notifications[id] = Task { [weak self, approval] in
                 do {
-                    let accepted = try await approval(.init(sessionID: id, peerID: offer.peerId, manifest: offer.manifest))
+                    let accepted = try await dropLinkDeadline(seconds: 300) {
+                        try await approval(.init(sessionID: id, peerID: offer.peerId, manifest: offer.manifest))
+                    }
                     try Task.checkCancellation(); _ = try await session.approve(accepted)
                 } catch is CancellationError {} catch { _ = try? await session.approve(false) }
                 await self?.notificationFinished(id)

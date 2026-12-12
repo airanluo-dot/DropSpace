@@ -9,23 +9,33 @@ import DropSpacePlatform
 
 @MainActor @Observable final class WorkspaceModel {
     var settings = AppSettings()
-    var items: [DropItem] = []
+    var items: [DropItem] = [] { didSet { projectBatches() } }
+    var batchProjection = BatchProjection(items: [], expanded: [])
+    var islandRecent: [DropItem] = []
+    var recentFiles: NativeFileRelay?
+    let referenceWindow = NativeReferenceWindow()
     var islandSpace: [DropItem] = []
     var islandSpaceCount = 0
     var islandClipboard: [DropItem] = []
     var selection = Set<UUID>()
-    var expandedBatches = Set<UUID>()
+    var expandedBatches = Set<UUID>() { didSet { projectBatches() } }
     var section = "space"
     var settingsSection = "General"
     var search = ""
     var kindFilter: ItemKind?
     var statusFilter: ItemStatus?
+    var sourceFilter: ItemSource?
+    var pinnedFilter = false
+    var nextCursor: ItemCursor?
+    var loadingItems = false
+    var queryFailed = false
     var error: String?
     var status: String?
     var ready = false
     var savingSettings = false
     private var settingsTask: Task<Void,Never>?
     var undoReceipt: UndoReceipt?
+    var clearRequest: ClipboardClearRequest?
     var showsOnboarding = false
     var showsTextIntake = false
     let imageExport: NativeImageExport
@@ -44,23 +54,31 @@ import DropSpacePlatform
     var clipboard: ClipboardCapture?
     var refreshTask: Task<Void,Never>?
     var undoTask: Task<Void,Never>?
-    var refreshGeneration = 0
-    var pageLimit = 250
-    var hasMoreItems = false
+    @ObservationIgnored var islandItemsTask: Task<Void, Never>?
+    @ObservationIgnored var previewTask: Task<Void, Never>?
+    @ObservationIgnored var refreshGeneration = 0
+    @ObservationIgnored var queryGeneration = 0
+    @ObservationIgnored var previousQuery: ItemQuery?
+    var hasMoreItems: Bool { nextCursor != nil }
     var openMainWindow: (() -> Void)?
     var openSettings: (() -> Void)?
     var requestQuit: (() -> Void)?
     var island: IslandController?
     let hotkey = GlobalHotkey()
+    let musicWindowHotkey = GlobalHotkey(identifier: 2)
+    let musicWindow = NativeMusicWindow()
+    let qqMusicLogin = QQMusicLoginWindow()
+    let agentAccess = NativeAgentAccess()
     struct PendingIntake { let urls: [URL]; let acquisition: String }
     var pendingIntake: [PendingIntake] = []
     private var pendingText: [(text: String, acquisition: String)] = []
     var intakeCounts: (accepted: Int, rejected: Int)?
     @ObservationIgnored private var intakeTasks: [UUID: Task<Void, Never>] = [:]
     var searchFocusRequest = UUID()
+    var listFocusRequest = UUID()
     let media = NativeMediaService()
     let musicRestart = NativeMusicRestart()
-    let neteaseControls = NativeNeteaseControls()
+    var neteaseControls: NativeNeteaseControls { media.neteaseControls }
     private var musicSuspended = false
     let spectrum = NativeSpectrumService()
     let activities = NativeSystemActivities()
@@ -79,17 +97,13 @@ import DropSpacePlatform
     var moduleReturnSection = "space"
     var ui: Localizer { Localizer(settings.language) }
     func openComponentSettings() { settingsSection = "DLC"; openSettings?() }
-    var batchProjection: BatchProjection { BatchProjection(items: items, expanded: expandedBatches) }
+    private func projectBatches() {
+        batchProjection = BatchProjection(items: items, expanded: expandedBatches)
+        if !selection.isEmpty { selection.formIntersection(batchProjection.visible.map(\.id)) }
+    }
     var selected: [DropItem] { batchProjection.visible.filter { selection.contains($0.id) } }
     func toggleBatch(_ id: UUID) {
         if !expandedBatches.insert(id).inserted { expandedBatches.remove(id) }
-        selection.formIntersection(batchProjection.visible.map(\.id))
-    }
-    func pinBatch(_ id: UUID) {
-        Task { do { undoReceipt = try await store?.toggleBatchPin(id); scheduleUndo(); refresh() } catch { self.error = error.localizedDescription } }
-    }
-    func removeBatch(_ id: UUID) {
-        Task { do { undoReceipt = try await store?.removeBatch(id); scheduleUndo(); refresh() } catch { self.error = error.localizedDescription } }
     }
     init() {
         let path = ProcessInfo.processInfo.environment["DROPSPACE_DATA_DIRECTORY"].map { URL(fileURLWithPath: $0,isDirectory: true) }
@@ -103,19 +117,33 @@ import DropSpacePlatform
             export: { try await imageActions.image($0.item, format: $0.format, width: $0.width, height: $0.height,
                                                  stripMetadata: true, keepAspectRatio: $0.keepAspect,
                                                  outputSuffix: $0.action == .resizeImage ? "resized" : "converted", directory: $0.directory) })
+        imageExport.onCommit = { [weak self] url, action in
+            await self?.registerOutput(url, operation: action.rawValue)
+        }
         imageExport.onOutput = { [weak self] in self?.lastOutput = $0 }
     }
     func start() async {
         guard !ready else { return }
         do {
             settings = try await preferences.load()
-            store = try ItemStore(directory: paths.root)
+            applyAppearance(settings.theme)
+            let directory = paths.root
+            store = try await Task.detached(priority: .userInitiated) { try ItemStore(directory: directory) }.value
             try await downloadBudget.configure(settings)
             downloads = try DownloadManager(directory: paths.root.appendingPathComponent("Downloads"),budget: downloadBudget)
-            await downloads?.activate()
             guard let store else { return }
             try await store.recoverAfterLaunch()
+            try await store.applyRetention(days: settings.retentionDays, count: settings.retentionItemCount)
             try await payloads.reconcile(store)
+            let relay = NativeFileRelay(store: store, dataRoot: directory)
+            recentFiles = relay
+            relay.onChange = { [weak self] in self?.refresh() }
+            relay.onFailure = { [weak self] key in self?.error = self?.ui(key) }
+            try await relay.start(settings.recentFiles)
+            await downloads?.setCompletionHandler { [weak self] output in
+                await self?.finishedDownload(output)
+            }
+            await downloads?.activate()
             promisedFiles = NativePromisedFiles(importer: PromisedFileImporter(store: store, payloads: payloads, references: fileReferences))
             promisedFiles?.onChange = { [weak self] in self?.refresh() }
             await promisedFiles?.activate()
@@ -138,13 +166,15 @@ import DropSpacePlatform
             showsOnboarding = !settings.privacyChoicesCompleted
             try await clipboard?.configure(settings)
             island = IslandController(model: self)
+            musicWindow.onVisibilityChanged = { [weak self] active in self?.island?.refresh(musicWindowActivated: active) }
             activities.onChange = { [weak self] in self?.island?.activityChanged() }
             await activities.configure(settings.systemActivities)
-            await downloads?.setCompletionHandler { [weak self] output in
-                await self?.activities.notify(title: "Download complete", body: output.lastPathComponent)
-            }
             hotkey.action = { [weak self] in self?.island?.showFromHotkey() }
-            do { try hotkey.register(settings.quickPanelHotkey) } catch { self.error = error.localizedDescription }
+            musicWindowHotkey.action = { [weak self] in
+                guard let self, !isQuitting else { return }
+                musicWindow.show(self)
+            }
+            do { try registerShortcuts(settings) } catch { self.error = error.localizedDescription }
             let models = try NativeAIModels(directory: paths.root.appendingPathComponent("Models"), budget: downloadBudget)
             aiModels = models
             lyrics = NativeLyricsService(budget: downloadBudget, dataDirectory: paths.root, models: models.store)
@@ -158,12 +188,11 @@ import DropSpacePlatform
                 guard let self, !musicSuspended, !isQuitting else { return }; lyrics?.configure(snapshot: snapshot, settings: settings.lyrics, target: settings.lyricsTranslationTarget)
                 spectrum.configure(snapshot: snapshot, settings: settings); island?.refresh()
             }
+            media.configureDownloads(downloadBudget)
             media.start(settings: settings)
             updates = NativeUpdateService(dataDirectory: paths.root, budget: downloadBudget)
             updates?.onChecked = { [weak self] date in self?.update { $0.lastUpdateCheck = date } }
             updates?.onInstall = { [weak self] in self?.requestQuit?() }
-            updates?.configure(settings)
-            try NativeUpdateService.acknowledgeLaunch(dataDirectory: paths.root)
             modules = try NativeModules(directory: paths.root.appendingPathComponent("Modules"), budget: downloadBudget)
             modules?.onChange = { [weak self] in
                 guard let self else { return }
@@ -177,9 +206,9 @@ import DropSpacePlatform
                 return try await checkedContentURL(item)
             })
             devices?.onPaired = { [weak self] peer in
-                self?.update { value in value.clipboardPeerModes[peer.id.uuidString] = value.defaultClipboardSyncMode }
+                self?.update { value in value.setClipboardMode(value.defaultClipboardSyncMode, for: peer.id) }
             }
-            devices?.onUnpaired = { [weak self] id in self?.update { value in value.clipboardPeerModes = value.clipboardPeerModes.filter { UUID(uuidString: $0.key) != id } } }
+            devices?.onUnpaired = { [weak self] id in self?.update { $0.setClipboardMode(nil, for: id) } }
             devices?.onError = { [weak self] in self?.error = $0 }
             devices?.onReceive = { [weak self, store] message in
                 guard let self else { throw CancellationError() }
@@ -189,82 +218,85 @@ import DropSpacePlatform
             do { try await devices?.configure(settings) } catch { self.error = error.localizedDescription }
             shares = try NativeShares(model: self)
             internetShares = try NativeInternetShares(model: self)
+            await agentAccess.start(model: self)
+            guard !isQuitting else { return }
+            try NativeUpdateService.acknowledgeLaunch(dataDirectory: paths.root)
+            updates?.configure(settings)
             refresh()
         } catch { self.error = error.localizedDescription }
     }
-    func refresh() {
-        refreshTask?.cancel(); refreshGeneration += 1; let run = refreshGeneration
-        refreshTask = Task { [weak self] in
-            guard let self, let store else { return }
-            do {
-                if !search.isEmpty { try await Task.sleep(for: .milliseconds(180)) }
-                var query = ItemQuery(source: search.isEmpty ? (section == "space" ? .space : section == "clipboard" ? .clipboard : nil) : nil,pinnedOnly: section == "pinned",text: search)
-                query.kind = kindFilter; query.status = statusFilter
-                query.limit = pageLimit + 1
-                let values = try await store.items(query)
-                guard !Task.isCancelled, run == refreshGeneration else { return }
-                hasMoreItems = values.count > pageLimit
-                items = Array(values.prefix(pageLimit)); selection.formIntersection(Set(items.map(\.id)))
-                var islandQuery = ItemQuery(source: .space); islandQuery.limit = 50
-                islandSpace = try await store.items(islandQuery)
-                islandSpaceCount = try await store.visibleCount(source: .space)
-                islandQuery.source = .clipboard
-                islandClipboard = try await store.items(islandQuery)
-                island?.refresh()
-            } catch is CancellationError { } catch { self.error = error.localizedDescription }
-        }
+    private func applyAppearance(_ theme: Theme) {
+        NSApp.appearance = theme == .system ? nil : NSAppearance(named: theme == .dark ? .darkAqua : .aqua)
     }
-    func resetQuery() { pageLimit = 250; refresh() }
-    func loadMore() { pageLimit += 250; refresh() }
-    func save(_ proposed: AppSettings) async {
-        guard !savingSettings else { return }
+    func registerShortcuts(_ value: AppSettings) throws {
+        // Allow exchanging two shortcuts without colliding with our other old registration.
+        hotkey.unregister()
+        musicWindowHotkey.unregister()
+        try hotkey.register(value.quickPanelHotkey)
+        if !value.musicWindowHotkey.isEmpty { try musicWindowHotkey.register(value.musicWindowHotkey) }
+    }
+    private func save(_ proposed: AppSettings) async throws {
         savingSettings = true; defer { savingSettings = false }
         let old = settings
         let previousLoginStatus = SMAppService.mainApp.status
+        let changedShortcuts = proposed.quickPanelHotkey != old.quickPanelHotkey || proposed.musicWindowHotkey != old.musicWindowHotkey
         do {
             let value = try proposed.validated()
-            if value.quickPanelHotkey != old.quickPanelHotkey {
-                let canonical = Hotkey.parse(value.quickPanelHotkey)!.canonical
-                guard !AppSettings.shortcutDefaults.keys.contains(where: { Hotkey.parse(value.shortcut($0))?.canonical == canonical }) else { throw DropSpaceError.invalid("Shortcut is already assigned") }
-                try hotkey.register(value.quickPanelHotkey)
-            }
+            if changedShortcuts { try registerShortcuts(value) }
             if value.startAtLogin != old.startAtLogin || (!old.privacyChoicesCompleted && value.privacyChoicesCompleted && value.startAtLogin) {
                 if value.startAtLogin { try SMAppService.mainApp.register() }
                 else if SMAppService.mainApp.status == .enabled || SMAppService.mainApp.status == .requiresApproval { try await SMAppService.mainApp.unregister() }
             }
             try await clipboard?.configure(value)
             try await devices?.configure(value)
-            try await preferences.save(value)
             try await downloadBudget.configure(value)
+            try await preferences.save(value)
             settings = value; media.start(settings: value); island?.refresh(); updates?.configure(value)
+            internetShares?.configure(settings: value)
             if !musicSuspended {
                 spectrum.configure(snapshot: media.snapshot, settings: value)
                 lyrics?.configure(snapshot: media.snapshot, settings: value.lyrics, target: value.lyricsTranslationTarget)
             }
             await activities.configure(value.systemActivities, requestPermission: value.systemActivities.showApplicationNotifications && !old.systemActivities.showApplicationNotifications)
-            NSApp.appearance = value.theme == .system ? nil : NSAppearance(named: value.theme == .dark ? .darkAqua : .aqua)
+            applyAppearance(value.theme)
+            if value.language != old.language { referenceWindow.refreshTitle() }
             showsOnboarding = !value.privacyChoicesCompleted
             self.error = nil
+            if value.recentFiles != old.recentFiles { await recentFiles?.configure(value.recentFiles) }
+            if value.retentionDays != old.retentionDays || value.retentionItemCount != old.retentionItemCount {
+                await applyClipboardRetention()
+            }
         } catch {
+            try? await downloadBudget.configure(old)
             try? await clipboard?.configure(old)
             try? await devices?.configure(old)
-            if proposed.quickPanelHotkey != old.quickPanelHotkey { try? hotkey.register(old.quickPanelHotkey) }
+            if changedShortcuts { try? registerShortcuts(old) }
             if SMAppService.mainApp.status != previousLoginStatus {
                 if previousLoginStatus == .enabled || previousLoginStatus == .requiresApproval { try? SMAppService.mainApp.register() }
                 else { try? await SMAppService.mainApp.unregister() }
             }
-            self.error = error.localizedDescription
+            throw error
         }
     }
-    @discardableResult func update(_ change: (inout AppSettings) -> Void) -> Task<Void, Never> {
+    private func enqueueSettings(_ change: (inout AppSettings) -> Void) -> Task<Void, Error> {
         let baseline = settings; var requested = baseline; change(&requested)
         let previous = settingsTask
-        settingsTask = Task { [weak self] in
+        let operation = Task { [weak self] in
             await previous?.value
-            guard let self else { return }
-            do { await save(try SettingsMerge.merge(baseline: baseline,requested: requested,latest: settings)) }
-            catch { self.error = error.localizedDescription }
+            guard let self else { throw CancellationError() }
+            try await save(SettingsMerge.merge(baseline: baseline, requested: requested, latest: settings))
         }
+        settingsTask = Task { [weak self] in
+            do { try await operation.value }
+            catch { self?.error = error.localizedDescription }
+        }
+        return operation
+    }
+    func updateChecked(_ change: (inout AppSettings) -> Void) async throws {
+        try await enqueueSettings(change).value
+    }
+    @discardableResult func update(_ change: (inout AppSettings) -> Void) -> Task<Void, Never> {
+        _ = enqueueSettings(change)
         return settingsTask!
     }
     func intake(_ urls: [URL]) {
@@ -284,6 +316,7 @@ import DropSpacePlatform
                 try Task.checkCancellation(); guard !isQuitting else { throw CancellationError() }
                 let committed = try await store.insertFileCandidates(result.items)
                 try Task.checkCancellation(); guard !isQuitting else { throw CancellationError() }
+                if undoReceipt != nil { undoReceipt = try await store.pendingUndo(); scheduleUndo() }
                 intakeCounts = (committed.items.count, committed.rejected + result.failures.count)
                 if !result.failures.isEmpty { error = result.failures.joined(separator: "\n") }
                 refresh()
@@ -305,7 +338,10 @@ import DropSpacePlatform
             defer { intakeTasks.removeValue(forKey: id) }
             do {
                 guard let store else { return }
-                var item = try FileIntake.text(text, source: .space, settings: settings)
+                let configuration = settings
+                var item = try await Task.detached(priority: .userInitiated) {
+                    try FileIntake.text(text, source: .space, settings: configuration)
+                }.value
                 item.batchID = UUID(); item.batchIndex = 0; item.batchCount = 1; item.batchAcquisition = acquisition
                 try Task.checkCancellation(); guard !isQuitting else { throw CancellationError() }
                 try await store.insert([item])
@@ -314,167 +350,33 @@ import DropSpacePlatform
             } catch is CancellationError {} catch { self.error = error.localizedDescription }
         }
     }
+    func addImage(_ data: Data) {
+        guard ready, !isQuitting, let store else { return }
+        let id = UUID(), configuration = settings
+        intakeTasks[id] = Task {
+            defer { intakeTasks[id] = nil }
+            do {
+                let (details, hash) = try await Task.detached(priority: .userInitiated) {
+                    try (FileIntake.imageInfo(data, settings: configuration), Digests.sha256(data))
+                }.value
+                try Task.checkCancellation()
+                let name = try await payloads.write(data, extension: details.suffix)
+                var item = DropItem(source: .space, kind: .image, title: ui(ItemKind.image.labelResource),
+                                    payloadPath: name, fingerprint: hash, batchID: id)
+                item.image = ImageDetails(width: details.width, height: details.height, bytes: Int64(data.count))
+                item.batchIndex = 0; item.batchCount = 1; item.batchAcquisition = "image-drop"
+                do { try Task.checkCancellation(); try await store.insert([item]) }
+                catch { try? await payloads.remove(name); throw error }
+                intakeCounts = (1, 0)
+                refresh()
+            } catch is CancellationError { }
+            catch { self.error = error.localizedDescription }
+        }
+    }
     func chooseFiles() { chooseFiles(foldersOnly: false) }
     func chooseFiles(foldersOnly: Bool) {
         let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = !foldersOnly; panel.allowsMultipleSelection = true
-        panel.begin { [weak self] response in if response == .OK { self?.intake(panel.urls) } }
-    }
-    func pin(_ values: [DropItem], _ pinned: Bool) {
-        Task { do { undoReceipt = try await store?.setPinned(values.map(\.id),pinned: pinned); scheduleUndo(); refresh() } catch { self.error = error.localizedDescription } }
-    }
-    func remove(_ values: [DropItem]) {
-        Task { do { undoReceipt = try await store?.remove(values.map(\.id)); scheduleUndo(); refresh() } catch { self.error = error.localizedDescription } }
-    }
-    func clearClipboard(_ range: ClipboardClearRange = .all) {
-        Task { do {
-            var query = ItemQuery(source: .clipboard); query.limit = Int.max
-            let from = range.from(now: Date())
-            let values = try await store?.items(query) ?? []
-            remove(values.filter { !$0.isPinned && (from == nil || $0.createdAt >= from!) })
-        } catch { self.error = error.localizedDescription } }
-    }
-    func undo() {
-        guard let receipt = undoReceipt else { return }
-        Task { do { try await store?.undo(receipt.id); undoReceipt = nil; undoTask?.cancel(); refresh() } catch { self.error = error.localizedDescription } }
-    }
-    func scheduleUndo() {
-        undoTask?.cancel(); guard let receipt = undoReceipt else { return }
-        undoTask = Task {
-            do { try await Task.sleep(for: .seconds(max(0,receipt.expiresAt.timeIntervalSinceNow))); if let store { try await store.finalizeUndo(); try await payloads.reconcile(store) }; if undoReceipt?.id == receipt.id { undoReceipt = nil } }
-            catch is CancellationError { } catch { self.error = error.localizedDescription }
-        }
-    }
-    /// Resolve off the main actor, then reconfirm the exact record before using
-    /// the URL. A late probe can refresh a card but cannot authorize another file.
-    func checkedContentURL(_ item: DropItem) async throws -> URL {
-        guard let reference = item.file, let store else { return try await actions.contentURL(item) }
-        let generation = refreshGeneration
-        let availability = try await fileReferences.check(reference, kind: item.kind)
-        try Task.checkCancellation()
-        guard !isQuitting, generation == refreshGeneration else { throw CancellationError() }
-        let result = try await store.refreshFileStatus(expected: item, availability: availability)
-        try Task.checkCancellation()
-        guard !isQuitting, generation == refreshGeneration else { throw CancellationError() }
-        publishFileRefresh(expected: item, current: result.current)
-        guard result.accepted else { throw DropSpaceError.unavailable("The record changed. Refresh before trying again.") }
-        guard availability.status == .available, let url = availability.resolvedURL else { throw availability.reason ?? .storageUnavailable }
-        return url
-    }
-    private func publishFileRefresh(expected: DropItem, current: DropItem?) {
-        func reconcile(_ values: inout [DropItem]) -> Bool {
-            guard let index = values.firstIndex(where: { $0.id == expected.id && $0.revision == expected.revision }) else { return false }
-            if let current {
-                guard values[index] != current else { return false }
-                values[index] = current
-            } else { values.remove(at: index) }
-            return true
-        }
-        let mainChanged = reconcile(&items)
-        let spaceChanged = reconcile(&islandSpace)
-        let clipboardChanged = reconcile(&islandClipboard)
-        if current == nil { selection.remove(expected.id) }
-        if spaceChanged || clipboardChanged { island?.refresh() }
-        if mainChanged, let statusFilter, current?.status != statusFilter { refresh() }
-    }
-    func copy(_ values: [DropItem]) {
-        Task { do {
-            guard let clipboard else { return }
-            var urls: [URL] = []
-            if values.allSatisfy({ $0.file != nil }) {
-                for item in values { urls.append(try await checkedContentURL(item)) }
-            }
-            try Task.checkCancellation()
-            try await clipboard.copy(values, resolvedFileURLs: urls.isEmpty ? nil : urls)
-            try await store?.markUsed(values.map(\.id)); refresh()
-        } catch is CancellationError {} catch { self.error = error.localizedDescription } }
-    }
-    func open(_ item: DropItem) {
-        Task { do {
-            if item.kind == .url, let text = item.text, let url = ContentRules.actionableURL(text) {
-                guard NSWorkspace.shared.open(url) else { throw DropSpaceError.unavailable("The URL could not be opened") }
-            } else if item.text != nil { selection = [item.id]; return }
-            else {
-                let url = try await checkedContentURL(item)
-                try Task.checkCancellation()
-                guard NSWorkspace.shared.open(url) else { throw DropSpaceError.unavailable("The file could not be opened") }
-            }
-            try await store?.markUsed([item.id]); refresh()
-        } catch is CancellationError {} catch { self.error = error.localizedDescription } }
-    }
-    func preview(_ item: DropItem) {
-        if item.text != nil { textPreview = item; return }
-        Task { do { previewURL = try await checkedContentURL(item) } catch is CancellationError {} catch { self.error = error.localizedDescription } }
-    }
-    func reveal(_ item: DropItem) { Task { do { NSWorkspace.shared.activateFileViewerSelecting([try await checkedContentURL(item)]) } catch is CancellationError {} catch { self.error = error.localizedDescription } } }
-    func replaceReference(_ item: DropItem) {
-        let generation = refreshGeneration
-        let panel = NSOpenPanel(); panel.canChooseDirectories = true
-        panel.begin { [weak self] result in
-            guard let self, result == .OK, let url = panel.url else { return }
-            Task { do {
-                // Locate is explicit user intake; clipboard capture switches and
-                // size limits do not veto repairing an existing reference.
-                let result = try await fileReferences.prepare([url],source: .space,settings: settings)
-                try Task.checkCancellation()
-                guard !isQuitting, refreshGeneration == generation else { throw CancellationError() }
-                guard let replacement = result.items.first else { throw DropSpaceError.unavailable(result.failures.joined(separator: "\n")) }
-                var changed = item; changed.file = replacement.file; changed.payloadPath = nil; changed.title = replacement.title; changed.kind = replacement.kind; changed.status = replacement.status; changed.revision += 1
-                try await store?.replace(changed)
-                if let store { try await payloads.reconcile(store) }
-                refresh()
-            } catch is CancellationError {} catch { self.error = error.localizedDescription } }
-        }
-    }
-    var exportDirectory: URL { paths.exports }
-    func perform(_ action: QuickAction, _ values: [DropItem]) {
-        guard !isQuitting, let first = values.first else { return }
-        if QuickActionRules.registeredLocalActions.contains(action),
-           !QuickActionRules.localCapabilities(values).contains(action) {
-            error = ui("ActionUnavailable"); return
-        }
-        switch action {
-        case .open: open(first); return
-        case .showInFolder: reveal(first); return
-        case .copy: copy(values); return
-        case .preview: preview(first); return
-        case .resizeImage, .convertImage:
-            if !imageExport.begin(item: first, action: action, directory: exportDirectory) { error = ui("ActionUnavailable") }
-            return
-        case .sendToDevice: devices?.send(first, selection: values); return
-        case .nearbyLink: shares?.create(values); return
-        case .internetLink: internetShares?.create(values); return
-        default: break
-        }
-        let directory = exportDirectory
-        actionJobs.start(operation: { [self] () async throws -> (output: URL?, digest: String?) in
-            switch action {
-            case .copyPath:
-                var paths: [String] = []
-                for item in values where item.file != nil { paths.append(try await checkedContentURL(item).path) }
-                guard !paths.isEmpty, let clipboard else { throw DropSpaceError.unavailable("No file paths or clipboard service are available") }
-                try Task.checkCancellation()
-                try await clipboard.copy([FileIntake.text(paths.joined(separator:"\n"),source:.space,settings:settings)])
-                return (nil, nil)
-            case .hashSha256:
-                let result = try await actions.exportHash(first,directory:directory)
-                return (result.url, result.digest)
-            case .compressZip: return (try await actions.zip(values,directory: directory), nil)
-            case .generateQr: return (try await actions.qr(first.text ?? first.file?.path ?? first.title,name: first.title,directory: directory), nil)
-            case .stripMetadata:
-                return (try await actions.image(first,format: ImageRules.nativeOutputFormat(forPath: first.file?.path ?? first.payloadPath ?? ""),
-                                                width: nil,height: nil,stripMetadata: true,outputSuffix: "clean",directory: directory), nil)
-            default: throw DropSpaceError.unavailable("Unsupported local action")
-            }
-        }, completed: { [weak self] result in
-            guard let self, !isQuitting else { return }
-            switch result {
-            case .success(let value):
-                if let digest = value.digest { hashResult = digest; hashOutputURL = value.output }
-                else if let output = value.output { lastOutput = output }
-            case .failure(let failure):
-                if !(failure is CancellationError) { error = failure.localizedDescription }
-            }
-        })
+        panel.begin { [weak self] response in if response == .OK { self?.intake(panel.urls, acquisition: foldersOnly ? "folder-picker" : "file-picker") } }
     }
     func download(_ url: URL) {
         Task { do {
@@ -508,6 +410,14 @@ import DropSpacePlatform
     }
     func shutdown() async {
         isQuitting = true
+        referenceWindow.close()
+        previewTask?.cancel()
+        islandItemsTask?.cancel()
+        musicWindow.close()
+        qqMusicLogin.close()
+        hotkey.stop()
+        musicWindowHotkey.stop()
+        await agentAccess.stop()
         await imageExport.shutdown()
         await actionJobs.shutdown()
         await musicRestart.shutdown()
@@ -519,7 +429,7 @@ import DropSpacePlatform
         for task in pendingIntakes { await task.value }
         await downloadLimits.flush()
         await settingsTask?.value
-        refreshTask?.cancel(); undoTask?.cancel(); hotkey.stop(); media.suspend(); island?.stop()
+        refreshTask?.cancel(); undoTask?.cancel(); media.suspend(); island?.stop()
         await media.drain()
         if await spectrum.shutdown() == false { error = "Audio capture cleanup remains pending." }
         await lyrics?.stop()
@@ -531,6 +441,7 @@ import DropSpacePlatform
         await updates?.shutdown()
         if await modules?.shutdown() == false { error = "ModuleStopUnconfirmed" }
         await downloads?.shutdown()
+        await recentFiles?.shutdown()
         activities.stop()
         do { try await store?.finalizeOnShutdown(); if let store { try await payloads.reconcile(store) } } catch { self.error = error.localizedDescription }
     }

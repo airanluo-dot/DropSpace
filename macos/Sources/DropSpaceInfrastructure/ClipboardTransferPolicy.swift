@@ -5,8 +5,8 @@ public enum ClipboardEnvelopePolicy {
     public static let automaticTextBytes = 256 * 1024, hardTextBytes = 2 * 1024 * 1024
     public static let automaticImageBytes = 10 * 1024 * 1024, hardImageBytes = 50 * 1024 * 1024
     public static func text(origin: UUID, sequence: Int64, text: String, kind: ClipboardPayloadKind = .text, now: Date = Date()) throws -> ClipboardEnvelope {
+        guard !blank(text), [.text, .url].contains(kind), text.utf8.count <= hardTextBytes else { throw DropSpaceError.invalid("Clipboard transfer text") }
         let bytes = Data(text.utf8)
-        guard !blank(text), [.text, .url].contains(kind), bytes.count <= hardTextBytes else { throw DropSpaceError.invalid("Clipboard transfer text") }
         return .init(origin: origin, sequence: sequence, kind: kind, now: now, hash: Digests.sha256(bytes), bytes: Int64(bytes.count), mime: kind == .url ? "text/uri-list" : "text/plain", text: text)
     }
     public static func image(origin: UUID, sequence: Int64, bytes: Data, mime: String, now: Date = Date()) throws -> ClipboardEnvelope {
@@ -14,11 +14,8 @@ public enum ClipboardEnvelopePolicy {
         return .init(origin: origin, sequence: sequence, kind: .image, now: now, hash: Digests.sha256(bytes), bytes: Int64(bytes.count), mime: mime, image: bytes)
     }
     public static func allowedAutomatically(_ value: ClipboardEnvelope, mode: ClipboardSyncMode) -> Bool {
-        switch mode {
-        case .textAndURL: value.isTextLike && value.byteLength <= automaticTextBytes
-        case .textURLAndImage: value.isTextLike && value.byteLength <= automaticTextBytes || value.kind == 3 && value.byteLength <= automaticImageBytes
-        default: false
-        }
+        guard let kind = ClipboardPayloadKind(rawValue: value.kind) else { return false }
+        return kind.supportsAutomatic(mode) && value.byteLength <= (value.isTextLike ? automaticTextBytes : automaticImageBytes)
     }
     public static func validate(_ value: ClipboardEnvelope) throws {
         guard value.eventId != .zero, value.originDeviceId != .zero, value.originSequence >= 0, value.byteLength > 0,
@@ -40,8 +37,9 @@ public enum ClipboardEnvelopePolicy {
 /// intentionally copied again is a new event, not an adjacent-capture duplicate.
 public actor ClipboardLoopGuard {
     private struct Key: Hashable { let origin: UUID; let sequence: Int64; let event: UUID; let hash: String; let bytes: Int64 }
-    private var entries: [Key: Date] = [:]
-    private var order: [(Key, Date)] = []
+    private struct Receipt { let time: Date; var older: Key?; var newer: Key? }
+    private var entries: [Key: Receipt] = [:]
+    private var first: Key?, last: Key?
     private let maximum: Int
     private let lifetime: TimeInterval
     public init(maximum: Int = 10000, lifetime: TimeInterval = 86400) throws {
@@ -50,17 +48,27 @@ public actor ClipboardLoopGuard {
     }
     public func accept(_ envelope: ClipboardEnvelope, now: Date = Date()) -> Bool {
         prune(now); let key = key(envelope)
-        if let date = entries[key], now.timeIntervalSince(date) <= lifetime { return false }
-        entries[key] = now; order.append((key, now))
-        while entries.count > maximum, !order.isEmpty { let (key, date) = order.removeFirst(); if entries[key] == date { entries[key] = nil } }
+        if let receipt = entries[key] {
+            guard now.timeIntervalSince(receipt.time) > lifetime else { return false }
+            unlink(key)
+        }
+        if let last { entries[last]?.newer = key } else { first = key }
+        entries[key] = Receipt(time: now, older: last, newer: nil)
+        last = key
+        if entries.count > maximum, let first { unlink(first) }
         return true
     }
-    public func remove(_ envelope: ClipboardEnvelope, now: Date = Date()) { prune(now); let key = key(envelope); if entries.removeValue(forKey: key) != nil { order.removeAll { $0.0 == key } } }
-    public func clear() { entries.removeAll(); order.removeAll() }
-    public func counts() -> (entries: Int, order: Int) { (entries.count, order.count) }
+    public func remove(_ envelope: ClipboardEnvelope, now: Date = Date()) { prune(now); unlink(key(envelope)) }
+    public func clear() { entries.removeAll(); first = nil; last = nil }
+    public func counts() -> (entries: Int, order: Int) { (entries.count, entries.count) }
     private func key(_ value: ClipboardEnvelope) -> Key { .init(origin: value.originDeviceId, sequence: value.originSequence, event: value.eventId, hash: value.sha256.lowercased(), bytes: value.byteLength) }
     private func prune(_ now: Date) {
-        while let (key, date) = order.first, now.timeIntervalSince(date) > lifetime { order.removeFirst(); if entries[key] == date { entries[key] = nil } }
+        while let first, let oldest = entries[first], now.timeIntervalSince(oldest.time) > lifetime { unlink(first) }
+    }
+    private func unlink(_ key: Key) {
+        guard let receipt = entries.removeValue(forKey: key) else { return }
+        if let older = receipt.older { entries[older]?.newer = receipt.newer } else { first = receipt.newer }
+        if let newer = receipt.newer { entries[newer]?.older = receipt.older } else { last = receipt.older }
     }
 }
 

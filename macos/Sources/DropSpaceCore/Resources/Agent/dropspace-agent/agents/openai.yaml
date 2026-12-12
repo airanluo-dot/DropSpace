@@ -1,0 +1,4 @@
+interface:
+  display_name: "DropSpace"
+  short_description: "Manage a paired local DropSpace workspace on Mac"
+  default_prompt: "Use $dropspace-agent to help with my DropSpace workspace."

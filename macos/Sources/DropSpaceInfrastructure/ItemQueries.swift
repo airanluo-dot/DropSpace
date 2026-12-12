@@ -1,0 +1,159 @@
+import Foundation
+import DropSpaceCore
+
+extension ItemStore {
+    public func items(_ query: ItemQuery = .init()) throws -> [DropItem] {
+        try readPage(query, after: nil, fullText: true).items
+    }
+
+    public func cards(_ query: ItemQuery, after cursor: ItemCursor? = nil) throws -> ItemPage {
+        try readPage(query, after: cursor, fullText: false)
+    }
+
+    public func card(_ id: UUID) throws -> DropItem? {
+        try db.rows("SELECT body FROM items WHERE id=? AND hidden=0", [.text(id.uuidString)])
+            .first.map { try readItem($0) }
+    }
+
+    public func item(_ id: UUID) throws -> DropItem? {
+        try db.rows("SELECT i.body,t.content FROM items i LEFT JOIN item_text t ON t.id=i.id WHERE i.id=? AND i.hidden=0",
+                    [.text(id.uuidString)]).first.map { try readItem($0, fullText: true) }
+    }
+
+    public func revision(_ id: UUID) throws -> Int? {
+        try db.rows("SELECT l.revision FROM item_lookup l JOIN items i ON i.id=l.id WHERE l.id=? AND i.hidden=0",
+                    [.text(id.uuidString)]).first?["revision"].flatMap(Int.init)
+    }
+
+    /// A preview is never used as original text. The same item may have been
+    /// pinned or copied elsewhere since it was selected, but never substituted.
+    public func expanded(_ expected: DropItem) throws -> DropItem {
+        guard let length = expected.deferredTextLength else { return expected }
+        try Task.checkCancellation()
+        guard let full = try item(expected.id), full.source == expected.source,
+              full.fingerprint == expected.fingerprint, full.text?.utf16.count == length else {
+            throw DropSpaceError.unavailable("This item is no longer available.")
+        }
+        return full
+    }
+
+    public func visibleCount(source: ItemSource? = nil, pinnedOnly: Bool = false) throws -> Int {
+        var query = "SELECT COUNT(*) AS count FROM items WHERE hidden=0"
+        var values: [SQLValue] = []
+        if let source { query += " AND source=?"; values.append(.integer(Int64(source.rawValue))) }
+        if pinnedOnly { query += " AND pinned=1" }
+        return Int(try db.rows(query, values).first?["count"] ?? "0") ?? 0
+    }
+
+    /// Batch commands intentionally bypass the current search and page.
+    public func batch(_ id: UUID) throws -> [DropItem] {
+        try db.rows("""
+            SELECT i.body,t.content FROM item_lookup l JOIN items i ON i.id=l.id
+                LEFT JOIN item_text t ON t.id=i.id
+                WHERE i.hidden=0 AND l.batch=? ORDER BY l.batch_index,i.created,i.id
+            """, [.text(id.uuidString)], cancellable: true).map { try readItem($0, fullText: true) }
+    }
+
+    func batchSelection(_ id: UUID) throws -> [(id: UUID, pinned: Bool)] {
+        try db.rows("""
+            SELECT i.id,i.pinned FROM item_lookup l JOIN items i ON i.id=l.id
+                WHERE i.hidden=0 AND l.batch=?
+            """, [.text(id.uuidString)], cancellable: true).compactMap { row in
+            row["id"].flatMap(UUID.init(uuidString:)).map { ($0, row["pinned"] == "1") }
+        }
+    }
+
+    func readItem(_ row: [String: String], fullText: Bool = false) throws -> DropItem {
+        guard let body = row["body"] else { throw DropSpaceError.storage("Unreadable workspace record") }
+        var item = try decode(DropItem.self, body)
+        if fullText, item.deferredTextLength != nil {
+            guard let text = row["content"] else { throw DropSpaceError.storage("Original text is missing") }
+            item.text = text
+            item.deferredTextLength = nil
+        }
+        return item
+    }
+
+    private func readPage(_ query: ItemQuery, after cursor: ItemCursor?, fullText: Bool) throws -> ItemPage {
+        try Task.checkCancellation()
+        let limit = min(max(0, query.limit), 100_000)
+        guard limit > 0 else { return .init(items: [], nextCursor: nil) }
+        let needle = ContentRules.normalizeSearch(query.text)
+        var filters = ["i.hidden=0"]
+        var values: [SQLValue] = []
+        if let source = query.source { filters.append("i.source=?"); values.append(.integer(Int64(source.rawValue))) }
+        if let kind = query.kind { filters.append("i.kind=?"); values.append(.integer(Int64(kind.rawValue))) }
+        if let status = query.status { filters.append("l.status=?"); values.append(.integer(Int64(status.rawValue))) }
+        if query.pinnedOnly { filters.append("i.pinned=1") }
+
+        // Read each rank as its own ordered stream. After all exact and prefix
+        // matches are exhausted, a common short term can stop at the page limit
+        // instead of sorting every matching item before returning a single row.
+        var items: [DropItem] = []
+        var boundary: ItemCursor?
+        let lastRank = needle.isEmpty ? 0 : 2
+        let firstRank = cursor?.rank ?? 0
+        guard (0...lastRank).contains(firstRank) else { throw DropSpaceError.invalid("Invalid search cursor") }
+        for rank in firstRank...lastRank {
+            var clauses = filters
+            var arguments = values
+            var source = "items i"
+            if rank == cursor?.rank, let cursor {
+                clauses.append("(i.created,i.id) < (?,?)")
+                arguments += [.double(cursor.timestamp), .text(cursor.id.uuidString)]
+            }
+            if !needle.isEmpty {
+                let head = needle.unicodeScalars.prefix(8)
+                if rank < 2 {
+                    source = "item_lookup l JOIN items i ON i.id=l.id"
+                    if rank == 0 || head.count == 8 {
+                        clauses.append("l.head=?")
+                        arguments.append(.text(String(head)))
+                    } else if !needle.contains("\0") {
+                        clauses.append("l.head LIKE ? ESCAPE '\\'")
+                        let escaped = needle.replacingOccurrences(of: "\\", with: "\\\\")
+                            .replacingOccurrences(of: "%", with: "\\%").replacingOccurrences(of: "_", with: "\\_")
+                        arguments.append(.text(escaped + "%"))
+                    }
+                    clauses.append(rank == 0 ? "l.search=?" : "instr(l.search,?)=1 AND l.search!=?")
+                    arguments.append(.text(needle))
+                    if rank == 1 { arguments.append(.text(needle)) }
+                } else {
+                    source = "items i CROSS JOIN item_lookup l ON l.id=i.id"
+                    if hasFTS, head.count >= 3, !needle.contains("\0"), needle.utf8.count < 50_000 {
+                        let phrase = "\"" + needle.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+                        // FTS is useful for sparse matches. Dense hits are faster
+                        // in timeline order. Embedded NULs need literal matching.
+                        let probe = try db.rows("SELECT COUNT(*) AS n FROM (SELECT rowid FROM item_fts WHERE item_fts MATCH ? LIMIT 1024)",
+                                                [.text(phrase)], cancellable: true)
+                        if probe.first?["n"] != "1024" {
+                            source = "item_lookup l JOIN items i ON i.id=l.id"
+                            clauses.append("""
+                                l.key IN (SELECT rowid FROM item_fts WHERE item_fts MATCH ?
+                                          UNION ALL SELECT key FROM item_lookup WHERE instr(search,char(0))>0)
+                                """)
+                            arguments.append(.text(phrase))
+                        }
+                    }
+                    clauses.append("instr(l.search,?)>1")
+                    arguments.append(.text(needle))
+                }
+            } else if query.status != nil {
+                source += " JOIN item_lookup l ON l.id=i.id"
+            }
+            let columns = fullText ? "i.body,t.content" : "i.body"
+            if fullText { source += " LEFT JOIN item_text t ON t.id=i.id" }
+            let sql = "SELECT \(columns) FROM \(source) WHERE " + clauses.joined(separator: " AND ")
+                + " ORDER BY i.created DESC,i.id DESC LIMIT ?"
+            arguments.append(.integer(Int64(limit + 1 - items.count)))
+            for row in try db.rows(sql, arguments, cancellable: true) {
+                if items.count == limit { return ItemPage(items: items, nextCursor: boundary) }
+                try Task.checkCancellation()
+                let item = try readItem(row, fullText: fullText)
+                items.append(item)
+                boundary = ItemCursor(rank: rank, timestamp: item.createdAt.timeIntervalSince1970, id: item.id)
+            }
+        }
+        return ItemPage(items: items, nextCursor: nil)
+    }
+}

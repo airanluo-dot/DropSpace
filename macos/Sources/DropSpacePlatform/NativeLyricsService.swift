@@ -4,7 +4,7 @@ import DropSpaceCore
 import DropSpaceInfrastructure
 
 @MainActor @Observable public final class NativeLyricsService {
-    public enum Status: String { case disabled, loading, found, notFound, failed }
+    public enum Status: String { case disabled, loading, found, notFound, failed, ambiguous }
     public private(set) var document = LyricsDocument(lines: [], provider: .localLrc)
     public private(set) var status: Status = .disabled
     public private(set) var failures: [String] = []
@@ -12,6 +12,7 @@ import DropSpaceInfrastructure
     public private(set) var cacheBytes: Int64 = 0
     public private(set) var searching = false
     public private(set) var translating = false
+    public private(set) var missingTranslation = false
     public private(set) var translationFailure: String?
     public private(set) var translationBackend: String?
     public private(set) var translationFromCache = false
@@ -19,7 +20,14 @@ import DropSpaceInfrastructure
     public private(set) var translationPaused = false
     public private(set) var canRetryGPU = false
     public private(set) var executionStatus = PlainHyRuntimeStatus()
+    public private(set) var ambiguitySources: [LyricsProvider] = []
+    public private(set) var usingCacheFallback = false
+    public private(set) var clearingCache = false
+    public private(set) var qqStatus: QQMusicSessionStatus?
+    public private(set) var qqChecking = false
+    public private(set) var qqNoticeKey: String?
     public let qqSession: QQMusicSession
+    private let qqProvider: QQMusicLyricsProvider
     private let lookup: LyricsLookup
     private let languageIdentifier: FastTextLanguageIdentifier
     private let translationWorker: PlainHyTranslationWorker
@@ -47,8 +55,9 @@ import DropSpaceInfrastructure
         languageIdentifier = FastTextLanguageIdentifier(executable: Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/language-worker"),
             model: Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/LanguageModels/lid.176.bin"))
         let cache = LyricsCache(directory: dataDirectory.appendingPathComponent("LyricsCache", isDirectory: true))
-        lookup = LyricsLookup(sources: [.netEase: NetEaseLyricsProvider(http: http), .qqMusic: QQMusicLyricsProvider(http: http, session: qqSession), .kugou: KugouLyricsProvider(http: http),
-                  .lrclib: LRCLibLyricsProvider(http: http), .amll: AMLLLyricsProvider(http: http)], cache: cache, identifier: languageIdentifier)
+        qqProvider = QQMusicLyricsProvider(http: http, session: qqSession)
+        lookup = LyricsLookup(sources: [.netEase: NetEaseLyricsProvider(http: http), .qqMusic: qqProvider, .kugou: KugouLyricsProvider(http: http),
+                  .lrclib: LRCLibLyricsProvider(http: http), .amll: AMLLLyricsProvider(http: http)], cache: cache, identifier: languageIdentifier, transport: http)
         translationWorker = PlainHyTranslationWorker(executable: Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/plain-lyrics-worker"), models: models)
         translator = PlainHyLyricsTranslator(cache: cache, worker: translationWorker)
     }
@@ -80,13 +89,14 @@ import DropSpaceInfrastructure
             }
         }
         lastQuery = query; lastSettings = settings
-        guard reload else { return }
+        guard reload, !clearingCache else { return }
         generation += 1; let run = generation
         let old = work, oldTranslation = translationWork
         old?.cancel(); oldTranslation?.cancel(); translationWork = nil; translationRevision += 1; translationSource = nil
         translating = false; translationFailure = nil; translationBackend = nil; translationFromCache = false; usedCPUFallback = false
         executionStatus.current = nil
-        work = nil; failures = []; document = LyricsDocument(lines: [], provider: .localLrc)
+        work = nil; failures = []; ambiguitySources = []; usingCacheFallback = false; missingTranslation = false
+        document = LyricsDocument(lines: [], provider: .localLrc)
         status = settings.enabled && !query.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .loading : .disabled
         searching = status == .loading
         let lookup = lookup, request = query, quotaWork = cacheWork
@@ -95,7 +105,11 @@ import DropSpaceInfrastructure
             await old?.value; await oldTranslation?.value
             guard let self, generation == run, !Task.isCancelled else { return }
             let resetBackend = resetBackendPending
-            await translationWorker.stop(clearFailures: resetBackend)
+            // A completed worker can serve the next track until its own idle
+            // timeout. Cancelled inference already drains before this point.
+            if resetBackend || !settings.enabled || !settings.aiTranslationEnabled {
+                await translationWorker.stop(clearFailures: resetBackend)
+            }
             guard generation == run, !Task.isCancelled else { return }
             if resetCircuitPending {
                 await translator.resumeInference()
@@ -113,21 +127,38 @@ import DropSpaceInfrastructure
                     await self?.receivePreview(document, generation: run)
                 }
                 try Task.checkCancellation(); guard generation == run else { return }
-                receiveFinal(result.document, generation: run); failures = result.failures; cacheWarning = result.cacheWarning
-                status = LyricsSelection.usable(document) ? .found : result.completedProviders > 0 ? .notFound : .failed
-                cacheBytes = (try? await lookup.cache.usage()) ?? 0
+                failures = result.failures; cacheWarning = result.cacheWarning
+                ambiguitySources = result.ambiguitySources; usingCacheFallback = result.usingCacheFallback
+                receiveFinal(result.document, generation: run)
+                let bytes = (try? await lookup.cache.usage()) ?? 0
+                guard generation == run else { return }
+                cacheBytes = bytes
+                if qqStatus != nil { qqStatus = await qqSession.status }
             } catch is CancellationError { return }
             catch { guard generation == run, !Task.isCancelled else { return }; failures.append(error.localizedDescription); status = .failed }
         }
     }
     private func receiveFinal(_ incoming: LyricsDocument, generation run: Int) {
         guard generation == run, let settings = lastSettings, let query = lastQuery else { return }
+        guard LyricsSelection.usable(incoming) else {
+            translationWork?.cancel(); translationRevision += 1; translationSource = nil; translating = false
+            translationFailure = nil; translationBackend = nil; translationFromCache = false; executionStatus.current = nil
+            document = incoming; missingTranslation = false
+            switch incoming.bodyQuality {
+            case .ambiguous: status = .ambiguous
+            case .requestFailed: status = .failed
+            default: status = .notFound
+            }
+            return
+        }
         let primary: LyricsProvider = settings.localOnly ? .localLrc : settings.provider
         let backup = primary != .localLrc && settings.backupProvider != primary && settings.backupProvider != .localLrc ? settings.backupProvider : nil
-        // The completed snapshot may reach MainActor after a late native veto.
-        // Rank against the original provider source, never generated AI rows.
-        let value = translationSource.map { LyricsSelection.choose($0, incoming, target: query.preferredTranslationLanguage, primary: primary, backup: backup) } ?? incoming
-        receivePreview(value, generation: run)
+        // Only a late native translation of this same recording can outrank
+        // the final winner. Never let a stale cache preview settle a new search.
+        if let source = translationSource, source.translationAdmission?.decision == .providerTarget,
+           LyricsSelection.canUpgrade(incoming, to: source),
+           LyricsSelection.choose(incoming, source, query: query, primary: primary, backup: backup) != incoming { return }
+        receivePreview(incoming, generation: run)
     }
     private func receivePreview(_ incoming: LyricsDocument, generation run: Int) {
         guard generation == run, !Task.isCancelled else { return }
@@ -146,15 +177,17 @@ import DropSpaceInfrastructure
         let previous = translationWork; previous?.cancel(); translationWork = nil
         translationRevision += 1; let revision = translationRevision
         translationSource = incoming; document = PlainHyLyrics.markStates(incoming, target: target); status = .found
+        let decision = incoming.translationAdmission?.decision
+        missingTranslation = (decision == .allowAI || decision == .providerTarget) &&
+            LyricsLanguagePolicy.current(incoming, target: target) &&
+            !incoming.lines.contains { LyricsDisplay.secondary($0, target: target, enabled: true, showAI: false) != nil }
         translating = settings.aiTranslationEnabled && !PlainHyLyrics.eligible(incoming, target: target).isEmpty
         translationFailure = nil; translationBackend = nil; translationFromCache = false; usedCPUFallback = false
         let translator = translator, worker = translationWorker
         translationWork = Task { [weak self] in
             await previous?.value
             guard let self, generation == run, translationRevision == revision, !Task.isCancelled else { return }
-            // Drain old ownership even when the replacement has no eligible AI.
-            await worker.stop()
-            guard generation == run, translationRevision == revision, !Task.isCancelled, translating else { return }
+            guard translating else { return }
             defer { if generation == run, translationRevision == revision { translating = false } }
             do {
                 await worker.observeExecution { [weak self] value in
@@ -184,7 +217,9 @@ import DropSpaceInfrastructure
             catch { if translationIsCurrent(run, revision) { translationFailure = error.localizedDescription } }
         }
     }
-    private func currentPosition() -> Double { playback.interpolatedPosition() }
+    private func currentPosition() -> Double {
+        playback.interpolatedPosition() + Double(lastSettings?.delayMilliseconds ?? 0) / 1000
+    }
     private func translationIsCurrent(_ run: Int, _ revision: Int) -> Bool { generation == run && translationRevision == revision }
     private func receiveExecution(_ value: PlainHyRuntimeStatus, run: Int, revision: Int) {
         guard translationIsCurrent(run, revision), !Task.isCancelled else { return }
@@ -192,45 +227,82 @@ import DropSpaceInfrastructure
     }
     private func receiveTranslation(_ value: LyricsDocument, source: LyricsDocument, target: String, run: Int, revision: Int) {
         guard translationIsCurrent(run, revision), !Task.isCancelled else { return }
-        document = PlainHyLyrics.reconcile(current: document, source: source, generated: value, target: target)
+        // Only the validated translator publishes on this revision. An incoming
+        // provider change increments translationRevision before replacing it.
+        guard value.translationAdmission == source.translationAdmission, value.match == source.match else { return }
+        document.translationRows = value.lines
+        if missingTranslation, document.lines.contains(where: { LyricsDisplay.secondary($0, target: target, enabled: true, showAI: false) != nil }) {
+            missingTranslation = false
+        }
     }
     /// Reuses the owned lookup/translation retirement chain. No view-owned task
     /// can outlive quit, reconnect or a later settings/track generation.
     public func resumeTranslation(retryGPU: Bool = false) {
         guard !suspended, let settings = lastSettings, let query = lastQuery,
               let target = LyricsTarget(rawValue: query.preferredTranslationLanguage) else { return }
-        resetCircuitPending = true
+        resetCircuitPending = true; translationPaused = false
+        if retryGPU { executionStatus = .init(); canRetryGPU = false }
         resetBackendPending = resetBackendPending || retryGPU
         configure(snapshot: playback, settings: settings, target: target, refresh: true)
     }
-    public func clearCache() async {
-        guard !suspended else { return }
+    @discardableResult public func clearCache() async -> Bool {
+        guard !suspended, !clearingCache else { return false }
+        clearingCache = true
+        defer {
+            clearingCache = false
+            if let query = lastQuery, let settings = lastSettings, let target = LyricsTarget(rawValue: query.preferredTranslationLanguage) {
+                configure(snapshot: playback, settings: settings, target: target, refresh: true)
+            }
+        }
         generation += 1; let run = generation; let previous = work, previousTranslation = translationWork
-        work = nil; previous?.cancel(); previousTranslation?.cancel(); translationWork = nil; translationRevision += 1; translationSource = nil; translating = false
+        work = nil; previous?.cancel(); previousTranslation?.cancel(); translationWork = nil
+        translationRevision += 1; translationSource = nil; translating = false; searching = false
         executionStatus.current = nil; translationFromCache = false; translationBackend = nil
         await previous?.value; await previousTranslation?.value; await cacheWork?.value
         await lookup.stop(); await languageIdentifier.stop(clearPredictions: true); await translationWorker.stop(); await translator.clearMemo()
-        guard generation == run else { return }
-        document = .init(lines: [], provider: .localLrc); status = .loading; searching = true
+        guard generation == run else { return false }
         do {
             try await lookup.clearCache()
-            guard generation == run else { return }
             cacheBytes = try await lookup.cache.usage(); cacheWarning = nil
-            if let query = lastQuery, let settings = lastSettings {
-                let lookup = lookup
-                work = Task { [weak self] in
-                    defer { if let self, generation == run { searching = false } }
-                    do {
-                        let value = try await lookup.query(query, settings: settings, refresh: true) { [weak self] value in await self?.receivePreview(value, generation: run) }
-                        try Task.checkCancellation(); guard let self, generation == run else { return }
-                        receiveFinal(value.document, generation: run); failures = value.failures; cacheWarning = value.cacheWarning
-                        status = LyricsSelection.usable(document) ? .found : value.completedProviders > 0 ? .notFound : .failed
-                        cacheBytes = (try? await lookup.cache.usage()) ?? 0
-                    } catch is CancellationError { }
-                    catch { guard let self, generation == run else { return }; cacheWarning = error.localizedDescription }
-                }
-            }
-        } catch { if generation == run { cacheWarning = error.localizedDescription; searching = false } }
+            return true
+        } catch { cacheWarning = error.localizedDescription; return false }
+    }
+
+    public func loadQQMusicStatus() async {
+        do { try await qqSession.load(); qqStatus = await qqSession.status }
+        catch { if !Task.isCancelled { qqNoticeKey = "QqMusicStateStorageError" } }
+    }
+    @discardableResult public func saveQQMusic(_ session: [QQMusicCookie]) async -> Bool {
+        guard !qqChecking, !suspended else { return false }
+        qqChecking = true; qqNoticeKey = nil
+        do { try await qqSession.save(session) }
+        catch { qqChecking = false; qqNoticeKey = "QqMusicSaveFailed"; return false }
+        qqStatus = await qqSession.status; qqChecking = false
+        await verifyQQMusic()
+        refreshQQSource()
+        return true
+    }
+    public func verifyQQMusic() async {
+        guard !qqChecking, !suspended else { return }
+        qqChecking = true; qqNoticeKey = nil
+        do { try await qqProvider.verifySession() }
+        catch { if !Task.isCancelled { qqNoticeKey = "QqMusicCheckFailed" } }
+        qqStatus = await qqSession.status; qqChecking = false
+    }
+    @discardableResult public func signOutQQMusic() async -> Bool {
+        guard !qqChecking else { return false }
+        qqChecking = true; qqNoticeKey = nil
+        do { try await qqSession.signOut() }
+        catch { qqChecking = false; qqNoticeKey = "QqMusicSaveFailed"; return false }
+        qqStatus = await qqSession.status; qqChecking = false
+        refreshQQSource()
+        return true
+    }
+    private func refreshQQSource() {
+        guard let query = lastQuery, let settings = lastSettings, settings.enabled, !settings.localOnly, settings.provider != .localLrc,
+              settings.provider == .qqMusic || settings.backupProvider == .qqMusic || settings.searchRemainingProviders,
+              let target = LyricsTarget(rawValue: query.preferredTranslationLanguage) else { return }
+        configure(snapshot: playback, settings: settings, target: target, refresh: true)
     }
     public func suspendForReconnect() async { suspended = true; await stop() }
     public func resumeAfterReconnect(snapshot: MediaSnapshot, settings: LyricsSettings, target: LyricsTarget) {

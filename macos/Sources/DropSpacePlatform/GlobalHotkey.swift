@@ -3,19 +3,30 @@ import Carbon
 import DropSpaceCore
 
 @MainActor public final class GlobalHotkey {
+    private let identifier: UInt32
     private var reference: EventHotKeyRef?
     private var handler: EventHandlerRef?
     public var action: (() -> Void)?
-    public init() {}
+    public var isRegistered: Bool { reference != nil }
+    public init(identifier: UInt32 = 1) { self.identifier = identifier }
     public func register(_ gesture: String) throws {
         guard let parsed = Hotkey.parse(gesture), let code = Self.keyCodes[parsed.key] else { throw DropSpaceError.invalid("Unsupported shortcut key") }
         if handler == nil {
             var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard),eventKind: UInt32(kEventHotKeyPressed))
             let context = Unmanaged.passUnretained(self).toOpaque()
-            let result = InstallEventHandler(GetApplicationEventTarget(),{ _,_,context in
-                guard let context else { return OSStatus(eventNotHandledErr) }
-                MainActor.assumeIsolated { Unmanaged<GlobalHotkey>.fromOpaque(context).takeUnretainedValue().action?() }
-                return noErr
+            let result = InstallEventHandler(GetApplicationEventTarget(),{ _,event,context in
+                guard let event, let context else { return OSStatus(eventNotHandledErr) }
+                var key = EventHotKeyID()
+                guard GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                                        nil, MemoryLayout<EventHotKeyID>.size, nil, &key) == noErr,
+                      key.signature == 0x44535043 else { return OSStatus(eventNotHandledErr) }
+                let id = key.id
+                let owner = Unmanaged<GlobalHotkey>.fromOpaque(context).takeUnretainedValue()
+                return MainActor.assumeIsolated {
+                    guard id == owner.identifier, owner.isRegistered else { return OSStatus(eventNotHandledErr) }
+                    owner.action?()
+                    return noErr
+                }
             },1,&type,context,&handler)
             guard result == noErr else { throw DropSpaceError.unavailable("Shortcut handler unavailable: \(result)") }
         }
@@ -25,7 +36,7 @@ import DropSpaceCore
             modifiers |= mask
         }
         unregister()
-        let result = RegisterEventHotKey(code,modifiers,EventHotKeyID(signature: 0x44535043,id: 1),GetApplicationEventTarget(),0,&reference)
+        let result = RegisterEventHotKey(code,modifiers,EventHotKeyID(signature: 0x44535043,id: identifier),GetApplicationEventTarget(),0,&reference)
         guard result == noErr else { throw DropSpaceError.unavailable("Shortcut is reserved or already in use (\(result))") }
     }
     public func unregister() { if let reference { UnregisterEventHotKey(reference) }; reference = nil }

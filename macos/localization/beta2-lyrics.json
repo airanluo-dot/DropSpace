@@ -1,0 +1,38 @@
+{
+  "Mac.LyricsUseModel": {
+    "en-US": "Use this model",
+    "zh-CN": "使用此模型",
+    "zh-TW": "使用此模型",
+    "ja-JP": "このモデルを使う",
+    "ko-KR": "이 모델 사용",
+    "de-DE": "Dieses Modell verwenden",
+    "fr-FR": "Utiliser ce modèle",
+    "es-ES": "Usar este modelo",
+    "pt-BR": "Usar este modelo",
+    "ru-RU": "Использовать эту модель"
+  },
+  "Mac.LyricsVerifyRepair": {
+    "en-US": "Verify and repair",
+    "zh-CN": "验证并修复",
+    "zh-TW": "驗證並修復",
+    "ja-JP": "検証して修復",
+    "ko-KR": "확인 및 복구",
+    "de-DE": "Überprüfen und reparieren",
+    "fr-FR": "Vérifier et réparer",
+    "es-ES": "Verificar y reparar",
+    "pt-BR": "Verificar e reparar",
+    "ru-RU": "Проверить и восстановить"
+  },
+  "Mac.LyricsOfflineCopy": {
+    "en-US": "Cached lyrics",
+    "zh-CN": "已缓存歌词",
+    "zh-TW": "已快取歌詞",
+    "ja-JP": "キャッシュ済みの歌詞",
+    "ko-KR": "캐시된 가사",
+    "de-DE": "Zwischengespeicherter Liedtext",
+    "fr-FR": "Paroles en cache",
+    "es-ES": "Letra en caché",
+    "pt-BR": "Letra em cache",
+    "ru-RU": "Текст из кэша"
+  }
+}

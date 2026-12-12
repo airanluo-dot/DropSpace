@@ -32,6 +32,7 @@ import DropSpaceCore
     public private(set) var retiring = false
     public private(set) var errorKey: String?
     public private(set) var errorDetail: String?
+    @ObservationIgnored public var onCommit: (@MainActor (URL, QuickAction) async -> Void)?
     @ObservationIgnored public var onOutput: (@MainActor (URL) -> Void)?
     @ObservationIgnored private var operation: Task<Void, Never>?
     @ObservationIgnored private var closed = false
@@ -101,6 +102,7 @@ import DropSpaceCore
             do {
                 try Task.checkCancellation()
                 let output = try await export(parameters)
+                await onCommit?(output, current.action)
                 guard request?.id == current.id, !closed else { return }
                 request = nil
                 onOutput?(output)
@@ -119,6 +121,6 @@ import DropSpaceCore
     public func shutdown() async {
         closed = true; dismiss()
         await operation?.value
-        onOutput = nil
+        onCommit = nil; onOutput = nil
     }
 }

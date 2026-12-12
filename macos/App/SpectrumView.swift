@@ -3,21 +3,44 @@ import AppKit
 import DropSpaceCore
 import DropSpacePlatform
 
+extension ArtworkColor {
+    var color: Color { Color(.sRGB, red: Double(red) / 255, green: Double(green) / 255, blue: Double(blue) / 255) }
+}
+
 struct SpectrumView: View {
     let model: WorkspaceModel
     var active = true
     var height: CGFloat = 24
+    var island = true
+    var width: CGFloat = 39
+    @Environment(\.colorScheme) private var theme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var tint: Color {
+        if island, model.settings.islandActivity.matchSpectrumToArtwork, contrast == .standard,
+           let accent = model.media.artworkPalette?.accent {
+            return accent.forTheme(dark: theme == .dark).color
+        }
+        return .primary
+    }
+
     var body: some View {
         ZStack {
-            Color.clear.frame(width: 1, height: 1)
             if model.settings.islandActivity.showSpectrum, model.spectrum.hasPresentation {
-                HStack(alignment: .center, spacing: 3) {
-                    ForEach(0..<6, id: \.self) { index in
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(.tint)
-                            .frame(width: 4, height: 2 + (height - 2) * model.spectrum.frame.bands[index])
+                let levels = model.spectrum.barLevels, color = tint
+                Canvas { context, size in
+                    let unit = size.width / (39 + 4 * 0.145)
+                    for i in 0..<6 {
+                        let energy = CGFloat(min(1, max(0, levels[i])))
+                        let w = 4 * unit * (1 + 0.145 * energy)
+                        let h = 4 * unit + (0.9 * size.height - 4 * unit) * energy
+                        let x = (2 * 1.145 + 7 * CGFloat(i)) * unit - w / 2
+                        let rect = CGRect(x: x, y: (size.height - h) / 2, width: w, height: h)
+                        context.fill(Path(roundedRect: rect, cornerRadius: w / 2), with: .color(color))
                     }
-                }.frame(width: 39, height: height).accessibilityHidden(true)
+                }.frame(width: width, height: height).accessibilityHidden(true)
+            } else {
+                Color.clear.frame(width: 1, height: 1)
             }
         }
         // Presence stays installed before the first packet, even with no bars.

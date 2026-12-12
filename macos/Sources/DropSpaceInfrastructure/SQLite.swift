@@ -25,17 +25,26 @@ final class SQLiteConnection: @unchecked Sendable {
             guard result == SQLITE_DONE else { throw failure() }
         }
     }
-    func rows(_ sql: String, _ values: [SQLValue] = []) throws -> [[String: String]] {
-        try statement(sql, values) { statement in
+    func rows(_ sql: String, _ values: [SQLValue] = [], cancellable: Bool = false) throws -> [[String: String]] {
+        // Search can spend a long time scanning before returning its first row.
+        // Install the cancellation handler on this actor-confined read only.
+        if cancellable {
+            try Task.checkCancellation()
+            sqlite3_progress_handler(handle, 2048, { _ in Task.isCancelled ? 1 : 0 }, nil)
+        }
+        defer { if cancellable { sqlite3_progress_handler(handle, 0, nil, nil) } }
+        return try statement(sql, values) { statement in
             var rows: [[String: String]] = []
             while true {
                 let status = sqlite3_step(statement)
                 if status == SQLITE_DONE { return rows }
+                if status == SQLITE_INTERRUPT, cancellable { throw CancellationError() }
                 guard status == SQLITE_ROW else { throw failure() }
                 var row: [String: String] = [:]
                 for index in 0..<sqlite3_column_count(statement) {
                     if let text = sqlite3_column_text(statement,index) {
-                        row[String(cString: sqlite3_column_name(statement,index))] = String(cString: text)
+                        let bytes = UnsafeBufferPointer(start: text, count: Int(sqlite3_column_bytes(statement, index)))
+                        row[String(cString: sqlite3_column_name(statement,index))] = String(decoding: bytes, as: UTF8.self)
                     }
                 }
                 rows.append(row)
@@ -55,7 +64,7 @@ final class SQLiteConnection: @unchecked Sendable {
         for (offset,value) in values.enumerated() {
             let index = Int32(offset + 1); let result: Int32
             switch value {
-            case .text(let text): result = sqlite3_bind_text(pointer,index,text,-1,unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+            case .text(let text): result = sqlite3_bind_text(pointer,index,text,Int32(text.utf8.count),unsafeBitCast(-1, to: sqlite3_destructor_type.self))
             case .integer(let number): result = sqlite3_bind_int64(pointer,index,number)
             case .double(let number): result = sqlite3_bind_double(pointer,index,number)
             case .null: result = sqlite3_bind_null(pointer,index)

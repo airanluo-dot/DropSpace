@@ -108,7 +108,7 @@ private struct GlowSurface: View {
         let spectrum = model.spectrum.frame
         if eligible && !reduced {
             audio.advance(energy: LyricsGlowPolicy.energy(spectrum),
-                          bands: spectrum.mode == .processLoopback ? spectrum.bands : [], seconds: seconds)
+                          bands: spectrum.mode == .processLoopback ? spectrum.responseBands : [], seconds: seconds)
         } else { audio.reset() }
         envelope.advance(eligible: eligible, energy: audio.energy, seconds: seconds, reducedMotion: reduced,
                          bands: audio.bands, simplified: model.settings.lyrics.simplifiedGlow)
@@ -139,7 +139,8 @@ private struct GlowSurface: View {
         if presentation.size != owner.frame.size { presentation.size = owner.frame.size }
         if presentation.radius != island.motion.radius { presentation.radius = island.motion.radius }
         panel.alphaValue = owner.alphaValue
-        panel.collectionBehavior = owner.collectionBehavior
+        if panel.level != owner.level { panel.level = owner.level }
+        if panel.collectionBehavior != owner.collectionBehavior { panel.collectionBehavior = owner.collectionBehavior }
     }
     private func hideImmediately() {
         eligible = false; island?.model?.spectrum.setGlow(audioOwner, eligible: false)
@@ -192,7 +193,7 @@ final class GlowTranslationView: NSView {
     func isCurrentVisible(in island: IslandController) -> Bool {
         guard active, let model = island.model, model.settings.lyrics.enabled, model.settings.lyrics.secondaryLyrics,
               track == model.media.snapshot.trackID, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              window?.identifier?.rawValue == "dropspace-island", window?.occlusionState.contains(.visible) == true,
+              window?.identifier?.rawValue.hasPrefix("dropspace-island") == true, window?.occlusionState.contains(.visible) == true,
               !isHiddenOrHasHiddenAncestor, alphaValue > 0.01, !visibleRect.isEmpty, let content = window?.contentView,
               convert(visibleRect, to: content).intersects(content.bounds) else { return false }
         if compact {

@@ -90,7 +90,7 @@ actor NearbyShareHTTPServer {
             var offset = response.offset, remaining = response.length
             while remaining > 0 {
                 try Task.checkCancellation()
-                let bytes = try await reader.read(offset: offset, count: Int(min(81920, remaining)))
+                let bytes = try await reader.read(offset: offset, count: Int(min(128 * 1024, remaining)))
                 try await send(bytes, to: connection); offset += Int64(bytes.count); remaining -= Int64(bytes.count)
             }
         } else if !response.body.isEmpty { try await send(response.body, to: connection) }

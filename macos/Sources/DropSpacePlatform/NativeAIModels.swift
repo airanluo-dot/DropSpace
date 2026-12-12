@@ -40,6 +40,7 @@ import DropSpaceInfrastructure
     private func receive(_ value: AIModelProgress, id: String, generation: UUID) {
         guard generations[id] == generation else { return }; progress[id] = value
     }
+    public func waitForInstallation(_ id: String) async { await jobs[id]?.value }
     public func cancel(_ id: String) async {
         guard let job = jobs[id] else { return }
         generations[id] = UUID(); job.cancel(); await job.value; progress[id] = nil

@@ -8,15 +8,14 @@ import DropSpaceCore
 public actor ModulePackageStore {
     private let files: ModuleOwnedFiles
     private let downloads: HTTPDownloader
-    private let gate = DownloadPermitPool(limit: 1)
+    private var preparing = Set<String>()
     private let systemVersion: OperatingSystemVersion
     public init(root: URL, budget: DownloadBudget, systemVersion: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion) {
         files = ModuleOwnedFiles(root: root); downloads = HTTPDownloader(budget: budget, requestTimeout: 120, userAgent: "DropSpace-official-module/1 macOS"); self.systemVersion = systemVersion
     }
     private func serial<T: Sendable>(_ work: (isolated ModulePackageStore) throws -> T) async throws -> T {
-        let permit = try await gate.acquire()
-        do { try Task.checkCancellation(); let result = try work(self); await gate.release(permit); return result }
-        catch { await gate.release(permit); throw error }
+        try Task.checkCancellation()
+        return try work(self)
     }
     public func load() async throws -> [ModuleInstallation] {
         try await serial { owner in
@@ -96,63 +95,67 @@ public actor ModulePackageStore {
     public func readManifest(_ id: String, version: String) async throws -> ModuleManifest {
         try await serial { owner in try owner.installed(id, version: version) }
     }
-    public func prepare(_ package: OfficialModulePackage, installed: [String: ModuleInstallation]) async throws -> ModuleManifest {
-        try ModuleCatalogRules.require(package); try Self.identity(package.id, version: package.version)
-        let permit = try await gate.acquire()
+    public func prepare(_ package: OfficialModulePackage, installed: [String: ModuleInstallation],
+                        metrics: @escaping @Sendable (DownloadMetrics) async -> Void = { _ in }) async throws -> ModuleManifest {
+        try ModuleCatalogRules.require(package)
+        try Self.identity(package.id, version: package.version)
+        // Actor isolation serializes filesystem operations. A network wait
+        // only occupies this package, not other modules' settings or cleanup.
+        guard preparing.insert(package.id).inserted else { throw ModuleArchive.invalid("ModuleBusy") }
+        defer { preparing.remove(package.id) }
+        try Task.checkCancellation()
+        let final = try versionDirectory(package.id, version: package.version)
+        if FileManager.default.fileExists(atPath: final.path) {
+            let retained = try self.installed(package.id, version: package.version, expected: package)
+            try compatibility(retained, installed: installed); return retained
+        }
+        let staging = try files.path("staging/\(package.id)/\(package.version)")
+        try files.create(staging)
+        let archiveURL = staging.appendingPathComponent("package.zip")
+        if try !files.verify(archiveURL, bytes: package.bytes, hash: package.sha256) {
+            let capacity = try staging.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+            if let capacity, capacity < package.bytes + Int64(ModuleArchive.maximumExpanded) { throw ModuleArchive.invalid("ModuleInsufficientDiskSpace") }
+            let source = URL(string: package.url)!, downloader = downloads
+            try await withThrowingTaskGroup(of: Void.self) { tasks in
+                tasks.addTask { try await downloader.download(source: source, staging: archiveURL, expectedBytes: package.bytes, sha256: package.sha256, maximumBytes: package.bytes, trusted: { ModuleCatalogRules.trustedHop($0, original: source) }, metrics: metrics) }
+                tasks.addTask { try await Task.sleep(for: .seconds(15 * 60)); throw ModuleArchive.invalid("ModuleDownloadDeadline") }
+                defer { tasks.cancelAll() }; _ = try await tasks.next()
+            }
+        }
+        guard try files.verify(archiveURL, bytes: package.bytes, hash: package.sha256) else { throw ModuleArchive.invalid("ModuleArchiveIntegrity") }
+        let archive = try ModuleArchive(url: archiveURL), (manifest, _) = try archive.manifest(package: package)
+        try compatibility(manifest, installed: installed)
+        let extracted = staging.appendingPathComponent("extracted")
+        guard files.remove(extracted) else { throw ModuleArchive.invalid("ModuleStagingCleanupPending") }
+        try files.create(extracted)
         do {
-            let final = try versionDirectory(package.id, version: package.version)
-            if FileManager.default.fileExists(atPath: final.path) {
-                let retained = try self.installed(package.id, version: package.version, expected: package)
-                try compatibility(retained, installed: installed); await gate.release(permit); return retained
+            for entry in archive.entries where !entry.directory {
+                try Task.checkCancellation()
+                let destination = extracted.appendingPathComponent(entry.name)
+                try files.create(destination.deletingLastPathComponent()); try files.check(destination)
+                let fd = open(destination.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+                guard fd >= 0 else { throw POSIXError(.EIO) }
+                let output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+                do { try archive.stream(entry) { try output.write(contentsOf: $0) }; try output.synchronize(); try output.close() }
+                catch { try? output.close(); throw error }
             }
-            let staging = try files.path("staging/\(package.id)/\(package.version)")
-            try files.create(staging)
-            let archiveURL = staging.appendingPathComponent("package.zip")
-            if try !files.verify(archiveURL, bytes: package.bytes, hash: package.sha256) {
-                let capacity = try staging.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
-                if let capacity, capacity < package.bytes + Int64(ModuleArchive.maximumExpanded) { throw ModuleArchive.invalid("ModuleInsufficientDiskSpace") }
-                let source = URL(string: package.url)!, downloader = downloads
-                try await withThrowingTaskGroup(of: Void.self) { tasks in
-                    tasks.addTask { try await downloader.download(source: source, staging: archiveURL, expectedBytes: package.bytes, sha256: package.sha256, maximumBytes: package.bytes, trusted: { ModuleCatalogRules.trustedHop($0, original: source) }) }
-                    tasks.addTask { try await Task.sleep(for: .seconds(15 * 60)); throw ModuleArchive.invalid("ModuleDownloadDeadline") }
-                    defer { tasks.cancelAll() }; _ = try await tasks.next()
-                }
+            for file in manifest.files {
+                guard try files.verify(extracted.appendingPathComponent(file.path), bytes: file.bytes, hash: file.sha256) else { throw ModuleArchive.invalid("ModuleFileIntegrity") }
             }
-            guard try files.verify(archiveURL, bytes: package.bytes, hash: package.sha256) else { throw ModuleArchive.invalid("ModuleArchiveIntegrity") }
-            let archive = try ModuleArchive(url: archiveURL), (manifest, _) = try archive.manifest(package: package)
-            try compatibility(manifest, installed: installed)
-            let extracted = staging.appendingPathComponent("extracted")
-            guard files.remove(extracted) else { throw ModuleArchive.invalid("ModuleStagingCleanupPending") }
-            try files.create(extracted)
-            do {
-                for entry in archive.entries where !entry.directory {
-                    try Task.checkCancellation()
-                    let destination = extracted.appendingPathComponent(entry.name)
-                    try files.create(destination.deletingLastPathComponent()); try files.check(destination)
-                    let fd = open(destination.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
-                    guard fd >= 0 else { throw POSIXError(.EIO) }
-                    let output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-                    do { try archive.stream(entry) { try output.write(contentsOf: $0) }; try output.synchronize(); try output.close() }
-                    catch { try? output.close(); throw error }
-                }
-                for file in manifest.files {
-                    guard try files.verify(extracted.appendingPathComponent(file.path), bytes: file.bytes, hash: file.sha256) else { throw ModuleArchive.invalid("ModuleFileIntegrity") }
-                }
-                let worker = extracted.appendingPathComponent(manifest.entryPoint)
-                try verifyNativeWorker(worker)
-                guard chmod(worker.path, 0o700) == 0 else { throw POSIXError(.EACCES) }
-                try FileManager.default.copyItem(at: archiveURL, to: extracted.appendingPathComponent(".package.zip"))
-                let retained = try FileHandle(forWritingTo: extracted.appendingPathComponent(".package.zip"))
-                do { try retained.synchronize(); try retained.close() } catch { try? retained.close(); throw error }
-                try files.write(try JSONEncoder().encode(package), to: extracted.appendingPathComponent(".package-record.json"))
-                for directory in try files.tree(extracted).filter({ !$0.isFile }).map(\.url) { try files.syncDirectory(directory) }
-                try files.syncDirectory(extracted)
-                try Task.checkCancellation(); try files.create(final.deletingLastPathComponent()); try files.check(final)
-                guard renamex_np(extracted.path, final.path, UInt32(RENAME_EXCL)) == 0 else { throw ModuleArchive.invalid("ModuleVersionPublishFailed") }
-                try files.syncDirectory(final.deletingLastPathComponent())
-            } catch { _ = files.remove(extracted); throw error }
-            await gate.release(permit); return manifest
-        } catch { await gate.release(permit); throw error }
+            let worker = extracted.appendingPathComponent(manifest.entryPoint)
+            try verifyNativeWorker(worker)
+            guard chmod(worker.path, 0o700) == 0 else { throw POSIXError(.EACCES) }
+            try FileManager.default.copyItem(at: archiveURL, to: extracted.appendingPathComponent(".package.zip"))
+            let retained = try FileHandle(forWritingTo: extracted.appendingPathComponent(".package.zip"))
+            do { try retained.synchronize(); try retained.close() } catch { try? retained.close(); throw error }
+            try files.write(try JSONEncoder().encode(package), to: extracted.appendingPathComponent(".package-record.json"))
+            for directory in try files.tree(extracted).filter({ !$0.isFile }).map(\.url) { try files.syncDirectory(directory) }
+            try files.syncDirectory(extracted)
+            try Task.checkCancellation(); try files.create(final.deletingLastPathComponent()); try files.check(final)
+            guard renamex_np(extracted.path, final.path, UInt32(RENAME_EXCL)) == 0 else { throw ModuleArchive.invalid("ModuleVersionPublishFailed") }
+            try files.syncDirectory(final.deletingLastPathComponent())
+        } catch { _ = files.remove(extracted); throw error }
+        return manifest
     }
     private func installed(_ id: String, version: String, expected: OfficialModulePackage? = nil) throws -> ModuleManifest {
         let root = try versionDirectory(id, version: version)

@@ -32,6 +32,10 @@ import DropSpaceInfrastructure
     var active: [ModuleSnapshot] { snapshots.filter(\.visible) }
     var contributions: [ModuleSnapshot] { active.filter { $0.island != nil } }
     func refresh() { perform("catalog") { runtime in try await runtime.refreshCatalog() } }
+    func refreshCatalog() async throws {
+        try await runtime.refreshCatalog()
+        packages = await runtime.availablePackages()
+    }
     func install(_ id: String) { perform(id) { try await $0.install(id) } }
     func enable(_ id: String) { perform(id) { try await $0.enable(id) } }
     func disable(_ id: String) { perform(id, retire: true) { try await $0.disable(id) } }

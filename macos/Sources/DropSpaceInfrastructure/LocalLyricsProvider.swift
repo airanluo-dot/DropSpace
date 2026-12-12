@@ -16,17 +16,18 @@ public extension LyricsSource {
 }
 public struct LyricsSourceProgress: Sendable {
     private let identifier: (any LyricsLanguageIdentifying)?
-    private let report: @Sendable (LyricsDocument) async -> Void
+    let report: @Sendable (LyricsDocument) async -> Void
     public init(identifier: (any LyricsLanguageIdentifying)? = nil, report: @escaping @Sendable (LyricsDocument) async -> Void = { _ in }) {
         self.identifier = identifier; self.report = report
     }
-    public func prepare(_ document: LyricsDocument, query: LyricsQuery) async throws -> LyricsDocument {
+    public func prepare(_ document: LyricsDocument, query: LyricsQuery, publish: Bool = true) async throws -> LyricsDocument {
         try Task.checkCancellation(); var value = document
-        if let identifier, !query.preferredTranslationLanguage.isEmpty, !value.lines.isEmpty {
+        if let identifier, !query.preferredTranslationLanguage.isEmpty || LyricsMatcher.languageVersion(query.title) != nil, !value.lines.isEmpty {
             value = try await identifier.prepare(value, target: query.preferredTranslationLanguage)
         }
         try Task.checkCancellation()
-        if LyricsSelection.usable(value) { await report(value) }
+        if LyricsMatcher.originalLanguageConflicts(query, value) { return LyricsDocument(lines: [], provider: value.provider) }
+        if publish && LyricsSelection.usable(value) { await report(value) }
         return value
     }
 }

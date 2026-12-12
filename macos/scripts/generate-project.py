@@ -30,7 +30,7 @@ for config in ['Debug','Release']:
         PRODUCT_BUNDLE_IDENTIFIER = "io.github.airanluo-dot.DropSpace.macOS"; PRODUCT_NAME = DropSpace;
         INFOPLIST_FILE = App/Info.plist; GENERATE_INFOPLIST_FILE = NO; CODE_SIGN_STYLE = Manual;
         CODE_SIGN_IDENTITY = "-"; ENABLE_HARDENED_RUNTIME = YES; ENABLE_APP_SANDBOX = NO;
-        MARKETING_VERSION = 0.1.0; CURRENT_PROJECT_VERSION = 1; COMBINE_HIDPI_IMAGES = YES;
+        MARKETING_VERSION = 0.1.0; CURRENT_PROJECT_VERSION = 2; COMBINE_HIDPI_IMAGES = YES;
         LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
         SWIFT_STRICT_CONCURRENCY = complete; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) '''+('DEBUG' if config=='Debug' else '')+'";'
     if config=='Debug':settings+=' SWIFT_OPTIMIZATION_LEVEL = "-Onone"; DEBUG_INFORMATION_FORMAT = dwarf;'

@@ -121,36 +121,31 @@ public actor AIModelStore {
             }
         }
         if !valid {
-            var verified = Set<String>(), completed: Int64 = 0, retained: Int64 = 0
+            let output = assembly(model)
+            if let previous = try Self.size(output), previous > model.fullsize { try deleteOwned(output) }
+            var completed: Int64 = 0
             for part in model.parts {
-                let url = partURL(model, part)
-                let size = try Self.size(url) ?? 0
-                if try await verify(url, bytes: part.bytes, hash: part.sha256) { verified.insert(part.name); completed += part.bytes; retained += part.bytes }
-                else if size >= part.bytes { try deleteOwned(url); try deleteOwned(url.appendingPathExtension("resume.json")) }
-                else { retained += size }
-            }
-            try deleteOwned(assembly(model))
-            var disk = statfs()
-            guard statfs(root.path, &disk) == 0 else { throw Self.posix() }
-            let needed = max(0, model.fullsize * 2 - retained) + 64 * 1024 * 1024
-            guard UInt64(disk.f_bavail) * UInt64(disk.f_bsize) >= UInt64(needed) else { throw DropSpaceError.storage("Insufficient space for model fragments and assembly") }
-            for part in model.parts where !verified.contains(part.name) {
-                let offset = completed
-                try await downloader.download(source: part.url, staging: partURL(model, part), expectedBytes: part.bytes, sha256: part.sha256, maximumBytes: part.bytes, trusted: AIModelCatalog.trusted, progress: { received, _ in
-                    await progress(.init(phase: received == part.bytes ? .verifying : .downloading, received: offset + received, total: model.fullsize))
-                })
+                try Task.checkCancellation()
+                let offset = completed, staging = partURL(model, part)
+                let region = DownloadRegion(url: output, offset: offset, length: part.bytes)
+                // A previous launch can have verified earlier parts before it
+                // stopped. Only the pinned digest proves that a region is done.
+                if try await !diskTask({ try region.verify(hash: part.sha256) }) {
+                    try await downloader.downloadModelPart(part, staging: staging, into: region) { received, _ in
+                        await progress(.init(phase: received == part.bytes ? .verifying : .downloading,
+                                             received: offset + received, total: model.fullsize))
+                    }
+                }
                 completed += part.bytes
-                // A complete, hash-verified part no longer needs resumable range
-                // copies before the full-model assembly reserves its own space.
-                try DownloadStaging.cleanSidecars(partURL(model, part))
+                try DownloadStaging.clean(staging)
+                await progress(.init(phase: .verifying, received: completed, total: model.fullsize))
             }
-            await progress(.init(phase: .merging, received: completed, total: model.fullsize))
-            let sourceFiles = model.parts.map { partURL(model, $0) }, assembly = assembly(model)
-            if sourceFiles.count == 1 { try publish(sourceFiles[0], to: assembly) }
-            else { try await diskTask { try Self.assemble(sourceFiles, output: assembly, bytes: model.fullsize, hash: model.fullsha) } }
+            guard try await verify(output, bytes: model.fullsize, hash: model.fullsha) else {
+                throw DropSpaceError.invalid("Assembled model checksum mismatch")
+            }
             try Task.checkCancellation()
             await progress(.init(phase: .publishing, received: completed, total: model.fullsize))
-            try publish(assembly, to: final(model))
+            try publish(output, to: final(model))
         }
         for asset in catalog.licenses(model) {
             if try await !verify(license(asset), bytes: asset.bytes, hash: asset.sha256) {
@@ -271,22 +266,6 @@ public actor AIModelStore {
         let file = try openRead(url); defer { try? file.close() }
         let result = try file.read(upToCount: maximum + 1) ?? Data()
         guard result.count <= maximum else { throw DropSpaceError.limit("Model state grew beyond limit") }; return result
-    }
-    private static func assemble(_ sources: [URL], output: URL, bytes: Int64, hash: String) throws {
-        let fd = open(output.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw posix() }
-        let destination = FileHandle(fileDescriptor: fd, closeOnDealloc: true); defer { try? destination.close() }
-        var digest = SHA256(), count: Int64 = 0
-        for source in sources {
-            let input = try openRead(source); defer { try? input.close() }
-            while let buffer = try input.read(upToCount: 131072), !buffer.isEmpty {
-                try Task.checkCancellation(); count += Int64(buffer.count)
-                guard count <= bytes else { throw DropSpaceError.limit("Model assembly exceeds catalog") }
-                digest.update(data: buffer); try destination.write(contentsOf: buffer)
-            }
-        }
-        try destination.synchronize()
-        guard count == bytes, digest.finalize().map({ String(format: "%02x", $0) }).joined() == hash else { throw DropSpaceError.invalid("Assembled model checksum mismatch") }
     }
     private static func posix() -> POSIXError { POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
 }

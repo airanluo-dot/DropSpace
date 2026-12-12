@@ -12,7 +12,7 @@ extension QuickAction {
         case .open: "OpenItemButton.Content"
         case .showInFolder: "ShowInFolderMenuItem.Text"
         case .copy: "CopyItemButton.Content"
-        case .copyPath: "CopyPath"
+        case .copyPath: "RetrievalCopyPath.Content"
         case .preview: "PreviewItemMenuItem.Text"
         case .sendToDevice: "SendToDeviceAction.Text"
         case .nearbyLink: "CreateNearbyLinkAction.Text"

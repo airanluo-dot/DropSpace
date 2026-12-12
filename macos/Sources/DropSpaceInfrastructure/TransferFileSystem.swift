@@ -29,7 +29,9 @@ enum TransferFileSystem {
             let alias = "/" + first
             if lstat(alias, &info) == 0, info.st_mode & S_IFMT == S_IFLNK {
                 let length = readlink(alias, &target, target.count - 1)
-                guard info.st_uid == 0, length > 0, String(cString: target) == "private/" + first else { throw DropSpaceError.invalid("Unexpected macOS system path alias") }
+                guard info.st_uid == 0, length > 0,
+                      String(decoding: target.prefix(length).map { UInt8(bitPattern: $0) }, as: UTF8.self) == "private/" + first
+                else { throw DropSpaceError.invalid("Unexpected macOS system path alias") }
                 parts.insert("private", at: 0)
             }
         }
@@ -94,7 +96,7 @@ enum TransferFileSystem {
     static func hash(_ file: TransferDescriptor, size: Int64) throws -> String {
         var digest = SHA256(), offset: Int64 = 0
         while offset < size {
-            let bytes = try read(file, offset: offset, count: Int(min(81920, size - offset))); digest.update(data: bytes); offset += Int64(bytes.count)
+            let bytes = try read(file, offset: offset, count: Int(min(512 * 1024, size - offset))); digest.update(data: bytes); offset += Int64(bytes.count)
         }
         return digest.finalize().map { String(format: "%02x", $0) }.joined()
     }

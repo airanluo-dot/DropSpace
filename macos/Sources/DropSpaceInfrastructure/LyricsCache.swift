@@ -153,14 +153,13 @@ public actor LyricsCache {
         name.range(of: #"^(source|ai)-[0-9A-Fa-f]{64}\.lyrics-cache(?:\.[0-9A-Fa-f]{32}\.tmp)?$"#, options: .regularExpression) != nil
     }
     private static func valid(_ value: LyricsDocument) -> Bool {
-        guard !value.lines.isEmpty, value.lines.count <= 10000, let match = value.match,
+        guard LyricsSelection.usable(value), value.lines.count <= 10000, let match = value.match,
               !(match.candidateID ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, match.duration.isFinite, match.score.isFinite else { return false }
-        var last = -Double.infinity
+        var last = 0.0
         for line in value.lines {
             guard line.start.isFinite, line.end.isFinite, line.start >= last, line.end >= line.start, line.words.count <= 2048 else { return false }; last = line.start
-            var previous = -Double.infinity
             for word in line.words {
-                guard word.start.isFinite, word.end.isFinite, word.start >= previous, word.end >= word.start else { return false }; previous = word.start
+                guard word.start.isFinite, word.end.isFinite, word.start >= 0, word.end >= word.start else { return false }
             }
         }
         return true

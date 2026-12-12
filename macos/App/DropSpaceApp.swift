@@ -10,18 +10,35 @@ import DropSpacePlatform
     var body: some Scene {
         Window("DropSpace",id: "workspace") {
             MainView(model: model)
+                .environment(\.locale, Locale(identifier: model.ui.language))
                 .task { delegate.model = model; model.requestQuit = { delegate.requestQuit() }; await model.start() }
         }
         .defaultSize(width: 1060,height: 720)
         .commands { WorkspaceCommands(model: model) }
-        Window("DropSpace Settings",id: "settings") { SettingsView(model: model).frame(minWidth: 720,minHeight: 560) }.defaultSize(width: 820,height: 660)
-        MenuBarExtra("DropSpace",systemImage: "tray.and.arrow.down") {
-            Button("Open DropSpace") { model.openMainWindow?() }
-            Button(model.settings.clipboardPaused ? "Resume Clipboard" : "Pause Clipboard") { model.update { $0.clipboardPaused.toggle() } }
-            Button("Show Island") { model.island?.showFromHotkey() }
-            Button("Settings…") { model.openSettings?() }
+        Window(model.ui("NavSettings.Content") + " — DropSpace", id: "settings") {
+            SettingsView(model: model).frame(minWidth: 720, minHeight: 560)
+        }.defaultSize(width: 820, height: 660)
+        MenuBarExtra {
+            Button(model.ui("TrayOpen")) { model.openMainWindow?() }
+            Button(model.ui("Mac.OpenIsland")) { model.island?.open() }
+            Button(model.ui("RetrievalOpen.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name")) {
+                model.island?.showFromHotkey()
+            }
+            Button(model.ui("MusicWindowOpen")) { model.musicWindow.show(model) }
             Divider()
-            Button("Quit DropSpace") { model.requestQuit?() }.keyboardShortcut("q")
+            Button(model.ui(model.settings.clipboardPaused ? "TrayResumeClipboard" : "TrayPauseClipboard")) {
+                model.update { $0.clipboardPaused.toggle() }
+            }.disabled(!model.ready || !model.settings.privacyChoicesCompleted)
+            Button(model.ui("TrayClearClipboard")) {
+                model.navigate(to: "clipboard")
+                model.requestClipboardClear(.all)
+            }.disabled(!model.ready)
+            Divider()
+            Button(model.ui("NavSettings.Content") + "…") { model.openSettings?() }
+            Button(model.ui("Mac.Quit")) { model.requestQuit?() }.keyboardShortcut("q")
+        } label: {
+            Label(model.ui(model.settings.clipboardPaused ? "TrayTipPaused" : "TrayTipRecording"),
+                  systemImage: model.settings.clipboardPaused ? "tray" : "tray.and.arrow.down")
         }
     }
 }
@@ -50,7 +67,7 @@ import DropSpacePlatform
                 Darwin.exit(EXIT_SUCCESS)
             }
         } catch {
-            let alert = NSAlert(); alert.messageText = "DropSpace could not open its data directory"; alert.informativeText = error.localizedDescription; alert.runModal()
+            let alert = NSAlert(); alert.messageText = Localizer()("Mac.DataDirectoryError"); alert.informativeText = error.localizedDescription; alert.runModal()
             Darwin.exit(EXIT_FAILURE)
         }
     }
@@ -68,7 +85,7 @@ import DropSpacePlatform
         if let window = notification.object as? NSWindow { attachWorkspaceLifecycle(window) }
     }
     private func attachWorkspaceLifecycle(_ window: NSWindow) {
-        if window.identifier?.rawValue == "workspace" || window.title == "DropSpace" { window.delegate = self }
+        if window.isDropSpaceWorkspace { window.delegate = self }
     }
     func applicationShouldHandleReopen(_ sender: NSApplication,hasVisibleWindows flag: Bool) -> Bool { model?.openMainWindow?(); return true }
     func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -154,27 +171,52 @@ import DropSpacePlatform
 }
 struct WorkspaceCommands: Commands {
     let model: WorkspaceModel
-    @Environment(\.openWindow) private var openWindow
+    private var editing: NSTextView? { NSApp.keyWindow?.firstResponder as? NSTextView }
     var body: some Commands {
-        CommandGroup(replacing:.appTermination) { Button("Quit DropSpace") { model.requestQuit?() }.keyboardShortcut("q") }
-        CommandGroup(replacing: .newItem) {
-            Button("Add Files…") { model.chooseFiles() }.keyboardShortcut("o")
-            Button("Add Text or URL…") { model.showsTextIntake = true }.keyboardShortcut("n")
+        CommandGroup(replacing: .appTermination) {
+            Button(model.ui("Mac.Quit")) { model.requestQuit?() }.keyboardShortcut("q")
         }
-        CommandGroup(replacing: .undoRedo) { Button("Undo") { model.undo() }.configuredShortcut("Undo",model: model).disabled(model.undoReceipt == nil) }
+        CommandGroup(replacing: .newItem) {
+            Button(model.ui("AddFilesMenuItem.Text")) { model.chooseFiles() }.keyboardShortcut("o")
+            Button(model.ui("AddFolderMenuItem.Text")) { model.chooseFiles(foldersOnly: true) }
+            Button(model.ui("AddTextUrlMenuItem.Text")) {
+                model.openMainWindow?()
+                model.showsTextIntake = true
+            }.keyboardShortcut("n")
+        }
+        CommandGroup(replacing: .undoRedo) {
+            Button(model.ui("UndoButton.Content")) {
+                if let editor = editing { editor.undoManager?.undo() }
+                else { model.undo() }
+            }.configuredShortcut("Undo", model: model)
+            Button(model.ui("Mac.Redo")) { editing?.undoManager?.redo() }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+        }
         CommandGroup(replacing: .appSettings) {
-            Button("Settings…") { openWindow(id: "settings") }.configuredShortcut("Settings",model: model)
-            Button("Settings… (Alternate)") { openWindow(id: "settings") }.configuredShortcut("SettingsAlternate",model: model)
+            Button(model.ui("ShortcutSettings") + "…") { model.openSettings?() }.configuredShortcut("Settings", model: model)
+            Button(model.ui("ShortcutSettingsAlternate") + "…") { model.openSettings?() }.configuredShortcut("SettingsAlternate", model: model)
         }
         CommandGroup(after: .textEditing) {
-            Button("Search Items") { model.searchFocusRequest = UUID() }.configuredShortcut("Search",model: model)
-            Button("Search Items (Alternate)") { model.searchFocusRequest = UUID() }.configuredShortcut("SearchAlternate",model: model)
+            Button(model.ui("ShortcutSearch"), action: focusSearch).configuredShortcut("Search", model: model)
+            Button(model.ui("ShortcutSearchAlternate"), action: focusSearch).configuredShortcut("SearchAlternate", model: model)
         }
-        CommandMenu("Navigate") {
-            Button(model.ui("NavSpace.Content")) { model.section = "space"; model.refresh() }.configuredShortcut("Space",model: model)
-            Button(model.ui("NavClipboard.Content")) { model.section = "clipboard"; model.refresh() }.configuredShortcut("Clipboard",model: model)
-            Button(model.ui("NavPinned.Content")) { model.section = "pinned"; model.refresh() }.configuredShortcut("Pinned",model: model)
-            Button("Music") { model.section = "music" }
+        CommandMenu(model.ui("Mac.Navigate")) {
+            Button(model.ui("NavSpace.Content")) { model.navigate(to: "space") }.configuredShortcut("Space", model: model)
+            Button(model.ui("NavClipboard.Content")) { model.navigate(to: "clipboard") }.configuredShortcut("Clipboard", model: model)
+            Button(model.ui("RetrievalRecent.Content")) { model.navigate(to: "recent") }
+            Button(model.ui("NavPinned.Content")) { model.navigate(to: "pinned") }.configuredShortcut("Pinned", model: model)
+            Button(model.ui("NavMusic.Content")) { model.navigate(to: "music") }
+            Divider()
+            Button(model.ui("MusicWindowOpen")) { model.musicWindow.show(model) }
+            Button(model.ui("Mac.OpenIsland")) { model.island?.open() }
+            Button(model.ui("RetrievalOpen.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name")) {
+                model.island?.showFromHotkey()
+            }
         }
+    }
+    private func focusSearch() {
+        if model.isItemSection { model.openMainWindow?() }
+        else { model.navigate(to: "space") }
+        model.searchFocusRequest = UUID()
     }
 }

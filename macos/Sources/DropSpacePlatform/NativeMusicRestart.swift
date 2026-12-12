@@ -44,6 +44,8 @@ import Observation
         return true
     }
 
+    public func waitForOperation() async { await operation?.value }
+
     public func shutdown() async {
         closed = true; deadline?.cancel(); deadline = nil
         operation?.cancel(); await operation?.value

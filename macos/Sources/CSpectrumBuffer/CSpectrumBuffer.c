@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <libproc.h>
 
 #define DS_CAPACITY 16384
 _Static_assert(ATOMIC_LLONG_LOCK_FREE == 2, "Audio ring requires lock-free counters");
@@ -69,3 +70,24 @@ double DSSpectrumBufferLastPacketTime(DSSpectrumBuffer *b) {
 double DSSpectrumMonotonicTime(void) { return (double)clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1e9; }
 void DSSpectrumBufferInvalidate(DSSpectrumBuffer *b) { atomic_store_explicit(&b->invalid, 1, memory_order_release); }
 int DSSpectrumBufferIsValid(DSSpectrumBuffer *b) { return !atomic_load_explicit(&b->invalid, memory_order_acquire); }
+
+// Some players hand decoding to a nested .app. Require both live ancestry
+// and an executable inside this player's bundle. Identifier prefixes alone
+// would also admit unrelated applications from the same publisher.
+int DSPlayerOwnsAudioHelper(int32_t player, int32_t candidate, const char *bundlePath) {
+    if (player <= 1 || candidate <= 1 || candidate == player || !bundlePath) return 0;
+    int32_t pid = candidate;
+    for (int depth = 0; depth < 8 && pid > 1; depth++) {
+        struct proc_bsdinfo info = {0};
+        if (proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof(info)) != sizeof(info)) return 0;
+        pid = (int32_t)info.pbi_ppid;
+        if (pid == player) {
+            char executable[PROC_PIDPATHINFO_MAXSIZE];
+            const size_t prefix = strlen(bundlePath);
+            int length = proc_pidpath(candidate, executable, sizeof(executable));
+            return length > 0 && prefix > 1 && prefix < (size_t)length &&
+                strncmp(executable, bundlePath, prefix) == 0 && executable[prefix] == '/';
+        }
+    }
+    return 0;
+}

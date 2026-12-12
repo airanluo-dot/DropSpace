@@ -1,0 +1,98 @@
+{
+  "Mac.WidgetRight": {
+    "en-US": "Right",
+    "zh-CN": "右侧",
+    "zh-TW": "右",
+    "ja-JP": "右",
+    "ko-KR": "오른쪽",
+    "de-DE": "Richtig",
+    "fr-FR": "À droite",
+    "es-ES": "Derecha",
+    "pt-BR": "Certo",
+    "ru-RU": "Справа"
+  },
+  "Mac.NoStableHistory": {
+    "en-US": "No stable Mac releases yet.",
+    "zh-CN": "暂时没有 Mac 正式版。",
+    "zh-TW": "目前尚無 Mac 正式版。",
+    "ja-JP": "Mac の正式版はまだありません。",
+    "ko-KR": "아직 Mac 정식 버전이 없습니다.",
+    "de-DE": "Noch keine stabilen Mac-Versionen.",
+    "fr-FR": "Aucune version stable pour Mac pour le moment.",
+    "es-ES": "Aún no hay versiones estables para Mac.",
+    "pt-BR": "Ainda não há versões estáveis para Mac.",
+    "ru-RU": "Стабильных версий для Mac пока нет."
+  },
+  "Mac.Navigate": {
+    "en-US": "Go",
+    "zh-CN": "前往",
+    "zh-TW": "前往",
+    "ja-JP": "移動",
+    "ko-KR": "이동",
+    "de-DE": "Gehe zu",
+    "fr-FR": "Aller",
+    "es-ES": "Ir",
+    "pt-BR": "Ir",
+    "ru-RU": "Переход"
+  },
+  "Mac.Quit": {
+    "en-US": "Quit DropSpace",
+    "zh-CN": "退出 DropSpace",
+    "zh-TW": "結束 DropSpace",
+    "ja-JP": "DropSpace を終了",
+    "ko-KR": "DropSpace 종료",
+    "de-DE": "DropSpace beenden",
+    "fr-FR": "Quitter DropSpace",
+    "es-ES": "Salir de DropSpace",
+    "pt-BR": "Encerrar DropSpace",
+    "ru-RU": "Завершить DropSpace"
+  },
+  "Mac.OpenIsland": {
+    "en-US": "Open Island",
+    "zh-CN": "展开灵动岛",
+    "zh-TW": "展開動態島",
+    "ja-JP": "アイランドを開く",
+    "ko-KR": "아일랜드 열기",
+    "de-DE": "Insel öffnen",
+    "fr-FR": "Ouvrir l’îlot",
+    "es-ES": "Abrir la isla",
+    "pt-BR": "Abrir a ilha",
+    "ru-RU": "Открыть островок"
+  },
+  "Mac.Interlude": {
+    "en-US": "Interlude",
+    "zh-CN": "间奏",
+    "zh-TW": "間奏",
+    "ja-JP": "間奏",
+    "ko-KR": "간주",
+    "de-DE": "Zwischenspiel",
+    "fr-FR": "Interlude",
+    "es-ES": "Interludio",
+    "pt-BR": "Interlúdio",
+    "ru-RU": "Проигрыш"
+  },
+  "Mac.DataDirectoryError": {
+    "en-US": "DropSpace could not open its data folder",
+    "zh-CN": "DropSpace 无法打开数据文件夹",
+    "zh-TW": "DropSpace 無法打開資料夾",
+    "ja-JP": "DropSpace のデータフォルダを開けません",
+    "ko-KR": "DropSpace 데이터 폴더를 열 수 없습니다",
+    "de-DE": "DropSpace kann den Datenordner nicht öffnen",
+    "fr-FR": "DropSpace ne peut pas ouvrir son dossier de données",
+    "es-ES": "DropSpace no pudo abrir la carpeta de datos",
+    "pt-BR": "O DropSpace não conseguiu abrir a pasta de dados",
+    "ru-RU": "DropSpace не удалось открыть папку данных"
+  },
+  "Mac.Redo": {
+    "en-US": "Redo",
+    "zh-CN": "重做",
+    "zh-TW": "重做",
+    "ja-JP": "やり直す",
+    "ko-KR": "다시 실행",
+    "de-DE": "Wiederholen",
+    "fr-FR": "Rétablir",
+    "es-ES": "Rehacer",
+    "pt-BR": "Refazer",
+    "ru-RU": "Повторить"
+  }
+}

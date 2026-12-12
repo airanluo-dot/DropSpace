@@ -1,0 +1,213 @@
+import AppKit
+import SwiftUI
+import DropSpaceCore
+import DropSpacePlatform
+
+extension WorkspaceModel {
+    func requestRemoval(_ values: [DropItem]) {
+        guard let first = values.first, let window = NSApp.keyWindow, window.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = ui("RemoveConfirmTitle")
+        if values.count == 1 {
+            let key = first.file == nil || first.payloadPath != nil ? "RemoveStoredItemContent" : "RemoveFileReferenceContent"
+            alert.informativeText = ui(key, first.title)
+        } else { alert.informativeText = ui("Mac.Workspace.RemoveMany", String(values.count)) }
+        alert.addButton(withTitle: ui("RemoveConfirmButton")).hasDestructiveAction = true
+        alert.addButton(withTitle: ui("CommonCancel"))
+        alert.beginSheetModal(for: window) { [weak self] response in
+            if response == .alertFirstButtonReturn { self?.remove(values) }
+        }
+    }
+    func actionSelection(for item: DropItem) -> [DropItem] {
+        selection.count > 1 && selection.contains(item.id) ? selected : [item]
+    }
+}
+
+struct WorkspaceItemMenu: View {
+    let item: DropItem
+    let model: WorkspaceModel
+    let useSelection: Bool
+    var hidePrimary = false
+
+    var body: some View {
+        let values = useSelection ? model.actionSelection(for: item) : [item]
+        let pin = values.contains { !$0.isPinned }
+        if item.canOpen { Button(model.ui("OpenItemButton.Content")) { model.open(item) } }
+        if item.status == .available { Button(model.ui("PreviewItemMenuItem.Text")) { model.preview(item) } }
+        if item.canReference { Button(model.ui("RetrievalReference.Content")) { model.openReference(item) } }
+        if item.source == .recent { Button(model.ui("RetrievalKeep.Content")) { model.retainRecent(item) } }
+        if item.canLocate { Button(model.ui("LocateItemButton.Content")) { model.replaceReference(item) } }
+        if item.file != nil, item.status == .available {
+            Button(model.ui("Mac.Workspace.Reveal")) { model.reveal(item) }
+        }
+        if item.kind == .url { Button(model.ui("DownloadUrl")) { model.downloadItem(item) } }
+        if item.kind == .image, item.payloadPath != nil {
+            Button(model.ui("ExportItemButton.Content")) { model.exportImage(item) }.disabled(!item.canCopy)
+        }
+        Divider()
+        Button(model.ui("CopyItemButton.Content")) { model.copy(values) }.disabled(!ItemSelection.supportsCopy(values))
+        if values.allSatisfy({ $0.file != nil }) {
+            Button(model.ui("RetrievalCopyPath.Content")) { model.copy(values, pathOnly: true) }
+                .disabled(!ItemSelection.supportsCopy(values))
+        }
+        Button(model.ui(pin ? "ItemPin" : "ItemUnpin")) { model.pin(values, pin) }
+        localActions(values)
+        networkActions(values)
+        Divider()
+        Button(model.ui("RemoveItemMenuItem.Text"), role: .destructive) {
+            if useSelection { model.requestRemoval(values) } else { model.remove(values) }
+        }
+    }
+
+    @ViewBuilder private func localActions(_ values: [DropItem]) -> some View {
+        let partition = QuickActionRules.partition(available: QuickActionRules.localCapabilities(values),
+                                                   items: values, preferences: model.settings.quickActionPreferences)
+        let actions = hidePrimary ? partition.more : partition.primary + partition.more
+        if !actions.isEmpty {
+            Divider()
+            ForEach(actions, id: \.self) { action in
+                Button(model.ui(action.labelResource)) { model.perform(action, values) }
+            }
+        }
+    }
+
+    @ViewBuilder private func networkActions(_ values: [DropItem]) -> some View {
+        let available = values.allSatisfy(\.canCopy)
+        let devices = model.settings.enableDeviceHandoff && model.devices != nil
+        let nearby = model.settings.enableNearbySharing && model.shares != nil
+        let secure = model.settings.enableInternetSharing && model.internetShares?.isConfigured == true
+        Divider()
+        networkAction(.sendToDevice, values, enabled: devices && available && (values.count == 1 || values.allSatisfy { $0.file != nil }))
+        networkAction(.nearbyLink, values, enabled: nearby && available)
+        networkAction(.internetLink, values, enabled: secure && available)
+        if !devices || !nearby || !secure {
+            Button(model.ui("DevicesSharingSection.Text") + "…") { model.settingsSection = "Devices"; model.openSettings?() }
+                .help(model.ui("NetworkActionSetupRequired"))
+        }
+    }
+
+    private func networkAction(_ action: QuickAction, _ items: [DropItem], enabled: Bool) -> some View {
+        Button(model.ui(action.labelResource)) { model.perform(action, items) }
+            .disabled(!enabled).help(model.ui(enabled ? action.labelResource : "NetworkActionSetupRequired"))
+    }
+}
+
+struct WorkspaceItemRow: View {
+    let item: DropItem
+    let model: WorkspaceModel
+    let isHeader: Bool
+    private var selected: Bool { model.selection.contains(item.id) }
+
+    var body: some View {
+        let values = model.actionSelection(for: item)
+        HStack(alignment: .top, spacing: 12) {
+            ItemThumbnail(item: item, model: model, side: 48).frame(width: 52)
+            VStack(alignment: .leading, spacing: 6) {
+                if isHeader, let id = item.batchID { batchControls(id) }
+                HStack(spacing: 8) {
+                    if item.isPinned { Image(systemName: "pin.fill").foregroundStyle(.tint).accessibilityLabel(model.ui("NavPinned.Content")) }
+                    Text(item.title).font(.system(size: 14, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    actionIcons(values)
+                }
+                let preview = item.previewText
+                if !preview.isEmpty {
+                    Text(preview).font(.system(size: 13, design: item.kind == .code ? .monospaced : .default))
+                        .foregroundStyle(.secondary).lineLimit(1).truncationMode(item.file == nil ? .tail : .middle)
+                }
+                metadata
+                controls(values)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10).frame(minHeight: 76)
+        .background(.background.opacity(selected ? 0 : 0.55), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(.quaternary))
+        .contentShape(RoundedRectangle(cornerRadius: 10))
+        .buttonStyle(.borderless)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("workspace-item-" + item.id.uuidString)
+    }
+
+    private func batchControls(_ id: UUID) -> some View {
+        let expanded = model.expandedBatches.contains(id)
+        return HStack(spacing: 8) {
+            Button { model.toggleBatch(id) } label: {
+                Label(model.ui("DropBatchLabel", String(item.batchCount ?? 1)), systemImage: expanded ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+            }
+            .help(model.ui(expanded ? "CollapseBatch" : "ExpandBatch"))
+            .accessibilityIdentifier("batch-toggle-" + id.uuidString)
+            Spacer(minLength: 0)
+            Button(model.ui("PinBatchButton.Content")) { model.pinBatch(id) }
+                .accessibilityIdentifier("batch-pin-" + id.uuidString)
+            Button(model.ui("RemoveBatchButton.Content")) { model.removeBatch(id) }
+                .accessibilityIdentifier("batch-remove-" + id.uuidString)
+        }.font(.caption).lineLimit(1).controlSize(.small)
+    }
+
+    private var metadata: some View {
+        HStack(spacing: 8) {
+            Text(model.ui(item.sourceResource))
+            Text(model.ui(item.kind.labelResource))
+            if let info = item.image {
+                Text("\(info.width) × \(info.height)")
+            }
+            if let bytes = item.image?.bytes ?? item.file?.size {
+                Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+            }
+            if let status = item.statusResource {
+                Text(model.ui(status)).fontWeight(.medium)
+                    .foregroundStyle(item.status == .available ? Color.secondary : item.status == .processing ? Color.orange : Color.red)
+            }
+            Spacer(minLength: 0)
+            Text(item.createdAt, format: .dateTime.month(.abbreviated).day().hour().minute())
+                .help(item.createdAt.formatted(date: .long, time: .standard))
+        }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
+    }
+
+    private func actionIcons(_ values: [DropItem]) -> some View {
+        let actions = QuickActionRules.partition(available: QuickActionRules.localCapabilities(values), items: values,
+                                                 preferences: model.settings.quickActionPreferences).primary
+        return HStack(spacing: 6) {
+            ForEach(actions, id: \.self) { action in
+                Button { model.perform(action, values) } label: {
+                    Image(systemName: action.symbol).frame(width: 24, height: 22).contentShape(Rectangle())
+                }.accessibilityLabel(model.ui(action.labelResource)).help(model.ui(action.labelResource))
+                    .accessibilityIdentifier("workspace-action-" + action.rawValue + "-" + item.id.uuidString)
+            }
+        }.fixedSize()
+    }
+
+    private func controls(_ values: [DropItem]) -> some View {
+        let pin = values.contains { !$0.isPinned }
+        return HStack(spacing: 6) {
+            Button(model.ui("OpenItemButton.Content")) { model.open(item) }.disabled(!item.canOpen)
+            Button(model.ui("CopyItemButton.Content")) { model.copy(values) }.disabled(!ItemSelection.supportsCopy(values))
+            Button(model.ui(pin ? "ItemPin" : "ItemUnpin")) { model.pin(values, pin) }
+            if item.canLocate { Button(model.ui("LocateItemButton.Content")) { model.replaceReference(item) } }
+            if item.kind == .image, item.payloadPath != nil {
+                Button(model.ui("ExportItemButton.Content")) { model.exportImage(item) }.disabled(!item.canCopy)
+            }
+            if item.source == .recent { Button(model.ui("RetrievalKeep.Content")) { model.retainRecent(item) } }
+            Spacer(minLength: 0)
+            Menu(model.ui("MoreItemButton.Content")) {
+                WorkspaceItemMenu(item: item, model: model, useSelection: true, hidePrimary: true)
+            }.fixedSize()
+        }
+        .buttonStyle(.bordered).controlSize(.small).lineLimit(1)
+    }
+}
+
+private extension QuickAction {
+    var symbol: String {
+        switch self {
+        case .hashSha256: "number"
+        case .compressZip: "doc.zipper"
+        case .generateQr: "qrcode"
+        case .resizeImage: "arrow.up.left.and.arrow.down.right"
+        case .convertImage: "photo.on.rectangle"
+        case .stripMetadata: "eraser"
+        default: "ellipsis"
+        }
+    }
+}

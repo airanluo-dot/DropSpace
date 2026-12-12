@@ -1,5 +1,24 @@
 [
   {
+    "tag": "macos-v0.1.0-beta.2",
+    "date": null,
+    "en": [
+      "Quick retrieval searches files, clipboard history and results from the Island.",
+      "On compatible Macs, Island content moves to either side of the camera area.",
+      "A separate music window shows synchronized lyrics and playback controls."
+    ],
+    "zh-CN": [
+      "灵动岛可快速查找文件、剪贴板和处理结果。",
+      "适配机型上，灵动岛内容分列摄像头两侧。",
+      "独立音乐窗口可看同步歌词、控制播放。"
+    ],
+    "zh-TW": [
+      "動態島可快速搜尋檔案、剪貼簿與處理結果。",
+      "支援的機型會在相機兩側顯示動態島內容。",
+      "獨立音樂視窗可看同步歌詞、控制播放。"
+    ]
+  },
+  {
     "tag": "v1.4.0-beta.1",
     "date": "2026-12-12",
     "en": [

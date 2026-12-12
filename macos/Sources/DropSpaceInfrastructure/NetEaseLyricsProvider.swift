@@ -10,7 +10,7 @@ public struct NetEaseLyricsProvider: LyricsSource {
         try await self.query(query, progress: .init())
     }
     public func query(_ query: LyricsQuery, progress: LyricsSourceProgress) async throws -> LyricsDocument {
-        var attempted = Set<String>(), remaining = 3
+        var attempted = Set<String>(), remaining = LyricsSelection.maximumCandidates
         var failure: (any Error)?
         var best = LyricsDocument(lines: [], provider: kind)
         for terms in LyricsMatcher.searchTerms(query) {
@@ -27,23 +27,21 @@ public struct NetEaseLyricsProvider: LyricsSource {
                 guard !id.isEmpty, !title.isEmpty, !LyricsMatcher.hasVersionConflict(query.title, title) else { continue }
                 var artists = song["artists"].array; if artists.isEmpty { artists = song["ar"].array }
                 let artist = artists.map { $0["name"].text }.filter { !$0.isEmpty }.joined(separator: "; ")
-                let aliases = LyricsMatcher.artistCandidates(query).prefix(4).map { requested in
-                    artists.map { item in
-                        let canonical = item["name"].text
-                        let alternatives = [canonical] + Self.strings(item, ["alias", "alia", "transNames", "tns"])
-                        return alternatives.prefix(65).first { LyricsMatcher.areArtistCreditsCompatible(requested, $0) } ?? canonical
-                    }.joined(separator: "; ")
-                }.filter { !$0.isEmpty }
+                let aliases = LyricsMatcher.projectArtists(query, sourceArtists: artists.map {
+                    [$0["name"].text] + Self.strings($0, ["alias", "alia", "transNames", "tns"])
+                })
+                var seen: Set<String> = [title.lowercased()]
+                let titleAliases = Self.strings(song, ["alias", "alia", "transNames", "tns"]).filter { seen.insert($0.lowercased()).inserted }
                 var album = song["album"]["name"].text; if album.isEmpty { album = song["al"]["name"].text }
                 let duration = (song["duration"].number > 0 ? song["duration"].number : song["dt"].number) / 1000
-                let score = LyricsMatcher.score(query, title: title, artist: artist, album: album, duration: duration, artistAliases: aliases)
+                let score = LyricsMatcher.score(query, title: title, artist: artist, album: album, duration: duration, artistAliases: aliases, titleAliases: titleAliases)
                 if score >= 4, attempted.insert(id).inserted {
                     var match = LyricsMatch(title: title, artist: artist, album: album, duration: duration, score: score, candidateID: id)
-                    match.artistAliases = aliases; match.canonicalTitle = title; match.titleAliases = Self.strings(song, ["alias", "alia", "transNames", "tns"]).filter { $0 != title }
+                    match.artistAliases = aliases; match.canonicalTitle = title; match.titleAliases = titleAliases
                     candidates.append(match)
                 }
             }
-            let ordered = candidates.enumerated().sorted { $0.element.score == $1.element.score ? $0.offset < $1.offset : $0.element.score > $1.element.score }.map(\.element)
+            let ordered = LyricsSelection.ordered(candidates, query: query) { $0 }
             for candidate in ordered {
                 if remaining == 0 { break }; remaining -= 1
                 do {
@@ -51,13 +49,14 @@ public struct NetEaseLyricsProvider: LyricsSource {
                     try Self.validate(response)
                     let document = try await progress.prepare(Self.parse(response).binding(candidate, to: query), query: query)
                     if !document.lines.isEmpty {
-                        if !LyricsSelection.needsLookup(document, target: query.preferredTranslationLanguage) { return document }
-                        best = LyricsSelection.choose(best, document, target: query.preferredTranslationLanguage, primary: kind, backup: nil)
+                        best = LyricsSelection.choose(best, document, query: query, primary: kind)
                     }
                 } catch { if !LyricsCandidateFailure.canContinue(error) { throw error }; failure = error }
             }
+            if !LyricsSelection.needsLookup(best, target: query.preferredTranslationLanguage) { break }
         }
-        if let failure { throw failure }; return best
+        if let failure, LyricsSelection.needsLookup(best, target: query.preferredTranslationLanguage) { throw failure }
+        return best
     }
     public static func parse(_ response: LyricsJSON) throws -> LyricsDocument {
         let yrc = response["yrc"]["lyric"].text, lrc = response["lrc"]["lyric"].text
@@ -69,7 +68,7 @@ public struct NetEaseLyricsProvider: LyricsSource {
             let paired = try LyricsParser.parse(lrc, provider: .netEase, secondary: lrcTranslation)
             if document.lines.isEmpty || translated(paired) { document = paired }
         }
-        document.providerDataRevision = 3; return document
+        document.providerDataRevision = 4; return document
     }
     private static func strings(_ value: LyricsJSON, _ fields: [String]) -> [String] {
         fields.flatMap { field in value[field].array.prefix(16).compactMap { item in
@@ -79,6 +78,6 @@ public struct NetEaseLyricsProvider: LyricsSource {
     private static func validate(_ root: LyricsJSON) throws {
         guard root.isObject else { throw DropSpaceError.invalid("Unsupported NetEase response") }
         let code = root["code"].number
-        if code > 0 && code != 200 { throw DropSpaceError.unavailable("NetEase rejected the request (\(Int(code)))") }
+        if code > 0 && code != 200 { throw DropSpaceError.unavailable("NetEase rejected the request (\(root["code"].text))") }
     }
 }

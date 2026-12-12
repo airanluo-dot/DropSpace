@@ -1,0 +1,89 @@
+import Foundation
+
+/// All inputs use AppKit global points. Neither the display origin nor the camera
+/// is assumed to be at a particular position on the main display.
+public struct IslandHousing: Equatable, Sendable {
+    public let screen: CGRect
+    public let camera: CGRect
+    public let pill: Bool
+
+    public init?(screen: CGRect, topInset: CGFloat, left: CGRect?, right: CGRect?) {
+        guard topInset > 0, let left, let right,
+              left.maxX > screen.minX, left.maxX < right.minX, right.minX < screen.maxX,
+              left.maxY > screen.maxY - topInset, right.maxY > screen.maxY - topInset else { return nil }
+        self.screen = screen
+        let width = right.minX - left.maxX
+        // The auxiliary rectangles describe a narrow suspended camera on newer
+        // displays, or the wider housing that meets the top of a notched screen.
+        pill = width < topInset * 3
+        camera = CGRect(x: left.maxX, y: screen.maxY - topInset, width: width, height: topInset)
+    }
+
+    public var top: CGFloat { screen.maxY - (pill ? camera.height * 0.15 : 0) }
+
+    /// A system surface can extend on one side only (for example a status dot).
+    /// Do not interpret a full-display menu-bar host or a menu anywhere else as
+    /// the dimensions of the active island.
+    public func isAdjacent(_ frame: CGRect) -> Bool {
+        guard frame.width > 1, frame.height > 1,
+              frame.width < screen.width * 0.75, frame.height < screen.height * 0.75,
+              frame.intersects(screen), frame.maxY >= camera.minY,
+              frame.minY < screen.maxY, frame.minY >= screen.midY else { return false }
+        return frame.intersects(camera.insetBy(dx: -camera.height * 0.75, dy: 0))
+    }
+
+    /// The active area is the union of the housing, the exposed system frames
+    /// and any estimated space needed when the OS publishes only a host window.
+    public func exclusion(systemFrames: [CGRect], playing: Bool, receivingInput: Bool,
+                          powerBanner: Bool, extra: CGFloat) -> IslandExclusion {
+        var occupied = camera
+        for frame in systemFrames where isAdjacent(frame) {
+            occupied = occupied.union(frame.intersection(screen))
+        }
+        if pill {
+            let unit = camera.height
+            // These are minimum clearances, not hardware model IDs. Observed
+            // rectangles always take precedence when they are larger.
+            let idle = unit * 0.2
+            let compactActivity: CGFloat = playing ? unit * 1.2 : 0
+            let sensorActivity: CGFloat = receivingInput ? unit * 1.45 : 0
+            let charge: CGFloat = powerBanner ? unit * 3 : 0
+            let margin = max(idle, compactActivity, sensorActivity, charge)
+            occupied = occupied.union(camera.insetBy(dx: -margin, dy: 0))
+        }
+        let padding = 6 + max(0, extra)
+        return IslandExclusion(screen: screen, top: top, reserved: occupied.insetBy(dx: -padding, dy: 0).intersection(screen))
+    }
+}
+
+public struct IslandExclusion: Equatable, Sendable {
+    public let screen: CGRect
+    public let top: CGFloat
+    public let reserved: CGRect
+
+    public var expandedTop: CGFloat { min(reserved.minY - 6, top) }
+    public var availableSide: CGFloat {
+        max(0, min(reserved.minX - screen.minX, screen.maxX - reserved.maxX) - 12)
+    }
+    public func compact(_ content: IslandGeometry, scale: Double) -> IslandGeometry? {
+        // If macOS expands a card all the way across the usable area, move
+        // below it. Never squeeze an actionable control into the camera gap.
+        guard availableSide >= 42 else { return nil }
+        let side = min(availableSide, max(42, (content.width * scale / 2).rounded(.up)))
+        let height = max(min(48, top - reserved.minY), content.height * scale)
+        return IslandGeometry(width: reserved.width + 2 * side, height: height, radius: min(height / 2, side))
+    }
+    public func frames(width: CGFloat, height: CGFloat) -> IslandWingFrames {
+        let wing = min(availableSide, max(0, (width - reserved.width) * 0.5))
+        let body = CGRect(x: reserved.minX - wing, y: top - height, width: 2 * wing + reserved.width, height: height)
+        return IslandWingFrames(body: body,
+            left: CGRect(x: body.minX, y: body.minY, width: wing, height: height),
+            right: CGRect(x: reserved.maxX, y: body.minY, width: wing, height: height))
+    }
+}
+
+public struct IslandWingFrames: Equatable, Sendable {
+    public let body: CGRect
+    public let left: CGRect
+    public let right: CGRect
+}

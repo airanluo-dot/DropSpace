@@ -59,8 +59,8 @@ public actor PlainHyLyricsTranslator {
             catch { warning = error.localizedDescription }
             guard let token = circuit.begin() else {
                 for index in pending {
-                    result.lines[index].translationState = .failed
-                    result.lines[index].translationReason = "inference-circuit-paused"
+                    result.translationRows[index].translationState = .failed
+                    result.translationRows[index].translationReason = "inference-circuit-paused"
                 }
                 return .init(document: result, outcome: .failed, reason: "inference-circuit-paused")
             }
@@ -127,7 +127,7 @@ public actor PlainHyLyricsTranslator {
                 }
             }
             let reason = error is PlainHySongDeadline ? "translation-deadline" : error.localizedDescription
-            for index in pending { result.lines[index].translationState = .failed; result.lines[index].translationReason = reason }
+            for index in pending { result.translationRows[index].translationState = .failed; result.translationRows[index].translationReason = reason }
             return .init(document: result, outcome: .failed, reason: reason, cacheWarning: warning)
         }
     }
