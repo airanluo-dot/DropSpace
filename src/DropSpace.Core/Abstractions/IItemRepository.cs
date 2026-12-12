@@ -98,6 +98,9 @@ public interface IItemRepository
 
     Task<DropItem?> GetAsync(Guid id, CancellationToken cancellationToken = default);
 
+    /// <summary>Checks a displayed stored item without reading its body. External files still need inspection.</summary>
+    Task<bool> IsAvailableRevisionAsync(Guid id, int revision, CancellationToken cancellationToken = default);
+
     Task<ItemContentPage?> GetContentPageAsync(Guid id, InlineContentRange range, CancellationToken cancellationToken = default);
 
     Task SetPinnedAsync(Guid id, bool isPinned, CancellationToken cancellationToken = default);

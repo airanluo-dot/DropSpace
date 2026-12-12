@@ -23,6 +23,7 @@ public sealed class ReferenceWindowService : IDisposable
         ".json", ".md", ".markdown", ".tex", ".toml",
     };
     private readonly IRecentItemsService _recent;
+    private readonly IItemRepository _repository;
     private readonly QuickPreviewService _previews;
     private readonly ShellActionService _shell;
     private readonly ClipboardCaptureService _clipboard;
@@ -35,20 +36,20 @@ public sealed class ReferenceWindowService : IDisposable
     private IDisposable? _protection;
     private CancellationTokenSource? _load;
     private Guid? _itemId;
-    private DropItem? _displayedItem;
+    private readonly record struct Presentation(int Revision, bool IsFile);
+    private Presentation? _displayed;
+    private int _refreshQueued;
     private int _generation;
     private bool _refreshing, _copying, _disposed;
 
-    public ReferenceWindowService(IRecentItemsService recent,
+    public ReferenceWindowService(IRecentItemsService recent, IItemRepository repository,
         QuickPreviewService previews, ShellActionService shell, ClipboardCaptureService clipboard,
         IAppStringLocalizer strings, AppLanguageService language, ILogger<ReferenceWindowService> logger)
     {
-        _recent = recent; _previews = previews; _shell = shell;
+        _recent = recent; _repository = repository; _previews = previews; _shell = shell;
         _clipboard = clipboard; _strings = strings; _language = language; _logger = logger;
         _dispatcher = DispatcherQueue.GetForCurrentThread()
             ?? throw new InvalidOperationException("Reference windows must be owned by the UI dispatcher.");
-        _recent.Changed += OnItemsChanged;
-        _language.Changed += OnLanguageChanged;
     }
 
     public Guid? CurrentItemId => _itemId;
@@ -89,10 +90,12 @@ public sealed class ReferenceWindowService : IDisposable
         var nextProtection = _recent.Protect(item.Id);
         CancelLoad();
         _protection?.Dispose(); _protection = nextProtection;
-        _itemId = item.Id; _displayedItem = null;
+        _itemId = item.Id; _displayed = null;
         if (_window is null)
         {
             _window = new ReferenceWindow(_strings);
+            _recent.Changed += OnItemsChanged;
+            _language.Changed += OnLanguageChanged;
             _window.Closed += OnWindowClosed; _window.CopyRequested += OnCopyRequested;
             _timer = _dispatcher.CreateTimer(); _timer.Interval = TimeSpan.FromSeconds(2);
             _timer.Tick += OnTimer; _timer.Start();
@@ -107,53 +110,65 @@ public sealed class ReferenceWindowService : IDisposable
     private void OnTimer(DispatcherQueueTimer sender, object args) => QueueRefresh();
     private void QueueRefresh()
     {
-        if (_disposed) return;
-        _dispatcher.TryEnqueue(async () =>
+        if (_disposed || Interlocked.Exchange(ref _refreshQueued, 1) != 0) return;
+        if (!_dispatcher.TryEnqueue(async () =>
         {
-            if (_disposed || _window is null || _refreshing) return;
+            Interlocked.Exchange(ref _refreshQueued, 0);
             await RefreshCurrentAsync(force: false);
-        });
+        })) Interlocked.Exchange(ref _refreshQueued, 0);
     }
 
     private void OnLanguageChanged(object? sender, EventArgs args) =>
         _dispatcher.TryEnqueue(() => { if (!_disposed) _window?.RefreshLanguage(); });
 
-    private async Task RefreshCurrentAsync(bool force, CancellationToken cancellationToken = default)
+    private async Task<DropItem?> RefreshCurrentAsync(bool force, CancellationToken cancellationToken = default)
     {
-        if (_window is not { } window || _itemId is not { } id || _disposed) return;
-        if (_refreshing && !force) return;
+        if (_window is not { } window || _itemId is not { } id || _disposed) return null;
+        if (_refreshing && !force) return null;
         CancelLoad();
         var generation = _generation;
         using var load = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _load = load; _refreshing = true;
         try
         {
+            // A stored text or image cannot change without a new revision. Keep the
+            // window's bounded preview and avoid decoding the full row every two seconds.
+            if (!force && window.HasContent && _displayed is { IsFile: false } shown)
+            {
+                var current = await _repository.IsAvailableRevisionAsync(id, shown.Revision, load.Token);
+                if (current || !IsCurrent(window, id, generation)) return null;
+            }
+
             var item = await _recent.RefreshAsync(id, load.Token);
-            if (!IsCurrent(window, id, generation)) return;
+            if (!IsCurrent(window, id, generation)) return null;
             if (item is null || item.Status != ItemStatus.Available)
             {
-                _displayedItem = item; window.ShowStatus("ReferenceUnavailable"); return;
+                _displayed = item is null ? null : new Presentation(item.Revision, item.File is not null);
+                window.ShowStatus("ReferenceUnavailable");
+                return null;
             }
-            if (!force && _displayedItem is { } previous && previous.Revision == item.Revision &&
-                previous.Status == item.Status && window.HasContent) return;
+            if (!force && _displayed?.Revision == item.Revision && window.HasContent) return null;
 
-            var resetPosition = _displayedItem is null;
+            var resetPosition = _displayed is null;
             window.SetItemTitle(item.Title);
             var preview = await _previews.LoadAsync(item, targetPixelWidth: 2048, inline: false, cancellationToken: load.Token);
-            if (!IsCurrent(window, id, generation)) return;
+            if (!IsCurrent(window, id, generation)) return null;
             if (preview.Kind == PreviewKind.Image && preview.Bytes is { Length: > 0 } bytes)
                 await window.ShowImageAsync(bytes, resetPosition, load.Token);
             else if (preview.Kind is PreviewKind.Text or PreviewKind.Code or PreviewKind.Json or PreviewKind.Markdown &&
                      preview.Text is { } text)
                 window.ShowText(text, resetPosition);
             else window.ShowStatus("ReferenceUnavailable");
-            if (IsCurrent(window, id, generation)) _displayedItem = item;
+            if (!IsCurrent(window, id, generation)) return null;
+            _displayed = new Presentation(item.Revision, item.File is not null);
+            return item;
         }
-        catch (OperationCanceledException) when (load.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (load.IsCancellationRequested) { return null; }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             _logger.LogWarning("Reference preview failed for {ItemId} ({Category}).", id, exception.GetType().Name);
             if (IsCurrent(window, id, generation)) window.ShowStatus("ReferenceUnavailable");
+            return null;
         }
         finally
         {
@@ -170,8 +185,8 @@ public sealed class ReferenceWindowService : IDisposable
         _copying = true;
         try
         {
-            await RefreshCurrentAsync(force: true);
-            if (_window != window || _itemId != id || !window.HasContent || _displayedItem is not { } item) return;
+            var item = await RefreshCurrentAsync(force: true);
+            if (_window != window || _itemId != id || !window.HasContent || item is null) return;
             if (window.CurrentText is { } text) await _clipboard.CopyTextAsync(text);
             else await _shell.CopyAsync(item);
         }
@@ -187,10 +202,12 @@ public sealed class ReferenceWindowService : IDisposable
     {
         if (sender is ReferenceWindow window)
         { window.Closed -= OnWindowClosed; window.CopyRequested -= OnCopyRequested; }
+        _recent.Changed -= OnItemsChanged;
+        _language.Changed -= OnLanguageChanged;
         _window = null; CancelLoad();
         if (_timer is not null) { _timer.Stop(); _timer.Tick -= OnTimer; _timer = null; }
         _protection?.Dispose(); _protection = null;
-        _itemId = null; _displayedItem = null;
+        _itemId = null; _displayed = null;
     }
 
     private void CancelLoad()
@@ -202,7 +219,6 @@ public sealed class ReferenceWindowService : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        _recent.Changed -= OnItemsChanged; _language.Changed -= OnLanguageChanged;
         _window?.Close(); CancelLoad();
         _protection?.Dispose(); _protection = null;
     }

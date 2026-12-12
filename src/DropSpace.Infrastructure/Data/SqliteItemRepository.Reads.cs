@@ -30,6 +30,21 @@ public sealed partial class SqliteItemRepository
         return await result.Task.ConfigureAwait(false);
     }
 
+    public Task<bool> IsAvailableRevisionAsync(Guid id, int revision, CancellationToken cancellationToken = default) =>
+        Task.Run(async () =>
+        {
+            await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT 1 FROM items
+                WHERE id = @id AND revision = @revision AND status = @available AND pending_delete_token IS NULL;
+                """;
+            command.Parameters.AddWithValue("@id", ToBytes(id));
+            command.Parameters.AddWithValue("@revision", revision);
+            command.Parameters.AddWithValue("@available", (int)ItemStatus.Available);
+            return await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is not null;
+        }, cancellationToken);
+
     public Task<ItemContentPage?> GetContentPageAsync(Guid id, InlineContentRange range,
         CancellationToken cancellationToken = default)
     {
