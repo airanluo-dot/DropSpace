@@ -17,10 +17,17 @@ internal sealed class BoundedMediaOperation(int maximumOutstanding = 16, int max
     private readonly object _gate = new();
     private readonly Dictionary<object, int> _owners = new(ReferenceEqualityComparer.Instance);
     private int _outstanding;
-    private TaskCompletionSource _idle = Completed();
+    private TaskCompletionSource? _idle;
 
     internal int Outstanding { get { lock (_gate) return _outstanding; } }
-    internal Task DrainAsync() { lock (_gate) return _idle.Task; }
+    internal Task DrainAsync()
+    {
+        lock (_gate)
+        {
+            if (_outstanding == 0) return Task.CompletedTask;
+            return (_idle ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+        }
+    }
 
     public async Task<T> RunAsync<T>(object owner, Func<CancellationToken, Task<T>> operation,
         TimeSpan timeout, CancellationToken token)
@@ -32,7 +39,6 @@ internal sealed class BoundedMediaOperation(int maximumOutstanding = 16, int max
             if (_outstanding >= maximumOutstanding || count >= maximumPerOwner)
                 throw new InvalidOperationException("The media publisher still has uncompleted operations.");
             _owners[owner] = count + 1;
-            if (_outstanding == 0) _idle = new(TaskCreationOptions.RunContinuationsAsynchronously);
             _outstanding++;
         }
 
@@ -70,7 +76,12 @@ internal sealed class BoundedMediaOperation(int maximumOutstanding = 16, int max
         {
             // This continuation owns cleanup after a timeout; never dispose an in-use
             // stream or release a slot just because the caller left.
-            _ = CompleteAsync(pending, owner, stop);
+            if (pending.IsCompletedSuccessfully)
+            {
+                stop.Dispose();
+                Release(owner);
+            }
+            else _ = CompleteAsync(pending, owner, stop);
         }
     }
 
@@ -99,14 +110,11 @@ internal sealed class BoundedMediaOperation(int maximumOutstanding = 16, int max
         {
             if (_owners[owner] == 1) _owners.Remove(owner);
             else _owners[owner]--;
-            if (--_outstanding == 0) _idle.TrySetResult();
+            if (--_outstanding == 0)
+            {
+                _idle?.TrySetResult();
+                _idle = null;
+            }
         }
-    }
-
-    private static TaskCompletionSource Completed()
-    {
-        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        completion.SetResult();
-        return completion;
     }
 }

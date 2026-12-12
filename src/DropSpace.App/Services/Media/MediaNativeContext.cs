@@ -10,7 +10,7 @@ internal sealed class MediaNativeContext : IMediaOperationExecutor, IAsyncDispos
 {
     private readonly object _gate = new();
     private Task<Owner>? _startup;
-    private TaskCompletionSource _idle = Completed();
+    private TaskCompletionSource? _idle;
     private Task? _shutdown;
     private int _outstanding;
     private bool _retired;
@@ -24,7 +24,7 @@ internal sealed class MediaNativeContext : IMediaOperationExecutor, IAsyncDispos
             ObjectDisposedException.ThrowIf(_retired, this);
             // Count before starting the dispatcher: retirement must also wait for callers
             // still creating the apartment or waiting to enqueue their operation.
-            if (_outstanding++ == 0) _idle = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _outstanding++;
             startup = _startup ??= Task.Run(() => new Owner(DispatcherQueueController.CreateOnDedicatedThread()));
         }
 
@@ -78,7 +78,7 @@ internal sealed class MediaNativeContext : IMediaOperationExecutor, IAsyncDispos
                     // Never replace a successfully created dispatcher after an operation
                     // fault or timeout: it may still own uncompleted native work.
                     if (!_retired && (startup.IsFaulted || startup.IsCanceled)) _startup = null;
-                    _idle.TrySetResult();
+                    _idle?.TrySetResult();
                 }
             }
         }
@@ -91,7 +91,12 @@ internal sealed class MediaNativeContext : IMediaOperationExecutor, IAsyncDispos
             _retired = true;
             // Starting and stopping the native dispatcher must never synchronously block
             // the UI. Do not shut it down until every admitted operation fully completes.
-            return new ValueTask(_shutdown ??= Task.Run(() => ShutdownAsync(_startup, _idle.Task)));
+            if (_shutdown is not null) return new ValueTask(_shutdown);
+            // Retirement closes admission. Only a shutdown racing active work
+            // needs a signal, independent of how many requests preceded it.
+            var idle = _outstanding == 0 ? Task.CompletedTask :
+                (_idle = new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+            return new ValueTask(_shutdown = Task.Run(() => ShutdownAsync(_startup, idle)));
         }
     }
 
@@ -101,13 +106,6 @@ internal sealed class MediaNativeContext : IMediaOperationExecutor, IAsyncDispos
         if (startup is null) return;
         var owner = await startup.ConfigureAwait(false);
         await owner.Controller.ShutdownQueueAsync();
-    }
-
-    private static TaskCompletionSource Completed()
-    {
-        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        completion.SetResult();
-        return completion;
     }
 
     private sealed class Owner(DispatcherQueueController controller)
