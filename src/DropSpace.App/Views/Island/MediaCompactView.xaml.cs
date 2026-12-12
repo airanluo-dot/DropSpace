@@ -607,7 +607,7 @@ public sealed partial class MediaCompactView : UserControl
                 _highlightBounds = bounds;
             }
         }
-        if (!CanRender || !lyricsEnabled ||
+        if (presentation.BeforeLine || !CanRender || !lyricsEnabled ||
             !_view.Settings.Lyrics.Scrolling || _view.IsReducedMotion)
         {
             ResetScroll();
@@ -620,10 +620,15 @@ public sealed partial class MediaCompactView : UserControl
         var scale = XamlRoot?.RasterizationScale ?? 1;
         var primaryViewport = ScrollViewport(primaryLength, _vertical ? VerticalOriginal.Height : LyricViewport.ActualWidth, scale);
         var secondaryViewport = ScrollViewport(secondaryLength, _vertical ? VerticalSecondary.Height : SecondaryViewport.ActualWidth, scale);
+        // Preserve the current position in a gap or during a resize, but
+        // never leave either row beyond its own remaining overflow.
+        if (!_geometrySettled || presentation.IsWaiting)
+            ScrollPrimary(Math.Clamp(_vertical ? VerticalOriginal.ScrollOffset : _primaryOffset,
+                0, Math.Max(0, primaryLength - primaryViewport)));
         if (!_geometrySettled)
         {
-            if (primaryLength <= primaryViewport) ScrollPrimary(0);
-            if (secondaryLength <= secondaryViewport) ScrollSecondary(0);
+            ScrollSecondary(Math.Clamp(_vertical ? VerticalSecondary.ScrollOffset : _secondaryOffset,
+                0, Math.Max(0, secondaryLength - secondaryViewport)));
             return;
         }
         if (!presentation.IsWaiting)

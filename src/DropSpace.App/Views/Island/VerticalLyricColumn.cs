@@ -23,6 +23,7 @@ public sealed partial class VerticalLyricColumn : Canvas
     private readonly Dictionary<int, double> _prefixes = [];
     private readonly List<(TextBlock Label, int Start, int End, bool Upright, double Top, double Advance)> _runs = [];
     private double _offset;
+    internal double ScrollOffset => _offset;
     private double _renderedY;
     private Rect? _highlightBounds;
     private double _fontSize;
