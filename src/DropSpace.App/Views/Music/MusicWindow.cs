@@ -664,7 +664,7 @@ public sealed partial class MusicWindow : Window
             var seekEnabled = _media.Session.CanSeek && !_media.PositionEstimated;
             if (!seekEnabled && (_seekInteraction.IsDragging || _seekInteraction.IsPreviewing)) CancelSeek();
             _timeline.SetRange(_seek, seekEnabled, _media.DurationSeconds);
-            if (_seekInteraction.ShouldApplyPlayback(seekEnabled)) _seek.Value = _media.ProgressSliderSeconds;
+            if (_seekInteraction.ShouldApplyPlayback(seekEnabled)) _timeline.SetPlayback(_seek, _media.ProgressSliderSeconds);
             var hint = seekEnabled ? null : _strings.Get("MusicWindowSeekUnavailable");
             if (_seekHint != hint) ToolTipService.SetToolTip(_seek, _seekHint = hint);
             UpdateTimeLabels(); RefreshVolume();
@@ -1002,7 +1002,9 @@ public sealed partial class MusicWindow : Window
 
     private void OnSeekChanged(object sender, RangeBaseValueChangedEventArgs args)
     {
-        if (_updating || !CanRender || !_seek.IsEnabled || !double.IsFinite(args.NewValue)) return;
+        if (_updating) return;
+        _timeline.InvalidatePlayback();
+        if (!CanRender || !_seek.IsEnabled || !double.IsFinite(args.NewValue)) return;
         var value = Math.Clamp(args.NewValue, 0, _seek.Maximum);
         if (_seekInteraction.IsPendingTarget(value)) return;
         _seekInteraction.Preview(value); UpdateTimeLabels();
@@ -1036,7 +1038,8 @@ public sealed partial class MusicWindow : Window
     private async void ExecuteSeek(double value)
     {
         var revision = _seekInteraction.Revision;
-        if (CanRender && _media.SeekCommand.CanExecute(value))
+        // The session may change after input but before the next rendered frame.
+        if (CanRender && _trackIdentity == _media.Session.TrackIdentity && _media.SeekCommand.CanExecute(value))
             await _media.SeekCommand.ExecuteAsync(value);
         _seekInteraction.FinishRequest(revision);
         RequestRender();

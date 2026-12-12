@@ -165,9 +165,8 @@ public sealed partial class ExpandedIslandMusicView : UserControl
             if (!canSeek && (_seekInteraction.IsDragging || _seekInteraction.IsPreviewing)) CancelSeekInteraction();
             if (!_seekInteraction.IsDragging && !_seekInteraction.IsPreviewing)
                 _timeline.SetRange(Progress, canSeek, _view.DurationSeconds);
-            var playbackSeconds = _view.ProgressSliderSeconds;
             if (_seekInteraction.ShouldApplyPlayback(Progress.IsEnabled))
-                Progress.Value = playbackSeconds;
+                _timeline.SetPlayback(Progress, _view.ProgressSliderSeconds);
             UpdateTimelineLabels();
             var interlude = _view.Settings.Lyrics.Enabled && _view.LyricPresentation.IsInterlude;
             InterludeDots.Present(_view, interlude);
@@ -269,7 +268,9 @@ public sealed partial class ExpandedIslandMusicView : UserControl
 
     private void OnSeekChanged(object sender, RangeBaseValueChangedEventArgs args)
     {
-        if (!CanRender || _updating || !double.IsFinite(args.NewValue)) return;
+        if (_updating) return;
+        _timeline.InvalidatePlayback();
+        if (!CanRender || !double.IsFinite(args.NewValue)) return;
         var value = Math.Clamp(args.NewValue, Progress.Minimum, Progress.Maximum);
         if (_seekInteraction.IsPendingTarget(value)) return;
         _seekInteraction.Preview(value);
@@ -335,8 +336,9 @@ public sealed partial class ExpandedIslandMusicView : UserControl
     private async void ExecuteSeek(double seconds)
     {
         var revision = _seekInteraction.Revision;
-        if (CanRender && _view?.SeekCommand.CanExecute(seconds) == true)
-            await _view.SeekCommand.ExecuteAsync(seconds);
+        // The session may change after input but before the next rendered frame.
+        if (CanRender && _view is { } view && _trackIdentity == view.Session.TrackIdentity && view.SeekCommand.CanExecute(seconds))
+            await view.SeekCommand.ExecuteAsync(seconds);
         _seekInteraction.FinishRequest(revision);
         RequestRender();
     }
