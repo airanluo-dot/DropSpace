@@ -876,23 +876,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         if (_disposed) return;
         if (refreshed is not null)
         {
-            card.Update(refreshed);
-            RefreshPrimaryQuickActions(card);
-            var projectedCard = _projectedCards.GetValueOrDefault(refreshed.Id);
-            if (projectedCard is not null && !ReferenceEquals(projectedCard, card))
-            {
-                projectedCard.Update(refreshed);
-                RefreshPrimaryQuickActions(projectedCard);
-            }
-        }
-
-        // Search spans all sources even when it was opened from Pinned.
-        // Only the actual pinned-only projection loses an unpinned row.
-        if (_acceptedProjection is { Section: "Pinned" } visible && string.IsNullOrWhiteSpace(visible.SearchText) &&
-            _projectedCards.TryGetValue(card.Id, out var pinnedCard) && !pinnedCard.IsPinned)
-        {
-            RemoveMainProjectionCard(pinnedCard);
-            ApplyProjectionRemoval();
+            if (!IsProjectedCard(card) && card.TryUpdate(refreshed)) RefreshPrimaryQuickActions(card);
+            foreach (var journal in _projectionLoads) journal.RecordPin(refreshed);
+            if (ApplyProjectedPin(refreshed)) ApplyProjectionChange();
         }
 
         if (card.Item.Source == ItemSource.Space)
@@ -985,7 +971,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             if (!ReferenceEquals(projectedCard, card)) projectedCard.RetirePresentation();
             RemoveMainProjectionCard(projectedCard);
         }
-        ApplyProjectionRemoval();
+        ApplyProjectionChange();
         if (card.Item.Source == ItemSource.Space)
         {
             await PublishSpaceProjectionChangedAsync(cancellationToken);
@@ -1516,7 +1502,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         // A reload may already have replaced this card (for example after Undo).
         // Retire only the exact presentation whose storage read reported deletion.
         if (!RemoveMainProjectionCard(card)) return;
-        ApplyProjectionRemoval();
+        ApplyProjectionChange();
     }
 
     private static bool NeedsStorageAssets(DropItem item) =>
@@ -1759,7 +1745,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
                 CancelMainCardAssets(card);
                 Items.RemoveAt(index);
             }
-            ApplyProjectionRemoval();
+            ApplyProjectionChange();
         }
         NotifyClipboardProjectionChanged();
     }

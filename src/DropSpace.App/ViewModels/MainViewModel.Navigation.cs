@@ -122,9 +122,10 @@ public sealed partial class MainViewModel
             ClearMainProjection();
             AppendProjectionItems(projectedItems);
             _acceptedProjection = request;
-            ApplyBatchProjectionState();
             _projectionCursor = page.NextCursor;
             HasMoreItems = page.HasMore;
+            ApplyPendingPins(journal);
+            ApplyBatchProjectionState();
             if (liveOverflow)
             {
                 // If removal filtered every visible row, the journal still owns the
@@ -164,7 +165,59 @@ public sealed partial class MainViewModel
         }
     }
 
-    private void ApplyProjectionRemoval()
+    private void ApplyPendingPins(ProjectionLoadJournal journal)
+    {
+        if (journal.Pins is not { } updates) return;
+        foreach (var item in updates.Values)
+            if (!journal.RemovedIds.Contains(item.Id)) ApplyProjectedPin(item);
+    }
+
+    private bool ApplyProjectedPin(DropItem item)
+    {
+        // A search from Pinned still spans every source. Only the unfiltered
+        // Pinned page changes membership when a pin is toggled.
+        var pinnedOnly = _acceptedProjection is { Section: "Pinned" } request &&
+            string.IsNullOrWhiteSpace(request.SearchText);
+        if (_projectedCards.TryGetValue(item.Id, out var current))
+        {
+            if (!current.TryUpdate(item)) return false;
+            RefreshPrimaryQuickActions(current);
+            return pinnedOnly && !current.IsPinned && RemoveMainProjectionCard(current);
+        }
+        if (!pinnedOnly || !item.IsPinned) return false;
+        if (HasMoreItems && _projectionCursor is { } cursor &&
+            CompareTimeline(item, cursor.CreatedAtUtc, cursor.Id) > 0) return false;
+
+        // A pin from another window can join an already loaded page. Leave
+        // older records for the next cursor read and preserve surviving cards.
+        var low = 0;
+        var high = Items.Count;
+        while (low < high)
+        {
+            var mid = low + (high - low) / 2;
+            if (CompareTimeline(Items[mid].Item, item.CreatedAtUtc, item.Id) < 0) low = mid + 1;
+            else high = mid;
+        }
+        var card = new ItemCardViewModel(item, _strings);
+        RefreshPrimaryQuickActions(card);
+        Items.Insert(low, card);
+        _ = LoadMainCardAssetsAsync(card);
+        return true;
+    }
+
+    private static int CompareTimeline(DropItem row, DateTimeOffset timestamp, Guid id)
+    {
+        var order = timestamp.CompareTo(row.CreatedAtUtc);
+        if (order != 0) return order;
+        // SQLite orders equal timestamps by the stored 16-byte BLOB, descending.
+        Span<byte> left = stackalloc byte[16];
+        Span<byte> right = stackalloc byte[16];
+        row.Id.TryWriteBytes(left);
+        id.TryWriteBytes(right);
+        return right.SequenceCompareTo(left);
+    }
+
+    private void ApplyProjectionChange()
     {
         ApplyBatchProjectionState();
         ItemCount = Items.Count;
@@ -207,9 +260,10 @@ public sealed partial class MainViewModel
             }
 
             AppendProjectionItems(page.Items.Where(item => !journal.RemovedIds.Contains(item.Id)));
-            ApplyBatchProjectionState();
             _projectionCursor = page.NextCursor;
             HasMoreItems = page.HasMore;
+            ApplyPendingPins(journal);
+            ApplyBatchProjectionState();
             ItemCount = Items.Count;
             IsEmpty = Items.Count == 0;
         }
@@ -296,13 +350,21 @@ public sealed partial class MainViewModel
         Items.Clear();
     }
 
-    // Each pending page owns only the removals that can invalidate its snapshot.
+    // Each pending page owns only mutations that can invalidate its snapshot.
     // Undo starts a new reload, so its fresh page has no predecessor's tombstones.
     private sealed class ProjectionLoadJournal
     {
         public List<DropItem> Captures { get; } = [];
         public HashSet<Guid> RemovedIds { get; } = [];
         public bool CaptureOverflow { get; set; }
+        public Dictionary<Guid, DropItem>? Pins { get; private set; }
+
+        public void RecordPin(DropItem item)
+        {
+            Pins ??= [];
+            if (!Pins.TryGetValue(item.Id, out var last) || item.Revision > last.Revision)
+                Pins[item.Id] = item;
+        }
     }
 
     private async Task DebouncedReloadAsync()
