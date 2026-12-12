@@ -1,0 +1,54 @@
+name: macOS Beta candidate
+on:
+  push:
+    branches: [codex/macos-0.1.0-beta.2]
+    paths: ['macos/**', '.github/workflows/macos-beta.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Inspect native toolchain
+        run: |
+          test "$(uname -m)" = arm64
+          xcodebuild -version
+          xcrun swift --version
+          cmake --version
+          xcrun --show-sdk-version
+          echo "CMAKE_BIN=$(command -v cmake)" >> "$GITHUB_ENV"
+      - name: Compile Swift package and type-check native app
+        run: macos/scripts/check-native.sh
+      - name: Prepare the native shader compiler
+        if: contains(github.event.head_commit.message, '[package]') || github.event_name == 'workflow_dispatch'
+        run: |
+          if ! xcrun metal -v > /dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          xcrun metal -v
+      - name: Build and verify Apple Silicon package
+        if: contains(github.event.head_commit.message, '[package]') || github.event_name == 'workflow_dispatch'
+        run: |
+          python3 macos/scripts/package.py --output macos/dist/candidate
+          cd macos/dist/candidate
+          shasum -a 256 -c SHA256SUMS-macos.txt
+      - name: Keep candidate without publishing a release
+        if: contains(github.event.head_commit.message, '[package]') || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: DropSpace-macOS-arm64-${{ github.sha }}
+          path: macos/dist/candidate/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
