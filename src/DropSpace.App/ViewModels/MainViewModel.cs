@@ -80,6 +80,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     private AppSettings _settings = new();
     private AppUiMessage _storageSummary = AppUiMessage.Empty;
     private UpdateStatusSnapshot _updateStatus;
+    private int _updateRefreshQueued;
     private UndoOperationKind? _lastUndoKind;
     private bool _undoRequested;
     private bool _disposed;
@@ -562,20 +563,30 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         get => _updateStatus;
         private set
         {
-            if (SetProperty(ref _updateStatus, value))
-            {
+            var previous = _updateStatus;
+            if (!SetProperty(ref _updateStatus, value)) return;
+
+            if (previous.Message != value.Message || previous.MessageIdentity != value.MessageIdentity)
                 OnPropertyChanged(nameof(UpdateStatusText));
-                OnPropertyChanged(nameof(UpdateProgressText));
-                OnPropertyChanged(nameof(CanCheckForUpdates));
-                OnPropertyChanged(nameof(CanDownloadUpdate));
+            if (previous.Progress != value.Progress) OnPropertyChanged(nameof(UpdateProgressText));
+
+            var modeChanged = previous.DeploymentMode != value.DeploymentMode;
+            var stateChanged = previous.State != value.State;
+            var candidateChanged = (previous.Candidate is null) != (value.Candidate is null);
+            if (stateChanged) OnPropertyChanged(nameof(CanCheckForUpdates));
+            if (stateChanged || modeChanged || candidateChanged) OnPropertyChanged(nameof(CanDownloadUpdate));
+            if (stateChanged || modeChanged)
+            {
                 OnPropertyChanged(nameof(CanInstallUpdate));
                 OnPropertyChanged(nameof(CanOpenUpdateLocation));
-                OnPropertyChanged(nameof(CanViewReleaseNotes));
+            }
+            if (candidateChanged) OnPropertyChanged(nameof(CanViewReleaseNotes));
+            if (previous.TrustedAutoInstallAvailable != value.TrustedAutoInstallAvailable)
                 OnPropertyChanged(nameof(TrustedAutoInstallAvailable));
+            if (modeChanged)
+            {
                 OnPropertyChanged(nameof(CanAutoInstallUpdates));
                 OnPropertyChanged(nameof(DeploymentModeText));
-                OnPropertyChanged(nameof(LastUpdateCheckText));
-                OnPropertyChanged(nameof(LastUpdateCheckDisplayText));
             }
         }
     }
@@ -670,7 +681,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         await _spaceCountRefresh.RequestAsync(0, cancellationToken);
         await _clipboard.InitializeAsync(cancellationToken);
         ClipboardStatusText = FormatClipboardStatus(_clipboard.Status);
-        UpdateStatus = await _updates.RecoverPendingAsync(cancellationToken);
+        await _updates.RecoverPendingAsync(cancellationToken);
+        UpdateStatus = _updates.Status;
         // Background work is owned by the ViewModel, even when initialization was
         // called with a non-cancelable startup token. Tie it to the lifetime token so
         // maintenance shutdown cannot wait indefinitely for a storage scan that was
@@ -1673,20 +1685,22 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     {
         if (_dispatcher.HasThreadAccess)
         {
-            ApplyUpdateStatus(status);
+            if (!_disposed) UpdateStatus = _updates.Status;
+            return;
         }
-        else
-        {
-            _dispatcher.TryEnqueue(() => ApplyUpdateStatus(status));
-        }
+
+        // Transfers report every buffer. The service publishes Status before
+        // notifying, so the queued UI callback can always take the latest snapshot.
+        if (Interlocked.Exchange(ref _updateRefreshQueued, 1) == 0 &&
+            !_dispatcher.TryEnqueue(RefreshUpdateStatus))
+            Volatile.Write(ref _updateRefreshQueued, 0);
     }
 
-    private void ApplyUpdateStatus(UpdateStatusSnapshot status)
+    private void RefreshUpdateStatus()
     {
-        if (!_disposed)
-        {
-            UpdateStatus = status;
-        }
+        // Reopen admission before reading Status so a concurrent update is never lost.
+        Volatile.Write(ref _updateRefreshQueued, 0);
+        if (!_disposed) UpdateStatus = _updates.Status;
     }
 
     private void OnUndoStateChanged(object? sender, EventArgs args)

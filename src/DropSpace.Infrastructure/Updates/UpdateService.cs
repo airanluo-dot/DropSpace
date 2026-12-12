@@ -194,10 +194,12 @@ public sealed class UpdateService : IUpdateService, IAsyncDisposable
                 return Publish(Status with { MessageIdentity = AppUiMessage.Resource("UpdateManagedByWindows") });
             }
 
-            Publish(Status with { State = UpdateState.Downloading, MessageIdentity = AppUiMessage.Resource("UpdateDownloading"), Progress = null });
+            var downloading = AppUiMessage.Resource("UpdateDownloading");
+            var queued = AppUiMessage.Resource("DownloadStageQueued");
+            Publish(Status with { State = UpdateState.Downloading, MessageIdentity = downloading, Progress = null });
             var progress = new InlineProgress<UpdateDownloadProgress>(value =>
                 Publish(Status with { State = UpdateState.Downloading,
-                    MessageIdentity = AppUiMessage.Resource(value.Stage == DropSpace.Core.Downloads.DownloadStage.Queued ? "DownloadStageQueued" : "UpdateDownloading"), Progress = value }));
+                    MessageIdentity = value.Stage == DropSpace.Core.Downloads.DownloadStage.Queued ? queued : downloading, Progress = value }));
             download = await _downloader.DownloadAsync(candidate, progress, cancellationToken).ConfigureAwait(false);
             if (!await _verifier.VerifyIntegrityAsync(download, cancellationToken).ConfigureAwait(false))
             {
@@ -683,11 +685,15 @@ public sealed class UpdateService : IUpdateService, IAsyncDisposable
     {
         // Keep the legacy snapshot text for existing consumers; the owner retains the
         // stable descriptor and UI renders it with the current language.
-        if (snapshot.MessageIdentity is { } message) snapshot = snapshot with { Message = message.Render(_strings) };
+        if (snapshot.MessageIdentity is { } message)
+        {
+            var text = message.Render(_strings);
+            if (snapshot.Message != text) snapshot = snapshot with { Message = text };
+        }
         Volatile.Write(ref _status, snapshot);
         if (StatusChanged is { } handlers)
         {
-            foreach (EventHandler<UpdateStatusSnapshot> handler in handlers.GetInvocationList())
+            foreach (var handler in Delegate.EnumerateInvocationList(handlers))
             {
                 try { handler(this, snapshot); }
                 catch (Exception exception) when (exception is not OutOfMemoryException)
