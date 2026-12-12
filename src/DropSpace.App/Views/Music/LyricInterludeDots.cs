@@ -11,6 +11,8 @@ namespace DropSpace.App.Views.Music;
 public sealed partial class LyricInterludeDots : UserControl
 {
     private readonly Ellipse[] _dots = new Ellipse[3];
+    private bool _shown, _reducedMotion;
+    private double _phase = double.NaN;
     private readonly StackPanel _strip = new() { Orientation = Orientation.Horizontal, Spacing = 5 };
     public Orientation DotOrientation { get => _strip.Orientation; set => _strip.Orientation = value; }
 
@@ -29,12 +31,23 @@ public sealed partial class LyricInterludeDots : UserControl
         Content = new Viewbox { Child = _strip };
     }
 
+    internal void SetShown(bool visible)
+    {
+        if (_shown == visible) return;
+        _shown = visible;
+        Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     internal void Present(MediaViewModel media, bool visible)
     {
-        Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        SetShown(visible);
         if (!visible) return;
-        var phase = media.Position.TotalSeconds * Math.PI;
+        var reduced = media.IsReducedMotion;
+        var phase = reduced ? 0 : media.Position.TotalSeconds * Math.PI;
+        if (_phase == phase && _reducedMotion == reduced) return;
+        _phase = phase;
+        _reducedMotion = reduced;
         for (var i = 0; i < _dots.Length; i++)
-            _dots[i].Opacity = media.IsReducedMotion ? .65 : .55 + .35 * Math.Sin(phase - i * .5);
+            _dots[i].Opacity = reduced ? .65 : .55 + .35 * Math.Sin(phase - i * .5);
     }
 }

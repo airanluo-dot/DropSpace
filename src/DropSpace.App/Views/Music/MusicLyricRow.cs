@@ -51,6 +51,8 @@ internal sealed class MusicLyricRow : Grid
     private CompositionMaskBrush? _mask;
     private SpriteVisual? _sprite;
     private float _blurAmount = -1, _emphasis = -1;
+    private float _edgeStart, _edgeEnd;
+    private bool _reducedMotion;
     internal bool TranslationVisible => _translation.Visibility == Visibility.Visible;
     internal double HighlightedCharacters { get; private set; }
     internal float BlurAmount => Math.Max(0, _blurAmount);
@@ -271,17 +273,23 @@ internal sealed class MusicLyricRow : Grid
         EnsureEffect();
         var amount = !idle || distance == 0 ? 0 : (float)Math.Min(7, .9 + distance * 1.15);
         var opacity = distance == 0 ? 1f : idle ? .50f : .66f;
-        if (_blur is not null && Math.Abs(_blurAmount - amount) > .01f)
+        // A motion preference change must stop an in-flight animation
+        // even when the row is already targeting the requested values.
+        var settle = reducedMotion && !_reducedMotion;
+        _reducedMotion = reducedMotion;
+        if (_blur is not null && (settle || Math.Abs(_blurAmount - amount) > .01f))
             Animate(_blur.Properties, "Softness.BlurAmount", amount, reducedMotion);
-        if (Math.Abs(_emphasis - opacity) > .01f)
+        if (settle || Math.Abs(_emphasis - opacity) > .01f)
             Animate(ElementCompositionPreview.GetElementVisual(this), "Opacity", opacity, reducedMotion);
         _blurAmount = amount; _emphasis = opacity;
         if (_edge is not null)
         {
             // The same viewport-relative gradient crosses every row, so the
             // first/last glyph fades continuously rather than one whole row at a time.
-            _edge.StartPoint = new Vector2(0, (float)-top);
-            _edge.EndPoint = new Vector2(0, (float)(viewportHeight - top));
+            var start = (float)-top;
+            var end = (float)(viewportHeight - top);
+            if (_edgeStart != start) _edge.StartPoint = new Vector2(0, _edgeStart = start);
+            if (_edgeEnd != end) _edge.EndPoint = new Vector2(0, _edgeEnd = end);
         }
     }
 
@@ -299,6 +307,7 @@ internal sealed class MusicLyricRow : Grid
             _factory = compositor.CreateEffectFactory(new GaussianBlurEffectDescription("Softness", new CompositionEffectSourceParameter("content")), ["Softness.BlurAmount"]);
             _blur = _factory.CreateBrush(); _blur.SetSourceParameter("content", _surfaceBrush);
             _edge = compositor.CreateLinearGradientBrush();
+            _edgeStart = _edgeEnd = float.NaN;
             _edge.MappingMode = CompositionMappingMode.Absolute;
             _edge.ColorStops.Add(compositor.CreateColorGradientStop(0, Colors.Transparent));
             _edge.ColorStops.Add(compositor.CreateColorGradientStop(.10f, Colors.White));

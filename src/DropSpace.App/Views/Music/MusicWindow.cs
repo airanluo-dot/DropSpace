@@ -114,6 +114,8 @@ public sealed partial class MusicWindow : Window
     private double? _queuedSeek, _queuedVolume;
     private double _coverScale = 1;
     private int _activeLyric = -1, _lastCentered = -1;
+    // Keep the outgoing pane live through its last fade frame.
+    private bool PresentsLyrics => _lyricsVisible || _transitionRunning && _transitionFrom is { LyricsOpacity: > 0 };
     private bool CanRender => _loaded && !_closed && !_minimized && AppWindow.IsVisible;
     public bool IsPresentationVisible => !_closed && !_minimized && AppWindow.IsVisible;
     public event EventHandler? PresentationVisibilityChanged;
@@ -150,7 +152,7 @@ public sealed partial class MusicWindow : Window
         _translation.Click += async (_, _) => await SetTranslationEnabledAsync(_translation.IsChecked == true);
         _lyricsToggle.Click += (_, _) => SetLyricsVisible(_lyricsToggle.IsChecked == true);
         _lyricsScroll.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, _) => OnManualScroll()), true);
-        _lyricsScroll.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) => { _manualScrollPointers.Add(args.Pointer.PointerId); OnManualScroll(); }), true);
+        _lyricsScroll.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) => OnManualScroll(args.Pointer.PointerId)), true);
         _lyricsScroll.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, args) =>
         {
             if (args.Key is Windows.System.VirtualKey.Up or Windows.System.VirtualKey.Down
@@ -394,8 +396,19 @@ public sealed partial class MusicWindow : Window
         NotifyInteraction();
         if (_lyricsVisible == visible) return;
         _lyricsVisible = visible; _lyricsToggle.IsChecked = visible;
+        // A hidden ScrollViewer can lose the final inertia or release event.
+        // Its old gesture must not hold the next page away from the playhead.
+        if (!visible) ResetManualScroll();
         _lastCentered = -1; _lyricsDirty = true;
-        UpdateLayoutGeometry(); RefreshLanguage(); ResetIdleTimer(); RequestRender();
+        UpdateLayoutGeometry(); RefreshLanguage(); ResetIdleTimer();
+        if (visible && CanRender && !_updating)
+        {
+            // Consume any track, translation or seek changes before the pane
+            // first becomes visible, including the reduced-motion path.
+            CancelRender();
+            Render();
+        }
+        else RequestRender();
     }
 
     public async Task SetTranslationEnabledAsync(bool enabled)
@@ -595,8 +608,16 @@ public sealed partial class MusicWindow : Window
         { _controlsVisible = false; UpdateLayoutGeometry(); }
         ResetIdleTimer();
     }
-    private void OnManualScroll()
+    private void ResetManualScroll()
     {
+        _manualFollowTimer.Stop();
+        _manualScrollPointers.Clear();
+        _manualScrollPending = _manualScrollInertia = false;
+    }
+    private void OnManualScroll(uint? pointer = null)
+    {
+        if (!CanRender || !_lyricsVisible) return;
+        if (pointer is { } id) _manualScrollPointers.Add(id);
         _lyricInteractionAt = Stopwatch.GetTimestamp();
         if (_lyricsIdle) { _lyricsIdle = false; _lyricFocusDirty = true; RequestRender(); }
         _manualScrollPending = true;
@@ -652,6 +673,10 @@ public sealed partial class MusicWindow : Window
             _lyricsDirty = true;
         if (property == nameof(MediaViewModel.IsReducedMotion)) UpdateOwnership();
         if (property is nameof(MediaViewModel.IsPresentationVisible) or nameof(MediaViewModel.IsSpectrumPresentationVisible) or nameof(MediaViewModel.IsMusicWindowAudioActive) or nameof(MediaViewModel.IsIslandGlowActive)) return;
+        if (!PresentsLyrics && property is nameof(MediaViewModel.Lyrics) or nameof(MediaViewModel.LyricsLines)
+            or nameof(MediaViewModel.CurrentLyricIndex) or nameof(MediaViewModel.CurrentLyricText)
+            or nameof(MediaViewModel.SecondaryLyricText) or nameof(MediaViewModel.NextLyricText)
+            or nameof(MediaViewModel.LyricsStatus) or nameof(MediaViewModel.LyricsStatusText)) return;
         if (property == nameof(MediaViewModel.CurrentLyricIndex) && CanRender && !_updating)
         {
             CancelRender();
@@ -671,6 +696,8 @@ public sealed partial class MusicWindow : Window
         {
             if (!string.Equals(_trackIdentity, _media.Session.TrackIdentity, StringComparison.Ordinal))
             {
+                if (_activeLyric >= 0 && _activeLyric < _rows.Count)
+                    _rows[_activeLyric].Highlight(LyricsHighlightFrame.Empty, false, false);
                 _trackIdentity = _media.Session.TrackIdentity; CancelSeek(); _activeLyric = _lastCentered = -1;
                 _audioResponse.Reset(); _audioResponseTick = 0;
                 _manualFollowTimer.Stop(); _manualScrollPending = _manualScrollPointers.Count > 0; _manualScrollInertia = false;
@@ -747,6 +774,7 @@ public sealed partial class MusicWindow : Window
             else _audioResponse.Reset();
             // The background uses measured band energy, independent of capsule spring motion.
             _background.UpdateSpectrum((float)_audioResponse.Energy, realAudio);
+            if (!PresentsLyrics) return;
             var presentation = _media.LyricPresentation;
             var page = Math.Max(0, presentation.LineIndex) / LyricPageSize * LyricPageSize;
             if (_lyricsDirty || page != _firstLyric)
@@ -952,8 +980,7 @@ public sealed partial class MusicWindow : Window
         if (!active || _media.IsReducedMotion) StopUiMotion();
         if (!active)
         {
-            _idleTimer.Stop(); _manualFollowTimer.Stop(); _interactingPointers.Clear(); _manualScrollPointers.Clear();
-            _manualScrollPending = _manualScrollInertia = false;
+            _idleTimer.Stop(); _interactingPointers.Clear(); ResetManualScroll();
         }
         else ResetIdleTimer();
         if (_volumeDesiredActive != active)

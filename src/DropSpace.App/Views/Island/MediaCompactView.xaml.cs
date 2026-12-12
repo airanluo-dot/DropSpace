@@ -76,7 +76,8 @@ public sealed partial class MediaCompactView : UserControl
             _secondaryMeasureInvalid = true;
             ResetScroll();
             LyricRows.Visibility = vertical ? Visibility.Collapsed : Visibility.Visible;
-            VerticalLyrics.Visibility = VerticalInterludeDots.Visibility = Visibility.Collapsed;
+            VerticalLyrics.Visibility = Visibility.Collapsed;
+            VerticalInterludeDots.SetShown(false);
             Layout.RowDefinitions[1].Height = vertical ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
             Layout.Padding = new Thickness(0);
             Layout.Height = double.NaN;
@@ -322,7 +323,6 @@ public sealed partial class MediaCompactView : UserControl
         if (showSecondary) VerticalSecondary.SetViewport(secondaryLength);
         _showVerticalDots = layout.Interlude && frame.Viewport >= InterludeDots.Width &&
             layout.Width - 2 * layout.Padding >= InterludeDots.Height;
-        VerticalInterludeDots.Visibility = _showVerticalDots ? Visibility.Visible : Visibility.Collapsed;
         if (layout.Spectrum && _view is not null) SpectrumBars.Present(_view.SpectrumBarLevels);
     }
 
