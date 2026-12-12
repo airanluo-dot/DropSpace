@@ -128,7 +128,7 @@ const releaseApiPaths = isGitHubPages || isLocalPreview
   : [localReleaseApi, "https://airanluo-dot.github.io/DropSpace/api/v1/releases.json"];
 const latestChangeApiPaths = releaseApiPaths.map((path) => path.replace(/releases\.json$/, "latest-change.json"));
 
-void refreshReleaseData();
+if (document.documentElement.dataset.page !== "mac") void refreshReleaseData();
 if (document.querySelector("[data-latest-change]")) void refreshLatestChangeData();
 
 async function refreshReleaseData() {

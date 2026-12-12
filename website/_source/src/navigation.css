@@ -39,7 +39,8 @@
   transition: color 0.18s;
 }
 :is(.nav-links, .site-footer nav) a:is(:hover, [aria-current="page"]) { color: white; }
-.nav-actions { gap: 12px; justify-self: end; white-space: nowrap; }
+.nav-actions { gap: 12px; justify-self: end; white-space: nowrap; width: max-content; }
+.nav-download { white-space: nowrap; }
 .language-control { position: relative; overflow: hidden; padding-inline: 13px; display: none; font-weight: 500; gap: 8px; }
 /* WebKit can keep the initial hidden visibility on a newly displayed select. */
 html[data-language]:not([data-i18n-pending]) .language-control { display: inline-flex; visibility: visible; }
@@ -129,6 +130,8 @@ html[data-language]:not([data-i18n-pending]) .language-control { display: inline
   .nav-links a { font-size: 13px; }
 }
 @media (min-width: 981px) and (max-width: 1140px) {
+  .nav { gap: 12px; }
+  .nav-links { gap: 14px; }
   .language-control { width: 44px; padding: 0; }
   .language-control [data-language-name], .language-control .icon:last-of-type { display: none; }
 }

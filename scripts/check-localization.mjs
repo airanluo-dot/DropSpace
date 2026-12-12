@@ -4,7 +4,6 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { showMacWebsite } from '../website/_source/src/platform.js';
 import { checkModuleResources } from '../modules/check-module-resources.mjs';
 
 const defaultRoot = fileURLToPath(new URL('../', import.meta.url));
@@ -332,7 +331,7 @@ export async function checkLocalization({ root = defaultRoot, scopes = ['app', '
   return { languages: manifest.languages.length, counts };
 }
 
-export async function checkBuiltWebsite(directory, { staticMode = false, root = defaultRoot } = {}) {
+export async function checkBuiltWebsite(directory, { staticMode = false, showMacWebsite = false, root = defaultRoot } = {}) {
   const issues = [], JSDOM = getDom(root), manifest = json(path.join(root,'localization/languages.json'));
   const pages = staticMode ? ['index.html'] : ['index.html', 'changelog/index.html'];
   if (showMacWebsite) pages.push('macos/index.html');

@@ -43,11 +43,18 @@
             <span data-i18n="ui.view.on.github">View on GitHub</span>
           </a>
         </div>
+        <div class="platform-links">
         <a class="stable-line" href="#download">
           <span class="release-live-dot" aria-hidden="true"></span>
           <span data-stable-version data-i18n="release.latestStable" data-i18n-args='{"tag":"{{STABLE_TAG}}"}'>Latest Stable · {{STABLE_TAG}}</span>
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
         </a>
+        <a class="mac-link" data-mac-link href="./macos/">
+          <span data-i18n="mac.nav">Mac version</span>
+          <span class="mac-channel" data-mac-channel></span>
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+        </a>
+        </div>
       </div>
 
       <div class="hero-stage">
@@ -389,6 +396,12 @@
         <a class="text-link" href="{{STABLE_URL}}" data-release-url target="_blank" rel="noopener noreferrer"><span data-i18n="ui.release.notes">Release notes</span> <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M7 6h11v11"/></svg></a>
         <a class="text-link" href="{{CHECKSUM_URL}}" data-download="checksums"><span data-i18n="ui.sha.256.checksums">SHA-256 checksums</span> <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg></a>
       </div>
+      <a class="mac-link mac-alternative" data-mac-link href="./macos/">
+        <span data-i18n="mac.downloadTitle">Download for Mac</span>
+        <span class="mac-channel" data-mac-channel></span>
+        <span class="mac-system" data-mac-system></span>
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+      </a>
     </section>
 
     <section class="whats-new band shell" id="changelog" data-latest-change>

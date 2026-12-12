@@ -8,7 +8,7 @@ import { checkLocalization, checkBuiltWebsite } from "../../../scripts/check-loc
 import { createLatestChangeApi, validateWebsiteReleaseData } from "./release-contract.mjs";
 import { createMacReleaseData, validateMacReleaseData, macChannelFeed } from "./macos-release-contract.mjs";
 import { stableRequirements, windowsRequirement } from "../src/release-requirements.js";
-import { macReleaseMarkup, showMacWebsite } from "../src/platform.js";
+import { macReleaseMarkup, macWebsiteRelease } from "../src/platform.js";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 await checkLocalization({ root: path.resolve(root, "../.."), scopes: ["website"] });
@@ -29,6 +29,9 @@ const stable = releases.stable;
 const stableRelease = releases.api.releases.find((release) => release.tagName === stable.tag);
 const latestChange = createLatestChangeApi(releases.api, history);
 const macReleases = validateMacReleaseData(releases.macos ?? createMacReleaseData([], new Map(), releases.syncedAt));
+const macRelease = macWebsiteRelease(macReleases);
+const macVersion = (await readFile(path.join(root, "../../macos/RELEASE_VERSION"), "utf8")).trim();
+const showMacWebsite = Boolean(macRelease);
 const siteOrigin = (process.env.SITE_ORIGIN ?? (staticShowcase ? "https://dropspace-static.arenvox.chatgpt.site" : "https://airanluo-dot.github.io/DropSpace")).replace(/\/$/, "");
 const basePath = new URL(`${siteOrigin}/`).pathname;
 
@@ -53,7 +56,9 @@ const assetSources = {
   css: "styles.css",
   requirementsJs: "release-requirements.js",
   navigationJs: "navigation.js",
-  ...(showMacWebsite ? { platformJs: "platform.js" } : {}),
+  ...(showMacWebsite ? {
+    platformJs: "platform.js", macMusic: "assets/mac-music.png", macIsland: "assets/mac-island.png"
+  } : {}),
   localizationJs: "localization-runtime.js",
   js: "script.js",
   lyricsJs: "lyrics-demo.js",
@@ -99,6 +104,7 @@ for (const [key, relative] of Object.entries({
 }
 
 const replacements = {
+  "{{MAC_PROFILE}}": "~/Library/Application Support/DropSpace/macOS",
   "{{STABLE_TAG}}": stable.tag,
   "{{STABLE_TITLE}}": stable.title,
   "{{STABLE_DATE}}": formatDate(stable.publishedAt, "en-US"),
@@ -128,9 +134,11 @@ function summaryItems(entry, numbered = false) {
 
 function releaseEntries(entries) {
   return entries.map(entry => {
-    const tag = escapeHtml(entry.tag.replace(/^macos-/, "macOS "));
+    const macBeta = entry.tag.match(/^macos-(v[\d.]+)-beta\.(\d+)$/);
+    const tag = escapeHtml(macBeta?.[1] ?? entry.tag.replace(/^macos-/, ""));
     const channel = entry.tag.includes("-beta.") ? "release.beta" : "release.stable";
     const channelLabel = entry.tag.includes("-preview.") ? "<span>Preview</span>" :
+      macBeta ? `<span><span data-i18n="${channel}">${text(channel)}</span> ${macBeta[2]}</span>` :
       `<span data-i18n="${channel}">${text(channel)}</span>`;
     return `<article class="release-entry" data-release-tag="${escapeHtml(entry.tag)}">
       <div class="release-meta"><h2 class="brand-ink">${tag}</h2>${channelLabel}<time datetime="${entry.date}" data-localized-date="${entry.date}">${formatDate(entry.date, "en-US")}</time></div>
@@ -196,7 +204,7 @@ function rewriteLinks(document, kind) {
     const value = link.getAttribute('href');
     if (/^(https?:|mailto:|#)/.test(value)) continue;
     if (kind === 'home' && value.startsWith('./index.html#')) link.setAttribute('href', value.slice(value.indexOf('#')));
-    else if (value.includes('macos/')) link.href = basePath + 'macos/' + (staticShowcase ? 'index.html' : '');
+    else if (value.includes('macos/')) link.href = basePath + 'macos/' + (staticShowcase ? 'index.html' : '') + (value.includes('#') ? value.slice(value.indexOf('#')) : '');
     else if (value.includes('changelog')) link.href = changelog;
     else if (value.includes('index.')) link.href = home + (value.includes('#') ? '#' + value.split('#')[1] : '');
   }
@@ -204,6 +212,66 @@ function rewriteLinks(document, kind) {
 
 const [siteHeader, siteFooter] = await Promise.all(["header", "footer"].map(async name =>
   (await readFile(path.join(src, name + ".html"), "utf8")).trimEnd()));
+
+function configurePlatforms(document, kind) {
+  if (!macRelease) {
+    document.querySelectorAll('[data-mac-link]').forEach(link => link.remove());
+    return;
+  }
+
+  const { manifest } = macRelease;
+  const shortcut = document.querySelector('.nav-download');
+  shortcut.removeAttribute('data-download');
+  shortcut.dataset.i18nAttrs = JSON.stringify({ 'aria-label': kind === 'mac' ? 'mac.downloadTitle' : 'nav.packages' });
+  shortcut.setAttribute('aria-label', text(kind === 'mac' ? 'mac.downloadTitle' : 'nav.packages'));
+  if (kind !== 'mac') {
+    shortcut.dataset.windowsShortcut = staticShowcase
+      ? 'https://github.com/airanluo-dot/DropSpace/releases/latest/download/DropSpaceSetup.exe' : stable.assets.installer;
+    shortcut.href = kind === 'home' ? '#download' : '../index.html#download';
+    for (const channel of document.querySelectorAll('[data-mac-channel]')) channel.dataset.i18n = 'release.' + manifest.channel;
+    for (const node of document.querySelectorAll('[data-mac-system]')) {
+      node.textContent = 'Apple Silicon · macOS ' + manifest.minimumOS + '+';
+    }
+    return;
+  }
+
+  shortcut.href = '#download';
+  const nav = document.querySelector('.nav-links');
+  nav.querySelector('a[aria-controls="feature-menu"]').href = '#features';
+  const sections = [['#files', 'mac.features'], ['#island', 'ui.03.native.island'], ['#music', 'ui.music']];
+  const flyout = document.querySelector('.flyout-content');
+  flyout.querySelectorAll('a').forEach(link => link.remove());
+  for (const [href, key] of sections) {
+    const link = document.createElement('a');
+    link.href = href;
+    link.dataset.i18n = key;
+    flyout.append(link);
+  }
+  for (const [original, href, key] of [
+    ['nav.packages', '#install', 'mac.install'],
+    ['ui.changelog', '#history', 'ui.changelog'],
+    ['ui.good.to.know', '../index.html#download', 'ui.download.for.windows']
+  ]) {
+    const label = nav.querySelector('[data-i18n="' + original + '"]');
+    label.closest('a').href = href;
+    label.dataset.i18n = key;
+  }
+  const windowsLink = nav.querySelector('[data-i18n="ui.download.for.windows"]').closest('a');
+  windowsLink.dataset.i18nAttrs = JSON.stringify({ 'aria-label': 'ui.download.for.windows' });
+  windowsLink.setAttribute('aria-label', text('ui.download.for.windows'));
+  windowsLink.classList.add('windows-route');
+  const shortName = document.createElement('span');
+  shortName.setAttribute('aria-hidden', 'true');
+  shortName.textContent = 'Windows';
+  windowsLink.append(shortName);
+  document.querySelector('[data-mac-release]').innerHTML = macReleaseMarkup(macRelease, text);
+  document.querySelector('[data-mac-requirements]').dataset.i18nArgs = JSON.stringify({ version: manifest.minimumOS });
+  // A dated entry can land on main before the release has been published.
+  const latestMacTag = macReleases.beta.manifest.tag;
+  const currentMacTag = 'macos-' + macVersion;
+  document.querySelector('[data-mac-history]').innerHTML = releaseEntries(history.filter(entry =>
+    entry.tag.startsWith('macos-') && (entry.tag !== currentMacTag || entry.tag === latestMacTag)));
+}
 
 async function render(templatePath, kind) {
   const change = latestChange.release;
@@ -216,27 +284,12 @@ async function render(templatePath, kind) {
     .replace('{{LATEST_CHANGE_URL}}',escapeHtml(change.htmlUrl))
     .replace('{{LATEST_CHANGE_HIGHLIGHTS}}',summaryItems(change.highlights));
   const {document} = new JSDOM(template).window;
-  if (kind === 'home' && showMacWebsite) {
-    const macPageURL = basePath + 'macos/' + (staticShowcase ? 'index.html' : '');
-    const option = document.createElement('a'); option.className = 'download-card'; option.href = macPageURL;
-    option.dataset.platformOption = 'macos';
-    option.innerHTML = `<div><strong data-i18n="mac.nav">${text('mac.nav')}</strong><span data-i18n="mac.requirements">${text('mac.requirements')}</span><small data-i18n="mac.warning">${text('mac.warning')}</small></div><b aria-hidden="true">→</b>`;
-    document.querySelector('.download-options')?.append(option);
-    document.querySelector('.download-options [data-download="installer"]')?.setAttribute('data-platform-option', 'windows');
-    const navDownload = document.querySelector('.nav-download');
-    if (navDownload) { navDownload.dataset.platformPrimary = ''; navDownload.dataset.macUrl = macPageURL; }
-    const hint = document.createElement('p'); hint.dataset.i18n = 'mac.platformHint'; hint.textContent = text('mac.platformHint');
-    hint.className = 'platform-hint'; document.querySelector('.download-options')?.append(hint);
-    const script = document.createElement('script'); script.type = 'module'; script.src = assetUrls.platformJs; document.body.append(script);
-  }
-  if (kind === 'mac') {
-    const selected = macReleases.stable ?? macReleases.beta;
-    const download = document.querySelector('[data-mac-release]');
-    download.innerHTML = macReleaseMarkup(selected, text);
-    document.querySelector('[data-mac-history]').innerHTML = releaseEntries(history.filter(entry => entry.tag.startsWith('macos-')));
-    document.querySelectorAll('[data-mac-requirements]').forEach(node => {
-      node.dataset.i18nArgs = JSON.stringify({version: selected?.manifest.minimumOS ?? '26.0'});
-    });
+  configurePlatforms(document, kind);
+  if (showMacWebsite) {
+    const script = document.createElement('script');
+    script.type = 'module';
+    script.src = assetUrls.platformJs;
+    document.body.append(script);
   }
   for (const selector of document.querySelectorAll('[data-language-selector]')) for (const item of languageCatalog.languages) {
     const option = document.createElement('option'); option.value = item.code; option.textContent = item.nativeName; selector.append(option);
@@ -326,5 +379,5 @@ manifest.icons = [{ src: assetUrls.favicon, sizes: "256x256", type: "image/png" 
 if (!staticShowcase) manifest.version = stable.tag;
 else delete manifest.version;
 await writeFile(path.join(dist, "site.webmanifest"), `${JSON.stringify(manifest)}\n`);
-await checkBuiltWebsite(dist, { staticMode: staticShowcase });
+await checkBuiltWebsite(dist, { staticMode: staticShowcase, showMacWebsite });
 console.log(staticShowcase ? "Built ten-language static DropSpace showcase at one address." : `Built atomic ten-language DropSpace website for ${stable.tag}.`);

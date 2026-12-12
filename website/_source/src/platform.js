@@ -1,6 +1,3 @@
-// Controls the public website only. Existing clients still use the macOS update feeds.
-export const showMacWebsite = false;
-
 export function suggestedPlatform(navigatorLike) {
   const platform = navigatorLike.userAgentData?.platform || navigatorLike.platform || "";
   if (/mac/i.test(platform) && (navigatorLike.maxTouchPoints || 0) <= 1) return "macos";
@@ -22,6 +19,12 @@ function compareMacTags(left, right) {
   return 0;
 }
 
+// The first public beta predates the current installer and remains available in the archive.
+export function macWebsiteRelease(feed) {
+  const entry = feed.stable ?? feed.beta;
+  return entry && compareMacTags(entry.manifest.tag, "macos-v0.1.0-beta.2") >= 0 ? entry : null;
+}
+
 export function validMacFeed(feed) {
   if (feed?.schemaVersion !== 1 || feed.platform !== "macos" || !Number.isFinite(Date.parse(feed.generatedAt)) ||
       !Array.isArray(feed.releases) || feed.releases.length > 20) return false;
@@ -30,6 +33,7 @@ export function validMacFeed(feed) {
     const m = entry?.manifest;
     if (!/^macos-v\d+\.\d+\.\d+(?:-beta\.[1-9]\d*)?$/.test(m?.tag ?? "") || seen.has(m.tag) ||
         m.schemaVersion !== 1 || m.platform !== "macos" || m.architecture !== "arm64" ||
+        m.bundleID !== "io.github.airanluo-dot.DropSpace.macOS" || m.signing !== "ad-hoc" || m.notarized !== false ||
         m.channel !== (m.tag.includes("-beta.") ? "beta" : "stable") ||
         !/^\d+\.\d+(?:\.\d+)?$/.test(m.minimumOS ?? "") || Number(m.minimumOS.split(".")[0]) < 26 ||
         m.releaseURL !== `${macPrefix}tag/${m.tag}` || typeof m.releaseNotes !== "string" || m.releaseNotes.length > 65536 ||
@@ -48,11 +52,17 @@ export function validMacFeed(feed) {
 }
 
 export function macReleaseMarkup(entry, t) {
-  if (!entry) return `<p data-i18n="mac.unreleased">${escapeHtml(t("mac.unreleased"))}</p>`;
   const m = entry.manifest;
-  const link = (key, url, style = "") => `<a class="${style}" href="${escapeHtml(url)}" data-i18n="${key}">${escapeHtml(t(key))}</a>`;
-  return `<p class="stable-line" data-mac-tag="${escapeHtml(m.tag)}">${escapeHtml(m.tag)}</p>
-    <div class="actions">${link("mac.download", m.installer.url, "button button-primary")}${link("mac.archive", m.archive.url, "button button-ghost")}</div>
+  const [version, beta] = m.tag.slice(6).split("-beta.");
+  const channel = beta ? "release.beta" : "release.stable";
+  const link = (key, url, style = "text-link", details = "") =>
+    `<a class="${style}" href="${escapeHtml(url)}"><span data-i18n="${key}">${escapeHtml(t(key))}</span>${details}</a>`;
+  const size = Math.ceil(m.installer.size / 1_000_000);
+  return `<p class="mac-version" data-mac-tag="${escapeHtml(m.tag)}">
+      <span>${escapeHtml(version)} <span data-i18n="${channel}">${escapeHtml(t(channel))}</span>${beta ? " " + escapeHtml(beta) : ""}</span>
+      <time datetime="${entry.publishedAt.slice(0,10)}" data-localized-date="${entry.publishedAt.slice(0,10)}">${entry.publishedAt.slice(0,10)}</time>
+    </p>
+    <div class="actions">${link("mac.download", m.installer.url, "button button-primary", `<small>${size} MB</small>`)}${link("mac.archive", m.archive.url, "button button-secondary")}</div>
     <div class="mac-release-links">${link("release.notes", m.releaseURL)}${link("ui.sha.256.checksums", entry.checksumsURL)}</div>`;
 }
 
@@ -66,11 +76,11 @@ async function refreshMacRelease() {
     if (!response.ok) return;
     const feed = await response.json();
     if (!validMacFeed(feed)) return;
-    const selected = feed.stable ?? feed.beta;
+    const selected = macWebsiteRelease(feed);
     const current = download.querySelector("[data-mac-tag]")?.dataset.macTag;
     if (!selected || (current && compareMacTags(selected.manifest.tag, current) < 0)) return;
     const t = key => window.DropSpaceI18n.t(key);
-    download.innerHTML = macReleaseMarkup(selected, t);
+    if (current !== selected.manifest.tag) download.innerHTML = macReleaseMarkup(selected, t);
     for (const requirements of document.querySelectorAll("[data-mac-requirements]"))
       requirements.dataset.i18nArgs = JSON.stringify({ version: selected.manifest.minimumOS });
     window.DropSpaceI18n.apply();
@@ -81,20 +91,12 @@ async function refreshMacRelease() {
 if (typeof document !== "undefined") {
   void refreshMacRelease();
   const platform = suggestedPlatform(navigator);
-  document.documentElement.dataset.suggestedPlatform = platform || "unknown";
-  for (const link of document.querySelectorAll("[data-platform-option]")) {
-    if (link.dataset.platformOption === platform) link.dataset.suggested = "true";
-  }
-  // A suggestion never hides the other platform or claims CPU/OS compatibility.
-  if (platform === "macos") {
-    for (const link of document.querySelectorAll("[data-platform-primary]")) {
-      link.href = link.dataset.macUrl;
-      link.removeAttribute("data-download");
-      link.replaceChildren();
-      const label = document.createElement("span"); label.dataset.i18n = "mac.nav";
-      label.textContent = window.DropSpaceI18n?.t("mac.nav") || "Mac version";
-      link.append(label);
-    }
-    window.DropSpaceI18n?.apply();
+  // Unknown devices, including iPads identifying as Macs, keep the package chooser.
+  const shortcut = document.querySelector("[data-windows-shortcut]");
+  if (platform === "windows" && shortcut) {
+    shortcut.href = document.querySelector('.hero [data-download="installer"]')?.href ?? shortcut.dataset.windowsShortcut;
+    shortcut.dataset.download = "installer";
+    shortcut.dataset.i18nAttrs = JSON.stringify({ "aria-label": "ui.download.for.windows" });
+    window.DropSpaceI18n.apply();
   }
 }

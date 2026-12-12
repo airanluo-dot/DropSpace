@@ -644,24 +644,24 @@
       "fd37c565494b982dedaaf8c5e134a171a9d344acea0e78843af782aff0c85127"
     ],
     "meta.mac.description": [
-      "5984382f115808e0f9aa8859a088a0bfbb55dc9616dd090022e317624b066d06",
-      "7da3c5fe2fac63a8490ddb7920bbefb68fd128abbf7b2615ba3154e12e4d2027"
+      "b78e69ba0388eafc6c78ceb2c81464066c3a757c2b9a4549784c6b7cac2692f4",
+      "e8921858548c37c4d6c4e6ebb483b436b3350b49529b29abe7c9ff9ccfcaaf1c"
     ],
     "mac.nav": [
-      "52a4dc3d8fb43950577e975fbd522dc96c1019475f75202e3d43de542515b1f9",
-      "da77c7b3195aac324288ff8f101847a787276ec0a882384238eeb3f965245742"
+      "31adeeada97b6cba6fdff0ed144565af0b53d8c6b98ead8d27a223efb8d13a66",
+      "2b75594cb600fa8545471da6d5bd9b27fe37fbfe7e79c3d8770fc9c9b205f7d6"
     ],
     "mac.intro": [
-      "3ec4186706c422f4b4913ebbb587f349f916df0384a713f74a25629eaf01c7eb",
-      "8ae87fc1ad60af5c0dcc28ead067222026488f20e3a691c3d862bed8beea51e5"
+      "8ffcc109224dc94970c23e7c08a4a53cc4f8c046588f531f99d163aa6463d37c",
+      "07e62d60802434d72196c5b8b7c1da99512652b21e113820de5a2e5859d01519"
     ],
     "mac.requirements": [
       "60dbf8c2615b8d035a5cec625c5c92c8294e419cc86953b63ce2618e05cddc96",
       "3110351ba176749f3f7f5891d416cb65f1fa8dfe0ac5d5254c3e5b86c5659d13"
     ],
     "mac.baseline": [
-      "129997077329b435a5cc3c15dd2cf1b7c5e44081bcf941b7a928a1d68aa25d8a",
-      "c01e9725bd50ed70482f1044fa588594978a33aa7848c6b3f8f3f2bf8029fef0"
+      "79f88fd45669d54a8fbd1906f71d81f413db8dd526586f2ba327c02a38f8bbcb",
+      "3efaab414d6f94a5e6e195f23622f35ec8628f292efd58b629844e7cbb4c2e57"
     ],
     "mac.integrity": [
       "f3d737a08586a33bba567a56ab4d071288d272837281a074706da98b44fdef78",
@@ -672,16 +672,16 @@
       "728e44ed6f496228653365224fbf65de253c2a060ad130889ba21564264f9c8e"
     ],
     "mac.features.body": [
-      "0c00d64a30203500b31561516f076a269b65ed4f9c53b66dccdfd68be0c2e63f",
-      "bb31ccb45e66a7487e221ccd6408e45080564cb409fe24bf220986d3318f8cb6"
+      "bc1da6f050388cde08a0b032ebb56b8b66236522667ca50b8ff9a8eaa66bf997",
+      "a010c476d7db4246c10fa0938dfc8bed113cff6ff25684192707e94b6e7de782"
     ],
     "mac.unreleased": [
       "9fdeee86ffec9605dd198e32049719a0710a03ffb43df3c90f5f9bf3b66e2938",
       "52a0ec136e08c4a6b49af59194afd854fd5df7c87943b25a5e2b4204a74f6156"
     ],
     "mac.download": [
-      "cc06de09f612c5d6c747b4938bd2d0ca97d54219574c5a3aa2fea79a5338d184",
-      "57f84018ae3dbecdef8bb035752e5f6fa186a637619faefe1530694d70b05d56"
+      "813390a4373ee5885475f87bc5e25ec9500e3f202fd0869b7d797a66bb4d3e5a",
+      "bf747bef708be3175d6ad5639deb71717ae4341724de0bc4232164eb395ee3b1"
     ],
     "mac.install": [
       "ab7f24052a861565feaac2d04b98c20ee9fe0a05ddf6b4688f938d9074d5462b",
@@ -716,8 +716,8 @@
       "f25da20ef9e970f93597994c9bc48b9f6d29e156b0dcde77563cc6f3e9ffc863"
     ],
     "mac.warning": [
-      "e9572846e5aa4e4d1710535772fd0a72b96539cef35b120dd70d5a1d2a8412bf",
-      "efc2542f87028e84ed103a2a9a13ed33c5d298c2ee12ff9951b311a0fb549228"
+      "e73f36dcd64c10ab5fee9c1e4d5a9d0c6fce9cbbfb801329f9926d0806e670ef",
+      "c90676a7431ac578195edbafcb4a795046d9069506405fa2be4aa3a49c462414"
     ],
     "mac.archive": [
       "cd839ccf8c731c61e87c4daddd40d0b5b61a61b349e43bc94cdb09e2711736df",
@@ -750,34 +750,37 @@
     "nav.explore": [
       "95154246c42d9308753483ff05f13ecdc8e4556d063166f1015222166991d330",
       "3bdfa064aebe57e2fb810fa9859b4fad307c01db1f180db85fb7124188141147"
+    ],
+    "mac.island": [
+      "be111246ccf6c6355bf33dade01c08a4ce1831d8a3aa1804c2438c6b6be328af",
+      "53cf477160749fa3e8355e521332fb9b4a2ef794d10f715f5fa4ee33f63ed427"
+    ],
+    "mac.preview": [
+      "5fdcf90a47c4a466fc7f590597ae85b0a8d3651e2850b0112e4a4501de54ceba",
+      "e6c804bc49d2639e57a923ca48eacfebbc1e936ba3bdb4d1d3ebe2a498ea0b20"
+    ],
+    "mac.upgrade": [
+      "ddb0a111dd7d23f33eecffbc5e20ffe1fca333a2e52bc0fed6dd5bbd988e38b9",
+      "6c4d07d92d08ab974c7522b4172b286dfada9d2f93fa8c69ff6a52651f4cec5f"
     ]
   },
-  "reviewedBy": "Codex · original hero, headline punctuation and navigation labels in context",
-  "reviewedAt": "2026-12-12T08:30:30.430Z",
+  "reviewedBy": "Codex · Mac platform choice, native features, Beta 1 upgrade, DMG and simulated display description",
+  "reviewedAt": "2026-12-12T16:26:36.158Z",
   "initialReviewMethod": "website: individually translated/reviewed 249 semantic UI IDs; shared terminology and regional terms inspected",
   "latestReviewScope": {
     "ids": [
-      "ui.drag.it.keep.it",
-      "ui.use.it.later",
-      "ui.01.temporary.space",
-      "ui.without.the",
-      "ui.temporary.mess",
-      "ui.03.native.island",
-      "ui.a.little.space",
-      "ui.a.lot.closer",
-      "ui.06.ai.lyrics",
-      "ui.feel.the.music",
-      "ui.follow.the.meaning",
-      "ui.07.clipboard.history",
-      "ui.history.that",
-      "ui.stays.useful",
-      "ui.ready.when",
-      "ui.you.are",
-      "nav.close",
-      "nav.back",
-      "nav.explore"
+      "meta.mac.description",
+      "mac.nav",
+      "mac.intro",
+      "mac.baseline",
+      "mac.features.body",
+      "mac.island",
+      "mac.preview",
+      "mac.download",
+      "mac.upgrade",
+      "mac.warning"
     ],
-    "reviewedBy": "Codex · original hero, headline punctuation and navigation labels in context",
-    "reviewedAt": "2026-12-12T08:30:30.430Z"
+    "reviewedBy": "Codex · Mac platform choice, native features, Beta 1 upgrade, DMG and simulated display description",
+    "reviewedAt": "2026-12-12T16:26:36.158Z"
   }
 }

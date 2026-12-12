@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { showMacWebsite } from "../src/platform.js";
+import { macWebsiteRelease } from "../src/platform.js";
 import { validateMacManifest, validateMacReleaseData, MAC_TAG } from "./macos-release-contract.mjs";
 
 const base = "https://airanluo-dot.github.io/DropSpace/";
@@ -38,8 +38,14 @@ async function verifyPages(manifest, attempt, signal) {
   const windows = JSON.parse((await site("api/v1/releases.json", 4 * 1024 ** 2)).text);
   if (windows.releases.some(item => item.tagName?.startsWith("macos-"))) throw Error("Mac release leaked into the Windows update feed");
   const page = (await site("macos/", 4 * 1024 ** 2)).text;
-  if (showMacWebsite) {
-    if (!page.includes(manifest.installer.url) || !page.includes("No Developer ID signature")) throw Error("Mac page lacks the download or required signature disclosure");
+  const selected = macWebsiteRelease(data);
+  if (selected) {
+    const homepage = (await site("", 4 * 1024 ** 2)).text;
+    if (!homepage.includes('href="/DropSpace/macos/"') || !page.includes(selected.manifest.installer.url) ||
+        !page.includes(selected.manifest.archive.url) || !page.includes(selected.checksumsURL) ||
+        !page.includes("No Developer ID signature") || page.includes('data-download="installer"')) {
+      throw Error("Check the Mac entry point, downloads and signature disclosure.");
+    }
   } else if (!page.includes(`<meta http-equiv="refresh" content="0;url=${new URL(base).pathname}">`) || page.includes(manifest.installer.url)) {
     throw Error("The former Mac download page must send visitors to the homepage");
   }
