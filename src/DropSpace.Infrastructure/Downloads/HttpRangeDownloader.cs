@@ -281,7 +281,7 @@ public sealed partial class HttpRangeDownloader(ILogger<HttpRangeDownloader>? lo
         else if (offset == 0 && File.Exists(metadataPath))
             File.Delete(DownloadStorage.Safe(Path.GetDirectoryName(path)!, metadataPath));
         await using var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-        using var body = _deadline.OpenBody(input, token);
+        await using var body = _deadline.OpenBody(input, token, total - offset ?? long.MaxValue);
         var downloaded = offset;
         var meter = new DownloadTransferProgress(offset, total, progress);
         meter.Connected();

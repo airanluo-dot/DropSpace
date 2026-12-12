@@ -219,14 +219,14 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
                 throw new RangeRejectedException();
 
             await using var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-            using var body = _deadline.OpenBody(input, token, slice.End - from + 1);
+            await using var body = _deadline.OpenBody(input, token, slice.End - from + 1);
             while (true)
             {
+                var left = slice.End - slice.Next + 1;
                 slice.Reading = true;
-                var count = await body.ReadAsync().ConfigureAwait(false);
+                var count = await body.ReadAsync(_bandwidth.IsLimited ? 0 : left).ConfigureAwait(false);
                 slice.Reading = false;
                 if (count == 0) throw new EndOfStreamException("File part ended prematurely.");
-                var left = slice.End - slice.Next + 1;
                 if (count > left) throw new RangeRejectedException();
                 if (_bandwidth.IsLimited) await _bandwidth.ConsumeAsync(count, token).ConfigureAwait(false);
                 await RandomAccess.WriteAsync(file.Handle, body.Buffer[..count], file.Offset + slice.Next, token).ConfigureAwait(false);
