@@ -38,6 +38,12 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
     public IReadOnlyList<OfficialModulePackage> AvailablePackages => catalog.Packages.GroupBy(p => p.Id)
         .Select(group => group.MaxBy(p => Version.Parse(p.Version))!).ToArray();
     public OfficialModulePackage? GetPackage(string id) => AvailablePackages.FirstOrDefault(package => package.Id == id);
+
+    // Only the isolated UI fixture has a catalog containing the sample. A
+    // legacy installation in the regular profile must remain removable, but
+    // neither startup nor a command from the agent may reactivate it.
+    internal bool IsRetirementOnly(string id) =>
+        id == "dropspace.sample" && !catalog.Packages.Any(package => package.Id == id);
     public async Task RefreshCatalogAsync(CancellationToken token)
     {
         await catalog.RefreshAsync(token).ConfigureAwait(false);
@@ -175,7 +181,7 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
             {
                 manifest = slot.Manifest;
                 if (slot.State == ModuleRunState.Faulted || manifest is null || !slot.Installation.Enabled ||
-                    _startupRetirements.Contains(slot.Installation.Id)) continue;
+                    IsRetirementOnly(slot.Installation.Id) || _startupRetirements.Contains(slot.Installation.Id)) continue;
                 // Capture with the intent check. A queued activation must never adopt
                 // the new generation created by a later Disable request.
                 generation = slot.Generation;
@@ -335,6 +341,7 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
     }
     private async Task EnableCoreAsync(Slot slot)
     {
+        if (IsRetirementOnly(slot.Installation.Id)) throw new InvalidDataException("ModuleNotOfficial");
         if (slot.Installation.Version is not { } version) throw new IOException("ModuleNotInstalled");
         if (slot.State == ModuleRunState.Running && slot.Installation.Enabled) return;
         if (IsPendingUninstall(slot.Installation) ||
