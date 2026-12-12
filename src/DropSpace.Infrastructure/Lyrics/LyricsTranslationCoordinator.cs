@@ -33,7 +33,7 @@ public sealed class LyricsTranslationCoordinator(AiLyricsCache cache)
         if (!LyricsLanguagePolicy.CanTranslate(source, targetLanguage)) return null;
         var indices = Enumerable.Range(0, source.Lines.Count).Where(index => !string.IsNullOrWhiteSpace(source.Lines[index].Text)).ToArray();
         if (indices.Length is 0 or > 500) return null;
-        var key = LyricsTranslationPrompt.CacheKey(query, source, targetLanguage, modelSha256);
+        var key = LyricsTranslationPrompt.BatchCacheKey(query, source, targetLanguage, modelSha256);
         var generation = cache.Generation;
         if (IsNoUseful(key, generation)) return new(source, LyricsTranslationOutcome.NoUsefulTranslation);
         var saved = await cache.ReadAsync(key, token).ConfigureAwait(false);
@@ -75,7 +75,7 @@ public sealed class LyricsTranslationCoordinator(AiLyricsCache cache)
             return !string.IsNullOrWhiteSpace(line.Text) && !matchingProvider;
         }).ToArray();
         if (indices.Length is 0 or > 500) return new(source, LyricsTranslationOutcome.NoUsefulTranslation);
-        var key = LyricsTranslationPrompt.CacheKey(query, source, targetLanguage, modelSha256);
+        var key = LyricsTranslationPrompt.BatchCacheKey(query, source, targetLanguage, modelSha256);
         var cacheGeneration = cache.Generation;
         if (IsNoUseful(key, cacheGeneration)) return new(source, LyricsTranslationOutcome.NoUsefulTranslation);
         var saved = await cache.ReadAsync(key, token).ConfigureAwait(false);

@@ -11,7 +11,10 @@ public sealed class AgentSkillPackageService(AppStoragePaths paths)
     private const string ResourcePrefix = "DropSpace.AgentSkill/";
     private const int MaximumResourceBytes = 1024 * 1024;
     private const string InstallPromptTemplate = """
-        Read {0}/SKILL.md and install this skill in your supported local skill directory. If skills are unsupported, use its PowerShell client. Pair local DropSpace once using scripts/Invoke-DropSpace.ps1 -Action Pair -BindingId {2} -EndpointFile "{3}". Send {{"pairingKey":"{1}"}} as UTF-8 JSON on stdin. Keep the key out of command-line arguments, files, logs and reusable instructions. Afterwards use this binding’s saved credential and discover the command catalog. This request authorizes skill installation and pairing only, not other App actions.
+        Read "{0}/SKILL.md". Install the local skill if supported, otherwise use its bundled PowerShell client directly.
+        Pair once with scripts/Invoke-DropSpace.ps1 -Action Pair -BindingId {2} -EndpointFile "{3}".
+        Send {{"pairingKey":"{1}"}} only through the helper's UTF-8 stdin. Let the helper manage the credential.
+        Verify with -Action Status using the same binding and endpoint. Complete this setup request by reporting only the connection result.
         """;
     private static readonly string[] RequiredFiles =
     [

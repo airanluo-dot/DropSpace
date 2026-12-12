@@ -1,7 +1,7 @@
 # App and UI guide
 
 Use this reference when changing the Windows application, its user interface, or an internal
-service contract. It is a project map, not a checklist.
+service contract.
 
 ## Product surfaces
 
@@ -20,20 +20,10 @@ service contract. It is a project map, not a checklist.
 
 ## Visual language
 
-DropSpace should feel like a compact Windows utility rather than a web dashboard. The established
-language uses WinUI controls, restrained surfaces, clear hierarchy, system typography, shared
-theme resources, and the existing accent palette. Space and Clipboard remain visually easy to
-distinguish, while Pinned and Search reuse the same item language.
-
-The detailed source of truth is `DESIGN_SYSTEM.md`. Useful sections include:
-
-- typography, color, spacing, corner radius, materials, and icons;
-- shell, item-row, card, button, and context-menu patterns;
-- interaction states, motion, light/dark themes, high contrast, scaling, and content language.
-
-`UX.md` explains navigation, user flows, keyboard behavior, drag interactions, settings, window
-behavior, and the Dynamic Island experience. Read the section for the surface being changed rather
-than treating the entire history as current task instructions.
+Follow the affected WinUI pattern in `DESIGN_SYSTEM.md` and the interaction described in
+`UX.md`. Keep Space and Clipboard distinguishable. Pinned and Search share item visuals.
+For Island motion changes, inspect the transition when a preview is available, including
+interruption or reversal. Check that content stays aligned with the moving window.
 
 ## How the application interfaces fit together
 
@@ -61,12 +51,12 @@ or `DropSpace.Infrastructure`.
 A built-in feature may involve a Core model or interface, an implementation in App or
 Infrastructure, registration in the composition root, a ViewModel-facing operation, and a XAML
 surface. Small UI-only changes may need only the existing View and ViewModel. Follow the nearest
-working feature instead of creating a new abstraction for every change.
+working feature.
 
 Optional officially delivered code follows `docs/dev/feature-modules.md`, the worker template under
 `modules/templates/worker`, `FeatureModuleRuntime` and the host-rendered `FeatureModulePage`.
 Keep package IO, lifecycle and UI separate; keep current music/item behavior built in.
-Long-lived statuses own `AppUiMessage` keys/raw arguments, never rendered-string reverse lookup.
+Long-lived statuses own `AppUiMessage` keys and raw arguments.
 
 Localized XAML and imperative strings are under:
 

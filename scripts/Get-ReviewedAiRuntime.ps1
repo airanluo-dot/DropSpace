@@ -13,8 +13,9 @@ New-Item $parent -ItemType Directory -Force | Out-Null
 $work = Join-Path $parent ('runtime-retrieval-' + [Guid]::NewGuid().ToString('N'))
 New-Item $work -ItemType Directory | Out-Null
 $contractPath = Join-Path $work 'contract.json'
-& node (Join-Path $PSScriptRoot 'test-ai-release-approval.mjs') --export-runtime-contract $contractPath
-if ($LASTEXITCODE -ne 0) { throw 'A current publication decision bound to an exact runtime artifact is required.' }
+$export = if ($env:GITHUB_EVENT_NAME -ceq 'pull_request') { '--export-pr-compile-contract' } else { '--export-runtime-contract' }
+& node (Join-Path $PSScriptRoot 'test-ai-release-approval.mjs') $export $contractPath
+if ($LASTEXITCODE -ne 0) { throw 'A verified runtime contract is required for this build.' }
 $contract = Get-Content -LiteralPath $contractPath -Raw | ConvertFrom-Json
 if ($env:GITHUB_REPOSITORY -cne $contract.repository) { throw 'Runtime artifact repository mismatch.' }
 $pin = Get-Content (Join-Path $PSScriptRoot 'reviewed-windows-runtime.json') -Raw | ConvertFrom-Json
