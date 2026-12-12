@@ -158,14 +158,16 @@ private struct ShortcutRecorder: View {
         }
     }
     private func record(_ event: NSEvent) -> Bool {
-        // Leave Tab, Return and Escape to AppKit's focus, save and cancel controls.
+        // AppKit uses Tab for focus, Return and Escape for save and cancel,
+        // and unmodified Space to activate the focused button.
         if [36, 48, 53, 76].contains(event.keyCode) { return false }
-        if event.isARepeat || saving { return true }
         let flags = event.modifierFlags
         let modifiers = [
             flags.contains(.command) ? "Cmd" : nil, flags.contains(.control) ? "Ctrl" : nil,
             flags.contains(.option) ? "Alt" : nil, flags.contains(.shift) ? "Shift" : nil
         ].compactMap { $0 }
+        if event.keyCode == 49 && modifiers.isEmpty { return false }
+        if event.isARepeat || saving { return true }
         guard let key = GlobalHotkey.keyCodes.first(where: { $0.value == UInt32(event.keyCode) })?.key,
               let chord = Hotkey.parse((modifiers + [key]).joined(separator: "+")) else {
             candidate = nil

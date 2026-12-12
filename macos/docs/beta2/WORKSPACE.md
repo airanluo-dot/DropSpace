@@ -32,10 +32,11 @@
 
 - 用 f0febba 的原始 DropSpaceCore、ItemStore 和 SQLite 编译生成 Beta 1 样本，核实工作区路径、数据库结构、大写 UUID、枚举原始值、日期纪元、固定状态、批次及 settings.json 字段。SQLite 的 created 使用 Unix 秒，JSONEncoder 默认的 createdAt 使用 2001 年起算的秒数。升级后长文本的 UTF-16 长度为 4105，完整正文含 4104 个 Unicode 标量和 4117 个 UTF-8 字节。
 - 手动执行的 [review-upgrade.py](../../scripts/review-upgrade.py) 使用以上旧结构和少量旧设置，附加一张 PNG。只读挂载本次候选 DMG 并复制 Release 应用，推出映像后通过 NSWorkspace 启动。两次启动分别传递不同的文件，等待入库后仅向自己的实例请求正常退出，记录独立临时目录中的版本 1 快照及其摘要。旧版 showLogoWhenIdle 的映射由相同构建的 SettingsMerge 验证，设置文件在首次编辑前不应被改写。
-- 在 Linux 上复用实际 SettingsMerge、ItemStore 对脚本生成的数据做两次迁移与重开验证，模拟输入 macos-open-files 记录，脚本检查的附件、批次、长文本、URL、设置以及唯一快照摘要均符合预期。此处没有模拟 Finder 投递、挂载或 Gatekeeper。这些步骤以真实运行的 Apple 构建记录为准。
+- 在 Linux 上复用实际 SettingsMerge、ItemStore 对脚本生成的数据做两次迁移与重开验证，模拟输入 macos-open-files 记录，脚本检查的附件、批次、长文本、URL、设置以及唯一快照摘要均符合预期。Finder 等效投递和映像挂载见下方 Apple 实机记录。该用例不验证带下载隔离标记的应用在 Gatekeeper 中的首次启动。
 - [第一次在 Apple Silicon 安装候选包](https://github.com/airanluo-dot/DropSpace/actions/runs/48983653173) 已完成只读挂载、复制推出、首次升级、两次传入文件和正常退出。第二次检查时，文件路径的原始字符串集合不一致。该次日志没有记录两个实际路径，无法据此认定具体别名或文件身份。
 - 复核发现，书签解析结果原先会直接覆盖用户指定路径。现在仅当解析路径改变时，用 [Apple 的 fileResourceIdentifier](https://developer.apple.com/documentation/foundation/urlresourcekey/fileresourceidentifierkey) 比较本次解析的两个对象。若为同一对象则保留选用的路径。若原件移动而原处已由另一文件占用，跟随通过卷和类型检查的书签并更新过期书签。不会跨重启保存该标识符。手动导入位于同一挂载点、同名但不同卷的文件时，保留两份独立引用。
 - Linux 上用临时文件的设备号和 inode 代替系统文件标识，用路径样本代替原生书签，验证了父目录别名、书签过期、原件移动后原位有同名替代、类型与卷不符。另用实际 SQLite 存储验证相同路径在两个卷分别导入、重拖和撤销期间恢复，保留接力时原始卷失联的状态。并发导入 13 个临时路径的样本按原顺序保留 12 条，去除重复项，保留 Unicode 名称大小写不同的两个文件。
+- [cd7977d 的 Apple Silicon 安装迁移检查](https://github.com/airanluo-dot/DropSpace/actions/runs/48987911625) 已通过。只读挂载并复制到独立临时目录，推出映像后两次启动 Release 应用。每次通过 NSWorkspace 向刚启动的实例传递不同的中文文件名，确认进程、入库和正常退出。两次退出后均通过规范路径与 samefile 文件身份检查。原始 5 条记录和 2 份新文件均有索引，完整文本、URL 片段、批次、固定数、PNG 数据与旧设置保留。第二次启动未新增或替换版本 1 快照，文件名和 SHA-256 保持一致。
 
 ## 5 万个合成外部引用
 

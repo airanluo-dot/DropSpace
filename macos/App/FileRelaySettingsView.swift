@@ -25,13 +25,16 @@ struct FileRelaySettingsView: View {
                         }
                     }
                     Spacer()
-                    Button(model.ui(directory.isPaused ? "RelayResume" : "RelayPause"),
-                           systemImage: directory.isPaused ? "play" : "pause") {
+                    let toggleTitle = model.ui(directory.isPaused ? "RelayResume" : "RelayPause")
+                    Button(toggleTitle, systemImage: directory.isPaused ? "play" : "pause") {
                         change(directory, paused: !directory.isPaused)
                     }
+                    .accessibilityLabel(toggleTitle + " · " + directory.path)
                     Button(role: .destructive) { change(directory, paused: nil) } label: {
                         Label(model.ui("RelayRemoveDirectory"), systemImage: "minus.circle").labelStyle(.iconOnly)
-                    }.help(model.ui("RelayRemoveDirectory")).accessibilityLabel(model.ui("RelayRemoveDirectory"))
+                    }
+                    .help(model.ui("RelayRemoveDirectory"))
+                    .accessibilityLabel(model.ui("RelayRemoveDirectory") + " · " + directory.path)
                 }.disabled(model.savingSettings)
             }
             HStack {

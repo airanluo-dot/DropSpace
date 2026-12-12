@@ -51,7 +51,9 @@ private struct GlowSurface: View {
         panel.ignoresMouseEvents = true; panel.hidesOnDeactivate = false; panel.isFloatingPanel = true
         panel.isExcludedFromWindowsMenu = true; panel.setAccessibilityHidden(true)
         panel.level = owner.level
-        panel.contentView = NSHostingView(rootView: GlowSurface(presentation: presentation))
+        let host = NSHostingView(rootView: GlowSurface(presentation: presentation))
+        host.sizingOptions = []; host.safeAreaRegions = []
+        panel.contentView = host
         for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification, NSWindow.didChangeOcclusionStateNotification] {
             observers.append(NotificationCenter.default.addObserver(forName: name, object: owner, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.refresh() }
@@ -160,6 +162,11 @@ private struct GlowSurface: View {
 private final class GlowPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        // The outer glow can extend above the display. Clip that part at the
+        // screen edge without moving the shader origin away from its owner.
+        frameRect
+    }
 }
 
 /// The secondary text supplies actual view bounds, not just document existence.

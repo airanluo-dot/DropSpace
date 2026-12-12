@@ -210,8 +210,9 @@ private struct DragSettings: View {
                     HStack {
                         SettingTextField(title: model.ui("SmartDragExclusionsTitle.Text"), model: model, key: \.excludedNames)
                             .textFieldStyle(.roundedBorder)
-                        Button(action: addApp) { Image(systemName: "plus") }
-                            .accessibilityLabel(model.ui("SmartDragExclusionsTitle.Text"))
+                        let addTitle = model.ui("AddButton.Content") + " · " + model.ui("SmartDragExclusionsTitle.Text")
+                        Button(addTitle, systemImage: "plus", action: addApp)
+                            .labelStyle(.iconOnly).accessibilityLabel(addTitle).help(addTitle)
                     }
                     Text(model.ui("Mac.Drag.Exclusions")).font(.callout).foregroundStyle(.secondary)
                 }

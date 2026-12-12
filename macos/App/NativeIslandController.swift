@@ -430,7 +430,7 @@ import DropSpacePlatform
         if panel.level != level { panel.level = level }
         panel.ignoresMouseEvents = wrapsCamera || !visible
         panel.hasShadow = !wrapsCamera
-        let startWidth = wasWrapping != wrapsCamera && panel.isVisible ? panel.frame.width - cameraGap : nil
+        let startWidth = wasWrapping != wrapsCamera && panel.isVisible ? Double(panel.frame.width - cameraGap) : nil
         motion.target(geometry, state: snapshot.state, reduced: reduced || editingPosition, startWidth: startWidth)
         if reduced || !expanded || motion.expanded < 0.01 { pages = IslandPage.allCases.map { $0 == page ? 1 : 0 } }
         panel.collectionBehavior = appearance.forceShowOverFullscreen || experience.manuallyOpen
