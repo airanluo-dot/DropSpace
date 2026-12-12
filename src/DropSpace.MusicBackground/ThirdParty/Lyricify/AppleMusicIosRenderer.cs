@@ -285,12 +285,7 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
             bool hasPrevious = _previousArtworkData != null;
             _transitioning = hasPrevious && !_refreshDisabled;
             _transitionStartTime = _animationClock.Elapsed.TotalSeconds;
-            if (!_transitioning)
-            {
-                _previousArtworkData = null;
-                _previousArtwork?.Dispose();
-                _previousArtwork = null;
-            }
+            if (!_transitioning) CompleteArtworkTransition();
 
             _forceNextRender = true;
             _nextRenderTimestamp = 0;
@@ -309,6 +304,14 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
             _minimumRenderIntervalTicks = effectiveFrameRate > 0
                 ? Math.Max(1, Stopwatch.Frequency / (long)effectiveFrameRate.Value)
                 : 0;
+
+            if (_refreshDisabled)
+            {
+                // The host stops requesting frames in reduced motion. Finish a
+                // pending crossfade before its single static frame is drawn.
+                CompleteArtworkTransition();
+                _smoothedAmplitude = 0f;
+            }
 
             if (recreateMesh)
             {
@@ -620,11 +623,16 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
                 return Math.Clamp(progress, 0f, 1f);
             }
 
+            CompleteArtworkTransition();
+            return 1f;
+        }
+
+        private void CompleteArtworkTransition()
+        {
             _transitioning = false;
             _previousArtworkData = null;
-            _previousArtwork.Dispose();
+            _previousArtwork?.Dispose();
             _previousArtwork = null;
-            return 1f;
         }
 
         private void RenderBackdropPass(RenderSurface verticalBlurTarget)

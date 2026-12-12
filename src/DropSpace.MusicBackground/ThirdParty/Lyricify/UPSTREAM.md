@@ -66,6 +66,8 @@ DropSpace modifications for 1.4 Beta 1 (2026-12-12)
   together, retaining row-wise copies for other strides.
 - Let the host schedule device recovery even when motion is disabled. Size the render
   surfaces on layout, settings and device changes.
+- Settle an in-flight artwork crossfade on the current cover and clear the last
+  audio pulse when the user switches to reduced motion.
 
 The local `MusicFlowBackground.cs` control, its lifecycle adaptation, and the
 `LiquidGlass/` capture/renderer/shader are DropSpace code.
