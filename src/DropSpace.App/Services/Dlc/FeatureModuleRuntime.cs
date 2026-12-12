@@ -35,15 +35,22 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
         get { lock (_sync) return (_slots.Values.Count(s => s.Worker is not null),
             _slots.Values.Count(s => s.Worker?.IsAlive == true), _slots.Values.Sum(s => s.Calls.Values.Sum()), _expiry is not null, _disposed); }
     }
-    public IReadOnlyList<OfficialModulePackage> AvailablePackages => catalog.Packages.GroupBy(p => p.Id)
-        .Select(group => group.MaxBy(p => Version.Parse(p.Version))!).ToArray();
-    public OfficialModulePackage? GetPackage(string id) => AvailablePackages.FirstOrDefault(package => package.Id == id);
+    // OfficialModuleCatalog rejects duplicate IDs and atomically replaces a
+    // read-only list after validating the entire refresh.
+    public IReadOnlyList<OfficialModulePackage> AvailablePackages => catalog.Packages;
+    public OfficialModulePackage? GetPackage(string id) => GetPackage(AvailablePackages, id);
+    private static OfficialModulePackage? GetPackage(IReadOnlyList<OfficialModulePackage> packages, string id)
+    {
+        for (var i = 0; i < packages.Count; i++)
+            if (packages[i].Id == id) return packages[i];
+        return null;
+    }
 
     // Only the isolated UI fixture has a catalog containing the sample. A
     // legacy installation in the regular profile must remain removable, but
     // neither startup nor a command from the agent may reactivate it.
     internal bool IsRetirementOnly(string id) =>
-        id == "dropspace.sample" && !catalog.Packages.Any(package => package.Id == id);
+        id == "dropspace.sample" && GetPackage(id) is null;
     public async Task RefreshCatalogAsync(CancellationToken token)
     {
         await catalog.RefreshAsync(token).ConfigureAwait(false);
@@ -53,20 +60,55 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
     {
         get
         {
-            lock (_sync) return AvailablePackages.Select(package => _slots.TryGetValue(package.Id, out var slot)
-                ? new ModuleSnapshot(slot.Installation, slot.State, slot.Manifest)
-                : new ModuleSnapshot(new(package.Id, null, false, 0), ModuleRunState.Stopped, null))
-                .Concat(_slots.Where(pair => !catalog.Packages.Any(p => p.Id == pair.Key))
-                    .Select(pair => new ModuleSnapshot(pair.Value.Installation, pair.Value.State, pair.Value.Manifest))).ToArray();
+            lock (_sync)
+            {
+                var packages = AvailablePackages;
+                if (packages.Count == 0 && _slots.Count == 0) return [];
+                var result = new List<ModuleSnapshot>(Math.Max(packages.Count, _slots.Count));
+                var matched = 0;
+                foreach (var package in packages)
+                {
+                    if (_slots.TryGetValue(package.Id, out var slot))
+                    {
+                        result.Add(new(slot.Installation, slot.State, slot.Manifest));
+                        matched++;
+                    }
+                    else result.Add(new(new(package.Id, null, false, 0), ModuleRunState.Stopped, null));
+                }
+                // A withdrawn installation must still be visible for removal.
+                if (matched < _slots.Count)
+                    foreach (var (id, slot) in _slots)
+                        if (GetPackage(packages, id) is null)
+                            result.Add(new(slot.Installation, slot.State, slot.Manifest));
+                return result;
+            }
         }
     }
+
+    internal bool IsActive(ModuleManifest manifest)
+    {
+        lock (_sync) return !_disposed && _slots.TryGetValue(manifest.Id, out var slot) &&
+            slot.Installation.Enabled && slot.State == ModuleRunState.Running && ReferenceEquals(slot.Manifest, manifest);
+    }
+
+    private IReadOnlyList<(string Id, ModuleManifest Manifest, ModuleIslandContent Content)>? _islandSnapshot;
+    private DateTimeOffset _nextExpiry;
     public IReadOnlyList<(string Id, ModuleManifest Manifest, ModuleIslandContent Content)> IslandContents
     {
         get
         {
-            lock (_sync) return _slots.Where(pair => pair.Value is { State: ModuleRunState.Running, Manifest: not null, Island: not null } &&
-                pair.Value.Installation.Enabled && pair.Value.Island.ExpiresAt > DateTimeOffset.UtcNow)
-                .Select(pair => (pair.Key, pair.Value.Manifest!, pair.Value.Island!)).ToArray();
+            lock (_sync)
+            {
+                // Empty resident Islands never need a list, a timer or a clock read.
+                if (_expiry is null || _disposed) return [];
+                var now = DateTimeOffset.UtcNow;
+                if (_islandSnapshot is not null && now < _nextExpiry) return _islandSnapshot;
+                var result = new List<(string, ModuleManifest, ModuleIslandContent)>();
+                foreach (var (id, slot) in _slots)
+                    if (slot is { State: ModuleRunState.Running, Installation.Enabled: true, Manifest: { } manifest, Island: { } island }
+                        && island.ExpiresAt > now) result.Add((id, manifest, island));
+                return _islandSnapshot = result.AsReadOnly();
+            }
         }
     }
     private void Notify()
@@ -83,7 +125,7 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (!_slots.TryGetValue(id, out var slot))
             {
-                if (!AvailablePackages.Any(p => p.Id == id)) throw new InvalidDataException("ModuleNotOfficial");
+                if (GetPackage(id) is null) throw new InvalidDataException("ModuleNotOfficial");
                 _slots.Add(id, slot = new(new(id, null, false, 0)));
             }
             return slot;
@@ -512,7 +554,13 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
             error.Message.StartsWith("RequiredCapabilityMissing:", StringComparison.Ordinal) ||
             error.Message.StartsWith("DependencyUnavailable:", StringComparison.Ordinal)) ? error.Message : "ModuleOperationFailed";
 
-    public async Task<ModuleReply> InvokeAsync(string id, string action, JsonElement payload, CancellationToken token)
+    public Task<ModuleReply> InvokeAsync(string id, string action, JsonElement payload, CancellationToken token) =>
+        InvokeCoreAsync(id, null, action, payload, token);
+
+    internal Task<ModuleReply> InvokeAsync(ModuleManifest manifest, string action, JsonElement payload, CancellationToken token) =>
+        InvokeCoreAsync(manifest.Id, manifest, action, payload, token);
+
+    private async Task<ModuleReply> InvokeCoreAsync(string id, ModuleManifest? expected, string action, JsonElement payload, CancellationToken token)
     {
         await InitializeAsync().WaitAsync(token).ConfigureAwait(false);
         var slot = GetSlot(id);
@@ -520,7 +568,8 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
         lock (_sync)
         {
             if (!slot.Installation.Enabled || slot.State != ModuleRunState.Running || slot.Worker is null ||
-                slot.Manifest is null || !slot.Manifest.Ui.Pages.SelectMany(p => p.Actions).Any(a => a.Id == action))
+                slot.Manifest is null || expected is not null && !ReferenceEquals(slot.Manifest, expected) ||
+                !slot.Manifest.Ui.Pages.SelectMany(p => p.Actions).Any(a => a.Id == action))
                 throw new IOException("ModuleActionUnavailable");
             worker = slot.Worker; generation = slot.Generation;
         }
@@ -531,19 +580,29 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
             if (!IsCurrent(slot, generation) || slot.State != ModuleRunState.Running) throw new OperationCanceledException("ModuleResultExpired");
             if (result.Island is { } island)
             {
-                if (!ModuleContract.HasCapability(slot.Manifest!, "island.content") || island.ExpiresAt <= DateTimeOffset.UtcNow ||
-                    island.ExpiresAt > DateTimeOffset.UtcNow.AddMinutes(1) || island.Actions.Length > 4 ||
-                    island.Actions.Any(a => !slot.Manifest!.Ui.Pages.SelectMany(p => p.Actions).Any(allowed => allowed.Id == a.Id && allowed.Label == a.Label)) ||
-                    !slot.Manifest!.Resources["en-US"].ContainsKey(island.Compact.Key) || !slot.Manifest.Resources["en-US"].ContainsKey(island.Expanded.Key))
+                var now = DateTimeOffset.UtcNow;
+                var manifest = slot.Manifest!;
+                if (!ModuleContract.HasCapability(manifest, "island.content") || island.ExpiresAt <= now ||
+                    island.ExpiresAt > now.AddMinutes(1) || island.Actions is null or { Length: > 4 } ||
+                    island.Compact?.Key is not { } compact || island.Expanded?.Key is not { } expanded ||
+                    !manifest.Resources["en-US"].ContainsKey(compact) || !manifest.Resources["en-US"].ContainsKey(expanded) ||
+                    island.Actions.Any(a => a is null || !manifest.Ui.Pages.SelectMany(p => p.Actions)
+                        .Any(allowed => allowed.Id == a.Id && allowed.Label == a.Label)))
                     throw new InvalidDataException("ModuleIslandInvalid");
                 slot.Island = island; ScheduleExpiry();
             }
         }
-        Notify(); return result;
+        if (result.Island is not null) Notify();
+        return result;
     }
     private void ScheduleExpiry()
     {
-        var deadline = _slots.Values.Where(s => s.Island is not null).Select(s => s.Island!.ExpiresAt).DefaultIfEmpty().Min();
+        _islandSnapshot = null;
+        if (_disposed) return;
+        var deadline = default(DateTimeOffset);
+        foreach (var slot in _slots.Values)
+            if (slot.Island is { } island && (deadline == default || island.ExpiresAt < deadline)) deadline = island.ExpiresAt;
+        _nextExpiry = deadline;
         if (deadline == default) { _expiry?.Dispose(); _expiry = null; return; }
         _expiry ??= new Timer(_ => Expire(), null, Timeout.Infinite, Timeout.Infinite);
         _expiry.Change(TimeSpan.FromMilliseconds(Math.Max(1, (deadline - DateTimeOffset.UtcNow).TotalMilliseconds)), Timeout.InfiniteTimeSpan);
@@ -552,7 +611,9 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
     {
         lock (_sync)
         {
-            foreach (var slot in _slots.Values) if (slot.Island?.ExpiresAt <= DateTimeOffset.UtcNow) slot.Island = null;
+            if (_disposed || _expiry is null) return;
+            var now = DateTimeOffset.UtcNow;
+            foreach (var slot in _slots.Values) if (slot.Island?.ExpiresAt <= now) slot.Island = null;
             ScheduleExpiry();
         }
         Notify();

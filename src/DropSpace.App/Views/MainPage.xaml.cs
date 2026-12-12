@@ -338,8 +338,7 @@ public sealed partial class MainPage : Page
                 if (!OwnsNavigation(ownership, ownerToken)) return;
                 if (_moduleNavigation.TryGetValue(section, out var module))
                 {
-                    if (IsModuleActive(module.Id)) ShowModulePage(section, module.Manifest, module.Page);
-                    else RefreshModuleNavigation();
+                    ShowModulePage(section, module.Manifest, module.Page);
                     if (OwnsNavigation(ownership, ownerToken)) completed = ownership;
                     return;
                 }

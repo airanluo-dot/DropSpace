@@ -16,6 +16,7 @@ public sealed class FeatureModulePage : UserControl
     private readonly FeatureModuleRuntime _runtime;
     private readonly IAppStringLocalizer _strings;
     private readonly ModuleManifest _manifest;
+    internal ModuleManifest Manifest => _manifest;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Dictionary<string, Func<string>> _settingValues = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Action<string>> _settingSetters = new(StringComparer.Ordinal);
@@ -43,7 +44,7 @@ public sealed class FeatureModulePage : UserControl
             AutomationProperties.SetAutomationId(button, "ModuleAction-" + manifest.Id + "-" + action.Id);
             button.Click += async (_, _) => await RunAsync(async token =>
             {
-                var reply = await _runtime.InvokeAsync(manifest.Id, action.Id, JsonSerializer.SerializeToElement(new { }), token);
+                var reply = await _runtime.InvokeAsync(manifest, action.Id, JsonSerializer.SerializeToElement(new { }), token);
                 if (!token.IsCancellationRequested && reply.Result.ValueKind == JsonValueKind.Object &&
                     reply.Result.TryGetProperty("messageKey", out var key) && key.ValueKind == JsonValueKind.String &&
                     key.GetString() is { } resourceKey && manifest.Resources["en-US"].ContainsKey(resourceKey))

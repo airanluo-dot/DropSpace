@@ -141,8 +141,9 @@ public sealed partial class WidgetsExpandedView : UserControl
     public void RefreshModules()
     {
         var contents = _modules?.IslandContents ?? [];
-        if (_moduleLanguage == _moduleStrings?.Culture.Name && contents.Count == _renderedModules.Count &&
-            contents.Zip(_renderedModules).All(pair => pair.First.Id == pair.Second.Id && ReferenceEquals(pair.First.Content, pair.Second.Content))) return;
+        if (_moduleLanguage == _moduleStrings?.Culture.Name && (ReferenceEquals(contents, _renderedModules) ||
+            contents.Count == _renderedModules.Count && contents.Zip(_renderedModules).All(pair =>
+                ReferenceEquals(pair.First.Manifest, pair.Second.Manifest) && ReferenceEquals(pair.First.Content, pair.Second.Content)))) return;
         _modulesDirty = true; RenderPending();
     }
     private void RetireModuleContent()
@@ -179,7 +180,7 @@ public sealed partial class WidgetsExpandedView : UserControl
                     if (token.IsCancellationRequested || _modules is null || content.ExpiresAt <= DateTimeOffset.UtcNow ||
                         !_modules.IslandContents.Any(item => item.Id == id && ReferenceEquals(item.Content, content))) return;
                     button.IsEnabled = false;
-                    try { await _modules.InvokeAsync(id, action.Id, JsonSerializer.SerializeToElement(new { }), token); }
+                    try { await _modules.InvokeAsync(manifest, action.Id, JsonSerializer.SerializeToElement(new { }), token); }
                     catch (OperationCanceledException) { }
                     catch (Exception exception) when (exception is not OutOfMemoryException)
                     {

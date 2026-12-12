@@ -67,7 +67,7 @@ public sealed class FeatureModuleInventoryView : UserControl
             title.Children.Add(new FontIcon { Glyph = manifest?.Ui.Icon switch { "Document" => "\uE8A5", "Tools" => "\uE713", _ => "\uEA86" }, FontSize = 16 });
             title.Children.Add(new TextBlock { Text = name, FontSize = 16, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
             body.Children.Add(title);
-            var package = _runtime.AvailablePackages.FirstOrDefault(item => item.Id == installation.Id);
+            var package = _runtime.GetPackage(installation.Id);
             var version = installation.Version ?? package?.Version;
             if (version is not null) body.Children.Add(new TextBlock { Text = version, Opacity = .72 });
             if (installation.Version is not null)
@@ -99,11 +99,11 @@ public sealed class FeatureModuleInventoryView : UserControl
             // Retirement cancels the runtime generation synchronously before waiting for its
             // transaction gate. A cleanup receipt must never trap a running or failed worker.
             var canRetire = !_retiring.Contains(installation.Id);
-            if (!retirementOnly && (installation.Version is null || package?.Version is { } available && Version.Parse(available) > Version.Parse(installation.Version)))
+            if (package is not null && (installation.Version is null || Version.Parse(package.Version) > Version.Parse(installation.Version)))
                 AddButton(buttons, "DlcDownload", installation.Id, canAct, () => _runtime.InstallAsync(installation.Id));
             if (!retirementOnly && installation.Version is not null)
             {
-                if (!installation.Enabled || snapshot.RunState == ModuleRunState.Faulted)
+                if ((!installation.Enabled || snapshot.RunState == ModuleRunState.Faulted) && !FeatureModuleRuntime.IsPendingUninstall(installation))
                     AddButton(buttons, snapshot.RunState == ModuleRunState.Faulted ? "DlcRetry" : "ModuleEnable", installation.Id,
                         canEnable, () => _runtime.EnableAsync(installation.Id));
                 if (manifest is { Ui.Settings.Length: > 0 } && installation.Enabled && snapshot.RunState == ModuleRunState.Running)
