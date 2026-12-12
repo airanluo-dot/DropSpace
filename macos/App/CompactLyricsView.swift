@@ -213,7 +213,8 @@ private final class CompactLyricTextView: NSView {
         translation.glow?.unregister(translation); translation.glow = nil
     }
     func update(_ value: CompactLyricInput, interludeLabel: String) {
-        markerChanged = markerChanged || input?.secondary != value.secondary || input?.track != value.track ||
+        markerChanged = input?.secondary != value.secondary || input?.line?.secondary != value.line?.secondary ||
+            input?.track != value.track ||
             input?.line?.start != value.line?.start || input?.line?.translationOrigin != value.line?.translationOrigin ||
             input?.playing != value.playing || input?.active != value.active
         if input?.primary != value.primary || input?.secondary != value.secondary ||
@@ -245,6 +246,16 @@ private final class CompactLyricTextView: NSView {
         let now = ProcessInfo.processInfo.systemUptime, elapsed = now - previousTick; previousTick = now
         let amount = !value.playing || value.reduced ? 1 : min(1, max(0, elapsed / 0.167))
         interludeOpacity += min(amount, max(-amount, (value.interlude ? 1 : 0) - interludeOpacity))
+        // A newly mounted camera-side panel can still have zero bounds on
+        // its first update. Keep the marker identity independent of layout.
+        if markerChanged {
+            translation.track = value.track; translation.start = value.line?.start ?? 0
+            translation.text = value.line?.secondary ?? ""; translation.origin = value.line?.translationOrigin ?? .none
+            translation.compact = true
+        }
+        let visible = value.active && !value.secondary.isEmpty && interludeOpacity < 0.99
+        if translation.active != visible { translation.active = visible; markerChanged = true }
+        if translation.alphaValue != 1 - interludeOpacity { translation.alphaValue = 1 - interludeOpacity }
         recalculate()
     }
     override func layout() { super.layout(); recalculate() }
@@ -321,14 +332,6 @@ private final class CompactLyricTextView: NSView {
             .init(x: 0, y: max(0, (bounds.height - secondaryWidth) / 2), width: secondaryHeight, height: min(bounds.height, secondaryWidth)) :
             .init(x: max(0, (bounds.width - secondaryWidth) / 2), y: primaryHeight, width: min(bounds.width, secondaryWidth), height: secondaryHeight)
         if translation.frame != markerFrame { translation.frame = markerFrame }
-        if markerChanged {
-            translation.track = input.track; translation.start = input.line?.start ?? 0
-            translation.text = input.line?.secondary ?? ""; translation.origin = input.line?.translationOrigin ?? .none
-            translation.compact = true
-        }
-        let visible = input.active && !input.secondary.isEmpty && interludeOpacity < 0.99
-        if translation.active != visible { translation.active = visible; markerChanged = true }
-        if translation.alphaValue != 1 - interludeOpacity { translation.alphaValue = 1 - interludeOpacity }
         #if DEBUG
         let now = ProcessInfo.processInfo.systemUptime
         if trace, input.active, now - tracedAt >= 1 || tracedPlaying != input.playing {

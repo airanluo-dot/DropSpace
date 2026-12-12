@@ -52,7 +52,9 @@ python3 macos/scripts/review-language.py
 
 如果已按默认路径打包，直接运行 `python3 macos/scripts/review-language.py --archive macos/dist/development/DropSpace-macOS-arm64.zip`。仅有 ZIP 时还需同次构建的 SwiftPM Release 模块及目标文件。脚本从 ZIP 解出应用并验证本地签名，链接 `DropSpaceCore` 和 `DropSpaceInfrastructure`，单独启动包内的两个辅助程序。这个过程不启动应用主窗口或 `NativeLyricsService`。
 
-默认检查使用内置 fastText 模型识别中英文，验证原文与目标同语时跳过翻译、切换目标后允许翻译并复用预测。首轮应只加载一次模型，实际预测两次。另检查翻译程序的版本和能力协议。默认不下载翻译模型。
+默认检查使用内置 fastText 模型识别中英文，验证原文与目标同语时跳过翻译、切换目标后允许翻译并复用预测。首轮应只加载一次模型，实际预测两次。另分别检查辅助程序版本、CPU 注册时 Metal 设备数量为零，以及 macOS 返回的硬件能力。默认不下载翻译模型。详见[原生辅助程序](../../Workers/README.md)。
+
+每个请求有 60 秒预算。Metal 新进程需在前 40 秒报告就绪，启动超时后确认进程退出，才可用剩余预算回退到 CPU。在 Linux 上使用真实 Swift 管道和模拟的 Metal 首帧停滞验证这一点。替换 Darwin 内存接口和模型存储后，约 42 秒完成回退并保留超时原因。真实硬件的 GPU 启动和内存压力仍需验证。
 
 ### 可选的 1.8B 推理
 
@@ -62,7 +64,7 @@ python3 macos/scripts/review-language.py
 
 | 结果 | 可以确认的内容 |
 |---|---|
-| `translation.status = passed` | 真实 CPU 推理完成。两句自拟中文均有本地 AI 译文，未命中旧译文缓存。两句合并后的 fastText 结果达到英文阈值。报告列出译文、后端及模型和许可摘要。 |
+| `translation.status = passed` | 真实 CPU 推理完成。两句自拟中文均有本地 AI 译文，未命中旧译文缓存。进度依次回报第 1、2 行。重新打开磁盘缓存后得到相同译文，没有再次启动推理。两句合并后的 fastText 结果达到英文阈值。报告列出译文、后端及模型和许可摘要。 |
 | `not_requested` | 语言识别和翻译程序的基础协议通过，未请求模型推理。 |
 | `skipped` | 资源检查未通过或推理时收到内存压力信号，具体见 `reason`。此时脚本可正常退出，不能计作翻译通过。 |
 | 非零退出 | 查看对应的下载、完整性、协议、内存上限或输出错误。工作流中语言步骤未执行时也没有推理结论。 |

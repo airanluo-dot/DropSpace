@@ -226,7 +226,11 @@ final class GlowTranslationView: NSView {
         let center = NotificationCenter.default
         center.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
         center.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
+        center.removeObserver(self, name: NSView.frameDidChangeNotification, object: self)
         if let window {
+            postsFrameChangedNotifications = true
+            center.addObserver(self, selector: #selector(visibilityChanged),
+                               name: NSView.frameDidChangeNotification, object: self)
             center.addObserver(self, selector: #selector(visibilityChanged),
                                name: NSWindow.didChangeOcclusionStateNotification, object: window)
             if let clip = enclosingScrollView?.contentView {
