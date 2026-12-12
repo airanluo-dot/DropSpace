@@ -5,6 +5,7 @@ using DropSpace.Infrastructure.Storage;
 using DropSpace.App.Services;
 using DropSpace.Core.Abstractions;
 using DropSpace.Core.Actions;
+using DropSpace.Core.Collections;
 using DropSpace.Core.Models;
 using DropSpace.Core.Overlay;
 using DropSpace.Core.Preview;
@@ -25,6 +26,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     private readonly ItemProjectionService _projection;
     private readonly StagedFileImportService _stagedFiles;
     private readonly IItemActionRegistry _actions;
+    private readonly Action<ItemCardViewModel, ObservableCollection<QuickActionButtonViewModel>> _populateCardActions;
     private readonly UndoCoordinator _undo;
     private readonly WorkspaceMutationUseCase _workspaceMutations;
     private readonly PinItemsUseCase _pinItems;
@@ -45,14 +47,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     private readonly IAppStringLocalizer _strings;
     private readonly AppLanguageService _language;
     private readonly ILogger<MainViewModel> _logger;
-    private CancellationTokenSource? _queryCancellation;
+    private ItemReadLifetime? _pendingSearch;
+    private ItemReadLifetime? _projectionRead;
     private readonly SemaphoreSlim _projectionLoadGate = new(1, 1);
     private readonly SemaphoreSlim _settingsPublicationGate = new(1, 1);
     private ItemQueryCursor? _projectionCursor;
     private readonly CancellationTokenSource _lifetimeCancellation = new();
     private readonly object _backgroundTaskGate = new();
     private readonly HashSet<Task> _backgroundTasks = [];
-    private readonly Dictionary<ItemCardViewModel, ItemAssetWorkLifetime> _mainCardAssetWork = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<ItemCardViewModel, ItemReadLifetime> _mainCardAssetWork = new(ReferenceEqualityComparer.Instance);
     private int _asyncResourcesDisposed;
     private string _currentSection = "Space";
     private string _searchText = string.Empty;
@@ -67,6 +70,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     private int _itemCount;
     private int _spaceItemCount;
     private long _spaceRevision;
+    private long _spaceRequestRevision;
+    private readonly SerializedProjectionRefreshCoordinator<int> _spaceCountRefresh;
     private long _reloadRevision;
     private ProjectionLoadJournal? _clipboardReloadCaptures;
     private readonly HashSet<ProjectionLoadJournal> _projectionLoads = [];
@@ -74,7 +79,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     private ItemCardViewModel? _selectedItem;
     private AppSettings _settings = new();
     private AppUiMessage _storageSummary = AppUiMessage.Empty;
+    private long _storageRequest, _publishedStorageRequest;
     private UpdateStatusSnapshot _updateStatus;
+    private int _updateRefreshQueued;
     private UndoOperationKind? _lastUndoKind;
     private bool _undoRequested;
     private bool _disposed;
@@ -110,6 +117,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         _projection = projection;
         _stagedFiles = stagedFiles;
         _actions = actions;
+        _populateCardActions = PopulateCardActions;
         _undo = undo;
         _workspaceMutations = workspaceMutations;
         _pinItems = pinItems;
@@ -128,6 +136,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         _updates = updates;
         _updateStatus = updates.Status;
         _dispatcher = dispatcher;
+        _spaceCountRefresh = new SerializedProjectionRefreshCoordinator<int>(
+            token => _repository.CountAsync(ItemSource.Space, cancellationToken: token),
+            ApplySpaceCountAsync);
         _strings = strings;
         _language = language;
         _logger = logger;
@@ -135,8 +146,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         _pageDescription = _strings.Get("PageDescriptionSpace");
         _clipboardStatusText = _strings.Get("ClipboardStarting");
         _storageSummary = AppUiMessage.Resource("StorageCalculating");
+        Items.CollectionChanged += OnProjectionChanged;
         _clipboard.ItemCaptured += OnItemCaptured;
         _clipboard.ItemImported += OnItemCaptured;
+        _clipboard.HistoryPruned += OnClipboardHistoryPruned;
         _clipboard.StatusChanged += OnClipboardStatusChanged;
         _recentItems.DirectorySettingsChanged += OnRelayDirectorySettingsChanged;
         _updates.StatusChanged += OnUpdateStatusChanged;
@@ -146,6 +159,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     public ObservableCollection<ItemCardViewModel> Items { get; } = [];
 
     public event EventHandler<SpaceProjectionChangedEventArgs>? SpaceProjectionChanged;
+
+    internal event EventHandler? ClipboardProjectionChanged;
+
+    private void NotifyClipboardProjectionChanged() =>
+        NativeSubscriberNotification.Invoke(ClipboardProjectionChanged, this, _logger);
 
     public event EventHandler? ReleaseHistoryRequested;
     public void OpenReleaseHistory() => ReleaseHistoryRequested?.Invoke(this, EventArgs.Empty);
@@ -170,11 +188,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         get => _searchText;
         set
         {
-            if (SetProperty(ref _searchText, value))
+            if (!_disposed && SetProperty(ref _searchText, value))
             {
-                // Invalidate an in-flight old query immediately, including the debounce interval.
-                Interlocked.Increment(ref _reloadRevision);
-                _clipboardReloadCaptures = null;
+                SupersedeProjection();
                 TrackBackgroundTask(DebouncedReloadAsync(), "search refresh");
             }
         }
@@ -299,6 +315,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         private set
         {
             var languageChanged = _settings.Language != value.Language;
+            var actionsChanged = languageChanged || !_settings.QuickActionPreferences.Equals(value.QuickActionPreferences);
             if (languageChanged) _language.Apply(value.Language);
             if (SetProperty(ref _settings, value))
             {
@@ -349,6 +366,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
                 }
                 OnPropertyChanged(nameof(LastUpdateCheckText));
                 OnPropertyChanged(nameof(LastUpdateCheckDisplayText));
+                if (!actionsChanged) return;
                 foreach (var card in Items)
                 {
                     RefreshPrimaryQuickActions(card);
@@ -552,20 +570,30 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         get => _updateStatus;
         private set
         {
-            if (SetProperty(ref _updateStatus, value))
-            {
+            var previous = _updateStatus;
+            if (!SetProperty(ref _updateStatus, value)) return;
+
+            if (previous.Message != value.Message || previous.MessageIdentity != value.MessageIdentity)
                 OnPropertyChanged(nameof(UpdateStatusText));
-                OnPropertyChanged(nameof(UpdateProgressText));
-                OnPropertyChanged(nameof(CanCheckForUpdates));
-                OnPropertyChanged(nameof(CanDownloadUpdate));
+            if (previous.Progress != value.Progress) OnPropertyChanged(nameof(UpdateProgressText));
+
+            var modeChanged = previous.DeploymentMode != value.DeploymentMode;
+            var stateChanged = previous.State != value.State;
+            var candidateChanged = (previous.Candidate is null) != (value.Candidate is null);
+            if (stateChanged) OnPropertyChanged(nameof(CanCheckForUpdates));
+            if (stateChanged || modeChanged || candidateChanged) OnPropertyChanged(nameof(CanDownloadUpdate));
+            if (stateChanged || modeChanged)
+            {
                 OnPropertyChanged(nameof(CanInstallUpdate));
                 OnPropertyChanged(nameof(CanOpenUpdateLocation));
-                OnPropertyChanged(nameof(CanViewReleaseNotes));
+            }
+            if (candidateChanged) OnPropertyChanged(nameof(CanViewReleaseNotes));
+            if (previous.TrustedAutoInstallAvailable != value.TrustedAutoInstallAvailable)
                 OnPropertyChanged(nameof(TrustedAutoInstallAvailable));
+            if (modeChanged)
+            {
                 OnPropertyChanged(nameof(CanAutoInstallUpdates));
                 OnPropertyChanged(nameof(DeploymentModeText));
-                OnPropertyChanged(nameof(LastUpdateCheckText));
-                OnPropertyChanged(nameof(LastUpdateCheckDisplayText));
             }
         }
     }
@@ -657,10 +685,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         await _settingsCoordinator.EnsureStartupStateAsync(Settings, cancellationToken);
         await _repository.InitializeAsync(cancellationToken);
         await _undo.RecoverStaleAsync(cancellationToken);
-        await RefreshSpaceItemCountAsync(cancellationToken);
+        await _spaceCountRefresh.RequestAsync(0, cancellationToken);
         await _clipboard.InitializeAsync(cancellationToken);
         ClipboardStatusText = FormatClipboardStatus(_clipboard.Status);
-        UpdateStatus = await _updates.RecoverPendingAsync(cancellationToken);
+        await _updates.RecoverPendingAsync(cancellationToken);
+        UpdateStatus = _updates.Status;
         // Background work is owned by the ViewModel, even when initialization was
         // called with a non-cancelable startup token. Tie it to the lifetime token so
         // maintenance shutdown cannot wait indefinitely for a storage scan that was
@@ -763,38 +792,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         var accepted = 0;
         var rejected = Math.Max(0, uniquePaths.Length - MaximumManualBatchItems);
         if (rejected > 0) uniquePaths = uniquePaths[..MaximumManualBatchItems];
-        var candidates = new List<FileCandidate>(uniquePaths.Length);
-        foreach (var path in uniquePaths)
-        {
-            try
-            {
-                candidates.Add(await _fileReferences.InspectAsync(path, cancellationToken));
-            }
-            catch (Exception exception) when (exception is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
-            {
-                rejected++;
-                _logger.LogWarning(exception, "A dropped file reference was rejected.");
-            }
-        }
+        var candidates = await _fileReferences.InspectBatchAsync(uniquePaths, cancellationToken);
+        rejected += uniquePaths.Length - candidates.Count;
 
-        foreach (var candidate in candidates)
+        try
         {
-            try
-            {
-                var metadata = JsonSerializer.Serialize(new DropBatchMetadata(
-                    batchId,
-                    dropSessionId,
-                    accepted,
-                    candidates.Count,
-                    acquisitionKind));
-                await _repository.AddSpaceFileAsync(candidate, metadata, cancellationToken);
-                accepted++;
-            }
-            catch (Exception exception) when (exception is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
-            {
-                rejected++;
-                _logger.LogWarning(exception, "A dropped file reference was rejected.");
-            }
+            await _repository.AddSpaceFilesAsync(candidates, batchId, dropSessionId, acquisitionKind, cancellationToken);
+            accepted = candidates.Count;
+        }
+        catch (Exception exception) when (exception is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
+        {
+            rejected += candidates.Count;
+            _logger.LogWarning(exception, "The dropped references could not be stored.");
         }
 
         Status = rejected == 0
@@ -845,10 +854,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             0,
             1,
             acquisitionKind));
-        var item = await _repository.AddSpaceTextAsync(
+        // Classification, hashing and SQLite's synchronous writes can all run
+        // inline on an uncontended drop. Keep them off the UI dispatcher.
+        var item = await Task.Run(() => _repository.AddSpaceTextAsync(
             DropSpace.Core.Policies.ContentClassifier.CreateTextCandidate(text),
             metadata,
-            cancellationToken);
+            cancellationToken), cancellationToken);
         await ReloadAsync(cancellationToken);
         await PublishSpaceProjectionChangedAsync(cancellationToken);
         return item;
@@ -859,28 +870,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         ArgumentNullException.ThrowIfNull(card);
         var previousState = card.IsPinned;
         var nextState = !previousState;
-        await _pinItems.SetAsync([card.Id], nextState, cancellationToken);
-        var refreshed = await _repository.GetAsync(card.Id, cancellationToken);
+        var change = await _pinItems.SetAsync([card.Id], nextState, cancellationToken);
+        if (change.AffectedCount > 0 && card.Item.Source == ItemSource.Clipboard) NotifyClipboardProjectionChanged();
+        var refreshed = await _projection.ReloadCardAsync(card.Item, cancellationToken);
+        if (_disposed) return;
         if (refreshed is not null)
         {
-            card.Update(refreshed);
-            RefreshPrimaryQuickActions(card);
-            var projectedCard = Items.FirstOrDefault(item => item.Id == refreshed.Id);
-            if (projectedCard is not null && !ReferenceEquals(projectedCard, card))
-            {
-                projectedCard.Update(refreshed);
-                RefreshPrimaryQuickActions(projectedCard);
-            }
-        }
-
-        if (CurrentSection == "Pinned" && !card.IsPinned)
-        {
-            if (Items.FirstOrDefault(item => item.Id == card.Id) is { } projectedCard)
-                RemoveMainProjectionCard(projectedCard);
-            ApplyBatchProjectionState();
-
-            ItemCount = Items.Count;
-            IsEmpty = Items.Count == 0;
+            if (!IsProjectedCard(card) && card.TryUpdate(refreshed)) RefreshPrimaryQuickActions(card);
+            foreach (var journal in _projectionLoads) journal.RecordPin(refreshed);
+            if (ApplyProjectedPin(refreshed)) ApplyProjectionChange();
         }
 
         if (card.Item.Source == ItemSource.Space)
@@ -896,8 +894,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             await TogglePinAsync(card, cancellationToken);
             return;
         }
-        var members = await _repository.QueryDropBatchAsync(batchId, cancellationToken);
-        if (members.Count == 0)
+        var members = await _repository.QueryDropBatchSelectionAsync(batchId, cancellationToken);
+        if (members.Ids.Count == 0)
         {
             return;
         }
@@ -914,13 +912,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             await RemoveAsync(card, cancellationToken);
             return;
         }
-        var members = await _repository.QueryDropBatchAsync(batchId, cancellationToken);
-        if (members.Count == 0)
+        var members = await _repository.QueryDropBatchSelectionAsync(batchId, cancellationToken);
+        if (members.Ids.Count == 0)
         {
             return;
         }
         await _workspaceMutations.BeginRemovalAsync(
-            members.Select(member => member.Id).ToArray(),
+            members.Ids,
             UndoOperationKind.RemoveBatch,
             "UndoRemovedItems",
             cancellationToken);
@@ -939,12 +937,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     private async Task<IReadOnlyList<Windows.Storage.IStorageItem>> ResolveBatchDragStorageItemsAsync(
         Guid batchId, CancellationToken cancellationToken)
     {
-        var members = await _repository.QueryDropBatchAsync(batchId, cancellationToken);
-        // The resolver already limits concurrent native file lookups. Query the persisted
-        // batch rather than the current filtered or partially loaded UI projection.
-        var storageItems = await Task.WhenAll(members.Select(item =>
-            _dragStorageItems.ResolveAsync(item, cancellationToken)));
-        return storageItems.Where(item => item is not null).Cast<Windows.Storage.IStorageItem>().ToArray();
+        // Query the whole persisted batch, including members beyond the visible page.
+        var members = await _repository.QueryDropBatchAsync(batchId, cancellationToken).ConfigureAwait(false);
+        return await _dragStorageItems.ResolveBatchAsync(members, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task RemoveAsync(ItemCardViewModel card, CancellationToken cancellationToken = default)
@@ -959,6 +954,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         // Undo may complete while this operation is waiting to return to the UI.
         // Only the still-current removal may retire rows or mark pending pages.
         if (_disposed || removal is null) return;
+        if (card.Item.Source == ItemSource.Clipboard) NotifyClipboardProjectionChanged();
         if (!string.Equals(_undo.State?.Token, removal.Token, StringComparison.Ordinal))
         {
             // A replacement operation may have committed this removal while an
@@ -970,20 +966,28 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         foreach (var journal in _projectionLoads) journal.RemovedIds.Add(card.Id);
         card.RetirePresentation();
         CancelMainCardAssets(card);
-        if (Items.FirstOrDefault(item => item.Id == card.Id) is { } projectedCard)
+        if (_projectedCards.GetValueOrDefault(card.Id) is { } projectedCard)
         {
-            projectedCard.RetirePresentation();
+            if (!ReferenceEquals(projectedCard, card)) projectedCard.RetirePresentation();
             RemoveMainProjectionCard(projectedCard);
         }
-        ApplyBatchProjectionState();
-        ItemCount = Items.Count;
-        IsEmpty = Items.Count == 0;
+        ApplyProjectionChange();
         if (card.Item.Source == ItemSource.Space)
         {
             await PublishSpaceProjectionChangedAsync(cancellationToken);
         }
 
         Status = AppUiMessage.Resource("ItemRemoved");
+    }
+
+    internal async Task<IReadOnlyList<ItemCardViewModel>> GetClipboardIslandItemsAsync(CancellationToken token)
+    {
+        // This list binds only title, preview and pin state. Copy resolves its
+        // selected payload on demand, including current file availability.
+        var rows = await _projection.LoadCardRowsAsync(new ItemQuery(Source: ItemSource.Clipboard, Limit: 20),
+            includeActions: false, token);
+        token.ThrowIfCancellationRequested();
+        return rows.Select(row => new ItemCardViewModel(row, _strings)).ToArray();
     }
 
     public async Task<IReadOnlyList<ItemCardViewModel>> GetRecentSpaceItemsAsync(
@@ -999,28 +1003,48 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             throw new ArgumentOutOfRangeException(nameof(limit));
         }
 
-        // SQLite's async methods execute synchronously, including on a warmed database.
-        // Keep recent-item reads off the overlay/UI caller and build cards on its context.
-        var items = await Task.Run(() => _repository.QueryAsync(
-            new ItemQuery(Source: source, Limit: limit),
-            cancellationToken), cancellationToken);
-        var cards = items.Select(item =>
+        var items = await _projection.LoadCardRowsAsync(
+            new ItemQuery(Source: source, Limit: limit), includeActions: true, cancellationToken);
+        return await PrepareIslandCardsAsync(items, includeActions: true, cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<ItemCardViewModel>> PrepareIslandCardsAsync(
+        IReadOnlyList<DropItem> items, bool includeActions, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var cards = new ItemCardViewModel[items.Count];
+        IFileAvailabilityChecker? checks = null;
+        List<Task>? loads = null;
+        for (var i = 0; i < cards.Length; i++)
         {
-            var card = new ItemCardViewModel(item, _strings);
-            RefreshPrimaryQuickActions(card);
-            return card;
-        }).ToArray();
-        await Task.WhenAll(cards.Select(card => LoadThumbnailSafelyAsync(card, cancellationToken)));
-        return cards.Where(card => !card.IsPresentationRetired).ToArray();
+            var item = items[i];
+            var card = cards[i] = new ItemCardViewModel(item, _strings);
+            if (includeActions) RefreshPrimaryQuickActions(card);
+            if (!NeedsStorageAssets(item) || (!includeActions && item.Status == ItemStatus.Processing)) continue;
+            if (item.File is not null) checks ??= _fileReferences.CreateAvailabilityBatch();
+            (loads ??= []).Add(LoadThumbnailSafelyAsync(card, cancellationToken, checks));
+        }
+        if (loads is null) return cards;
+        await Task.WhenAll(loads);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Array.Exists(cards, static card => card.IsPresentationRetired)
+            ? Array.FindAll(cards, static card => !card.IsPresentationRetired) : cards;
     }
 
     public async Task<bool> OpenAsync(ItemCardViewModel card, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(card);
         var item = await RefreshFileAvailabilityAsync(card, cancellationToken);
-        if (item is null)
+        return await OpenValidatedAsync(item, cancellationToken);
+    }
+
+    internal async Task<bool> OpenValidatedAsync(DropItem? item, CancellationToken cancellationToken)
+    {
+        if (_disposed || item?.Status != ItemStatus.Available)
         {
-            Status = AppUiMessage.Resource("ItemCannotOpen");
+            Status = item?.File is null
+                ? AppUiMessage.Resource("ItemCannotOpen")
+                : AppUiMessage.Resource("FileUnavailableRelocate");
             return false;
         }
         var opened = await _shell.OpenAsync(item, cancellationToken);
@@ -1042,6 +1066,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     {
         ArgumentNullException.ThrowIfNull(card);
         var item = await RefreshFileAvailabilityAsync(card, cancellationToken);
+        await CopyValidatedAsync(card, item, cancellationToken);
+    }
+
+    // The Island already validates the selected snapshot for both copy modes.
+    // Reuse it only while this exact presentation still owns it.
+    internal async Task CopyValidatedAsync(ItemCardViewModel card, DropItem? item,
+        CancellationToken cancellationToken = default)
+    {
+        if (_disposed || card.IsPresentationRetired || !ReferenceEquals(item, card.Item))
+            throw new InvalidOperationException("The selected item is no longer available for copying.");
+        if (card.HasTextPreviewOnly) item = await ResolveCardContentAsync(card, cancellationToken);
         if (item is null || item.Status != ItemStatus.Available)
             throw new InvalidOperationException("The selected item is no longer available for copying.");
         await _shell.CopyAsync(item, cancellationToken);
@@ -1083,7 +1118,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         cancellationToken.ThrowIfCancellationRequested();
         if (_disposed) return;
 
-        var projectedCard = Items.FirstOrDefault(value => value.Id == item.Id);
+        if (replaced && item.Source == ItemSource.Clipboard) NotifyClipboardProjectionChanged();
+        var projectedCard = _projectedCards.GetValueOrDefault(item.Id);
         var projectedGeneration = projectedCard?.PresentationGeneration ?? -1;
         var refreshed = await _repository.GetAsync(item.Id, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
@@ -1103,7 +1139,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         // Island card. Refresh it independently, without reviving a retired caller
         // or applying this read to a projection replaced while the read was pending.
         if (projectedCard is not null && !ReferenceEquals(projectedCard, card) &&
-            Items.Contains(projectedCard) && projectedCard.IsPresentationCurrent(projectedGeneration))
+            IsProjectedCard(projectedCard) && projectedCard.IsPresentationCurrent(projectedGeneration))
         {
             if (refreshed is null) RetireMissingCard(projectedCard);
             else if (projectedCard.TryUpdate(refreshed))
@@ -1116,7 +1152,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         var feedbackGeneration = card.PresentationGeneration;
         if (originalStillCurrent && refreshed is null)
             Status = AppUiMessage.Resource("ActionSourceUnavailable");
-        await Task.WhenAll(cardsToLoad.Select(value => Items.Contains(value)
+        await Task.WhenAll(cardsToLoad.Select(value => IsProjectedCard(value)
             ? LoadMainCardAssetsAsync(value, cancellationToken)
             : LoadThumbnailSafelyAsync(value, cancellationToken)));
         cancellationToken.ThrowIfCancellationRequested();
@@ -1223,11 +1259,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             includePinned: false,
             "UndoClearedItems",
             cancellationToken);
+        if (state is not null) NotifyClipboardProjectionChanged();
         await _clipboard.ResetCaptureSequenceAsync(cancellationToken);
         var result = new ClearResult(state?.ItemCount ?? 0, Array.Empty<string>());
 
         Status = AppUiMessage.Resource("ItemsCleared", result.RemovedCount);
-        if (CurrentSection is "Clipboard" or "Pinned")
+        // A search includes all sources, even when opened from Space.
+        if (state is not null && (CurrentSection is "Clipboard" or "Pinned" || !string.IsNullOrWhiteSpace(SearchText)))
         {
             await ReloadAsync(cancellationToken);
         }
@@ -1252,6 +1290,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             return false;
         }
 
+        NotifyClipboardProjectionChanged();
         Status = AppUiMessage.Resource("UndoCompleted");
         if (!IsSettingsVisible)
         {
@@ -1292,13 +1331,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             _disposed = true;
         }
 
+        Items.CollectionChanged -= OnProjectionChanged;
         _clipboard.ItemCaptured -= OnItemCaptured;
         _clipboard.ItemImported -= OnItemCaptured;
+        _clipboard.HistoryPruned -= OnClipboardHistoryPruned;
         _clipboard.StatusChanged -= OnClipboardStatusChanged;
         _recentItems.DirectorySettingsChanged -= OnRelayDirectorySettingsChanged;
         _updates.StatusChanged -= OnUpdateStatusChanged;
         _undo.StateChanged -= OnUndoStateChanged;
-        _queryCancellation?.Cancel();
+        _spaceCountRefresh.Dispose();
         CancelAllMainCardAssets();
         _lifetimeCancellation.Cancel();
         _clipboardReloadCaptures = null;
@@ -1307,6 +1348,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     public async ValueTask DisposeAsync()
     {
         Dispose();
+        await _spaceCountRefresh.DisposeAsync().ConfigureAwait(false);
 
         while (true)
         {
@@ -1337,7 +1379,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
 
         if (Interlocked.Exchange(ref _asyncResourcesDisposed, 1) == 0)
         {
-            _queryCancellation?.Dispose();
             _lifetimeCancellation.Dispose();
         }
     }
@@ -1370,23 +1411,28 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             TaskScheduler.Default);
     }
 
-    private async Task<DropItem?> RefreshFileAvailabilityAsync(ItemCardViewModel card, CancellationToken cancellationToken)
+    private async Task<DropItem?> RefreshFileAvailabilityAsync(ItemCardViewModel card, CancellationToken cancellationToken,
+        IFileAvailabilityChecker? checks = null, bool loadingAssets = false)
     {
         var item = card.Item;
         var generation = card.PresentationGeneration;
         if (_disposed || !card.IsPresentationCurrent(generation)) return null;
-        // A relay candidate becomes usable only after the relay's readability and
-        // stability checks; metadata/thumbnail inspection is not a completion signal.
-        if (item.Status == ItemStatus.Processing &&
-            (item.Source == ItemSource.Recent || RecentItemMetadata.Read(item.MetadataJson) is not null)) return null;
-        if (item.File is null)
-        {
-            return item;
-        }
+        if (item.File is null) return item;
 
-        var availability = await _fileReferences.CheckAvailabilityAsync(item.File, cancellationToken);
+        // A relay candidate becomes usable only after the relay's readability and
+        // stability checks. A passive file-exists check cannot promote it.
+        var relay = card.IsRelayItem;
+        if (relay && item.Status == ItemStatus.Processing) return null;
+        if (relay && !loadingAssets)
+            return await RefreshRelayFileAsync(card, item, generation, cancellationToken);
+
+        var availability = await (checks ?? _fileReferences).CheckAvailabilityAsync(item.File, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         if (_disposed || !card.IsPresentationCurrent(generation)) return null;
+        if (relay && availability.IsReparsePoint)
+            availability = new FileAvailabilityCheck(ItemStatus.Unavailable, "Entry type changed");
+        else if (relay && availability.Status == ItemStatus.Available && item.Status != ItemStatus.Available)
+            return await RefreshRelayFileAsync(card, item, generation, cancellationToken);
         var expected = item;
         var accepted = true;
         if (availability.Status != item.Status ||
@@ -1419,11 +1465,25 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             RetireMissingCard(card);
             return null;
         }
-        if (card.TryUpdate(current)) RefreshPrimaryQuickActions(card);
+        var previous = card.Item;
+        if (card.TryUpdate(current) && !ReferenceEquals(previous, card.Item)) RefreshPrimaryQuickActions(card);
         // Updating the display does not authorize opening a different file. A lost
         // compare-and-swap also needs a fresh user operation, never a blind retry.
         return accepted && ItemCardViewModel.HasSamePresentationContent(expected, card.Item)
             ? card.Item : null;
+    }
+
+    private async Task<DropItem?> RefreshRelayFileAsync(ItemCardViewModel card, DropItem requested,
+        long generation, CancellationToken cancellationToken)
+    {
+        var observed = await _recentItems.RefreshAsync(requested.Id, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_disposed || observed is null || !card.IsPresentationCurrent(generation)) return null;
+        var previous = card.Item;
+        if (!card.TryUpdate(observed)) return null;
+        if (!ReferenceEquals(previous, card.Item)) RefreshPrimaryQuickActions(card);
+        return observed.Status == ItemStatus.Available &&
+            ItemCardViewModel.HasSamePresentationContent(requested, card.Item) ? card.Item : null;
     }
 
     private void RetireMissingCard(ItemCardViewModel card)
@@ -1432,34 +1492,38 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         // A reload may already have replaced this card (for example after Undo).
         // Retire only the exact presentation whose storage read reported deletion.
         if (!RemoveMainProjectionCard(card)) return;
-        ApplyBatchProjectionState();
-        ItemCount = Items.Count;
-        IsEmpty = Items.Count == 0;
+        ApplyProjectionChange();
     }
 
-    private async Task LoadThumbnailSafelyAsync(ItemCardViewModel card, CancellationToken cancellationToken)
+    private static bool NeedsStorageAssets(DropItem item) =>
+        item.File is not null || (item.Kind == ItemKind.Image && item.Payload is not null);
+
+    private async Task LoadThumbnailSafelyAsync(ItemCardViewModel card, CancellationToken cancellationToken,
+        IFileAvailabilityChecker? checks = null)
     {
         try
         {
-            if (_disposed || card.IsPresentationRetired) return;
+            if (_disposed || card.IsPresentationRetired || !NeedsStorageAssets(card.Item)) return;
             if (card.Item.File is not null)
             {
-                if (await RefreshFileAvailabilityAsync(card, cancellationToken) is null) return;
+                if (await RefreshFileAvailabilityAsync(card, cancellationToken, checks, loadingAssets: true) is null) return;
             }
 
             var item = card.Item;
             var generation = card.PresentationGeneration;
             if (_disposed || !card.IsPresentationCurrent(generation)) return;
-            if ((item.File is not null || (item.Kind == ItemKind.Image && item.Payload is not null)) && item.Status == ItemStatus.Available)
+            Windows.Storage.IStorageItem? resolved = null;
+            if (item.Status == ItemStatus.Available)
             {
-                var dragItem = await _dragStorageItems.ResolveAsync(item, cancellationToken);
+                resolved = await _dragStorageItems.ResolveAsync(item, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
-                if (_disposed || !card.TryApplyPresentation(generation, () => card.DragStorageItem = dragItem ?? card.DragStorageItem)) return;
+                if (_disposed || !card.IsPresentationCurrent(generation)) return;
+                if (resolved is not null) card.DragStorageItem = resolved;
             }
 
-            var thumbnail = await _thumbnails.LoadAsync(item, cancellationToken: cancellationToken);
+            var thumbnail = await _thumbnails.LoadResolvedAsync(item, resolved, cancellationToken: cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
-            if (!_disposed) card.TryApplyPresentation(generation, () => card.Thumbnail = thumbnail ?? card.Thumbnail);
+            if (!_disposed && thumbnail is not null && card.IsPresentationCurrent(generation)) card.Thumbnail = thumbnail;
         }
         catch (OperationCanceledException)
         {
@@ -1471,29 +1535,34 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         }
     }
 
-    private Task LoadMainCardAssetsAsync(ItemCardViewModel card, CancellationToken cancellationToken = default)
+    private Task LoadMainCardAssetsAsync(ItemCardViewModel card, CancellationToken cancellationToken = default,
+        IFileAvailabilityChecker? checks = null)
     {
-        ItemAssetWorkLifetime owner;
-        ItemAssetWorkLifetime? previous;
+        // Text, links, code and colors do not need an asset worker, native
+        // semaphore, cancellation owner or tracked background task.
+        if (!NeedsStorageAssets(card.Item)) return Task.CompletedTask;
+        ItemReadLifetime owner;
+        ItemReadLifetime? previous;
         Task work;
         lock (_backgroundTaskGate)
         {
             if (_disposed) return Task.CompletedTask;
-            owner = new ItemAssetWorkLifetime(_lifetimeCancellation.Token, cancellationToken);
+            owner = new ItemReadLifetime(_lifetimeCancellation.Token, cancellationToken);
             _mainCardAssetWork.TryGetValue(card, out previous);
             _mainCardAssetWork[card] = owner;
-            work = LoadOwnedMainCardAssetsAsync(card, owner);
+            work = LoadOwnedMainCardAssetsAsync(card, owner, checks);
             TrackBackgroundTask(work, "thumbnail load");
         }
         previous?.Cancel();
         return work;
     }
 
-    private async Task LoadOwnedMainCardAssetsAsync(ItemCardViewModel card, ItemAssetWorkLifetime owner)
+    private async Task LoadOwnedMainCardAssetsAsync(ItemCardViewModel card, ItemReadLifetime owner,
+        IFileAvailabilityChecker? checks)
     {
         try
         {
-            await LoadThumbnailSafelyAsync(card, owner.Token);
+            await LoadThumbnailSafelyAsync(card, owner.Token, checks);
         }
         finally
         {
@@ -1510,14 +1579,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
 
     private void CancelMainCardAssets(ItemCardViewModel card)
     {
-        ItemAssetWorkLifetime? owner;
+        ItemReadLifetime? owner;
         lock (_backgroundTaskGate) _mainCardAssetWork.Remove(card, out owner);
         owner?.Cancel();
     }
 
     private void CancelAllMainCardAssets()
     {
-        ItemAssetWorkLifetime[] owners;
+        ItemReadLifetime[] owners;
         lock (_backgroundTaskGate)
         {
             owners = _mainCardAssetWork.Values.ToArray();
@@ -1529,23 +1598,33 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     private bool RemoveMainProjectionCard(ItemCardViewModel card)
     {
         CancelMainCardAssets(card);
-        return Items.Remove(card);
+        if (!IsProjectedCard(card)) return false;
+        if (!ReferenceEquals(Items[^1], card)) return Items.Remove(card);
+        Items.RemoveAt(Items.Count - 1);
+        return true;
     }
 
-    private async Task RefreshSpaceItemCountAsync(CancellationToken cancellationToken)
-    {
-        SpaceItemCount = await _repository.CountAsync(
-            ItemSource.Space,
-            cancellationToken: cancellationToken);
-    }
+    // Reserve a revision before reading. A slow older count must never
+    // publish after a newer mutation or restore an outdated Island state.
+    private Task PublishSpaceProjectionChangedAsync(CancellationToken cancellationToken) =>
+        _disposed ? Task.CompletedTask : _spaceCountRefresh.RequestAsync(
+            Interlocked.Increment(ref _spaceRequestRevision), cancellationToken);
 
-    private async Task PublishSpaceProjectionChangedAsync(CancellationToken cancellationToken)
+    private Task ApplySpaceCountAsync(int count, long revision, CancellationToken cancellationToken)
     {
-        await RefreshSpaceItemCountAsync(cancellationToken);
-        var revision = Interlocked.Increment(ref _spaceRevision);
-        SpaceProjectionChanged?.Invoke(
-            this,
-            new SpaceProjectionChangedEventArgs(revision, SpaceItemCount));
+        return _dispatcher.HasThreadAccess ? ApplyAsync() : _dispatcher.EnqueueAsync(ApplyAsync);
+
+        Task ApplyAsync()
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            SpaceItemCount = count;
+            if (revision > 0)
+            {
+                Interlocked.Exchange(ref _spaceRevision, revision);
+                SpaceProjectionChanged?.Invoke(this, new SpaceProjectionChangedEventArgs(revision, count));
+            }
+            return Task.CompletedTask;
+        }
     }
 
     private void OnItemCaptured(object? sender, DropItem item)
@@ -1563,6 +1642,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
 
         if (CurrentSection == "Clipboard" && string.IsNullOrWhiteSpace(SearchText))
         {
+            item = ItemProjectionService.ForActionCard(item);
             if (_clipboardReloadCaptures is { } captures)
             {
                 if (captures.RemovedIds.Contains(item.Id)) return;
@@ -1574,12 +1654,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
                     captures.Captures.RemoveAt(captures.Captures.Count - 1);
                 }
             }
-            var existing = Items.FirstOrDefault(card => card.Id == item.Id);
+            // Keep a live arrival in the new reload's journal without mixing
+            // it into an old search page still on screen after clearing the box.
+            if (_acceptedProjection is { } accepted && !ProjectionRequestStillCurrent(accepted)) return;
+            var existing = _projectedCards.GetValueOrDefault(item.Id);
             if (existing is not null)
             {
-                existing.Update(item);
+                var generation = existing.PresentationGeneration;
+                if (!existing.TryUpdate(item)) return;
                 RefreshPrimaryQuickActions(existing);
-                Items.Move(Items.IndexOf(existing), 0);
+                if (!ReferenceEquals(Items[0], existing)) Items.Move(Items.IndexOf(existing), 0);
+                if (!existing.IsPresentationCurrent(generation)) _ = LoadMainCardAssetsAsync(existing);
             }
             else
             {
@@ -1620,7 +1705,40 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         HasMoreItems = true;
         // A pending first-page reload merges its capture journal and computes its own tail.
         // Keep that reload alive so initial history and its loading completion are not lost.
-        if (_clipboardReloadCaptures is null) Interlocked.Increment(ref _reloadRevision);
+        if (_clipboardReloadCaptures is null)
+        {
+            Interlocked.Increment(ref _reloadRevision);
+            _projectionRead?.Cancel();
+        }
+    }
+
+    private void OnClipboardHistoryPruned(object? sender, IReadOnlyList<Guid> removedIds) =>
+        _dispatcher.TryEnqueue(() => ApplyClipboardPruning(removedIds));
+
+    private void ApplyClipboardPruning(IReadOnlyList<Guid> removedIds)
+    {
+        if (_disposed) return;
+        // Retention already knows the committed IDs. Do not replace a scrolled
+        // page, or let a query started before the delete reintroduce them.
+        foreach (var journal in _projectionLoads) journal.RemovedIds.UnionWith(removedIds);
+        HashSet<Guid>? visible = null;
+        foreach (var id in removedIds)
+            if (_projectedCards.ContainsKey(id)) (visible ??= []).Add(id);
+        if (visible is not null)
+        {
+            // SQLite does not promise deletion order. Remove from the tail
+            // so a large cleanup never scans the list once per retired row.
+            for (var index = Items.Count - 1; index >= 0 && visible.Count != 0; index--)
+            {
+                var card = Items[index];
+                if (!visible.Remove(card.Id)) continue;
+                card.RetirePresentation();
+                CancelMainCardAssets(card);
+                Items.RemoveAt(index);
+            }
+            ApplyProjectionChange();
+        }
+        NotifyClipboardProjectionChanged();
     }
 
     private void OnClipboardStatusChanged(object? sender, ClipboardCaptureStatus status)
@@ -1646,20 +1764,22 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     {
         if (_dispatcher.HasThreadAccess)
         {
-            ApplyUpdateStatus(status);
+            if (!_disposed) UpdateStatus = _updates.Status;
+            return;
         }
-        else
-        {
-            _dispatcher.TryEnqueue(() => ApplyUpdateStatus(status));
-        }
+
+        // Transfers report every buffer. The service publishes Status before
+        // notifying, so the queued UI callback can always take the latest snapshot.
+        if (Interlocked.Exchange(ref _updateRefreshQueued, 1) == 0 &&
+            !_dispatcher.TryEnqueue(RefreshUpdateStatus))
+            Volatile.Write(ref _updateRefreshQueued, 0);
     }
 
-    private void ApplyUpdateStatus(UpdateStatusSnapshot status)
+    private void RefreshUpdateStatus()
     {
-        if (!_disposed)
-        {
-            UpdateStatus = status;
-        }
+        // Reopen admission before reading Status so a concurrent update is never lost.
+        Volatile.Write(ref _updateRefreshQueued, 0);
+        if (!_disposed) UpdateStatus = _updates.Status;
     }
 
     private void OnUndoStateChanged(object? sender, EventArgs args)
@@ -1794,11 +1914,20 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     public void RefreshPrimaryQuickActions(ItemCardViewModel card)
     {
         ArgumentNullException.ThrowIfNull(card);
-        var partition = EvaluateQuickActions(card);
-        card.PrimaryQuickActions.Clear();
-        foreach (var capability in partition.Primary)
+        card.RefreshPrimaryActions(_populateCardActions);
+    }
+
+    private void PopulateCardActions(ItemCardViewModel card, ObservableCollection<QuickActionButtonViewModel> buttons)
+    {
+        var primary = EvaluateQuickActions(card).Primary;
+        while (buttons.Count > primary.Count) buttons.RemoveAt(buttons.Count - 1);
+        for (var index = 0; index < primary.Count; index++)
         {
-            card.PrimaryQuickActions.Add(new QuickActionButtonViewModel(card, capability, _strings));
+            var capability = primary[index];
+            if (index < buttons.Count && buttons[index].Matches(capability, _strings.Culture.Name)) continue;
+            var button = new QuickActionButtonViewModel(card, capability, _strings);
+            if (index < buttons.Count) buttons[index] = button;
+            else buttons.Add(button);
         }
     }
 
@@ -1854,25 +1983,24 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
 
     public async Task RefreshStorageSummaryAsync(CancellationToken cancellationToken)
     {
+        if (_disposed) return;
+        var request = ++_storageRequest;
+        long? bytes;
         try
         {
-            var bytes = await _storageMetrics.GetByteLengthAsync(cancellationToken);
-            if (bytes is null)
-            {
-                StorageSummaryMessage = AppUiMessage.Resource("StorageUnavailable");
-                return;
-            }
-
-            StorageSummaryMessage = AppUiMessage.Bytes(bytes.Value);
+            bytes = await _storageMetrics.GetByteLengthAsync(cancellationToken);
         }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
+        catch (OperationCanceledException) { return; }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            StorageSummaryMessage = AppUiMessage.Resource("StorageUnavailable");
+            bytes = null;
         }
+
+        // A slow startup scan can finish after a refresh from Settings. A
+        // cancelled refresh should still allow the earlier scan to populate it.
+        if (_disposed || cancellationToken.IsCancellationRequested || request < _publishedStorageRequest) return;
+        _publishedStorageRequest = request;
+        StorageSummaryMessage = bytes.HasValue ? AppUiMessage.Bytes(bytes.Value) : AppUiMessage.Resource("StorageUnavailable");
     }
 }
 

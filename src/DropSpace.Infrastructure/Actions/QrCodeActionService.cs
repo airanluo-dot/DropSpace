@@ -16,7 +16,10 @@ public sealed class QrCodeActionService(AppStoragePaths paths) : IItemAction
         return new ItemActionCapability(available, available ? null : "Select a text or URL item.", Descriptor);
     }
 
-    public async Task<ItemActionResult> ExecuteAsync(ItemActionContext context, CancellationToken cancellationToken = default)
+    public Task<ItemActionResult> ExecuteAsync(ItemActionContext context, CancellationToken cancellationToken = default) =>
+        Task.Run(() => WriteQrAsync(context, cancellationToken), cancellationToken);
+
+    private async Task<ItemActionResult> WriteQrAsync(ItemActionContext context, CancellationToken cancellationToken)
     {
         var capability = Evaluate(context.Selection);
         if (!capability.IsAvailable) return ItemActionResult.Failure("not-available", "ActionUnavailable");
@@ -25,9 +28,9 @@ public sealed class QrCodeActionService(AppStoragePaths paths) : IItemAction
         var value = item.Text ?? item.Url?.NormalizedUrl
             ?? throw new InvalidDataException("The selected item has no QR payload.");
         var directory = ActionOutputPolicy.ResolveDirectory(paths, context.DestinationDirectory);
-        Directory.CreateDirectory(directory);
         var baseName = string.IsNullOrWhiteSpace(item.Title) ? "DropSpace QR" : item.Title;
         var bytes = RenderPng(value);
+        cancellationToken.ThrowIfCancellationRequested();
         var path = string.Empty;
         try
         {
@@ -35,7 +38,8 @@ public sealed class QrCodeActionService(AppStoragePaths paths) : IItemAction
                 directory,
                 string.Concat(baseName, ".qr"),
                 ".png",
-                out path);
+                out path,
+                bufferSize: 1);
             await output.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
             await output.FlushAsync(cancellationToken).ConfigureAwait(false);
         }

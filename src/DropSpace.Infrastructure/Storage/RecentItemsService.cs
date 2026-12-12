@@ -40,6 +40,8 @@ public sealed class RecentItemsService(
     private int _overflow;
     private int _ticks;
     private bool _retentionNeeded;
+    private bool _batchingChanges;
+    private bool _batchChanged;
 
     public event EventHandler? Changed;
     public event EventHandler? DirectorySettingsChanged;
@@ -174,29 +176,30 @@ public sealed class RecentItemsService(
                 await _gate.WaitAsync(_lifetime.Token).ConfigureAwait(false);
                 try
                 {
+                    _batchingChanges = true;
                     if (Interlocked.Exchange(ref _overflow, 0) != 0)
                     {
                         foreach (var subscription in _subscriptions.Values.Where(value => !value.Setting.IsPaused))
                             subscription.Reason = "EventsOverflow";
                         PublishDirectories();
-                        RaiseChanged();
+                        RecordChange();
                     }
                     var notices = 0;
                     while (notices++ < MaximumPending && _notices.Reader.TryRead(out var notice))
                         await HandleNoticeAsync(notice, _lifetime.Token).ConfigureAwait(false);
                     // Bound filesystem work per turn so a busy selected folder cannot hold
                     // user pause/remove/retain operations behind thousands of metadata probes.
-                    foreach (var pair in _pending.Where(pair => pair.Value.CheckAfter <= DateTimeOffset.UtcNow)
-                        .OrderBy(pair => pair.Value.CheckAfter).Take(64).ToArray())
+                    if (_pending.Count != 0)
                     {
-                        if (DateTimeOffset.UtcNow < pair.Value.CheckAfter) continue;
-                        await CheckPendingAsync(pair.Key, pair.Value, _lifetime.Token).ConfigureAwait(false);
+                        var now = DateTimeOffset.UtcNow;
+                        foreach (var pair in _pending.Where(pair => pair.Value.CheckAfter <= now)
+                            .OrderBy(pair => pair.Value.CheckAfter).Take(64).ToArray())
+                            await CheckPendingAsync(pair.Key, pair.Value, _lifetime.Token).ConfigureAwait(false);
                     }
-                    if (++_ticks % 24 == 0) CheckDirectoryHealth();
+                    if (++_ticks % 24 == 0 && _subscriptions.Count != 0) CheckDirectoryHealth();
                     if (_retentionNeeded || _ticks % 134 == 0)
                     {
                         await ApplyRetentionCoreAsync(_lifetime.Token).ConfigureAwait(false);
-                        _retentionNeeded = false;
                     }
                 }
                 catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { throw; }
@@ -204,7 +207,14 @@ public sealed class RecentItemsService(
                 {
                     logger.LogWarning(exception, "Passive recent-file intake failed; the worker remains available.");
                 }
-                finally { _gate.Release(); }
+                finally
+                {
+                    _batchingChanges = false;
+                    var notify = _batchChanged;
+                    _batchChanged = false;
+                    _gate.Release();
+                    if (notify) RaiseChanged();
+                }
             }
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
@@ -220,7 +230,7 @@ public sealed class RecentItemsService(
             subscription.Watcher?.Dispose();
             subscription.Watcher = null;
             PublishDirectories();
-            RaiseChanged();
+            RecordChange();
             return;
         }
         var path = RecentFilePolicy.Normalize(notice.Path);
@@ -230,11 +240,10 @@ public sealed class RecentItemsService(
         {
             _pending.Remove(path);
             var missing = await repository.FindRecentFileByPathAsync(path, cancellationToken).ConfigureAwait(false);
-            if (missing is not null)
-            {
-                await repository.UpdateFileStatusAsync(missing.Id, ItemStatus.Missing, "File no longer exists", cancellationToken).ConfigureAwait(false);
-                RaiseChanged();
-            }
+            if (missing?.File is { } file && missing.Status != ItemStatus.Missing &&
+                await repository.TryUpdateFileStatusAsync(missing.Id, missing.Revision, file.NormalizedPath, file.EntryKind,
+                    ItemStatus.Missing, "File no longer exists", cancellationToken).ConfigureAwait(false))
+                RecordChange();
             return;
         }
         if (_removedPaths.TryGetValue(path, out var removedAt))
@@ -250,9 +259,18 @@ public sealed class RecentItemsService(
         // Changed is not a discovery event: modifying a file that predated subscription
         // cannot import it. Created/Renamed are the only external admission boundaries.
         var known = await repository.FindRecentFileByPathAsync(path, cancellationToken).ConfigureAwait(false);
-        if (!notice.IsNew && known is null) return;
-        if (_pending.Count >= MaximumPending) { subscription.Reason = "EventsOverflow"; return; }
-        _pending[path] = new PendingFile(notice.Directory);
+        if ((!notice.IsNew && known is null) || known?.File?.EntryKind == FileEntryKind.Folder) return;
+        if (_pending.Count >= MaximumPending)
+        {
+            if (subscription.Reason != "EventsOverflow")
+            {
+                subscription.Reason = "EventsOverflow";
+                PublishDirectories();
+                RecordChange();
+            }
+            return;
+        }
+        _pending[path] = new PendingFile(notice.Directory) { AdmittedId = known?.Id };
         if (known is not null) await MarkWaitingAsync(known, cancellationToken).ConfigureAwait(false);
     }
 
@@ -262,10 +280,11 @@ public sealed class RecentItemsService(
         if (candidate.EntryKind == FileEntryKind.Folder || IsReparseFile(path))
         {
             _pending.Remove(path);
-            var existing = pending.ExistingId is { } id
+            var existing = pending.AdmittedId is { } id
                 ? await repository.GetAsync(id, cancellationToken).ConfigureAwait(false)
                 : await repository.FindRecentFileByPathAsync(path, cancellationToken).ConfigureAwait(false);
-            if (existing is not null) await MarkUnavailableAsync(existing, "Entry type changed", cancellationToken).ConfigureAwait(false);
+            if (existing?.File is { EntryKind: not FileEntryKind.Folder } file && SamePath(file.NormalizedPath, path))
+                await MarkUnavailableAsync(existing, "Entry type changed", cancellationToken).ConfigureAwait(false);
             return;
         }
         if (candidate.Status == ItemStatus.Missing)
@@ -304,7 +323,10 @@ public sealed class RecentItemsService(
     {
         if (pending.ExistingId is not { } id)
         {
-            await UpdateCandidateAsync(candidate, new(pending.Directory, null, false, false), cancellationToken).ConfigureAwait(false);
+            var saved = await UpdateCandidateAsync(candidate, new(pending.Directory, null, false, false),
+                pending.AdmittedId, cancellationToken).ConfigureAwait(false);
+            if (saved is null) _pending.Remove(candidate.NormalizedPath);
+            else pending.AdmittedId = saved.Id;
             return;
         }
         var item = await repository.GetAsync(id, cancellationToken).ConfigureAwait(false);
@@ -317,7 +339,7 @@ public sealed class RecentItemsService(
             reference.KnownSize == candidate.KnownSize && reference.KnownModifiedAtUtc == candidate.KnownModifiedAtUtc &&
             reference.AvailabilityReason == candidate.AvailabilityReason) return;
         if (await repository.TryReplaceFileReferenceAsync(id, item.Revision, reference.NormalizedPath,
-            reference.EntryKind, candidate, cancellationToken).ConfigureAwait(false)) RaiseChanged();
+            reference.EntryKind, candidate, cancellationToken).ConfigureAwait(false)) RecordChange();
     }
 
     public async Task<DropItem?> RegisterOutputAsync(string path, string operation, bool partial = false, CancellationToken cancellationToken = default)
@@ -335,7 +357,9 @@ public sealed class RecentItemsService(
             var checkedAt = DateTimeOffset.UtcNow;
             var directory = _subscriptions.Values.FirstOrDefault(subscription => !subscription.Setting.IsPaused &&
                 SamePath(subscription.Setting.Path, Path.GetDirectoryName(normalized)))?.Setting.Path;
-            var item = await UpdateCandidateAsync(candidate, new(directory, operation, true, partial), cancellationToken).ConfigureAwait(false);
+            var item = await UpdateCandidateAsync(candidate, new(directory, operation, true, partial),
+                null, cancellationToken).ConfigureAwait(false);
+            if (item is null) return null;
             _committedOutputs[normalized] = checkedAt;
             if (_committedOutputs.Count > MaximumPending)
                 _committedOutputs.Remove(_committedOutputs.MinBy(entry => entry.Value).Key);
@@ -345,75 +369,93 @@ public sealed class RecentItemsService(
         finally { _gate.Release(); }
     }
 
-    private async Task<DropItem> UpdateCandidateAsync(FileCandidate candidate, RecentItemMetadata metadata, CancellationToken cancellationToken)
+    private async Task<DropItem?> UpdateCandidateAsync(
+        FileCandidate candidate, RecentItemMetadata metadata, Guid? expectedItemId, CancellationToken cancellationToken)
     {
-        var previous = await repository.FindRecentFileByPathAsync(candidate.NormalizedPath, cancellationToken).ConfigureAwait(false);
-        var current = await repository.UpsertRecentFileAsync(candidate, metadata, cancellationToken).ConfigureAwait(false);
-        if (previous is null) _retentionNeeded = true;
-        if (previous is null || previous.Revision != current.Revision) RaiseChanged();
+        var (current, previousRevision) = await repository.UpsertRecentFileAsync(
+            candidate, metadata, expectedItemId, cancellationToken).ConfigureAwait(false);
+        if (current is null) return null;
+        if (previousRevision is null) _retentionNeeded = true;
+        if (previousRevision != current.Revision) RecordChange();
         return current;
     }
 
-    public async Task RefreshAsync(Guid id, CancellationToken cancellationToken = default)
+    public async Task<DropItem?> RefreshAsync(Guid id, CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             var item = await repository.GetAsync(id, cancellationToken).ConfigureAwait(false);
-            if (item?.File is not { } reference) return;
-            // The stability owner alone may promote a waiting path. UI/reference refreshes
-            // cannot bypass its observation interval simply because a writer allows reads.
-            if (_pending.ContainsKey(reference.NormalizedPath))
-            {
-                await MarkWaitingAsync(item, cancellationToken).ConfigureAwait(false);
-                return;
-            }
-            var candidate = await files.InspectAsync(reference.OriginalPath, cancellationToken).ConfigureAwait(false);
-            // An unavailable path has no observed entry kind. Inspect falls back to
-            // File for a missing folder; retain the reference's identity so restoring
-            // that folder does not subsequently look like a file-to-folder replacement.
-            if (candidate.Status != ItemStatus.Available)
-                candidate = candidate with { EntryKind = reference.EntryKind, Extension = reference.Extension };
-            if (IsReparseFile(reference.OriginalPath) || candidate.Status == ItemStatus.Available && candidate.EntryKind != reference.EntryKind)
-            {
-                await MarkUnavailableAsync(item, "Entry type changed", cancellationToken).ConfigureAwait(false);
-                return;
-            }
-            var readable = candidate.Status == ItemStatus.Available &&
-                (candidate.EntryKind == FileEntryKind.Folder || CanRead(candidate.OriginalPath));
-            if (item.Status == candidate.Status && reference.EntryKind == candidate.EntryKind &&
-                reference.KnownSize == candidate.KnownSize && reference.KnownModifiedAtUtc == candidate.KnownModifiedAtUtc &&
-                reference.AvailabilityReason == candidate.AvailabilityReason && (candidate.Status != ItemStatus.Available || readable)) return;
-            if (candidate.Status == ItemStatus.Available && candidate.EntryKind != FileEntryKind.Folder)
-            {
-                var pending = new PendingFile(null, id)
-                {
-                    Sampled = true,
-                    Size = candidate.KnownSize,
-                    Modified = candidate.KnownModifiedAtUtc,
-                    CheckAfter = DateTimeOffset.UtcNow + StabilityInterval,
-                };
-                _pending[reference.NormalizedPath] = pending;
-                candidate = candidate with { Status = ItemStatus.Processing, AvailabilityReason = "WaitingForAvailability" };
-            }
-            if (await repository.TryReplaceFileReferenceAsync(id, item.Revision, reference.NormalizedPath, reference.EntryKind, candidate, cancellationToken).ConfigureAwait(false))
-                RaiseChanged();
+            if (item?.File is not { } reference) return item;
+            var observed = await RefreshFileAsync(item, reference, cancellationToken).ConfigureAwait(false);
+            // A concurrent Locate, removal or failed conditional write must not
+            // authorize an unrelated available row. Pin and usage can change.
+            var current = await repository.GetAsync(id, cancellationToken).ConfigureAwait(false);
+            if (current?.Status != ItemStatus.Available) return current;
+            return observed is { Status: ItemStatus.Available } && current.File is { } file &&
+                file.OriginalPath == reference.OriginalPath && file.NormalizedPath == reference.NormalizedPath &&
+                file.EntryKind == observed.EntryKind && file.KnownSize == observed.KnownSize &&
+                file.KnownModifiedAtUtc == observed.KnownModifiedAtUtc ? current : null;
         }
         finally { _gate.Release(); }
+    }
+
+    private async Task<FileCandidate?> RefreshFileAsync(DropItem item, FileReference reference,
+        CancellationToken cancellationToken)
+    {
+        // The stability owner alone may promote a waiting path. UI/reference refreshes
+        // cannot bypass its observation interval simply because a writer allows reads.
+        if (_pending.ContainsKey(reference.NormalizedPath))
+        {
+            await MarkWaitingAsync(item, cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+        var candidate = await files.InspectAsync(reference.OriginalPath, cancellationToken).ConfigureAwait(false);
+        // An unavailable path has no observed entry kind. Inspect falls back to
+        // File for a missing folder; retain the reference's identity so restoring
+        // that folder does not subsequently look like a file-to-folder replacement.
+        if (candidate.Status != ItemStatus.Available)
+            candidate = candidate with { EntryKind = reference.EntryKind, Extension = reference.Extension };
+        if (IsReparseFile(reference.OriginalPath) || candidate.Status == ItemStatus.Available && candidate.EntryKind != reference.EntryKind)
+        {
+            await MarkUnavailableAsync(item, "Entry type changed", cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+        var readable = candidate.Status == ItemStatus.Available &&
+            (candidate.EntryKind == FileEntryKind.Folder || CanRead(candidate.OriginalPath));
+        if (item.Status == candidate.Status && reference.EntryKind == candidate.EntryKind &&
+            reference.KnownSize == candidate.KnownSize && reference.KnownModifiedAtUtc == candidate.KnownModifiedAtUtc &&
+            reference.AvailabilityReason == candidate.AvailabilityReason && (candidate.Status != ItemStatus.Available || readable)) return candidate;
+        if (candidate.Status == ItemStatus.Available && candidate.EntryKind != FileEntryKind.Folder)
+        {
+            var pending = new PendingFile(null, item.Id)
+            {
+                Sampled = true,
+                Size = candidate.KnownSize,
+                Modified = candidate.KnownModifiedAtUtc,
+                CheckAfter = DateTimeOffset.UtcNow + StabilityInterval,
+            };
+            _pending[reference.NormalizedPath] = pending;
+            candidate = candidate with { Status = ItemStatus.Processing, AvailabilityReason = "WaitingForAvailability" };
+        }
+        if (!await repository.TryReplaceFileReferenceAsync(item.Id, item.Revision, reference.NormalizedPath,
+            reference.EntryKind, candidate, cancellationToken).ConfigureAwait(false)) return null;
+        RecordChange();
+        return candidate;
     }
 
     private async Task MarkWaitingAsync(DropItem item, CancellationToken cancellationToken)
     {
         if (item.Status == ItemStatus.Processing || item.File is not { } file) return;
         if (await repository.TryUpdateFileStatusAsync(item.Id, item.Revision, file.NormalizedPath, file.EntryKind,
-            ItemStatus.Processing, "WaitingForAvailability", cancellationToken).ConfigureAwait(false)) RaiseChanged();
+            ItemStatus.Processing, "WaitingForAvailability", cancellationToken).ConfigureAwait(false)) RecordChange();
     }
 
     private async Task MarkUnavailableAsync(DropItem item, string reason, CancellationToken cancellationToken)
     {
         if (item.File is not { } file || item.Status == ItemStatus.Unavailable && file.AvailabilityReason == reason) return;
         if (await repository.TryUpdateFileStatusAsync(item.Id, item.Revision, file.NormalizedPath, file.EntryKind,
-            ItemStatus.Unavailable, reason, cancellationToken).ConfigureAwait(false)) RaiseChanged();
+            ItemStatus.Unavailable, reason, cancellationToken).ConfigureAwait(false)) RecordChange();
     }
 
     public async Task RetainAsync(Guid id, CancellationToken cancellationToken = default)
@@ -465,16 +507,16 @@ public sealed class RecentItemsService(
 
     private async Task ApplyRetentionCoreAsync(CancellationToken cancellationToken)
     {
-        var count = await repository.ApplyRecentRetentionAsync(DateTimeOffset.UtcNow.AddDays(-_preferences.RetentionDays),
+        var removed = await repository.ApplyRecentRetentionAsync(DateTimeOffset.UtcNow.AddDays(-_preferences.RetentionDays),
             _preferences.CountLimit, _protected.Keys.ToArray(), cancellationToken).ConfigureAwait(false);
-        if (count > 0)
-        {
-            // Retired waiting records must not be resurrected by their retry timer.
-            foreach (var path in _pending.Keys.ToArray())
-                if (_pending[path].ExistingId is null && await repository.FindRecentFileByPathAsync(path, cancellationToken).ConfigureAwait(false) is null)
-                    _pending.Remove(path);
-            RaiseChanged();
-        }
+        _retentionNeeded = false;
+        if (removed.Count == 0) return;
+
+        // Unsampled arrivals have no row yet. Only stop retries for rows deleted
+        // by this retention pass, even when many files arrive in one watcher tick.
+        foreach (var (path, pending) in _pending)
+            if (pending.AdmittedId is { } id && removed.Contains(id)) _pending.Remove(path);
+        RecordChange();
     }
 
     private void CheckDirectoryHealth()
@@ -497,7 +539,7 @@ public sealed class RecentItemsService(
                 changed = true;
             }
         }
-        if (changed) { PublishDirectories(); RaiseChanged(); }
+        if (changed) { PublishDirectories(); RecordChange(); }
     }
 
     private void PublishDirectories() => Volatile.Write(ref _directorySnapshot, _subscriptions.Values.Select(value =>
@@ -529,6 +571,14 @@ public sealed class RecentItemsService(
     private static bool SamePath(string? left, string? right) => string.Equals(
         left?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
         right?.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), StringComparison.OrdinalIgnoreCase);
+
+    // Only called under _gate. A watcher tick may publish many related rows.
+    // External actions outside that gate always issue their own notification.
+    private void RecordChange()
+    {
+        if (_batchingChanges) _batchChanged = true;
+        else RaiseChanged();
+    }
 
     private void RaiseChanged()
     {
@@ -568,6 +618,7 @@ public sealed class RecentItemsService(
     {
         public string? Directory { get; } = directory;
         public Guid? ExistingId { get; } = existingId;
+        public Guid? AdmittedId { get; set; } = existingId;
         public DateTimeOffset CheckAfter { get; set; } = DateTimeOffset.UtcNow;
         public long? Size { get; set; }
         public DateTimeOffset? Modified { get; set; }

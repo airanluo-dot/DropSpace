@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace DropSpace.Core.Media;
 
 public enum MediaPlaybackState
@@ -41,8 +43,15 @@ public sealed record MediaSessionSnapshot(
 {
     public bool IsActive => !string.IsNullOrWhiteSpace(TrackTitle) && PlaybackState is not MediaPlaybackState.Stopped;
 
+    // A key belongs to exactly one immutable snapshot. A weak, reference-keyed
+    // cache neither keeps artwork alive nor copies a stale key into a record with
+    // changed track metadata. The key is not part of record equality.
+    private static readonly ConditionalWeakTable<MediaSessionSnapshot, string> TrackKeys = new();
+
     /// <summary>Runtime-only key that excludes position and volatile timeline metadata.</summary>
-    public string TrackIdentity => string.Join('\u001f', SessionId, SourceAppUserModelId, TrackTitle, Artist, AlbumArtist, AlbumTitle, TrackNumber);
+    public string TrackIdentity => TrackKeys.GetValue(this, static session => string.Join('\u001f',
+        session.SessionId, session.SourceAppUserModelId, session.TrackTitle, session.Artist,
+        session.AlbumArtist, session.AlbumTitle, session.TrackNumber));
 
     /// <summary>Persistent lyric identity excludes the random runtime session id.</summary>
     public string LyricsCacheIdentity => System.Text.Json.JsonSerializer.Serialize(new
@@ -58,6 +67,7 @@ public sealed record MediaSessionSnapshot(
     public bool IsSameTrack(MediaSessionSnapshot other)
     {
         ArgumentNullException.ThrowIfNull(other);
+        if (ReferenceEquals(this, other)) return true;
         if (!string.Equals(TrackIdentity, other.TrackIdentity, StringComparison.Ordinal))
         {
             return false;

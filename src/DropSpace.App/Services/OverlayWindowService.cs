@@ -41,7 +41,6 @@ public sealed class OverlayWindowService : IDisposable
     private long _expiryGeneration;
     private DateTimeOffset? _expiryDeadline;
     private bool _applyingSnapshot;
-    private string? _lastFullscreenMonitorId;
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<OverlayWindowService> _logger;
     private readonly CrashDiagnosticsService _crashDiagnostics;
@@ -712,8 +711,6 @@ public sealed class OverlayWindowService : IDisposable
             _fullscreenRefreshTimer.Stop();
     }
 
-    private string? GetForegroundFullscreenMonitorId() => _monitorLayout.Foreground.IsFullscreen ? _monitorLayout.Foreground.MonitorId : null;
-
     private void OnFullscreenRefreshTick(DispatcherQueueTimer sender, object args)
     {
         if (_disposed || _rebuildingSurfaces || _placementEditingWindow is not null) return;
@@ -728,7 +725,8 @@ public sealed class OverlayWindowService : IDisposable
         }
         RefreshTaskbarLayoutIfDue();
         // Includes PID/start identity plus F11 changes on the same HWND.
-        if (current != previous || _windows.Any(window => window.NeedsFullscreenPresentationRecovery)) ApplySnapshot(_viewModel.Snapshot);
+        if (current != previous || _windows.Any(window => window.NeedsFullscreenPresentationRecovery))
+            ApplySnapshot(_viewModel.Snapshot, _monitorLayout.Foreground);
         else foreach (var window in _windows) window.MaintainFullscreenVisibility();
     }
 
@@ -1020,14 +1018,14 @@ public sealed class OverlayWindowService : IDisposable
         });
     }
 
-    private void ApplySnapshot(OverlaySnapshot snapshot)
+    private void ApplySnapshot(OverlaySnapshot snapshot, ForegroundPresentationSnapshot? observedForeground = null)
     {
         if (_disposed || _rebuildingSurfaces || _applyingSnapshot) return;
         _applyingSnapshot = true;
         try
         {
-        var foreground = _monitorLayout.CaptureForeground(_surfaceMonitors);
-        snapshot = snapshot with { State = _experience.Current.State };
+        var foreground = observedForeground ?? _monitorLayout.CaptureForeground(_surfaceMonitors);
+        if (snapshot.State != _experience.Current.State) snapshot = snapshot with { State = _experience.Current.State };
         if (_primaryMonitor is null)
         {
             return;
@@ -1041,16 +1039,16 @@ public sealed class OverlayWindowService : IDisposable
         var primaryOnly = _viewModel.MonitorPreference == OverlayMonitorPreference.Primary &&
                           !smartPointerDisplay;
         var activeMonitorId = primaryOnly ? _primaryMonitor.Id : _viewModel.ActiveMonitorId;
-        _lastFullscreenMonitorId = GetForegroundFullscreenMonitorId();
+        var fullscreenMonitorId = foreground.IsFullscreen ? foreground.MonitorId : null;
         var appearance = _mediaViewModel.Settings.IslandAppearance;
         var forceFullscreen = foreground.IsFullscreen && FullscreenOverlayPolicy.Allows(appearance.ForceShowOverFullscreen, true) &&
             (_experience.Current.State is not (OverlayState.Hidden or OverlayState.Dismissing)) && !_experience.Current.PendingHide;
         var isDragging = snapshot.State is OverlayState.DragApproaching or OverlayState.DragReady;
         activeMonitorId = FullscreenOverlayPolicy.ResolveMonitorId(activeMonitorId,
-            _viewModel.MonitorPreference, forceFullscreen, _lastFullscreenMonitorId, isDragging);
+            _viewModel.MonitorPreference, forceFullscreen, fullscreenMonitorId, isDragging);
         var onFullscreenMonitor = foreground.IsFullscreen && activeMonitorId == foreground.MonitorId;
         _experience.UpdateSettings(appearance, FullscreenOverlayPolicy.Allows(appearance.ForceShowOverFullscreen, onFullscreenMonitor));
-        snapshot = snapshot with { State = _experience.Current.State };
+        if (snapshot.State != _experience.Current.State) snapshot = snapshot with { State = _experience.Current.State };
         var activePresentation = FullscreenOverlayPolicy.Resolve(snapshot.State, appearance.ForceShowOverFullscreen, onFullscreenMonitor);
         var taskbarWindow = appearance.TaskbarLeft && WindowsCompatibilityPolicy.IsWindows11OrLater(_capabilities.Snapshot.OperatingSystem.Build)
             ? _windows.FirstOrDefault(window => window.MonitorId == activeMonitorId) : null;

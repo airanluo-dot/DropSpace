@@ -1,6 +1,18 @@
 using DropSpace.Core.Lyrics;
+using DropSpace.Core.Models;
 
 namespace DropSpace.App.Views.Music;
+
+internal readonly record struct LyricsRowOptions(LyricsTranslationTarget Target, bool Enabled,
+    bool SecondaryLyrics, bool ShowAiLabel, double OriginalSize, double TranslationSize)
+{
+    public static LyricsRowOptions From(AppSettings settings)
+    {
+        var lyrics = settings.Lyrics;
+        return new(settings.LyricsTranslationTarget, lyrics.Enabled, lyrics.SecondaryLyrics,
+            lyrics.ShowAiLyricsLabel, lyrics.OriginalFontSize, lyrics.TranslationFontSize);
+    }
+}
 
 /// <summary>Keeps visual rows at stable original-line indices across progressive translations.</summary>
 internal sealed class LyricsRowCollection<TRow>(int maximumRows, Func<LyricsLine, TRow> create,
@@ -9,7 +21,7 @@ internal sealed class LyricsRowCollection<TRow>(int maximumRows, Func<LyricsLine
     private readonly List<Entry> _rows = [];
     private IReadOnlyList<LyricsLine>? _lines;
     private string _trackIdentity = string.Empty;
-    private string _options = string.Empty;
+    private LyricsRowOptions _options;
     private int _firstLine;
     public int Count => _rows.Count;
     public TRow this[int index] => _rows[index].Row;
@@ -18,10 +30,10 @@ internal sealed class LyricsRowCollection<TRow>(int maximumRows, Func<LyricsLine
     internal static bool SameOriginal(LyricsLine left, LyricsLine right) =>
         left.Start == right.Start && left.End == right.End && left.Text == right.Text;
 
-    public bool Update(IReadOnlyList<LyricsLine> lines, string trackIdentity, string options, int firstLine = 0)
+    public bool Update(IReadOnlyList<LyricsLine> lines, string trackIdentity, LyricsRowOptions options, int firstLine = 0)
     {
         var trackChanged = !string.Equals(_trackIdentity, trackIdentity, StringComparison.Ordinal);
-        var optionsChanged = !string.Equals(_options, options, StringComparison.Ordinal);
+        var optionsChanged = _options != options;
         var pageChanged = _firstLine != firstLine;
         _firstLine = firstLine;
         if (!trackChanged && !pageChanged && !optionsChanged && ReferenceEquals(_lines, lines)) return false;

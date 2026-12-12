@@ -19,6 +19,7 @@ internal sealed class IslandGlowWindow : IDisposable
     private nint _bits;
     private int _width;
     private int _height;
+    private bool _bitmapCurrent;
     private bool _shown;
     private bool _disposed;
 
@@ -44,14 +45,20 @@ internal sealed class IslandGlowWindow : IDisposable
         return true;
     }
 
-    public void Present(IslandGlowRasterizer rasterizer, int surfaceLeft, int surfaceTop)
+    public bool Present(IslandGlowRasterizer rasterizer, int surfaceLeft, int surfaceTop, bool pixelsChanged)
     {
-        if (!CanPresent()) return;
+        if (pixelsChanged) _bitmapCurrent = false;
+        if (!CanPresent()) return false;
         EnsureWindow();
         EnsureBitmap(rasterizer.Width, rasterizer.Height);
-        // Rasterizer retains capacity across size changes; the DIB is exactly the
-        // active dimensions. Never copy spare managed capacity into native memory.
-        Marshal.Copy(rasterizer.Pixels, 0, _bits, rasterizer.PixelCount);
+        // A position-only refresh can present the existing DIB. Still update
+        // the layered window and its Z order, including after a native hide.
+        if (!_bitmapCurrent)
+        {
+            // Never copy spare managed capacity into the exact-size DIB.
+            Marshal.Copy(rasterizer.Pixels, 0, _bits, rasterizer.PixelCount);
+            _bitmapCurrent = true;
+        }
         var destination = new NativePoint { X = surfaceLeft, Y = surfaceTop };
         if (!ClientToScreen(_island, ref destination)) ThrowNativeFailure("ClientToScreen(glow)");
         destination.X -= rasterizer.PaddingPixels;
@@ -66,6 +73,7 @@ internal sealed class IslandGlowWindow : IDisposable
         if (!SetWindowPos(_window, _island, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200 | 0x0040))
             ThrowNativeFailure("SetWindowPos(glow below island)");
         _shown = true;
+        return true;
     }
 
     public void Hide()
@@ -117,6 +125,7 @@ internal sealed class IslandGlowWindow : IDisposable
         if (_oldBitmap != nint.Zero && _oldBitmap != new nint(-1)) _ = SelectObject(_memoryDc, _oldBitmap);
         _oldBitmap = nint.Zero;
         if (_bitmap != nint.Zero) _ = DeleteObject(_bitmap);
+        _bitmapCurrent = false;
         _bitmap = _bits = nint.Zero;
         _width = _height = 0;
     }

@@ -53,8 +53,8 @@ public sealed class DragSessionDetector : IDisposable, IAsyncDisposable
     private const uint WinEventSkipOwnProcess = 2;
     private readonly MonitorLayoutService _monitorLayout;
     private readonly ILogger<DragSessionDetector> _logger;
-    private readonly DragSignalQueue<DetectorSignal> _criticalSignals = new(reliable: true);
-    private readonly DragSignalQueue<DetectorSignal> _moveSignals = new(reliable: false, lossyCapacity: 1);
+    private readonly DragSignalQueue<DetectorSignal> _signals = new(reliable: true);
+    private long _criticalSignalWriteFailures;
     private readonly DragSessionPolicy _policy;
     private readonly SemaphoreSlim _lifecycleSemaphore = new(1, 1);
     private readonly object _disposeGate = new();
@@ -129,12 +129,11 @@ public sealed class DragSessionDetector : IDisposable, IAsyncDisposable
 
     public long ObservedSignalCount => Interlocked.Read(ref _observedSignals);
 
-    public long DroppedMoveSignals => _moveSignals.ReplacedWriteCount;
+    public long DroppedMoveSignals => _signals.ReplacedWriteCount;
 
-    public long CriticalSignalWriteFailures => _criticalSignals.WriteFailureCount;
+    public long CriticalSignalWriteFailures => Interlocked.Read(ref _criticalSignalWriteFailures);
 
-    // Kept as a compatibility alias for existing diagnostics consumers. The lossy lane is the
-    // only lane where replacement is expected during a healthy run.
+    // Only adjacent moves are eligible for replacement during a healthy run.
     public long DroppedSignalCount => DroppedMoveSignals;
 
     public long RecognizedSourceCount => Interlocked.Read(ref _recognizedSourceCount);
@@ -343,8 +342,7 @@ public sealed class DragSessionDetector : IDisposable, IAsyncDisposable
         finally
         {
             Volatile.Write(ref _disposed, true);
-            _criticalSignals.Complete();
-            _moveSignals.Complete();
+            _signals.Complete();
             if (_hookThread is not { IsAlive: true })
             {
                 _hookMessageQueueReady.Dispose();
@@ -388,6 +386,9 @@ public sealed class DragSessionDetector : IDisposable, IAsyncDisposable
             return;
         }
 
+        // A previous bounded stop can have timed out while a shell provider
+        // was busy. Once both owners have exited, discard that run's tail.
+        if (_runCancellation is not null) RetireRun();
         _hookThread = null;
         _hookThreadId = 0;
         _hookMessageQueueReady.Reset();
@@ -397,7 +398,8 @@ public sealed class DragSessionDetector : IDisposable, IAsyncDisposable
         Volatile.Write(ref _objectDragHookRegistrationError, 0);
         Volatile.Write(ref _systemDragHookRegistrationError, 0);
         _runCancellation = new CancellationTokenSource();
-        _processor = Task.Run(() => ProcessSignalsAsync(_runCancellation.Token));
+        var token = _runCancellation.Token;
+        _processor = Task.Run(() => ProcessSignalsAsync(token));
         _hookThread = new Thread(HookThreadMain)
         {
             IsBackground = true,
@@ -510,21 +512,7 @@ public sealed class DragSessionDetector : IDisposable, IAsyncDisposable
                 "The smart drag signal processor did not exit within the bounded asynchronous shutdown interval; no replacement processor will be started concurrently.");
         }
 
-        if (hookExited && processorExited)
-        {
-            _runCancellation?.Dispose();
-            _runCancellation = null;
-        }
-
-        while (_criticalSignals.TryRead(out _))
-        {
-        }
-
-        while (_moveSignals.TryRead(out _))
-        {
-        }
-
-        Interlocked.Exchange(ref _pointerObservationActive, 0);
+        if (hookExited && processorExited) RetireRun();
         // Placement suppression is caller-owned desired state, not a native-run resource.
         // A delayed Stop must not undo an edit that was armed while it was draining.
         if (Volatile.Read(ref _disposeRequested) != 0) Volatile.Write(ref _candidateCreationSuppressed, 0);
@@ -533,8 +521,17 @@ public sealed class DragSessionDetector : IDisposable, IAsyncDisposable
             _observerRegistrationReady.Reset();
         }
 
+        if (hookExited && processorExited)
+            _logger.LogInformation("Smart file-drag detection disabled and all observer hooks were removed.");
+    }
+
+    private void RetireRun()
+    {
+        _runCancellation?.Dispose();
+        _runCancellation = null;
+        while (_signals.TryRead(out _)) { }
+        Interlocked.Exchange(ref _pointerObservationActive, 0);
         _policy.Reset();
-        _logger.LogInformation("Smart file-drag detection disabled and all observer hooks were removed.");
     }
 
     private static async Task<bool> WaitForEventAsync(
@@ -716,7 +713,6 @@ public sealed class DragSessionDetector : IDisposable, IAsyncDisposable
     {
         if (code >= 0)
         {
-            var data = Marshal.PtrToStructure<LowLevelMouseHookData>(lParam);
             var kind = wParam.ToInt32() switch
             {
                 WindowMessageMouseMove => DetectorSignalKind.PointerMoved,
@@ -729,17 +725,23 @@ public sealed class DragSessionDetector : IDisposable, IAsyncDisposable
             if (kind is DetectorSignalKind.LeftPressed or DetectorSignalKind.RightPressed)
             {
                 Interlocked.Exchange(ref _pointerObservationActive, 1);
-                TryWrite(new DetectorSignal(kind, new DragScreenPoint(data.Point.X, data.Point.Y)));
             }
-            else if (kind == DetectorSignalKind.PointerMoved &&
-                     Volatile.Read(ref _pointerObservationActive) != 0)
+            else if (kind == DetectorSignalKind.PointerMoved && Volatile.Read(ref _pointerObservationActive) == 0)
             {
-                TryWrite(new DetectorSignal(kind, new DragScreenPoint(data.Point.X, data.Point.Y)));
+                kind = DetectorSignalKind.None;
             }
             else if ((kind is DetectorSignalKind.LeftReleased or DetectorSignalKind.RightReleased) &&
-                     Interlocked.Exchange(ref _pointerObservationActive, 0) != 0)
+                     Interlocked.Exchange(ref _pointerObservationActive, 0) == 0)
             {
-                TryWrite(new DetectorSignal(kind, new DragScreenPoint(data.Point.X, data.Point.Y)));
+                kind = DetectorSignalKind.None;
+            }
+
+            if (kind != DetectorSignalKind.None)
+            {
+                // MSLLHOOKSTRUCT begins with a POINT (two signed 32-bit coordinates).
+                // Ignore idle moves without reading or boxing the native structure.
+                var point = new DragScreenPoint(Marshal.ReadInt32(lParam), Marshal.ReadInt32(lParam, sizeof(int)));
+                TryWrite(new DetectorSignal(kind, point));
             }
         }
 
@@ -806,9 +808,18 @@ public sealed class DragSessionDetector : IDisposable, IAsyncDisposable
         long previousMoveTimestamp = 0;
         try
         {
+            // One wake registration for the whole run. The reserved None
+            // signal wakes an idle reader without a per-move cancellation task.
+            using var stop = cancellationToken.UnsafeRegister(
+                static state => ((DragSignalQueue<DetectorSignal>)state!).TryWrite(default), _signals);
             while (!cancellationToken.IsCancellationRequested)
             {
-                var signal = await ReadNextSignalAsync(cancellationToken).ConfigureAwait(false);
+                if (!_signals.TryRead(out var signal))
+                {
+                    if (!await _signals.WaitToReadAsync(CancellationToken.None).ConfigureAwait(false)) break;
+                    continue;
+                }
+                if (signal.Kind == DetectorSignalKind.None) continue;
                 Interlocked.Increment(ref _observedSignals);
                 try
                 {
@@ -844,6 +855,7 @@ public sealed class DragSessionDetector : IDisposable, IAsyncDisposable
                             continue;
                         }
                         var inspection = InspectSource(signal.Point);
+                        cancellationToken.ThrowIfCancellationRequested();
                         pressedShellSurface = inspection.SurfaceSource;
                         transition = _policy.PointerPressed(
                             signal.Point,
@@ -866,6 +878,7 @@ public sealed class DragSessionDetector : IDisposable, IAsyncDisposable
                         var eventSource = ShellDragSourceInspector.ClassifyDragEvent(
                             signal.SourceWindow,
                             signal.Point);
+                        cancellationToken.ThrowIfCancellationRequested();
                         transition = _policy.AccessibilityDragStarted(
                             signal.Point,
                             eventSource != DragSourceKind.Unknown ? eventSource : pressedShellSurface);
@@ -1056,7 +1069,7 @@ public sealed class DragSessionDetector : IDisposable, IAsyncDisposable
             return;
         }
 
-        foreach (EventHandler handler in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
         {
             try
             {
@@ -1076,7 +1089,7 @@ public sealed class DragSessionDetector : IDisposable, IAsyncDisposable
             return;
         }
 
-        foreach (EventHandler<DragSessionCandidate> handler in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
         {
             try
             {
@@ -1096,7 +1109,7 @@ public sealed class DragSessionDetector : IDisposable, IAsyncDisposable
             return;
         }
 
-        foreach (EventHandler<DragSessionCandidate> handler in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
         {
             try
             {
@@ -1116,7 +1129,7 @@ public sealed class DragSessionDetector : IDisposable, IAsyncDisposable
             return;
         }
 
-        foreach (EventHandler<long> handler in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
         {
             try
             {
@@ -1231,10 +1244,11 @@ public sealed class DragSessionDetector : IDisposable, IAsyncDisposable
 
         if (signal.Kind == DetectorSignalKind.PointerMoved)
         {
-            _ = _moveSignals.TryWrite(signal);
+            _ = _signals.TryWriteLatest(signal);
         }
-        else if (!_criticalSignals.TryWrite(signal))
+        else if (!_signals.TryWrite(signal))
         {
+            Interlocked.Increment(ref _criticalSignalWriteFailures);
             _logger.LogDebug(
                 "Smart drag critical signal could not be queued because the detector is shutting down: {SignalKind}.",
                 signal.Kind);
@@ -1260,57 +1274,6 @@ public sealed class DragSessionDetector : IDisposable, IAsyncDisposable
         }
         previousPoint = signal.Point;
         previousTimestamp = signal.Timestamp;
-    }
-
-    private async ValueTask<DetectorSignal> ReadNextSignalAsync(CancellationToken cancellationToken)
-    {
-        while (true)
-        {
-            var hasCritical = _criticalSignals.TryPeek(out var critical);
-            var hasMove = _moveSignals.TryPeek(out var move);
-            if (hasCritical && hasMove)
-            {
-                // The lanes have different pressure policies, not different chronology. An older
-                // threshold-crossing move must be applied before a later release/cancel signal.
-                if (move.Timestamp < critical.Timestamp && _moveSignals.TryRead(out move))
-                {
-                    return move;
-                }
-                if (_criticalSignals.TryRead(out critical))
-                {
-                    return critical;
-                }
-            }
-            else if (hasCritical && _criticalSignals.TryRead(out critical))
-            {
-                return critical;
-            }
-            else if (hasMove && _moveSignals.TryRead(out move))
-            {
-                return move;
-            }
-
-            // Cancel the losing wait after either channel becomes readable. Leaving one pending
-            // WaitToReadAsync per pointer move would retain registrations until the next critical
-            // signal and turn a long drag into avoidable pressure of its own.
-            using var waitCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            var criticalReady = _criticalSignals.WaitToReadAsync(waitCancellation.Token).AsTask();
-            var moveReady = _moveSignals.WaitToReadAsync(waitCancellation.Token).AsTask();
-            _ = await Task.WhenAny(criticalReady, moveReady).ConfigureAwait(false);
-            await waitCancellation.CancelAsync().ConfigureAwait(false);
-            // The losing WaitToReadAsync task is intentionally cancelled, but it still owns a
-            // channel registration until it observes that cancellation. Await both tasks so the
-            // cancellation exception is observed and the registration is released before the
-            // next pair is created during a long drag.
-            try
-            {
-                await Task.WhenAll(criticalReady, moveReady).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (waitCancellation.IsCancellationRequested)
-            {
-            }
-            cancellationToken.ThrowIfCancellationRequested();
-        }
     }
 
     private SourceInspection InspectSource(DragScreenPoint point)
@@ -1431,16 +1394,6 @@ public sealed class DragSessionDetector : IDisposable, IAsyncDisposable
     {
         public int X;
         public int Y;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct LowLevelMouseHookData
-    {
-        public NativePoint Point;
-        public uint MouseData;
-        public uint Flags;
-        public uint Time;
-        public nuint ExtraInfo;
     }
 
     [StructLayout(LayoutKind.Sequential)]

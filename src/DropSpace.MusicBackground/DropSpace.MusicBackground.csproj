@@ -29,11 +29,20 @@
     <GlassShader Include="VS" Profile="vs_5_0" />
     <GlassShader Include="Blur;Glass" Profile="ps_5_0" />
     <EmbeddedResource Include="@(GlassShader->'$(IntermediateOutputPath)GlassShaders\%(Identity).cso')" LogicalName="DropSpace.LiquidGlass.%(Filename).cso" />
+    <MusicShader Include="RotationVertex;ArtworkFillVertex;FullscreenVertex;PinchVertex" Profile="vs_5_0" />
+    <MusicShader Include="RotationPixel;BlurHorizontalPixel;BlurVerticalPixel;OrdinaryMaterialPixel;MaterialTreatedPixel;MaterialCompositePixel;PinchPixel;PinchCompositePixel" Profile="ps_5_0" />
+    <EmbeddedResource Include="@(MusicShader->'$(IntermediateOutputPath)MusicShaders\%(Identity).cso')" LogicalName="DropSpace.Music.%(Filename).cso" />
   </ItemGroup>
   <Target Name="CompileLiquidGlassBytecode" BeforeTargets="PrepareForBuild" Condition="'@(GlassShader)' != ''"
           Inputs="LiquidGlass\LiquidGlass.hlsl;$(DropSpaceFxcPath);$(MSBuildProjectFullPath)"
           Outputs="@(GlassShader->'$(IntermediateOutputPath)GlassShaders\%(Identity).cso')">
     <MakeDir Directories="$(IntermediateOutputPath)GlassShaders" />
     <Exec Command="&quot;$(DropSpaceFxcPath)&quot; /nologo /Ges /O3 /T %(GlassShader.Profile) /E %(GlassShader.Identity) /Fo &quot;$(IntermediateOutputPath)GlassShaders\%(GlassShader.Identity).cso&quot; LiquidGlass\LiquidGlass.hlsl" />
+  </Target>
+  <Target Name="CompileMusicBytecode" BeforeTargets="PrepareForBuild" Condition="'@(MusicShader)' != ''"
+          Inputs="ThirdParty\Lyricify\AppleMusicIosBackground.hlsl;$(DropSpaceFxcPath);$(MSBuildProjectFullPath)"
+          Outputs="@(MusicShader->'$(IntermediateOutputPath)MusicShaders\%(Identity).cso')">
+    <MakeDir Directories="$(IntermediateOutputPath)MusicShaders" />
+    <Exec Command="&quot;$(DropSpaceFxcPath)&quot; /nologo /Ges /O3 /T %(MusicShader.Profile) /E %(MusicShader.Identity) /Fo &quot;$(IntermediateOutputPath)MusicShaders\%(MusicShader.Identity).cso&quot; ThirdParty\Lyricify\AppleMusicIosBackground.hlsl" />
   </Target>
 </Project>

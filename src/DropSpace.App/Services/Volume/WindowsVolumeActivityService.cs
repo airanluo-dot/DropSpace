@@ -16,8 +16,13 @@ public sealed class WindowsVolumeActivityService(ILogger<WindowsVolumeActivitySe
     private CancellationTokenSource? _stop;
     private Task _worker = Task.CompletedTask;
     private bool _disposed;
-    public bool IsAvailable { get; private set; }
-    public VolumeActivitySnapshot? Current { get; private set; }
+    private VolumeActivitySnapshot? _current;
+    public bool IsAvailable => Current is not null;
+    public VolumeActivitySnapshot? Current
+    {
+        get => Volatile.Read(ref _current);
+        private set => Volatile.Write(ref _current, value);
+    }
     public event EventHandler<VolumeActivitySnapshot>? Changed;
     // Unlike Changed, includes attachment/loss so controls can follow the current endpoint
     // without manufacturing an island volume-change notification.
@@ -113,7 +118,7 @@ public sealed class WindowsVolumeActivityService(ILogger<WindowsVolumeActivitySe
     private void PublishSnapshot()
     {
         if (SnapshotChanged is not { } handlers) return;
-        foreach (EventHandler handler in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
             try { handler(this, EventArgs.Empty); }
             catch (Exception error) { logger.LogDebug("Volume state subscriber failed ({Category}).", error.GetType().Name); }
     }
@@ -124,7 +129,7 @@ public sealed class WindowsVolumeActivityService(ILogger<WindowsVolumeActivitySe
         // The queue carries one wake-up; the latest state stays retained separately.
         using var events = new BlockingCollection<bool>(1);
         var eventGate = new object();
-        VolumeEvent? pendingVolume = null;
+        VolumeActivitySnapshot? pendingVolume = null;
         IMMDeviceEnumerator? enumerator = null;
         IAudioEndpointVolume? endpoint = null;
         EndpointCallback? endpointCallback = null;
@@ -147,28 +152,31 @@ public sealed class WindowsVolumeActivityService(ILogger<WindowsVolumeActivitySe
             lock (eventGate)
             {
                 if (token.IsCancellationRequested || sourceGeneration != generation) return;
-                pendingVolume = new(snapshot, sourceGeneration);
+                pendingVolume = snapshot;
             }
             Wake();
         }
         void DetachEndpoint()
         {
+            // Fence callbacks before unregistering, including an attachment
+            // that failed after registration but before its initial read.
+            lock (eventGate)
+            {
+                generation++;
+                pendingVolume = null;
+            }
             if (endpoint is not null && endpointCallback is not null)
                 try { endpoint.UnregisterControlChangeNotify(endpointCallback); }
                 catch (COMException exception) { logger.LogDebug("Volume detach unavailable ({Code}).", exception.HResult); }
             ProcessLoopbackInterop.Release(endpoint); endpoint = null; endpointCallback = null;
-            IsAvailable = false; Current = null;
+            if (Current is null) return;
+            Current = null;
             PublishSnapshot();
         }
         void AttachEndpoint()
         {
             DetachEndpoint();
-            int sourceGeneration;
-            lock (eventGate)
-            {
-                sourceGeneration = ++generation;
-                pendingVolume = null;
-            }
+            var sourceGeneration = generation;
             IMMDevice? device = null;
             try
             {
@@ -180,7 +188,6 @@ public sealed class WindowsVolumeActivityService(ILogger<WindowsVolumeActivitySe
                 endpoint.GetMasterVolumeLevelScalar(out var volume);
                 endpoint.GetMute(out var muted);
                 Current = new((int)Math.Round(Math.Clamp(volume, 0, 1) * 100), muted, DateTimeOffset.UtcNow);
-                IsAvailable = true;
                 PublishSnapshot();
                 // Attaching is not a user volume change and must not show a transient.
             }
@@ -197,15 +204,14 @@ public sealed class WindowsVolumeActivityService(ILogger<WindowsVolumeActivitySe
             foreach (var _ in events.GetConsumingEnumerable(token))
             {
                 if (Interlocked.Exchange(ref deviceChangePending, 0) != 0) { AttachEndpoint(); continue; }
-                VolumeEvent? change;
-                lock (eventGate) { change = pendingVolume; pendingVolume = null; }
-                if (change is null || change.Generation != generation) continue;
-                var snapshot = change.Snapshot;
+                VolumeActivitySnapshot? snapshot;
+                lock (eventGate) { snapshot = pendingVolume; pendingVolume = null; }
+                if (snapshot is null) continue;
                 if (Current is { } old && old.Percent == snapshot.Percent && old.Muted == snapshot.Muted) continue;
                 Current = snapshot;
                 PublishSnapshot();
                 if (Changed is not { } handlers) continue;
-                foreach (EventHandler<VolumeActivitySnapshot> handler in handlers.GetInvocationList())
+                foreach (var handler in Delegate.EnumerateInvocationList(handlers))
                     try { handler(this, snapshot); }
                     catch (Exception exception) { logger.LogDebug("Volume subscriber failed ({Category}).", exception.GetType().Name); }
             }
@@ -227,7 +233,7 @@ public sealed class WindowsVolumeActivityService(ILogger<WindowsVolumeActivitySe
     private async Task StopCoreAsync()
     {
         _stop?.Cancel(); await _worker.ConfigureAwait(false);
-        _stop?.Dispose(); _stop = null; IsAvailable = false; Current = null;
+        _stop?.Dispose(); _stop = null; Current = null;
     }
     public async ValueTask DisposeAsync()
     {
@@ -235,7 +241,6 @@ public sealed class WindowsVolumeActivityService(ILogger<WindowsVolumeActivitySe
         try { if (_disposed) return; _disposed = true; _controlOwners.Clear(); await StopCoreAsync().ConfigureAwait(false); await _writes.WaitAsync().ConfigureAwait(false); _writes.Release(); }
         finally { _lifecycle.Release(); }
     }
-    private sealed record VolumeEvent(VolumeActivitySnapshot Snapshot, int Generation);
 
     [ComVisible(true), ClassInterface(ClassInterfaceType.None)]
     public sealed class EndpointCallback(Action<VolumeActivitySnapshot> publish) : IAudioEndpointVolumeCallback, ProcessLoopbackInterop.IAgileObject

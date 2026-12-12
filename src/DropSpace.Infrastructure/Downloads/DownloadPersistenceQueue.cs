@@ -1,5 +1,6 @@
 // Ported from NovaClip Beta8, b798c571dad1cae03c16129e4b4c43b85b428d7a.
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using DropSpace.Core.Downloads;
 
 namespace DropSpace.Infrastructure.Downloads;
@@ -11,9 +12,13 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
 
     private readonly IDownloadTaskRepository _repository;
     private readonly ConcurrentQueue<CriticalWrite> _critical = new();
-    private readonly ConcurrentDictionary<Guid, DownloadTaskSnapshot> _progress = new();
+    // Admission already serializes producers. The worker only holds this gate
+    // while selecting snapshots, never during a journal write.
+    private readonly Dictionary<Guid, PendingProgress> _progress = [];
+    private readonly List<Guid> _due = [];
+    private long _sequence;
     private readonly Dictionary<Guid, ProgressCheckpoint> _checkpoints = [];
-    private readonly Dictionary<Guid, DateTimeOffset> _retryNotBefore = [];
+    private readonly Dictionary<Guid, long> _retryStarted = [];
     private readonly SemaphoreSlim _signal = new(0);
     private readonly CancellationTokenSource _stopSource = new();
     private readonly Task _worker;
@@ -33,7 +38,7 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
         lock (_admissionGate)
         {
             if (!IsAccepting) throw new ObjectDisposedException(nameof(DownloadPersistenceWorker));
-            _progress.TryRemove(id, out _);
+            _progress.Remove(id);
             var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _critical.Enqueue(new CriticalWrite(null, completion, id));
             ReleaseSignal();
@@ -46,13 +51,23 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
         lock (_admissionGate)
         {
             if (!IsAccepting) return;
-            var wasEmpty = _progress.IsEmpty;
-            _progress.AddOrUpdate(
-                snapshot.Id,
-                snapshot,
-                (_, existing) => snapshot.UpdatedAt >= existing.UpdatedAt ? snapshot : existing);
+            var wasEmpty = _progress.Count == 0;
+            QueueProgress(new(snapshot, ++_sequence));
             if (wasEmpty) ReleaseSignal();
         }
+    }
+
+    private void QueueProgress(PendingProgress incoming)
+    {
+        var snapshot = incoming.Snapshot;
+        if (_progress.TryGetValue(snapshot.Id, out var pending))
+        {
+            var previous = pending.Snapshot;
+            if (previous.RunId > snapshot.RunId ||
+                previous.RunId == snapshot.RunId && (previous.UpdatedAt > snapshot.UpdatedAt ||
+                    previous.UpdatedAt == snapshot.UpdatedAt && pending.Sequence > incoming.Sequence)) return;
+        }
+        _progress[snapshot.Id] = incoming;
     }
 
     public Task EnqueueCriticalAsync(DownloadTaskSnapshot snapshot, CancellationToken cancellationToken = default)
@@ -62,7 +77,7 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
             if (!IsAccepting) return Task.FromException(new ObjectDisposedException(nameof(DownloadPersistenceWorker)));
             cancellationToken.ThrowIfCancellationRequested();
             var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _critical.Enqueue(new CriticalWrite(snapshot, completion));
+            _critical.Enqueue(new CriticalWrite(snapshot, completion, Sequence: ++_sequence));
             ReleaseSignal();
             return completion.Task;
         }
@@ -110,7 +125,17 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
                         if (critical.Snapshot is { } snapshot)
                         {
                             await _repository.UpsertAsync(snapshot, CancellationToken.None).ConfigureAwait(false);
+                            // A clock correction can make an older progress sample look
+                            // newer than the completion. Retire it only after a successful
+                            // critical write, keeping samples admitted after this request.
+                            lock (_admissionGate)
+                            {
+                                if (_progress.TryGetValue(snapshot.Id, out var pending) &&
+                                    pending.Sequence < critical.Sequence && pending.Snapshot.RunId <= snapshot.RunId)
+                                    _progress.Remove(snapshot.Id);
+                            }
                             RecordCheckpoint(snapshot);
+                            _retryStarted.Remove(snapshot.Id);
                         }
                         else
                         {
@@ -118,9 +143,9 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
                             // An in-flight progress write can fail and requeue itself after
                             // DeleteAsync's admission-time purge. Retire that retry at the
                             // serialized deletion boundary so it cannot recreate history.
-                            _progress.TryRemove(critical.DeleteId, out _);
+                            lock (_admissionGate) _progress.Remove(critical.DeleteId);
                             _checkpoints.Remove(critical.DeleteId);
-                            _retryNotBefore.Remove(critical.DeleteId);
+                            _retryStarted.Remove(critical.DeleteId);
                         }
                         critical.Completion.TrySetResult();
                     }
@@ -141,12 +166,24 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
 
     private async Task FlushDueProgressAsync()
     {
-        var now = DateTimeOffset.UtcNow;
-        foreach (var pair in _progress.ToArray())
+        var now = Stopwatch.GetTimestamp();
+        _due.Clear();
+        lock (_admissionGate)
         {
-            if (_retryNotBefore.TryGetValue(pair.Key, out var retryAt) && retryAt > now) continue;
-            if (!ShouldPersist(pair.Value, now)) continue;
-            if (!_progress.TryRemove(pair.Key, out var snapshot)) continue;
+            foreach (var pair in _progress)
+            {
+                if (RetryWait(pair.Key, now) > TimeSpan.Zero) continue;
+                if (ShouldPersist(pair.Value.Snapshot, now)) _due.Add(pair.Key);
+            }
+        }
+        foreach (var id in _due)
+        {
+            PendingProgress pending;
+            lock (_admissionGate)
+            {
+                if (!_progress.Remove(id, out pending)) continue;
+            }
+            var snapshot = pending.Snapshot;
             if (_checkpoints.TryGetValue(snapshot.Id, out var latest) &&
                 (snapshot.RunId < latest.RunId ||
                  (snapshot.RunId == latest.RunId && snapshot.UpdatedAt <= latest.UpdatedAt))) continue;
@@ -155,46 +192,50 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
             {
                 await _repository.UpsertAsync(snapshot, CancellationToken.None).ConfigureAwait(false);
                 RecordCheckpoint(snapshot);
-                _retryNotBefore.Remove(snapshot.Id);
+                _retryStarted.Remove(snapshot.Id);
             }
             catch
             {
                 // A locked or unavailable database must not become a zero-delay
                 // retry loop that pins a CPU core while the UI appears frozen.
-                _retryNotBefore[snapshot.Id] = DateTimeOffset.UtcNow + ProgressCheckpointInterval;
-                _progress.AddOrUpdate(
-                    snapshot.Id,
-                    snapshot,
-                    (_, existing) => existing.UpdatedAt >= snapshot.UpdatedAt ? existing : snapshot);
+                _retryStarted[snapshot.Id] = Stopwatch.GetTimestamp();
+                lock (_admissionGate) QueueProgress(pending);
             }
         }
     }
 
+    // Only journal metadata uses civil time. Clock changes must not extend a
+    // 500 ms retry or checkpoint delay into a wait of minutes or hours.
+    private TimeSpan RetryWait(Guid id, long now) =>
+        _retryStarted.TryGetValue(id, out var started)
+            ? ProgressCheckpointInterval - Stopwatch.GetElapsedTime(started, now)
+            : TimeSpan.Zero;
+
     private TimeSpan? GetProgressWait()
     {
-        if (_progress.IsEmpty) return null;
+        if (_progress.Count == 0) return null;
 
-        var now = DateTimeOffset.UtcNow;
+        var now = Stopwatch.GetTimestamp();
         TimeSpan? shortest = null;
         foreach (var pair in _progress)
         {
-            if (_retryNotBefore.TryGetValue(pair.Key, out var retryAt) && retryAt > now)
+            var retryWait = RetryWait(pair.Key, now);
+            if (retryWait > TimeSpan.Zero)
             {
-                var retryWait = retryAt - now;
                 if (shortest is null || retryWait < shortest.Value) shortest = retryWait;
                 continue;
             }
-            if (ShouldPersist(pair.Value, now)) return TimeSpan.Zero;
+            if (ShouldPersist(pair.Value.Snapshot, now)) return TimeSpan.Zero;
             if (!_checkpoints.TryGetValue(pair.Key, out var checkpoint)) return TimeSpan.Zero;
 
-            var remaining = checkpoint.PersistedAt + ProgressCheckpointInterval - now;
+            var remaining = ProgressCheckpointInterval - Stopwatch.GetElapsedTime(checkpoint.PersistedAt, now);
             if (shortest is null || remaining < shortest.Value) shortest = remaining;
         }
 
         return shortest is null || shortest.Value < TimeSpan.Zero ? TimeSpan.Zero : shortest;
     }
 
-    private bool ShouldPersist(DownloadTaskSnapshot snapshot, DateTimeOffset now)
+    private bool ShouldPersist(DownloadTaskSnapshot snapshot, long now)
     {
         if (!_checkpoints.TryGetValue(snapshot.Id, out var checkpoint)) return true;
         if (snapshot.RunId != checkpoint.RunId ||
@@ -205,7 +246,7 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
         }
 
         return snapshot.DownloadedBytes >= checkpoint.DownloadedBytes + ProgressCheckpointByteDelta ||
-            now - checkpoint.PersistedAt >= ProgressCheckpointInterval;
+            Stopwatch.GetElapsedTime(checkpoint.PersistedAt, now) >= ProgressCheckpointInterval;
     }
 
     private void RecordCheckpoint(DownloadTaskSnapshot snapshot)
@@ -216,14 +257,17 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
             snapshot.OperationState,
             snapshot.DownloadedBytes,
             snapshot.UpdatedAt,
-            DateTimeOffset.UtcNow);
+            Stopwatch.GetTimestamp());
     }
 
-    private bool HasPending() => !_critical.IsEmpty || !_progress.IsEmpty;
+    private bool HasPending()
+    {
+        lock (_admissionGate) return !_critical.IsEmpty || _progress.Count != 0;
+    }
 
     private void ReleaseSignal()
     {
-        try { _signal.Release(); } catch (ObjectDisposedException) { }
+        try { if (_signal.CurrentCount == 0) _signal.Release(); } catch (ObjectDisposedException) { }
     }
 
     public ValueTask DisposeAsync()
@@ -262,7 +306,10 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
         }
     }
 
-    private sealed record CriticalWrite(DownloadTaskSnapshot? Snapshot, TaskCompletionSource Completion, Guid DeleteId = default);
+    private readonly record struct PendingProgress(DownloadTaskSnapshot Snapshot, long Sequence);
+
+    private sealed record CriticalWrite(DownloadTaskSnapshot? Snapshot, TaskCompletionSource Completion,
+        Guid DeleteId = default, long Sequence = 0);
 
     private sealed record ProgressCheckpoint(
         long RunId,
@@ -270,5 +317,5 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
         DurableOperationState OperationState,
         long DownloadedBytes,
         DateTimeOffset UpdatedAt,
-        DateTimeOffset PersistedAt);
+        long PersistedAt);
 }

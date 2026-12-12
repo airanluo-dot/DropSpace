@@ -1,5 +1,5 @@
+using System.Collections.Concurrent;
 using System.Globalization;
-using System.Text;
 using DropSpace.Core.Abstractions;
 using DropSpace.Core.Policies;
 using Microsoft.Windows.ApplicationModel.Resources;
@@ -16,6 +16,9 @@ public sealed class ResourceStringLocalizer : IAppStringLocalizer
     private readonly ResourceManager _resourceManager;
     private readonly IReadOnlyDictionary<string, ResourceContext> _resourceContexts;
     private readonly ResourceMap _resourceMap;
+    // The packaged PRI is immutable for the process lifetime. Only cache
+    // successful lookups, by actual language, so fallback never masks recovery.
+    private readonly ConcurrentDictionary<(string Tag, string Key), string> _values = new();
 
     public ResourceStringLocalizer(AppLanguageService language)
     {
@@ -39,7 +42,6 @@ public sealed class ResourceStringLocalizer : IAppStringLocalizer
 
     public string Get(string key)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(key);
         if (!TryGet(key, out var value))
         {
             throw new InvalidOperationException($"Missing DropSpace localized resource '{key}'.");
@@ -52,19 +54,23 @@ public sealed class ResourceStringLocalizer : IAppStringLocalizer
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
 
-        if (TryGetInLanguage(key, _language.EffectiveLanguageTag, out value)) return true;
+        var language = _language.EffectiveLanguageTag;
+        if (TryGetInLanguage(key, language, out value)) return true;
         // Runtime fallback keeps a damaged resource from producing blank UI. The release
         // completeness gate still rejects missing translations in every required resource set.
-        return _language.EffectiveLanguageTag != AppLanguageService.EnglishLanguageTag &&
+        return language != AppLanguageService.EnglishLanguageTag &&
             TryGetInLanguage(key, AppLanguageService.EnglishLanguageTag, out value);
     }
 
     private bool TryGetInLanguage(string key, string tag, out string value)
     {
+        if (_values.TryGetValue((tag, key), out value!)) return true;
         try
         {
             value = _resourceMap.GetValue(ToResourceMapPath(key), _resourceContexts[tag]).ValueAsString ?? string.Empty;
-            return !string.IsNullOrWhiteSpace(value);
+            if (string.IsNullOrWhiteSpace(value)) return false;
+            _values.TryAdd((tag, key), value);
+            return true;
         }
         catch (Exception)
         {
@@ -80,23 +86,20 @@ public sealed class ResourceStringLocalizer : IAppStringLocalizer
 
     private static string ToResourceMapPath(string key)
     {
-        var path = new StringBuilder(key.Length);
-        var bracketDepth = 0;
-        foreach (var character in key)
+        if (!key.Contains('.')) return key;
+        // Only separators outside an attached property's type qualifier form path segments.
+        return string.Create(key.Length, key, static (path, source) =>
         {
-            if (character == '[')
+            var bracketDepth = 0;
+            for (var index = 0; index < source.Length; index++)
             {
-                bracketDepth++;
-            }
-            else if (character == ']')
-            {
-                bracketDepth = Math.Max(0, bracketDepth - 1);
-            }
+                var character = source[index];
+                if (character == '[') bracketDepth++;
+                else if (character == ']' && bracketDepth > 0) bracketDepth--;
 
-            path.Append(character == '.' && bracketDepth == 0 ? '/' : character);
-        }
-
-        return path.ToString();
+                path[index] = character == '.' && bracketDepth == 0 ? '/' : character;
+            }
+        });
     }
 
     private static string ResolveResourceIndexPath()

@@ -6,7 +6,11 @@ public interface IItemRepository
 {
     Task InitializeAsync(CancellationToken cancellationToken = default);
 
-    Task<DropItem> UpsertRecentFileAsync(FileCandidate candidate, RecentItemMetadata metadata, CancellationToken cancellationToken = default) =>
+    /// <summary>After a relay path has been admitted, update only that same
+    /// visible file. A superseded observation returns no item.</summary>
+    Task<(DropItem? Item, int? PreviousRevision)> UpsertRecentFileAsync(
+        FileCandidate candidate, RecentItemMetadata metadata, Guid? expectedItemId = null,
+        CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 
     Task<DropItem?> FindRecentFileByPathAsync(string normalizedPath, CancellationToken cancellationToken = default) =>
@@ -15,7 +19,7 @@ public interface IItemRepository
     Task RetainRecentAsync(Guid id, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 
-    Task<int> ApplyRecentRetentionAsync(DateTimeOffset ageCutoffUtc, int countLimit, IReadOnlyCollection<Guid> protectedIds, CancellationToken cancellationToken = default) =>
+    Task<IReadOnlySet<Guid>> ApplyRecentRetentionAsync(DateTimeOffset ageCutoffUtc, int countLimit, IReadOnlyCollection<Guid> protectedIds, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();
 
     Task<DropItem> AddFileAsync(FileCandidate candidate, CancellationToken cancellationToken = default);
@@ -25,10 +29,28 @@ public interface IItemRepository
         string? metadataJson,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Accepts one batch of inspected external references. Existing
+    /// Space rows retain their group, pin and identity.</summary>
+    Task AddSpaceFilesAsync(
+        IReadOnlyList<FileCandidate> candidates,
+        Guid batchId,
+        long? dropSessionId,
+        string acquisitionKind,
+        CancellationToken cancellationToken = default);
+
     Task<DropItem> AddOwnedSpaceFileAsync(
         FileCandidate candidate,
         PayloadRecord payload,
         string? metadataJson,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Commits prepared payloads and their file rows together. The
+    /// importer owns cleanup until the whole transaction succeeds.</summary>
+    Task AddOwnedSpaceFilesAsync(
+        IReadOnlyList<OwnedFileCandidate> files,
+        Guid batchId,
+        long? dropSessionId,
+        string acquisitionKind,
         CancellationToken cancellationToken = default);
 
     Task<DropItem> AddClipboardFileAsync(
@@ -66,11 +88,20 @@ public interface IItemRepository
         return new ItemQueryPage(items, null, false);
     }
 
+    Task<DropBatchSelection> QueryDropBatchSelectionAsync(
+        Guid dropBatchId,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<DropItem>> QueryDropBatchAsync(
         Guid dropBatchId,
         CancellationToken cancellationToken = default);
 
     Task<DropItem?> GetAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>Checks a displayed stored item without reading its body. External files still need inspection.</summary>
+    Task<bool> IsAvailableRevisionAsync(Guid id, int revision, CancellationToken cancellationToken = default);
+
+    Task<ItemContentPage?> GetContentPageAsync(Guid id, InlineContentRange range, CancellationToken cancellationToken = default);
 
     Task SetPinnedAsync(Guid id, bool isPinned, CancellationToken cancellationToken = default);
 
@@ -134,6 +165,21 @@ public interface IItemRepository
         bool includePinned,
         string token,
         DateTimeOffset expiresAtUtc,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Start the window when the write transaction owns the rows.
+    /// Return the deadline persisted for startup recovery and live Undo.</summary>
+    Task<PendingRemovalResult> BeginPendingRemovalAsync(
+        IReadOnlyCollection<Guid> ids,
+        string token,
+        TimeSpan undoWindow,
+        CancellationToken cancellationToken = default);
+
+    Task<PendingRemovalResult> BeginPendingClipboardClearAsync(
+        DateTimeOffset? fromUtc,
+        bool includePinned,
+        string token,
+        TimeSpan undoWindow,
         CancellationToken cancellationToken = default);
 
     Task<int> UndoPendingRemovalAsync(

@@ -1,4 +1,5 @@
 using DropSpace.App.Services;
+using DropSpace.Core.Abstractions;
 using DropSpace.Core.Models;
 using Microsoft.Extensions.Logging;
 
@@ -7,6 +8,7 @@ namespace DropSpace.App.ViewModels;
 public sealed partial class MainViewModel
 {
     private long _navigationOwnershipRevision;
+    private ItemProjectionRequest? _acceptedProjection;
 
     internal long NavigationRevision => Volatile.Read(ref _navigationOwnershipRevision);
 
@@ -23,10 +25,10 @@ public sealed partial class MainViewModel
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (!IsNavigationCurrent(navigationRevision)) return;
+        cancellationToken.ThrowIfCancellationRequested();
         section = section is "Clipboard" or "Pinned" or "Settings" or "Music" ? section : "Space";
         var destinationChanged = !string.Equals(section, CurrentSection, StringComparison.Ordinal);
-        Interlocked.Increment(ref _reloadRevision);
-        _clipboardReloadCaptures = null;
+        SupersedeProjection();
         if (destinationChanged)
         {
             // The previous collection cannot supply rows or a paging boundary for this destination.
@@ -85,7 +87,8 @@ public sealed partial class MainViewModel
     {
         if (!IsCollectionVisible) return;
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var revision = Interlocked.Increment(ref _reloadRevision);
+        cancellationToken.ThrowIfCancellationRequested();
+        var revision = SupersedeProjection();
         var request = new ItemProjectionRequest(CurrentSection, SearchText);
         // Captures arriving after the query snapshot must survive replacement of the first page.
         // This journal belongs only to this reload and is bounded by the live projection cap.
@@ -96,15 +99,16 @@ public sealed partial class MainViewModel
         IsBusy = true;
         try
         {
-            var page = await _projection.LoadPageAsync(request, null, cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (_disposed || revision != Volatile.Read(ref _reloadRevision) || IsSettingsVisible ||
+            var page = await ReadProjectionPageAsync(request, null, journal, cancellationToken);
+            if (page is null || _disposed || revision != Volatile.Read(ref _reloadRevision) || IsSettingsVisible ||
                 !ProjectionRequestStillCurrent(request))
             {
                 return;
             }
 
-            IReadOnlyList<DropItem> projectedItems = page.Items.Where(item => !journal.RemovedIds.Contains(item.Id)).ToArray();
+            IReadOnlyList<DropItem> projectedItems = journal.RemovedIds.Count == 0
+                ? page.Items
+                : page.Items.Where(item => !journal.RemovedIds.Contains(item.Id)).ToArray();
             var liveOverflow = journal.CaptureOverflow;
             if (journal.Captures.Count > 0)
             {
@@ -117,9 +121,11 @@ public sealed partial class MainViewModel
 
             ClearMainProjection();
             AppendProjectionItems(projectedItems);
-            ApplyBatchProjectionState();
+            _acceptedProjection = request;
             _projectionCursor = page.NextCursor;
             HasMoreItems = page.HasMore;
+            ApplyPendingPins(journal);
+            ApplyBatchProjectionState();
             if (liveOverflow)
             {
                 // If removal filtered every visible row, the journal still owns the
@@ -159,10 +165,76 @@ public sealed partial class MainViewModel
         }
     }
 
+    private void ApplyPendingPins(ProjectionLoadJournal journal)
+    {
+        if (journal.Pins is not { } updates) return;
+        foreach (var item in updates.Values)
+            if (!journal.RemovedIds.Contains(item.Id)) ApplyProjectedPin(item);
+    }
+
+    private bool ApplyProjectedPin(DropItem item)
+    {
+        // A search from Pinned still spans every source. Only the unfiltered
+        // Pinned page changes membership when a pin is toggled.
+        var pinnedOnly = _acceptedProjection is { Section: "Pinned" } request &&
+            string.IsNullOrWhiteSpace(request.SearchText);
+        if (_projectedCards.TryGetValue(item.Id, out var current))
+        {
+            if (!current.TryUpdate(item)) return false;
+            RefreshPrimaryQuickActions(current);
+            return pinnedOnly && !current.IsPinned && RemoveMainProjectionCard(current);
+        }
+        if (!pinnedOnly || !item.IsPinned) return false;
+        if (HasMoreItems && _projectionCursor is { } cursor &&
+            CompareTimeline(item, cursor.CreatedAtUtc, cursor.Id) > 0) return false;
+
+        // A pin from another window can join an already loaded page. Leave
+        // older records for the next cursor read and preserve surviving cards.
+        var low = 0;
+        var high = Items.Count;
+        while (low < high)
+        {
+            var mid = low + (high - low) / 2;
+            if (CompareTimeline(Items[mid].Item, item.CreatedAtUtc, item.Id) < 0) low = mid + 1;
+            else high = mid;
+        }
+        var card = new ItemCardViewModel(item, _strings);
+        RefreshPrimaryQuickActions(card);
+        Items.Insert(low, card);
+        _ = LoadMainCardAssetsAsync(card);
+        return true;
+    }
+
+    private static int CompareTimeline(DropItem row, DateTimeOffset timestamp, Guid id)
+    {
+        var order = timestamp.CompareTo(row.CreatedAtUtc);
+        if (order != 0) return order;
+        // SQLite orders equal timestamps by the stored 16-byte BLOB, descending.
+        Span<byte> left = stackalloc byte[16];
+        Span<byte> right = stackalloc byte[16];
+        row.Id.TryWriteBytes(left);
+        id.TryWriteBytes(right);
+        return right.SequenceCompareTo(left);
+    }
+
+    private void ApplyProjectionChange()
+    {
+        ApplyBatchProjectionState();
+        ItemCount = Items.Count;
+        IsEmpty = Items.Count == 0;
+        // An empty ListView cannot realize another container to request the
+        // next page. Keep the current query cursor and its navigation guards.
+        if (IsEmpty && HasMoreItems && !_disposed)
+            TrackBackgroundTask(LoadMoreItemsAsync(_lifetimeCancellation.Token), "next page after removal");
+    }
+
     public async Task LoadMoreItemsAsync(CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (IsBusy || !HasMoreItems || IsSettingsVisible || _projectionCursor is null)
+        // During debounce (and after a failed replacement), the visible page
+        // may still belong to another search. Its cursor is valid only there.
+        if (IsBusy || !HasMoreItems || !IsCollectionVisible || _projectionCursor is null ||
+            _acceptedProjection is not { } request || !ProjectionRequestStillCurrent(request))
         {
             return;
         }
@@ -177,22 +249,21 @@ public sealed partial class MainViewModel
         try
         {
             var revision = Volatile.Read(ref _reloadRevision);
-            var request = new ItemProjectionRequest(CurrentSection, SearchText);
             var cursor = _projectionCursor;
             if (cursor is null) return;
 
-            var page = await _projection.LoadPageAsync(request, cursor, cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (_disposed || revision != Volatile.Read(ref _reloadRevision) || IsSettingsVisible ||
+            var page = await ReadProjectionPageAsync(request, cursor, journal, cancellationToken);
+            if (page is null || _disposed || revision != Volatile.Read(ref _reloadRevision) || IsSettingsVisible ||
                 !ProjectionRequestStillCurrent(request))
             {
                 return;
             }
 
             AppendProjectionItems(page.Items.Where(item => !journal.RemovedIds.Contains(item.Id)));
-            ApplyBatchProjectionState();
             _projectionCursor = page.NextCursor;
             HasMoreItems = page.HasMore;
+            ApplyPendingPins(journal);
+            ApplyBatchProjectionState();
             ItemCount = Items.Count;
             IsEmpty = Items.Count == 0;
         }
@@ -203,20 +274,70 @@ public sealed partial class MainViewModel
         }
     }
 
+    private long SupersedeProjection()
+    {
+        // Invalidate before cancellation, which can run continuations inline.
+        // An immediate refresh also owns any still-debouncing search text.
+        var revision = Interlocked.Increment(ref _reloadRevision);
+        _clipboardReloadCaptures = null;
+        var pending = _pendingSearch;
+        var read = _projectionRead;
+        _pendingSearch = null;
+        _projectionRead = null;
+        pending?.Cancel();
+        read?.Cancel();
+        return revision;
+    }
+
+    private async Task<ItemQueryPage?> ReadProjectionPageAsync(
+        ItemProjectionRequest request, ItemQueryCursor? cursor, ProjectionLoadJournal journal,
+        CancellationToken cancellationToken)
+    {
+        using var read = new ItemReadLifetime(_lifetimeCancellation.Token, cancellationToken);
+        _projectionRead = read;
+        try
+        {
+            while (true)
+            {
+                var page = await _projection.LoadPageAsync(request, cursor, read.Token);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (read.Token.IsCancellationRequested) return null;
+                // Retention or removals may have consumed the complete snapshot.
+                // Advance past it while we still own the query and its read gate.
+                if (!page.HasMore || page.NextCursor is not { } next || next == cursor ||
+                    journal.RemovedIds.Count < page.Items.Count ||
+                    page.Items.Any(item => !journal.RemovedIds.Contains(item.Id))) return page;
+                cursor = next;
+            }
+        }
+        catch (OperationCanceledException) when (read.Token.IsCancellationRequested)
+        {
+            // Retiring a view must not cancel the mutation that asked for a
+            // refresh. Propagate cancellation requested by that caller only.
+            cancellationToken.ThrowIfCancellationRequested();
+            return null;
+        }
+        finally
+        {
+            if (ReferenceEquals(_projectionRead, read)) _projectionRead = null;
+        }
+    }
+
     private bool ProjectionRequestStillCurrent(ItemProjectionRequest request) =>
         string.Equals(request.Section, CurrentSection, StringComparison.Ordinal) &&
         string.Equals(request.SearchText, SearchText, StringComparison.Ordinal);
 
     private void AppendProjectionItems(IEnumerable<DropItem> items)
     {
-        var knownIds = Items.Select(card => card.Id).ToHashSet();
+        IFileAvailabilityChecker? checks = null;
         foreach (var item in items)
         {
-            if (!knownIds.Add(item.Id)) continue;
+            if (_projectedCards.ContainsKey(item.Id)) continue;
             var card = new ItemCardViewModel(item, _strings);
             RefreshPrimaryQuickActions(card);
             Items.Add(card);
-            _ = LoadMainCardAssetsAsync(card);
+            if (item.File is not null) checks ??= _fileReferences.CreateAvailabilityBatch();
+            _ = LoadMainCardAssetsAsync(card, checks: checks);
         }
     }
 
@@ -225,28 +346,38 @@ public sealed partial class MainViewModel
         // Retire accepted cards when a replacement page arrives or the destination changes.
         // Failed/stale same-section refreshes retain the visible cards and their work.
         CancelAllMainCardAssets();
+        _acceptedProjection = null;
         Items.Clear();
     }
 
-    // Each pending page owns only the removals that can invalidate its snapshot.
+    // Each pending page owns only mutations that can invalidate its snapshot.
     // Undo starts a new reload, so its fresh page has no predecessor's tombstones.
     private sealed class ProjectionLoadJournal
     {
         public List<DropItem> Captures { get; } = [];
         public HashSet<Guid> RemovedIds { get; } = [];
         public bool CaptureOverflow { get; set; }
+        public Dictionary<Guid, DropItem>? Pins { get; private set; }
+
+        public void RecordPin(DropItem item)
+        {
+            Pins ??= [];
+            if (!Pins.TryGetValue(item.Id, out var last) || item.Revision > last.Revision)
+                Pins[item.Id] = item;
+        }
     }
 
     private async Task DebouncedReloadAsync()
     {
-        _queryCancellation?.Cancel();
-        _queryCancellation?.Dispose();
-        _queryCancellation = new CancellationTokenSource();
-        var token = _queryCancellation.Token;
+        using var pending = new ItemReadLifetime(_lifetimeCancellation.Token);
+        _pendingSearch = pending;
+        var token = pending.Token;
         try
         {
             await Task.Delay(220, token);
-            if (!IsSettingsVisible)
+            token.ThrowIfCancellationRequested();
+            _pendingSearch = null;
+            if (IsCollectionVisible)
             {
                 await ReloadProjectionAsync(reportNavigationFailure: false, token, reportSearchFailure: true);
             }
@@ -258,6 +389,10 @@ public sealed partial class MainViewModel
         catch (Exception exception)
         {
             _logger.LogWarning(exception, "Search refresh failed.");
+        }
+        finally
+        {
+            if (ReferenceEquals(_pendingSearch, pending)) _pendingSearch = null;
         }
     }
 }

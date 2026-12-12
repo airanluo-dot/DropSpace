@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
+using DropSpace.Infrastructure.Storage;
 using System.Text.Json;
 using DropSpace.Core.Downloads;
 
@@ -73,8 +74,8 @@ public sealed class HttpRangeDownloader(ILogger<HttpRangeDownloader>? logger = n
         if (sha256 is not null)
         {
             progress?.Report(new(TrackType.File, new FileInfo(stagingPath).Length, expectedBytes, Stage: DownloadStage.Verifying));
-            await using var input = new FileStream(stagingPath, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, true);
-            if (!CryptographicOperations.FixedTimeEquals(await SHA256.HashDataAsync(input, token).ConfigureAwait(false), Convert.FromHexString(sha256)))
+            await using var input = new FileStream(stagingPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            if (!CryptographicOperations.FixedTimeEquals(await FileFingerprint.ComputeHashAsync(input, input.Length, token).ConfigureAwait(false), Convert.FromHexString(sha256)))
             {
                 await input.DisposeAsync().ConfigureAwait(false);
                 DownloadStorage.Clean(stagingPath);
@@ -142,17 +143,17 @@ public sealed class HttpRangeDownloader(ILogger<HttpRangeDownloader>? logger = n
             await using var output = new FileStream(path, offset > 0 ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.Read, 131072, true);
             await DownloadStorage.WriteAsync(metadataPath, new ResumeMetadata(DownloadStorage.Identity(uri), tag, total), token).ConfigureAwait(false);
             await using var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-            var buffer = new byte[131072];
+            using var body = _deadline.OpenBody(input, token);
             var downloaded = offset;
             var clock = Stopwatch.StartNew();
             progress?.Report(new(TrackType.File, downloaded, total, 0, 1));
             int count;
-            while ((count = await _deadline.RunAsync(ct => input.ReadAsync(buffer.AsMemory(), ct).AsTask(), token).ConfigureAwait(false)) > 0)
+            while ((count = await body.ReadAsync().ConfigureAwait(false)) > 0)
             {
                 if (total is { } limit && count > limit - downloaded) throw new InvalidDataException("Download exceeded expected length.");
                 if (maximumBytes is { } bound && count > bound - downloaded) throw new InvalidDataException("Download exceeded the allowed size.");
                 await Bandwidth.ConsumeAsync(count, token).ConfigureAwait(false);
-                await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false);
+                await output.WriteAsync(body.Buffer[..count], token).ConfigureAwait(false);
                 downloaded += count;
                 progress?.Report(new(TrackType.File, downloaded, total, (downloaded - offset) / Math.Max(.001, clock.Elapsed.TotalSeconds), 1, LastByteAt: DateTimeOffset.UtcNow));
             }

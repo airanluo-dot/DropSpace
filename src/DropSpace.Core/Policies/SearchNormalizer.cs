@@ -17,12 +17,21 @@ public static class SearchNormalizer
         catch (ArgumentException)
         {
             // Windows clipboard strings can contain unpaired UTF-16 surrogates. Match
-            // UTF-8 persistence's replacement behavior instead of rejecting the item or query.
-            var repaired = string.Concat(value.EnumerateRunes().Select(rune => rune.ToString()));
+            // UTF-8 persistence's replacement behavior. Normalization also rejects
+            // U+FFFE, which is a valid Rune and needs explicit replacement here.
+            var repaired = string.Create(value.Length, value, static (destination, input) =>
+            {
+                foreach (var rune in input.EnumerateRunes())
+                {
+                    var safe = rune.Value == 0xfffe ? Rune.ReplacementChar : rune;
+                    destination = destination[safe.EncodeToUtf16(destination)..];
+                }
+            });
             decomposed = repaired.Normalize(NormalizationForm.FormKD);
         }
         var builder = new StringBuilder(decomposed.Length);
-        var previousWhitespace = false;
+        var pendingSpace = false;
+        Span<char> pair = stackalloc char[2];
 
         foreach (var rune in decomposed.EnumerateRunes())
         {
@@ -34,19 +43,21 @@ public static class SearchNormalizer
 
             if (Rune.IsWhiteSpace(rune))
             {
-                if (!previousWhitespace)
-                {
-                    builder.Append(' ');
-                }
-
-                previousWhitespace = true;
+                pendingSpace = builder.Length > 0;
                 continue;
             }
 
-            previousWhitespace = false;
-            builder.Append(rune.ToString().ToLowerInvariant());
+            if (pendingSpace)
+            {
+                builder.Append(' ');
+                pendingSpace = false;
+            }
+
+            var lower = Rune.ToLowerInvariant(rune);
+            if (lower.IsBmp) builder.Append((char)lower.Value);
+            else builder.Append(pair[..lower.EncodeToUtf16(pair)]);
         }
 
-        return builder.ToString().Trim().Normalize(NormalizationForm.FormC);
+        return builder.ToString().Normalize(NormalizationForm.FormC);
     }
 }

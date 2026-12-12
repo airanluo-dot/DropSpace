@@ -6,29 +6,49 @@ namespace DropSpace.App.Services;
 
 public sealed class DragStorageItemService(IPayloadStore payloadStore)
 {
-    private readonly SemaphoreSlim _gate = new(8, 8);
+    private const int MaximumLookups = 8;
+    private readonly SemaphoreSlim _gate = new(MaximumLookups, MaximumLookups);
 
-    public async Task<IStorageItem?> ResolveAsync(
-        DropItem item,
-        CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<IStorageItem>> ResolveBatchAsync(
+        IReadOnlyList<DropItem> members, CancellationToken cancellationToken = default) =>
+        NativeAsyncLifetime.WaitForResultAsync(ResolveBatchCoreAsync(members, cancellationToken), cancellationToken);
+
+    private async Task<IReadOnlyList<IStorageItem>> ResolveBatchCoreAsync(
+        IReadOnlyList<DropItem> members, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(item);
-        cancellationToken.ThrowIfCancellationRequested();
-        if (item.Status != ItemStatus.Available)
+        // Bound queued work as well as active native calls. Preserve the
+        // repository order even if a slow network folder completes last.
+        var resolved = new IStorageItem?[members.Count];
+        await Parallel.ForAsync(0, members.Count, new ParallelOptions
         {
-            return null;
-        }
-
-        var owned = ResolveOwnedAsync(item, cancellationToken);
-        // The caller can retire while the native lookup still owns its admission
-        // slot. Observe late faults without changing errors seen by an active caller.
-        _ = owned.ContinueWith(static failed => { _ = failed.Exception; }, CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-        return await owned.WaitAsync(cancellationToken);
+            MaxDegreeOfParallelism = MaximumLookups,
+            CancellationToken = cancellationToken,
+            TaskScheduler = TaskScheduler.Default,
+        }, async (index, token) =>
+        {
+            try
+            {
+                resolved[index] = await ResolveOwnedAsync(members[index], token).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+            {
+                // A path that vanished since the last availability check has
+                // the same effect on this drag as one already marked missing.
+            }
+        }).ConfigureAwait(false);
+        return resolved.OfType<IStorageItem>().ToArray();
     }
+
+    public Task<IStorageItem?> ResolveAsync(
+        DropItem item, CancellationToken cancellationToken = default) =>
+        NativeAsyncLifetime.WaitForResultAsync(ResolveOwnedAsync(item, cancellationToken), cancellationToken);
 
     private async Task<IStorageItem?> ResolveOwnedAsync(DropItem item, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(item);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (item.Status != ItemStatus.Available) return null;
+
         await _gate.WaitAsync(cancellationToken);
         try
         {

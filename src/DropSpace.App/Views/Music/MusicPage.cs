@@ -5,6 +5,7 @@ using DropSpace.App.ViewModels;
 using DropSpace.App.Views.Island;
 using DropSpace.App.Views.Settings;
 using DropSpace.Core.Abstractions;
+using DropSpace.Core.Media;
 using DropSpace.Core.Models;
 using DropSpace.Core.Policies;
 using Microsoft.UI.Xaml;
@@ -47,17 +48,22 @@ public sealed class MusicPage : UserControl
     };
     private CancellationTokenSource? _iconStop;
     private Task _iconJob = Task.CompletedTask;
-    private string _sourcesKey = string.Empty;
+    private readonly List<CheckBox> _sourceChecks = [];
+    private SourceList? _sourceList;
+    private sealed record SourceList(IReadOnlyList<string> Available, string[] Allowed, bool Restricted,
+        string Language, string[] Displayed);
     private readonly LyricsRowCollection<StackPanel> _lyricRowCache;
-    private readonly MediaRenderQueue _refreshQueue = new();
+    private readonly MediaRenderQueue _refreshQueue;
     private bool _presentationActive;
     private string _lyricsTrackIdentity = string.Empty;
+    private int _firstLyric;
     private int _lastHighlightedLyric = -1;
     private int _lastCenteredLyric = -1;
     public MusicPage(NativeSettingsEditor editor, MediaViewModel media, WindowsMediaSessionService sessions,
         MediaExperienceService experience, MediaApplicationIconService icons, IAppStringLocalizer strings, nint windowHandle,
         Services.Dlc.DlcManagerService dlc, Action openDlc, Action? openMusicWindow = null)
     {
+        _refreshQueue = new(() => CanRefresh, Refresh);
         _editor = editor; _media = media; _sessions = sessions; _icons = icons; _strings = strings;
         _experience = experience;
         _lyricRowCache = new(MaximumDisplayedLyricsLines, CreateLyricRow, UpdateLyricRow);
@@ -267,6 +273,7 @@ public sealed class MusicPage : UserControl
         _restartStatus.Text = string.Empty;
         _editor.PropertyChanged += OnSettings;
         _media.PropertyChanged += OnMedia;
+        _sessions.Changed += OnSessionObserved;
         RequestRefresh();
     }
     private void OnUnloaded(object sender, RoutedEventArgs args)
@@ -279,12 +286,13 @@ public sealed class MusicPage : UserControl
         _ = ObserveIconShutdownAsync(_restartWait, pageStop);
         _editor.PropertyChanged -= OnSettings;
         _media.PropertyChanged -= OnMedia;
+        _sessions.Changed -= OnSessionObserved;
         var stop = Interlocked.Exchange(ref _iconStop, null);
         stop?.Cancel();
         var job = _iconJob;
         _iconJob = Task.CompletedTask;
         _ = ObserveIconShutdownAsync(job, stop);
-        _sourcesKey = string.Empty;
+        Volatile.Write(ref _sourceList, null);
     }
     private async void OnRefreshMusic(object sender, RoutedEventArgs args)
     {
@@ -318,10 +326,18 @@ public sealed class MusicPage : UserControl
         generation == _pageGeneration && _pageStop is { IsCancellationRequested: false };
 
     private void OnSettings(object? sender, PropertyChangedEventArgs args) { if (args.PropertyName == nameof(NativeSettingsEditor.Settings)) RequestRefresh(); }
+    private void OnSessionObserved(object? sender, MediaSessionSnapshot snapshot)
+    {
+        // The allow-list can filter out every player. The active session then
+        // stays Empty, even as players are discovered or closed.
+        if (Volatile.Read(ref _presentationActive) &&
+            !ReferenceEquals(Volatile.Read(ref _sourceList)?.Available, _sessions.AvailableSources))
+            DispatcherQueue.TryEnqueue(RequestRefresh);
+    }
     private void OnMedia(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName is nameof(MediaViewModel.Session) or nameof(MediaViewModel.LyricsLines) or
-            nameof(MediaViewModel.CurrentLyricIndex) or nameof(MediaViewModel.LyricsStatus) or nameof(MediaViewModel.Settings))
+        if (string.IsNullOrEmpty(args.PropertyName) || args.PropertyName is nameof(MediaViewModel.Title) or nameof(MediaViewModel.LyricsLines) or
+            nameof(MediaViewModel.CurrentLyricIndex) or nameof(MediaViewModel.LyricsStatusText) or nameof(MediaViewModel.Settings))
         {
             RequestRefresh();
         }
@@ -333,20 +349,9 @@ public sealed class MusicPage : UserControl
         if (CanRefresh) RequestRefresh(); else CancelRefresh();
     }
     private bool CanRefresh => _presentationActive && IsLoaded && _pageStop is not null && Visibility == Visibility.Visible;
-    private void RequestRefresh()
-    {
-        if (_refreshQueue.Request(CanRefresh)) CompositionTarget.Rendering += OnRendering;
-    }
-    private void OnRendering(object? sender, object args)
-    {
-        CompositionTarget.Rendering -= OnRendering;
-        if (_refreshQueue.BeginRender(CanRefresh)) Refresh();
-    }
-    private void CancelRefresh()
-    {
-        CompositionTarget.Rendering -= OnRendering;
-        _refreshQueue.Cancel();
-    }
+    private void RequestRefresh() => _refreshQueue.Request();
+    private void CancelRefresh() => _refreshQueue.Cancel();
+
     private void OnVisibilityChanged(DependencyObject sender, DependencyProperty property)
     {
         _nowPlaying.SetActive(_presentationActive && Visibility == Visibility.Visible);
@@ -361,26 +366,51 @@ public sealed class MusicPage : UserControl
         _emptyPlayback.Text = _strings.Get("MediaNoSession.Text");
         _nowPlaying.Height = 380;
         RefreshLyrics();
+        RefreshSources();
+    }
+
+    private void RefreshSources()
+    {
         var settings = _editor.Settings.IslandActivity;
         var available = _sessions.AvailableSources;
-        var key = string.Join('\n', available) + "|" + settings.UseMediaSourceAllowList + "|" + string.Join('\n', settings.AllowedMediaSourceAppIds);
-        if (_sourcesKey == key && _applications.Children.Count > 0) return;
-        var sources = available.Concat(settings.AllowedMediaSourceAppIds).Distinct(StringComparer.OrdinalIgnoreCase).Take(512).ToArray();
-        _sourcesKey = key; _iconStop?.Cancel(); _applications.Children.Clear();
-        var images = new List<(string Source, Image Image)>();
+        var allowed = settings.AllowedMediaSourceAppIds;
+        var restricted = settings.UseMediaSourceAllowList || allowed.Length > 0;
+        var language = _strings.Culture.Name;
+        var previousList = _sourceList;
+        if (previousList is not null && ReferenceEquals(previousList.Available, available) &&
+            previousList.Restricted == restricted && previousList.Language == language &&
+            previousList.Allowed.AsSpan().SequenceEqual(allowed)) return;
+
+        var sources = available.Concat(allowed).Distinct(StringComparer.OrdinalIgnoreCase).Take(512).ToArray();
+        Volatile.Write(ref _sourceList, new(available, allowed.ToArray(), restricted, language, sources));
+        var selectedIds = restricted ? allowed.ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
+        if (previousList?.Language == language && previousList.Displayed.AsSpan().SequenceEqual(sources))
+        {
+            // Allow-list edits generally only affect checks. Keep keyboard focus,
+            // existing images and any in-flight icon reads for the same list.
+            for (var i = 0; i < sources.Length; i++)
+                _sourceChecks[i].IsChecked = selectedIds?.Contains(sources[i]) ?? true;
+            return;
+        }
+
+        _iconStop?.Cancel();
+        _applications.Children.Clear();
+        _sourceChecks.Clear();
+        var images = new List<(string Source, Image Image)>(sources.Length);
         foreach (var source in sources)
         {
-            var restricted = settings.UseMediaSourceAllowList || settings.AllowedMediaSourceAppIds.Length > 0;
-            var check = new CheckBox { IsChecked = !restricted || settings.AllowedMediaSourceAppIds.Contains(source, StringComparer.OrdinalIgnoreCase) };
+            var check = new CheckBox { IsChecked = selectedIds?.Contains(source) ?? true };
+            _sourceChecks.Add(check);
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
             var icon = new Image { Width = 28, Height = 28 }; images.Add((source, icon)); row.Children.Add(icon);
-            var labels = new StackPanel(); labels.Children.Add(new TextBlock { Text = WindowsMediaSessionService.FriendlyName(source, _strings) });
+            var name = WindowsMediaSessionService.FriendlyName(source, _strings);
+            var labels = new StackPanel(); labels.Children.Add(new TextBlock { Text = name });
             labels.Children.Add(new TextBlock { Text = source, FontSize = 11, Opacity = 0.6, TextWrapping = TextWrapping.Wrap }); row.Children.Add(labels); check.Content = row;
-            AutomationProperties.SetName(check, WindowsMediaSessionService.FriendlyName(source, _strings));
+            AutomationProperties.SetName(check, name);
             check.Click += async (_, _) =>
             {
                 var selected = check.IsChecked == true;
-                await _editor.UpdateAsync(s =>
+                var saved = await _editor.UpdateAsync(s =>
                 {
                     var values = s.IslandActivity.UseMediaSourceAllowList || s.IslandActivity.AllowedMediaSourceAppIds.Length > 0
                         ? s.IslandActivity.AllowedMediaSourceAppIds : sources;
@@ -388,6 +418,12 @@ public sealed class MusicPage : UserControl
                     if (selected) list.Add(source);
                     return s with { IslandActivity = s.IslandActivity with { UseMediaSourceAllowList = true, AllowedMediaSourceAppIds = list.ToArray() } };
                 });
+                if (!saved)
+                {
+                    var current = _editor.Settings.IslandActivity;
+                    check.IsChecked = (!current.UseMediaSourceAllowList && current.AllowedMediaSourceAppIds.Length == 0)
+                        || current.AllowedMediaSourceAppIds.Contains(source, StringComparer.OrdinalIgnoreCase);
+                }
             };
             _applications.Children.Add(check);
         }
@@ -419,15 +455,18 @@ public sealed class MusicPage : UserControl
         _lyricsStatus.Visibility = string.IsNullOrWhiteSpace(_lyricsStatus.Text) ? Visibility.Collapsed : Visibility.Visible;
         _lyricsScroll.Visibility = hasTrack && lyricsEnabled && lines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-        var lyricsOptions = string.Concat(
-            LyricsTranslationTargetPolicy.ToLanguageTag(_media.Settings.LyricsTranslationTarget), "|",
-            _media.Settings.Lyrics.Enabled, "|",
-            _media.Settings.Lyrics.SecondaryLyrics, "|", _media.Settings.Lyrics.ShowAiLyricsLabel, "|", _media.Settings.Lyrics.OriginalFontSize, "|", _media.Settings.Lyrics.TranslationFontSize);
         var trackChanged = !string.Equals(_lyricsTrackIdentity, _media.Session.TrackIdentity, StringComparison.Ordinal);
-        var structureChanged = _lyricRowCache.Update(lines, _media.Session.TrackIdentity, lyricsOptions);
+        var current = _media.CurrentLyricIndex;
+        // Keep the last page through instrumental gaps. A long track must still
+        // highlight and follow lines beyond the first 2,000 without retaining more rows.
+        var first = current >= 0 && current < lines.Count
+            ? current / MaximumDisplayedLyricsLines * MaximumDisplayedLyricsLines
+            : trackChanged || _firstLyric >= lines.Count ? 0 : _firstLyric;
+        var structureChanged = _lyricRowCache.Update(lines, _media.Session.TrackIdentity, LyricsRowOptions.From(_media.Settings), first);
         if (structureChanged)
         {
             _lastCenteredLyric = -1;
+            if (trackChanged || first != _firstLyric) _lyricsRows.Children.Clear();
             while (_lyricsRows.Children.Count > _lyricRowCache.Count)
                 _lyricsRows.Children.RemoveAt(_lyricsRows.Children.Count - 1);
             for (var index = 0; index < _lyricRowCache.Count; index++)
@@ -437,13 +476,9 @@ public sealed class MusicPage : UserControl
                 else if (!ReferenceEquals(_lyricsRows.Children[index], row)) _lyricsRows.Children[index] = row;
             }
         }
-        if (trackChanged)
-        {
-            _lyricsTrackIdentity = _media.Session.TrackIdentity;
-            _lastCenteredLyric = -1;
-        }
-
-        var current = _media.CurrentLyricIndex;
+        _lyricsTrackIdentity = _media.Session.TrackIdentity;
+        _firstLyric = first;
+        current = current < first ? -1 : current - first;
         if (current != _lastHighlightedLyric || structureChanged)
         {
             SetLyricActive(_lastHighlightedLyric, false);

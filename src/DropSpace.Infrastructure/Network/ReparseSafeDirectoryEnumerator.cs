@@ -1,3 +1,4 @@
+using System.IO.Enumeration;
 using DropSpace.Core.Transfer;
 
 namespace DropSpace.Infrastructure.Network;
@@ -28,8 +29,10 @@ public static class ReparseSafeDirectoryEnumerator
         budget.VisitEntry();
         var fullRoot = Path.GetFullPath(root);
         var relativeRoot = NormalizeRelativePath(rootName, TransferLimits.DefaultMaxRelativePathLength);
-        return EnumerateDirectoryCore(fullRoot, relativeRoot, maximumItems, maximumBytes,
-            TransferLimits.DefaultMaxRelativePathLength, budget, cancellationToken);
+        var result = new List<ReparseSafeDirectoryEntry>();
+        AddDirectory(fullRoot, relativeRoot, maximumItems, maximumBytes,
+            TransferLimits.DefaultMaxRelativePathLength, budget, result, 0, cancellationToken);
+        return result;
     }
 
     internal static IReadOnlyList<ReparseSafeDirectoryEntry> EnumerateSources(
@@ -77,35 +80,29 @@ public static class ReparseSafeDirectoryEnumerator
             if (result.Count >= limits.MaxItems)
                 throw new InvalidDataException("The transfer enumeration limit was exceeded.");
 
-            var entries = EnumerateDirectoryCore(full, relativeRoot,
-                limits.MaxItems - result.Count, limits.MaxTotalBytes - totalBytes,
-                limits.MaxRelativePathLength, budget, cancellationToken);
-            foreach (var entry in entries)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                result.Add(entry);
-                totalBytes += entry.Length;
-            }
+            totalBytes = AddDirectory(full, relativeRoot, limits.MaxItems, limits.MaxTotalBytes,
+                limits.MaxRelativePathLength, budget, result, totalBytes, cancellationToken);
         }
 
         if (result.Count == 0) throw new InvalidDataException("The transfer contains no regular files.");
         return result;
     }
 
-    private static IReadOnlyList<ReparseSafeDirectoryEntry> EnumerateDirectoryCore(
+    private static long AddDirectory(
         string fullRoot,
         string relativeRoot,
         int maximumItems,
         long maximumBytes,
         int maximumRelativePathLength,
         TransferTraversalBudget budget,
+        List<ReparseSafeDirectoryEntry> result,
+        long totalBytes,
         CancellationToken cancellationToken)
     {
-        EnsureExistsAndNotReparse(fullRoot);
         var pending = new Stack<string>();
         var visitedDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var result = new List<ReparseSafeDirectoryEntry>();
-        long totalBytes = 0;
+        // Count every entry, including reparse points, against the existing budget.
+        var options = new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = 0 };
         pending.Push(fullRoot);
 
         while (pending.Count > 0)
@@ -118,26 +115,22 @@ public static class ReparseSafeDirectoryEnumerator
             }
 
             EnsureExistsAndNotReparse(current);
-            foreach (var entry in Directory.EnumerateFileSystemEntries(current, "*", SearchOption.TopDirectoryOnly))
+            var entries = new FileSystemEnumerable<(string? Path, bool Directory, long Length)>(current, ReadEntry, options);
+            foreach (var (entry, isDirectory, length) in entries)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 budget.VisitEntry();
-                var attributes = File.GetAttributes(entry);
-                if (attributes.HasFlag(FileAttributes.ReparsePoint))
-                {
-                    continue;
-                }
+                if (entry is null) continue;
 
                 var relative = Path.GetRelativePath(fullRoot, entry).Replace(Path.DirectorySeparatorChar, '/');
                 var manifestPath = NormalizeRelativePath(
                     string.Concat(relativeRoot, "/", relative), maximumRelativePathLength);
-                if (attributes.HasFlag(FileAttributes.Directory))
+                if (isDirectory)
                 {
                     pending.Push(entry);
                     continue;
                 }
 
-                var length = new FileInfo(entry).Length;
                 if (result.Count >= maximumItems || length > maximumBytes - totalBytes)
                 {
                     throw new InvalidDataException("The transfer enumeration limit was exceeded.");
@@ -148,7 +141,16 @@ public static class ReparseSafeDirectoryEnumerator
             }
         }
 
-        return result;
+        return totalBytes;
+    }
+
+    private static (string? Path, bool Directory, long Length) ReadEntry(ref FileSystemEntry entry)
+    {
+        if ((entry.Attributes & FileAttributes.ReparsePoint) != 0) return default;
+        // The sender reopens each file with reparse protection and measures the
+        // same handle it hashes before committing the offer.
+        bool isDirectory = entry.IsDirectory;
+        return (entry.ToFullPath(), isDirectory, isDirectory ? 0 : entry.Length);
     }
 
     private static string NormalizeRelativePath(string path, int maximumLength)

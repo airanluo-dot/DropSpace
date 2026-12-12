@@ -24,12 +24,14 @@ public sealed class ClipboardIslandViewModel : ObservableObject, IAsyncDisposabl
     private readonly Task _worker;
     private bool _visible, _disposed;
     private long _visibilityGeneration;
+    private ItemReadLifetime? _activeRead;
     private AppUiMessage _error = AppUiMessage.Empty;
     private ClipboardErrorOrigin _errorOrigin;
     public ClipboardIslandViewModel(MainViewModel main, ClipboardCaptureService capture, IAppStringLocalizer strings, ILogger<ClipboardIslandViewModel> logger, DispatcherQueue dispatcher)
     {
         _main = main; _capture = capture; _strings = strings; _logger = logger; _dispatcher = dispatcher;
         _main.PropertyChanged += OnMainChanged;
+        _main.ClipboardProjectionChanged += OnClipboardChanged;
         _capture.ItemCaptured += OnCaptured;
         _capture.ItemImported += OnCaptured;
         _worker = RunAsync();
@@ -49,8 +51,9 @@ public sealed class ClipboardIslandViewModel : ObservableObject, IAsyncDisposabl
             // Another visible owner can still use the current read and cached cards.
             Interlocked.Increment(ref _visibilityGeneration);
             Volatile.Write(ref _visible, anyVisible);
+            if (anyVisible) _refresh.Writer.TryWrite(true);
+            else Volatile.Read(ref _activeRead)?.Cancel();
         }
-        if (anyVisible) _refresh.Writer.TryWrite(true);
     }
     public Task CopyAsync(ItemCardViewModel card) => ExecuteAsync(() => _main.CopyAsync(card), card);
     public async Task PinAsync(ItemCardViewModel card)
@@ -83,7 +86,6 @@ public sealed class ClipboardIslandViewModel : ObservableObject, IAsyncDisposabl
         {
             SetError(AppUiMessage.Empty, ClipboardErrorOrigin.None);
             await action();
-            _refresh.Writer.TryWrite(true);
         }
         catch (Exception exception)
         {
@@ -120,7 +122,11 @@ public sealed class ClipboardIslandViewModel : ObservableObject, IAsyncDisposabl
             if (existing.TryMergePresentation(refreshed)) _main.RefreshPrimaryQuickActions(existing);
         });
     }
-    private void OnCaptured(object? sender, DropItem item) { if (Volatile.Read(ref _visible)) _refresh.Writer.TryWrite(true); }
+    private void OnCaptured(object? sender, DropItem item) => OnClipboardChanged(sender, EventArgs.Empty);
+    private void OnClipboardChanged(object? sender, EventArgs args)
+    {
+        if (Volatile.Read(ref _visible)) _refresh.Writer.TryWrite(true);
+    }
     private void OnMainChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName == nameof(MainViewModel.Settings)) OnPropertyChanged(nameof(PauseLabel));
@@ -129,7 +135,6 @@ public sealed class ClipboardIslandViewModel : ObservableObject, IAsyncDisposabl
             foreach (var item in Items) item.RefreshLanguage();
             OnPropertyChanged(nameof(Error));
         }
-        if (_visible && args.PropertyName is nameof(MainViewModel.StatusMessage) or nameof(MainViewModel.Settings)) _refresh.Writer.TryWrite(true);
     }
     private async Task RunAsync()
     {
@@ -139,22 +144,28 @@ public sealed class ClipboardIslandViewModel : ObservableObject, IAsyncDisposabl
             {
                 if (!Volatile.Read(ref _visible)) continue;
                 var visibilityGeneration = Volatile.Read(ref _visibilityGeneration);
+                using var read = new ItemReadLifetime(_stop.Token);
+                Volatile.Write(ref _activeRead, read);
                 try
                 {
-                    var items = await _main.GetRecentSourceItemsAsync(ItemSource.Clipboard, 20, _stop.Token);
+                    if (!IsRefreshCurrent(visibilityGeneration)) continue;
+                    var items = await _main.GetClipboardIslandItemsAsync(read.Token);
+                    if (!IsRefreshCurrent(visibilityGeneration)) continue;
                     await _dispatcher.EnqueueAsync(() =>
                     {
                         if (IsRefreshCurrent(visibilityGeneration))
                         {
+                            var wasEmpty = Empty;
                             ApplyRecentItems(items);
                             // Reading the list successfully does not retry a failed user action.
                             if (_errorOrigin == ClipboardErrorOrigin.Refresh)
                                 SetError(AppUiMessage.Empty, ClipboardErrorOrigin.None);
-                            OnPropertyChanged(nameof(Empty));
+                            if (Empty != wasEmpty) OnPropertyChanged(nameof(Empty));
                         }
                         return Task.CompletedTask;
                     });
                 }
+                catch (OperationCanceledException) when (read.Token.IsCancellationRequested) { }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
                     _logger.LogWarning("Clipboard island refresh failed ({Category}).", exception.GetType().Name);
@@ -165,6 +176,7 @@ public sealed class ClipboardIslandViewModel : ObservableObject, IAsyncDisposabl
                         return Task.CompletedTask;
                     });
                 }
+                finally { Volatile.Write(ref _activeRead, null); }
             }
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
@@ -174,6 +186,7 @@ public sealed class ClipboardIslandViewModel : ObservableObject, IAsyncDisposabl
         if (_disposed) return;
         _disposed = true;
         _main.PropertyChanged -= OnMainChanged;
+        _main.ClipboardProjectionChanged -= OnClipboardChanged;
         _capture.ItemCaptured -= OnCaptured;
         _capture.ItemImported -= OnCaptured;
         _stop.Cancel(); _refresh.Writer.TryComplete(); await _worker; _stop.Dispose();

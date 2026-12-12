@@ -29,11 +29,31 @@ internal sealed class AcrylicCoverageMask : IDisposable
         internal byte Alpha;
         internal bool HasOffset, HasSize, HasFill;
     }
-    private sealed record MaskPlan(byte[] Alpha, List<MaskRectangle> Rectangles);
+    private readonly record struct EdgePixel(int X, byte Alpha);
+    private readonly record struct Scanline(int FirstOpaque, int Start, int End);
+    private sealed record Quarter(Scanline[] Rows, List<EdgePixel> Edges, int Transparent);
+    private sealed record MaskPlan(List<MaskRectangle> Rectangles, int Transparent, int Partial);
+    private byte[]? _diagnosticCoverage;
     internal Wuc.CompositionMaskBrush Brush => _mask;
     internal Wuc.Compositor Compositor => _compositor;
     internal Wuc.CompositionVisualSurface CoverageSurface => _surface;
-    internal byte[] Coverage { get; private set; } = [];
+    // The compositor consumes the rectangles directly. Only an explicit
+    // diagnostic read needs a pixel array, and only for the current geometry.
+    internal byte[] Coverage
+    {
+        get
+        {
+            if (_geometry is not { } shape) return [];
+            if (_diagnosticCoverage is not null) return _diagnosticCoverage;
+            var pixels = new byte[checked(shape.Width * shape.Height)];
+            foreach (var rectangle in _plans[shape].Rectangles)
+            {
+                for (var y = rectangle.Y; y < rectangle.Y + rectangle.Height; y++)
+                    pixels.AsSpan(y * shape.Width + rectangle.X, rectangle.Span).Fill(rectangle.Alpha);
+            }
+            return _diagnosticCoverage = pixels;
+        }
+    }
 
     internal AcrylicCoverageMask(Wuc.Compositor compositor)
     {
@@ -71,7 +91,9 @@ internal sealed class AcrylicCoverageMask : IDisposable
         }
         else _cacheHits++;
         // A partially failed application must not leave the prior geometry eligible for a no-op.
+        var resize = _geometry is not { } previous || previous.Width != width || previous.Height != height;
         _geometry = null;
+        _diagnosticCoverage = null;
         for (var index = 0; index < plan.Rectangles.Count; index++)
         {
             var rectangle = plan.Rectangles[index];
@@ -107,53 +129,46 @@ internal sealed class AcrylicCoverageMask : IDisposable
                 item.Span = 0; item.Height = 0;
             }
         }
-        _visual.Size = new Vector2(width, height);
-        _surface.SourceSize = new Vector2(width, height);
-        Coverage = plan.Alpha; _geometry = key; _updates++;
+        if (resize)
+        {
+            _visual.Size = new Vector2(width, height);
+            _surface.SourceSize = new Vector2(width, height);
+        }
+        _geometry = key; _updates++;
     }
 
     private MaskPlan BuildPlan(int width, int height, int topRadius, int bottomRadius)
     {
-        var alpha = new byte[checked(width * height)]; var rectangles = new List<MaskRectangle>();
+        _ = checked(width * height);
         var top = GetQuarter(topRadius);
         var bottom = bottomRadius == topRadius ? top : GetQuarter(bottomRadius);
-        Array.Fill(alpha, (byte)255);
-        for (var y = 0; y < height; y++)
+        var partial = 2 * (top.Edges.Count + bottom.Edges.Count);
+        var rectangles = new List<MaskRectangle>(partial + topRadius + bottomRadius + 1);
+        for (var y = 0; y < topRadius; y++) AddScanline(rectangles, top, y, y, width);
+        var middleHeight = height - topRadius - bottomRadius;
+        if (middleHeight > 0) rectangles.Add(new MaskRectangle(0, topRadius, width, middleHeight, 255));
+        for (var y = height - bottomRadius; y < height; y++)
+            AddScanline(rectangles, bottom, height - y - 1, y, width);
+        return new MaskPlan(rectangles, 2 * (top.Transparent + bottom.Transparent), partial);
+    }
+
+    private static void AddScanline(List<MaskRectangle> rectangles, Quarter quarter, int row, int y, int width)
+    {
+        var line = quarter.Rows[row];
+        // The lattice walks from the center out. Reverse the left side to
+        // preserve the compositor's left-to-right slot order, then mirror.
+        for (var i = line.End - 1; i >= line.Start; i--)
         {
-            var radius = y < topRadius ? topRadius : y >= height - bottomRadius ? bottomRadius : 0;
-            if (radius == 0)
-            {
-                // Only the fully opaque middle band is compressed; corner scanlines are unchanged.
-                var middleHeight = height - bottomRadius - y;
-                rectangles.Add(new MaskRectangle(0, y, width, middleHeight, 255));
-                y += middleHeight - 1;
-                continue;
-            }
-            var quarter = y < topRadius ? top : bottom;
-            var quarterRow = y < topRadius ? y : height - y - 1;
-            var quarterOffset = quarterRow * radius;
-            var firstOpaque = radius;
-            for (var x = 0; x < radius; x++)
-            {
-                var value = quarter[quarterOffset + x];
-                alpha[y * width + x] = value;
-                alpha[y * width + width - x - 1] = value;
-                if (value == 255)
-                {
-                    if (firstOpaque == radius) firstOpaque = x;
-                }
-                else if (value != 0) rectangles.Add(new MaskRectangle(x, y, 1, 1, value));
-            }
-            if (width > firstOpaque * 2)
-                rectangles.Add(new MaskRectangle(firstOpaque, y, width - firstOpaque * 2, 1, 255));
-            for (var x = radius - 1; x >= 0; x--)
-            {
-                var value = quarter[quarterOffset + x];
-                if (value != 0 && value != 255)
-                    rectangles.Add(new MaskRectangle(width - x - 1, y, 1, 1, value));
-            }
+            var edge = quarter.Edges[i];
+            rectangles.Add(new MaskRectangle(edge.X, y, 1, 1, edge.Alpha));
         }
-        return new MaskPlan(alpha, rectangles);
+        if (width > line.FirstOpaque * 2)
+            rectangles.Add(new MaskRectangle(line.FirstOpaque, y, width - line.FirstOpaque * 2, 1, 255));
+        for (var i = line.Start; i < line.End; i++)
+        {
+            var edge = quarter.Edges[i];
+            rectangles.Add(new MaskRectangle(width - edge.X - 1, y, 1, 1, edge.Alpha));
+        }
     }
 
     private static byte Alpha8(int covered)
@@ -166,10 +181,12 @@ internal sealed class AcrylicCoverageMask : IDisposable
     }
 
     // Exact count of the original 64x64 midpoint lattice; no RGB or area approximation.
-    private static byte[] BuildQuarter(int radius)
+    private static Quarter BuildQuarter(int radius)
     {
-        if (radius == 0) return Array.Empty<byte>();
-        var alpha = new byte[checked(radius * radius)];
+        if (radius == 0) return new Quarter([], [], 0);
+        var rows = new Scanline[radius];
+        var edges = new List<EdgePixel>(2 * radius);
+        var transparent = 0;
         var difference = new int[radius + 1];
         var scaledRadius = (long)radius * 128;
         var squaredRadius = checked(scaledRadius * scaledRadius);
@@ -197,14 +214,21 @@ internal sealed class AcrylicCoverageMask : IDisposable
                     difference[fullPixels + 1] -= remainder;
                 }
             }
+            var start = edges.Count;
+            var firstOpaque = radius;
             var covered = 0;
             for (var fromCenter = 0; fromCenter < radius; fromCenter++)
             {
                 covered += difference[fromCenter];
-                alpha[y * radius + radius - fromCenter - 1] = Alpha8(covered);
+                var x = radius - fromCenter - 1;
+                var alpha = Alpha8(covered);
+                if (alpha == 255) firstOpaque = x;
+                else if (alpha == 0) transparent++;
+                else edges.Add(new EdgePixel(x, alpha));
             }
+            rows[y] = new Scanline(firstOpaque, start, edges.Count);
         }
-        return alpha;
+        return new Quarter(rows, edges, transparent);
     }
 
 
@@ -218,9 +242,9 @@ internal sealed class AcrylicCoverageMask : IDisposable
         return fill;
     }
 
-    private readonly Dictionary<int, byte[]> _quarters = [];
+    private readonly Dictionary<int, Quarter> _quarters = [];
     private readonly Queue<int> _quarterOrder = [];
-    private byte[] GetQuarter(int radius)
+    private Quarter GetQuarter(int radius)
     {
         if (!_quarters.TryGetValue(radius, out var quarter))
         {
@@ -230,15 +254,19 @@ internal sealed class AcrylicCoverageMask : IDisposable
         }
         return quarter;
     }
-    internal object Snapshot() => new
+    internal object Snapshot()
     {
-        physicalGeometry = _geometry is { } g ? new { g.Width, g.Height, TopRadius = g.Top, BottomRadius = g.Bottom } : null,
-        geometryUpdates = _updates, cacheHits = _cacheHits,
-        cachedPlans = _plans.Count, shapeCount = _rectangles.Count, colorBrushCount = _fills.Count,
-        sourceType = _mask.Source?.GetType().FullName, sourceIsMask = _mask.Source is Wuc.CompositionMaskBrush,
-        transparentPixels = Coverage.Count(x => x == 0), partialPixels = Coverage.Count(x => x is > 0 and < 255),
-        alphaOnly = true, interpolation = _surfaceBrush.BitmapInterpolationMode.ToString()
-    };
+        var plan = _geometry is { } key ? _plans[key] : null;
+        return new
+        {
+            physicalGeometry = _geometry is { } g ? new { g.Width, g.Height, TopRadius = g.Top, BottomRadius = g.Bottom } : null,
+            geometryUpdates = _updates, cacheHits = _cacheHits,
+            cachedPlans = _plans.Count, shapeCount = _rectangles.Count, colorBrushCount = _fills.Count,
+            sourceType = _mask.Source?.GetType().FullName, sourceIsMask = _mask.Source is Wuc.CompositionMaskBrush,
+            transparentPixels = plan?.Transparent ?? 0, partialPixels = plan?.Partial ?? 0,
+            alphaOnly = true, interpolation = _surfaceBrush.BitmapInterpolationMode.ToString()
+        };
+    }
 
     public void Dispose()
     {
@@ -248,7 +276,8 @@ internal sealed class AcrylicCoverageMask : IDisposable
         // The owner detaches the target first; no framework-owned source or compositor is closed.
         for (var index = _owned.Count - 1; index >= 0; index--)
             try { _owned[index].Dispose(); } catch (Exception error) { errors.Add(error); }
-        _owned.Clear(); _fills.Clear(); _rectangles.Clear(); _plans.Clear(); _planOrder.Clear(); _quarters.Clear(); _quarterOrder.Clear(); Coverage = [];
+        _owned.Clear(); _fills.Clear(); _rectangles.Clear(); _plans.Clear(); _planOrder.Clear(); _quarters.Clear(); _quarterOrder.Clear();
+        _geometry = null; _diagnosticCoverage = null;
         if (errors.Count != 0) throw new AggregateException("Acrylic coverage cleanup failed.", errors);
     }
 }

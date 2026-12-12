@@ -14,7 +14,7 @@ internal static class ReparseSafeFileOpen
     private const uint FileFlagOverlapped = 0x40000000;
     private const int FileAttributeTagInfoClass = 9;
 
-    public static FileStream OpenRead(string path)
+    public static FileStream OpenRead(string path, int bufferSize = 81_920)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         if (!OperatingSystem.IsWindows())
@@ -28,7 +28,7 @@ internal static class ReparseSafeFileOpen
                 FileMode.Open,
                 FileAccess.Read,
                 FileShare.Read,
-                81_920,
+                bufferSize,
                 FileOptions.Asynchronous | FileOptions.SequentialScan);
         }
 
@@ -70,7 +70,7 @@ internal static class ReparseSafeFileOpen
                 throw new InvalidDataException("Transfer source files must not be reparse points.");
             }
 
-            return new FileStream(handle, FileAccess.Read, 81_920, isAsync: true);
+            return new FileStream(handle, FileAccess.Read, bufferSize, isAsync: true);
         }
         catch
         {

@@ -459,9 +459,8 @@ public sealed partial class MainPage : Page
                 {
                     var storageItems = await args.DataView.GetStorageItemsAsync();
                     await _viewModel.AddPathsBatchAsync(
-                        storageItems.Where(item => !string.IsNullOrWhiteSpace(item.Path))
-                            .Take(MainViewModel.MaximumManualBatchItems + 1)
-                            .Select(item => item.Path),
+                        storageItems.Select(static item => item.Path)
+                            .Where(static path => !string.IsNullOrWhiteSpace(path)),
                         null,
                         "main-window-drop");
                     return;
@@ -496,18 +495,21 @@ public sealed partial class MainPage : Page
         {
             args.Data.SetDataProvider(StandardDataFormats.StorageItems, async request =>
             {
-                var deferral = request.GetDeferral();
                 try
                 {
-                    var batchItems = await _viewModel.GetBatchDragStorageItemsAsync(batchId);
-                    if (batchItems.Count > 0) request.SetData(batchItems);
+                    var deferral = request.GetDeferral();
+                    try
+                    {
+                        var batchItems = await _viewModel.GetBatchDragStorageItemsAsync(batchId);
+                        if (batchItems.Count > 0) request.SetData(batchItems);
+                    }
+                    finally { deferral.Complete(); }
                 }
                 catch (OperationCanceledException) { }
                 catch (Exception exception)
                 {
                     _logger.LogInformation(exception, "Batch drag preparation failed.");
                 }
-                finally { deferral.Complete(); }
             });
             args.Data.RequestedOperation = DataPackageOperation.Copy;
             return;
@@ -523,7 +525,9 @@ public sealed partial class MainPage : Page
         }
         else if (cards.Length == 1 && cards[0].Item.Text?.InlineText is { } text)
         {
-            args.Data.SetText(text);
+            if (cards[0].HasTextPreviewOnly)
+                CardTextDrag.SetDeferredText(args.Data, cards[0].Item, _viewModel.ReadDragTextAsync);
+            else args.Data.SetText(text);
             if (cards[0].Item.Url is { NormalizedUrl: var url } && Uri.TryCreate(url, UriKind.Absolute, out var uri))
             {
                 args.Data.SetWebLink(uri);
@@ -859,29 +863,15 @@ public sealed partial class MainPage : Page
 
     private async Task ShowPreviewAsync(ItemCardViewModel card)
     {
-        var item = card.Item;
         var title = card.Title;
         var pageToken = _dialogLifetime.Token;
-        pageToken.ThrowIfCancellationRequested();
+        var item = await _viewModel.ResolveCardContentAsync(card, pageToken);
         UIElement? content = null;
         try
         {
             var descriptor = await _previews.LoadAsync(item, inline: false, cancellationToken: pageToken);
             pageToken.ThrowIfCancellationRequested();
             content = await CreatePreviewContentAsync(descriptor, item, pageToken);
-            pageToken.ThrowIfCancellationRequested();
-            if (descriptor.Kind == PreviewKind.Pdf && content is PdfPreviewHost)
-            {
-                try
-                {
-                    await _previews.CacheSuccessfulAsync(item, descriptor, cancellationToken: pageToken);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    // A cache failure must not hide a successfully rendered preview.
-                }
-            }
-
             pageToken.ThrowIfCancellationRequested();
             if (XamlRoot is not { } xamlRoot)
             {
@@ -976,14 +966,7 @@ public sealed partial class MainPage : Page
 
     private async Task<Image> CreateImageElementAsync(byte[] bytes, double maxWidth, double maxHeight)
     {
-        using var stream = new InMemoryRandomAccessStream();
-        using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
-        {
-            writer.WriteBytes(bytes);
-            await writer.StoreAsync();
-            await writer.FlushAsync();
-            writer.DetachStream();
-        }
+        using var stream = await NativeBufferStream.CreateAsync(bytes);
         await ImageDecoderPreflight.ValidateAsync(stream, _viewModel.Settings.MaxImageBytes, _viewModel.Settings.MaxImagePixels);
         stream.Seek(0);
         var bitmap = new BitmapImage { DecodePixelWidth = checked((int)Math.Ceiling(maxWidth)) };
@@ -1013,7 +996,7 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private static async Task<Image> RenderPdfPageAsync(
+    private static async Task<BitmapImage> RenderPdfPageAsync(
         PdfDocument document,
         int pageNumber,
         double maxWidth,
@@ -1048,38 +1031,7 @@ public sealed partial class MainPage : Page
         var bitmap = new BitmapImage();
         await NativeAsyncLifetime.AwaitAsync(bitmap.SetSourceAsync(output), cancellationToken, cancelXaml);
         cancellationToken.ThrowIfCancellationRequested();
-        return new Image
-        {
-            Source = bitmap,
-            MaxWidth = maxWidth,
-            MaxHeight = maxHeight,
-            Stretch = Stretch.Uniform,
-        };
-    }
-
-    private static async Task<InMemoryRandomAccessStream> CreatePdfInputAsync(byte[] bytes,
-        CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        var input = new InMemoryRandomAccessStream();
-        try
-        {
-            using var output = input.GetOutputStreamAt(0);
-            using var writer = new DataWriter(output);
-            writer.WriteBytes(bytes);
-            await NativeAsyncLifetime.AwaitAsync(writer.StoreAsync(), cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            await NativeAsyncLifetime.AwaitAsync(writer.FlushAsync(), cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            writer.DetachStream();
-            input.Seek(0);
-            return input;
-        }
-        catch
-        {
-            input.Dispose();
-            throw;
-        }
+        return bitmap;
     }
 
     private sealed class PdfPreviewHost : Grid, IDisposable
@@ -1097,6 +1049,10 @@ public sealed partial class MainPage : Page
         private readonly ProgressRing _progress = new() { Width = 20, Height = 20, IsActive = false, Visibility = Visibility.Collapsed };
         private InMemoryRandomAccessStream? _input;
         private PdfDocument? _document;
+        // Retain just the last page of this document for back-and-forth
+        // navigation. Both bitmaps have the same bounded 640 x 520 target.
+        private BitmapImage? _lastBitmap;
+        private int _lastPage;
         private int _page = 1;
         private int _disposed;
         private bool _busy;
@@ -1154,7 +1110,8 @@ public sealed partial class MainPage : Page
         {
             if (!_lifetime.TryRun(async token =>
                 {
-                    _input = await CreatePdfInputAsync(_bytes, token);
+                    _input = await NativeBufferStream.CreateAsync(_bytes, token);
+                    _bytes = [];
                     token.ThrowIfCancellationRequested();
                     _document = await NativeAsyncLifetime.AwaitAsync(PdfDocument.LoadFromStreamAsync(_input), token);
                     token.ThrowIfCancellationRequested();
@@ -1215,11 +1172,13 @@ public sealed partial class MainPage : Page
             UpdateNavigation();
             try
             {
-                var image = await RenderPdfPageAsync(_document, page, 640, 520, token, _cancelXaml);
+                var bitmap = page == _lastPage && _lastBitmap is { } retained
+                    ? retained : await RenderPdfPageAsync(_document, page, 640, 520, token, _cancelXaml);
                 token.ThrowIfCancellationRequested();
                 if (!IsActive) return;
-                _image.Source = image.Source;
-                image.Source = null;
+                _lastPage = _page;
+                _lastBitmap = _image.Source as BitmapImage;
+                _image.Source = bitmap;
                 _page = page;
                 _pageLabel.Text = _strings.Format("PdfPageIndicator", page, _document.PageCount);
             }
@@ -1248,6 +1207,7 @@ public sealed partial class MainPage : Page
             _progress.IsActive = false;
             _progress.Visibility = Visibility.Collapsed;
             _image.Source = null;
+            _lastBitmap = null;
             // The owner logs cleanup failures and retains its global slot. Observe
             // the terminal fault without blocking closure or releasing resources.
             _ = _lifetime.RetireAsync().ContinueWith(static failed => { _ = failed.Exception; },
@@ -1289,17 +1249,18 @@ public sealed partial class MainPage : Page
         {
             if (action == ItemActionId.SendToDevice)
             {
-                await SendToDeviceAsync(card.Item);
+                await SendToDeviceAsync(await _viewModel.ResolveCardContentAsync(card, _dialogLifetime.Token));
                 return;
             }
-            if (action == ItemActionId.CreateNearbyLink)
+            if (action is ItemActionId.CreateNearbyLink or ItemActionId.CreateSecureInternetLink)
             {
-                await ShowShareDescriptorAsync(await _sharing.CreateNearbyAsync([card.Item], _viewModel.Settings));
-                return;
-            }
-            if (action == ItemActionId.CreateSecureInternetLink)
-            {
-                await ShowShareDescriptorAsync(await _sharing.CreateInternetAsync([card.Item], _viewModel.Settings));
+                var pageToken = _dialogLifetime.Token;
+                var item = await _viewModel.ResolveCardContentAsync(card, pageToken);
+                var descriptor = action == ItemActionId.CreateNearbyLink
+                    ? await _sharing.CreateNearbyAsync([item], _viewModel.Settings, pageToken)
+                    : await _sharing.CreateInternetAsync([item], _viewModel.Settings, cancellationToken: pageToken);
+                pageToken.ThrowIfCancellationRequested();
+                await ShowShareDescriptorAsync(descriptor, pageToken);
                 return;
             }
             if (XamlRoot is not { } xamlRoot)
@@ -1327,6 +1288,22 @@ public sealed partial class MainPage : Page
     private void OnMoreItemFlyoutOpened(object sender, object args)
     {
         if (sender is not MenuFlyout flyout) return;
+        ItemCardViewModel? owner = null;
+        IReadOnlyList<ItemActionCapability> more = [];
+        bool IsOffered(ItemCardViewModel card, ItemActionId action)
+        {
+            // All local commands in a flyout normally target one card. Resolve
+            // the full selection once per open and re-evaluate on execution.
+            if (!ReferenceEquals(card, owner))
+            {
+                owner = card;
+                more = _viewModel.EvaluateQuickActions(card, ResolveActionSelection(card)).More;
+            }
+            for (var index = 0; index < more.Count; index++)
+                if (more[index].Descriptor.Id == action) return true;
+            return false;
+        }
+
         foreach (var menu in flyout.Items.OfType<MenuFlyoutItem>())
         {
             if (menu.CommandParameter is not string actionText || menu.Tag is not ItemCardViewModel card ||
@@ -1337,8 +1314,7 @@ public sealed partial class MainPage : Page
                 ItemActionId.SendToDevice => _viewModel.EnableDeviceHandoff,
                 ItemActionId.CreateNearbyLink => _viewModel.EnableNearbySharing,
                 ItemActionId.CreateSecureInternetLink => _viewModel.EnableInternetSharing && _sharing.IsInternetConfigured,
-                _ => _viewModel.EvaluateQuickActions(card, ResolveActionSelection(card)).More.Any(
-                    capability => capability.Descriptor.Id == action),
+                _ => IsOffered(card, action),
             };
             var networkAction = action is ItemActionId.SendToDevice or ItemActionId.CreateNearbyLink or ItemActionId.CreateSecureInternetLink;
             menu.Visibility = available || networkAction ? Visibility.Visible : Visibility.Collapsed;

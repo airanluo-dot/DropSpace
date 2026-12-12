@@ -8,6 +8,8 @@ namespace DropSpace.Infrastructure.Preview;
 
 public sealed class TextPreviewProvider(IItemContentResolver contentResolver, PreviewLimits? limits = null) : FilePreviewProviderBase(limits ?? new PreviewLimits(), contentResolver), IPreviewProvider
 {
+    private static readonly Encoding StrictUtf8 = new UTF8Encoding(false, throwOnInvalidBytes: true);
+    private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
     private static readonly HashSet<string> TextExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".txt", ".log", ".csv", ".tsv", ".xml", ".yaml", ".yml", ".ini", ".cfg", ".conf", ".env",
@@ -20,18 +22,14 @@ public sealed class TextPreviewProvider(IItemContentResolver contentResolver, Pr
 
     public int Priority => 80;
 
-    public ValueTask<PreviewCapability> ProbeAsync(
-        DropItemSnapshot item,
-        CancellationToken cancellationToken = default)
+    protected internal override PreviewCapability ProbeResolved(DropItemSnapshot item, ResolvedItemContent content)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        var content = ContentResolver.Resolve(item);
         var extension = content.Extension ?? string.Empty;
         var isTextLike = item.Kind is ItemKind.Text or ItemKind.Code or ItemKind.Color || TextExtensions.Contains(extension);
         var canPreview = content.IsAvailable && isTextLike;
         var kind = extension is ".json" ? PreviewKind.Json : extension is ".md" or ".markdown" ? PreviewKind.Markdown :
             item.Kind == ItemKind.Code ? PreviewKind.Code : PreviewKind.Text;
-        return ValueTask.FromResult(new PreviewCapability(
+        return new PreviewCapability(
             canPreview,
             kind,
             Id,
@@ -40,7 +38,7 @@ public sealed class TextPreviewProvider(IItemContentResolver contentResolver, Pr
             content.KnownBytes,
             null,
             null,
-            null));
+            null);
     }
 
     public async Task<PreviewDescriptor> LoadAsync(
@@ -50,26 +48,35 @@ public sealed class TextPreviewProvider(IItemContentResolver contentResolver, Pr
         cancellationToken.ThrowIfCancellationRequested();
         if (request.Item.Text is { } text)
         {
-            // UTF-8 may need several bytes per character. Check the budget before
-            // allocating the encoded copy, including when large clipboard text is rejected.
-            if (text.Length > Limits.MaxTextBytes || Encoding.UTF8.GetByteCount(text) > Limits.MaxTextBytes)
-            {
+            if (text.Length > Limits.MaxTextBytes)
                 throw new InvalidDataException("The text preview exceeds the configured limit.");
+            // The ordinary case already has the final string. Preserve the previous
+            // UTF-8 replacement behavior for malformed input and strip only one BOM.
+            var replace = false;
+            int byteCount;
+            try { byteCount = StrictUtf8.GetByteCount(text); }
+            catch (EncoderFallbackException)
+            {
+                replace = true;
+                byteCount = Encoding.UTF8.GetByteCount(text);
             }
+            if (byteCount > Limits.MaxTextBytes)
+                throw new InvalidDataException("The text preview exceeds the configured limit.");
             cancellationToken.ThrowIfCancellationRequested();
-            var bytes = Encoding.UTF8.GetBytes(text);
-            return CreateDescriptor(request, bytes);
+            if (replace) text = Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(text));
+            if (text.StartsWith('\uFEFF')) text = text[1..];
+            return CreateDescriptor(request, ContentResolver.Resolve(request.Item).Extension, text, byteCount);
         }
 
-        await using var source = OpenFile(request.Item);
+        var content = ContentResolver.Resolve(request.Item);
+        await using var source = OpenFile(content);
         var fileBytes = await ReadBoundedAsync(source, Limits.MaxTextBytes, cancellationToken).ConfigureAwait(false);
-        return CreateDescriptor(request, fileBytes);
+        return CreateDescriptor(request, content.Extension, DecodeText(fileBytes), fileBytes.Length);
     }
 
-    private PreviewDescriptor CreateDescriptor(PreviewRequest request, byte[] bytes)
+    private static PreviewDescriptor CreateDescriptor(PreviewRequest request, string? extension, string text, int byteCount)
     {
-        var text = DecodeText(bytes).Replace("\0", string.Empty, StringComparison.Ordinal);
-        var extension = Extension(request.Item);
+        text = text.Replace("\0", string.Empty, StringComparison.Ordinal);
         var kind = extension is ".json" ? PreviewKind.Json : extension is ".md" or ".markdown" ? PreviewKind.Markdown :
             request.Item.Kind == ItemKind.Code ? PreviewKind.Code : PreviewKind.Text;
         if (kind == PreviewKind.Json)
@@ -77,7 +84,7 @@ public sealed class TextPreviewProvider(IItemContentResolver contentResolver, Pr
             try
             {
                 using var document = JsonDocument.Parse(text);
-                text = JsonSerializer.Serialize(document.RootElement, new JsonSerializerOptions { WriteIndented = true });
+                text = JsonSerializer.Serialize(document.RootElement, Indented);
             }
             catch (JsonException)
             {
@@ -96,6 +103,6 @@ public sealed class TextPreviewProvider(IItemContentResolver contentResolver, Pr
             null,
             null,
             null,
-            Metadata(("byteLength", bytes.LongLength.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+            Metadata(("byteLength", byteCount.ToString(System.Globalization.CultureInfo.InvariantCulture))));
     }
 }

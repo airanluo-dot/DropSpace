@@ -98,8 +98,9 @@ public abstract class AppAgentDomain : IAppAgentDomain
     protected static bool Boolean(JsonElement args, string name, bool fallback = false) => args.TryGetProperty(name, out var value) ? value.GetBoolean() : fallback;
     protected static int Integer(JsonElement args, string name, int fallback, int min, int max)
     {
-        var value = args.TryGetProperty(name, out var property) ? property.GetInt32() : fallback;
-        if (value < min || value > max) throw Invalid("An integer is outside its allowed range.");
+        var value = fallback;
+        if ((args.TryGetProperty(name, out var property) && !property.TryGetInt32(out value)) || value < min || value > max)
+            throw Invalid("An integer is outside its allowed range.");
         return value;
     }
     protected static Guid Id(JsonElement args, string name = "id") => Guid.TryParse(String(args, name, max: 40), out var value) ? value : throw Invalid("Invalid item identifier.");

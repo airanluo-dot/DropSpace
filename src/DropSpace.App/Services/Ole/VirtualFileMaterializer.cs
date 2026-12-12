@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using DropSpace.Infrastructure.Storage;
@@ -19,6 +20,7 @@ internal sealed class VirtualFileMaterializer
     private const int Success = 0;
     private const int MaximumItems = 1_000;
     private const int BufferSize = 128 * 1024;
+    private const int WorkerBufferSize = 512 * 1024;
     private const long MaximumFileBytes = 2L * 1024 * 1024 * 1024;
     private const long MaximumBatchBytes = 8L * 1024 * 1024 * 1024;
     private readonly AppStoragePaths _paths;
@@ -53,7 +55,6 @@ internal sealed class VirtualFileMaterializer
         }
         catch (COMException) { /* No async lifetime was acquired: copy synchronously before Drop returns. */ }
         var relativeRoot = $"virtual-{Guid.NewGuid():N}";
-        var batchRoot = Path.Combine(_paths.Staging, relativeRoot);
         StagingLease? lease = null;
         List<OwnedVirtualMedium>? ownedMedia = null;
         try
@@ -74,16 +75,15 @@ internal sealed class VirtualFileMaterializer
             lease = asyncOperationStarted
                 ? await leaseTask.ConfigureAwait(true)
                 : leaseTask.GetAwaiter().GetResult();
-            batchRoot = lease.RootPath;
+            var batchRoot = lease.RootPath;
             // StartOperation and the first yield occur while Drop still owns the supplying STA.
             // Returning the incomplete task lets the OLE callback finish promptly; continuation
             // resumes on that same UI apartment and yields between bounded stream chunks.
             if (asyncOperationStarted) await Task.Yield();
             var descriptors = ReadDescriptors(dataObject);
             var paths = new List<string>(descriptors.Count);
-            var reservedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            ValidateAnnouncedSizes(descriptors);
-            long totalBytes = 0;
+            var names = new BatchNames(batchRoot);
+            using var writer = new BatchWriter(descriptors, asyncOperationStarted);
             if (!asyncOperationStarted)
             {
                 // A non-async OLE source may release IDataObject as soon as Drop returns. Take
@@ -95,17 +95,17 @@ internal sealed class VirtualFileMaterializer
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     var descriptor = descriptors[index];
-                    var destination = GetUniqueConfinedPath(batchRoot, descriptor.FileName, reservedPaths);
+                    var destination = names.Reserve(descriptor.FileName);
                     ownedMedia.Add(AcquireContentMedium(dataObject, index, destination, marshalForBackground: true));
                     paths.Add(destination);
                 }
 
                 var acquiredMedia = ownedMedia;
                 var copyTask = Task.Run(
-                    () => CopyOwnedMediaAsync(acquiredMedia, cancellationToken),
+                    () => CopyOwnedMediaAsync(acquiredMedia, descriptors, writer, cancellationToken),
                     CancellationToken.None);
                 ownedMedia = null;
-                totalBytes = await copyTask.ConfigureAwait(false);
+                await copyTask.ConfigureAwait(false);
             }
             else
             {
@@ -113,13 +113,9 @@ internal sealed class VirtualFileMaterializer
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     var descriptor = descriptors[index];
-                    var destination = GetUniqueConfinedPath(batchRoot, descriptor.FileName, reservedPaths);
-                    var written = await WriteContentsAsync(dataObject, index, destination, cancellationToken);
-                    totalBytes = checked(totalBytes + written);
-                    if (written > MaximumFileBytes || totalBytes > MaximumBatchBytes)
-                    {
-                        throw new InvalidDataException("A virtual-file payload exceeded the bounded staging limit.");
-                    }
+                    var destination = names.Reserve(descriptor.FileName);
+                    using var medium = AcquireContentMedium(dataObject, index, destination);
+                    await writer.WriteAsync(medium, descriptor.AnnouncedSize, allowAsync: true, cancellationToken);
                     paths.Add(destination);
                 }
             }
@@ -127,7 +123,7 @@ internal sealed class VirtualFileMaterializer
             _logger.LogInformation(
                 "Virtual-file batch materialized into confined staging: itemCount={ItemCount}, byteCount={ByteCount}. User filenames and paths were omitted.",
                 paths.Count,
-                totalBytes);
+                writer.TotalBytes);
             return new MaterializedVirtualFileBatch(paths, lease);
         }
         catch
@@ -154,17 +150,6 @@ internal sealed class VirtualFileMaterializer
                 catch (Exception cleanupException) when (cleanupException is IOException or UnauthorizedAccessException or InvalidDataException)
                 {
                     _logger.LogWarning(cleanupException, "Virtual-file staging rollback could not complete; its lease remains durable.");
-                }
-            }
-            else
-            {
-                try
-                {
-                    if (Directory.Exists(batchRoot)) Directory.Delete(batchRoot, recursive: true);
-                }
-                catch (Exception cleanupException) when (cleanupException is IOException or UnauthorizedAccessException)
-                {
-                    _logger.LogWarning(cleanupException, "Virtual-file staging rollback could not remove the incomplete batch immediately.");
                 }
             }
             throw;
@@ -240,43 +225,23 @@ internal sealed class VirtualFileMaterializer
             throw new InvalidDataException("The virtual-file descriptor count or size is invalid.");
 
         var descriptors = new List<VirtualFileDescriptor>(count);
+        long totalAnnounced = 0;
         for (var index = 0; index < count; index++)
         {
             var native = Marshal.PtrToStructure<FileDescriptorW>(pointer + sizeof(uint) + index * descriptorSize);
             var safeName = ValidateLeafName(native.FileName);
             // FILEDESCRIPTOR fields are valid only when their corresponding flag
             // is set. Providers may leave unannounced size bytes unspecified.
-            var announcedSize = (native.Flags & 0x40) != 0
-                ? ((long)native.FileSizeHigh << 32) | native.FileSizeLow : 0;
-            if (announcedSize < 0 || announcedSize > MaximumFileBytes)
+            long? announcedSize = (native.Flags & 0x40) != 0
+                ? ((long)native.FileSizeHigh << 32) | native.FileSizeLow : null;
+            if (announcedSize is < 0 or > MaximumFileBytes)
                 throw new InvalidDataException("A virtual file announced an unsupported size.");
+            totalAnnounced += announcedSize ?? 0;
+            if (totalAnnounced > MaximumBatchBytes)
+                throw new InvalidDataException("The virtual-file batch announced an unsupported size.");
             descriptors.Add(new VirtualFileDescriptor(safeName, announcedSize));
         }
         return descriptors;
-    }
-
-    private async Task<long> WriteContentsAsync(
-        IDataObject dataObject,
-        int index,
-        string destination,
-        CancellationToken cancellationToken)
-    {
-        var ownedMedium = AcquireContentMedium(dataObject, index, destination);
-        try
-        {
-            using var output = new FileStream(
-                destination,
-                FileMode.CreateNew,
-                FileAccess.Write,
-                FileShare.None,
-                BufferSize,
-                FileOptions.Asynchronous | FileOptions.WriteThrough | FileOptions.SequentialScan);
-            return await CopyMediumAsync(ownedMedium.Medium, output, allowAsync: true, cancellationToken);
-        }
-        finally
-        {
-            ownedMedium.Dispose();
-        }
     }
 
     private OwnedVirtualMedium AcquireContentMedium(
@@ -318,206 +283,198 @@ internal sealed class VirtualFileMaterializer
         }
     }
 
-    private static async Task<long> CopyOwnedMediaAsync(
+    private static async Task CopyOwnedMediaAsync(
         IReadOnlyList<OwnedVirtualMedium> media,
+        IReadOnlyList<VirtualFileDescriptor> descriptors,
+        BatchWriter writer,
         CancellationToken cancellationToken)
     {
-        long totalBytes = 0;
         try
         {
-            foreach (var content in media)
+            for (var index = 0; index < media.Count; index++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                using var output = new FileStream(
-                    content.Destination,
-                    FileMode.CreateNew,
-                    FileAccess.Write,
-                    FileShare.None,
-                    BufferSize,
-                    FileOptions.Asynchronous | FileOptions.WriteThrough | FileOptions.SequentialScan);
-                var written = content.TryTakeMarshaledStream(out var marshaledStream)
-                    ? await CopyMarshaledStreamAsync(marshaledStream, output, cancellationToken)
-                    : await CopyMediumAsync(content.Medium, output, allowAsync: false, cancellationToken);
-                totalBytes = checked(totalBytes + written);
-                if (written > MaximumFileBytes || totalBytes > MaximumBatchBytes)
-                {
-                    throw new InvalidDataException("A virtual-file payload exceeded the bounded staging limit.");
-                }
+                await writer.WriteAsync(media[index], descriptors[index].AnnouncedSize, allowAsync: false, cancellationToken);
             }
-            return totalBytes;
         }
         finally
         {
-            foreach (var content in media)
+            foreach (var content in media) content.Dispose();
+        }
+    }
+
+    // One sequential writer per batch. Keep COM reads and releases on the
+    // supplying STA for async sources, or the unmarshaling worker otherwise.
+    private sealed class BatchWriter : IDisposable
+    {
+        private readonly byte[] _buffer;
+
+        public BatchWriter(IReadOnlyList<VirtualFileDescriptor> descriptors, bool onSupplyingThread)
+        {
+            var chunk = onSupplyingThread ? BufferSize : WorkerBufferSize;
+            var largest = descriptors.Max(file => file.AnnouncedSize ?? chunk);
+            _buffer = ArrayPool<byte>.Shared.Rent((int)Math.Clamp(largest, 1, chunk));
+        }
+
+        public long TotalBytes { get; private set; }
+
+        public async ValueTask WriteAsync(OwnedVirtualMedium content, long? announcedSize,
+            bool allowAsync, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var remaining = Math.Min(MaximumFileBytes, MaximumBatchBytes - TotalBytes);
+            if (announcedSize > remaining) throw new InvalidDataException("A virtual-file batch exceeded its size limit.");
+            var limit = announcedSize ?? remaining;
+            var memory = content.Medium.tymed == TYMED.TYMED_HGLOBAL;
+            // Memory is already chunked. Only short provider stream reads need
+            // additional buffering to avoid a write-through flush on every read.
+            var outputBuffer = memory ? 1 : (int)Math.Clamp(limit, 1, BufferSize);
+            var options = FileOptions.WriteThrough | FileOptions.SequentialScan;
+            if (allowAsync) options |= FileOptions.Asynchronous;
+            await using var output = new FileStream(content.Destination, FileMode.CreateNew, FileAccess.Write,
+                FileShare.None, outputBuffer, options);
+            long written;
+            if (memory)
             {
-                content.Dispose();
+                written = await CopyGlobalMemoryAsync(content.Medium.unionmember, output, announcedSize, limit,
+                    allowAsync, cancellationToken);
+            }
+            else
+            {
+                var marshaled = content.TryTakeMarshaledStream(out var packet);
+                var pointer = marshaled ? UnmarshalStream(packet) : content.Medium.unionmember;
+                written = await CopyComStreamAsync(pointer, output, limit, allowAsync, marshaled, cancellationToken);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if (announcedSize.HasValue && written != announcedSize)
+                throw new InvalidDataException("A virtual file ended before its declared size.");
+            TotalBytes += written;
+        }
+
+        private static nint UnmarshalStream(nint packet)
+        {
+            var interfaceId = IStreamInterfaceId;
+            var result = CoGetInterfaceAndReleaseStream(packet, ref interfaceId, out var stream);
+            if (result < 0)
+            {
+                if (stream != nint.Zero) _ = Marshal.Release(stream);
+                Marshal.ThrowExceptionForHR(result);
+            }
+            if (stream == nint.Zero) throw new COMException("The OLE content stream could not be unmarshaled.");
+            return stream;
+        }
+
+        private async ValueTask<long> CopyComStreamAsync(nint unknown, Stream destination, long limit,
+            bool allowAsync, bool releaseInterfacePointer, CancellationToken cancellationToken)
+        {
+            nint countPointer = 0;
+            IStream? stream = null;
+            long total = 0;
+            try
+            {
+                // No prior rental or file contents are exposed to the next provider.
+                Array.Clear(_buffer);
+                countPointer = Marshal.AllocCoTaskMem(sizeof(int));
+                stream = (IStream)Marshal.GetObjectForIUnknown(unknown);
+                while (true)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var requested = (int)Math.Min(_buffer.Length, limit - total + 1);
+                    Marshal.WriteInt32(countPointer, -1);
+                    stream.Read(_buffer, requested, countPointer);
+                    var count = Marshal.ReadInt32(countPointer);
+                    if (count < 0 || count > requested) throw new InvalidDataException("Invalid virtual stream read count.");
+                    if (count == 0) return total;
+                    total += count;
+                    if (total > limit) throw new InvalidDataException("A virtual-file stream exceeded its size limit.");
+                    await WriteChunkAsync(destination, count, allowAsync, cancellationToken);
+                }
+            }
+            finally
+            {
+                Marshal.FreeCoTaskMem(countPointer);
+                if (stream is not null && Marshal.IsComObject(stream)) _ = Marshal.ReleaseComObject(stream);
+                if (releaseInterfacePointer) _ = Marshal.Release(unknown);
             }
         }
-    }
 
-    private static async Task<long> CopyMediumAsync(
-        STGMEDIUM medium,
-        Stream destination,
-        bool allowAsync,
-        CancellationToken cancellationToken) =>
-        medium.tymed switch
+        private async ValueTask<long> CopyGlobalMemoryAsync(nint memory, Stream destination,
+            long? announcedSize, long limit, bool allowAsync, CancellationToken cancellationToken)
         {
-            TYMED.TYMED_ISTREAM => await CopyComStreamAsync(medium.unionmember, destination, allowAsync, cancellationToken),
-            TYMED.TYMED_HGLOBAL => await CopyGlobalMemoryAsync(medium.unionmember, destination, allowAsync, cancellationToken),
-            _ => throw new InvalidDataException("The virtual-file content medium is unsupported."),
-        };
-
-    private static async Task<long> CopyMarshaledStreamAsync(
-        nint marshaledStream,
-        Stream destination,
-        CancellationToken cancellationToken)
-    {
-        var interfaceId = IStreamInterfaceId;
-        var result = CoGetInterfaceAndReleaseStream(marshaledStream, ref interfaceId, out var stream);
-        if (result < 0)
-        {
-            if (stream != nint.Zero) _ = Marshal.Release(stream);
-            Marshal.ThrowExceptionForHR(result);
-        }
-        if (stream == nint.Zero)
-        {
-            throw new COMException("The OLE content stream could not be unmarshaled.");
-        }
-
-        return await CopyComStreamAsync(stream, destination, allowAsync: false, cancellationToken, releaseInterfacePointer: true);
-    }
-
-    private static async Task<long> CopyComStreamAsync(
-        nint unknown,
-        Stream destination,
-        bool allowAsync,
-        CancellationToken cancellationToken,
-        bool releaseInterfacePointer = false)
-    {
-        if (unknown == nint.Zero)
-        {
-            throw new InvalidDataException("The virtual-file stream pointer is null.");
-        }
-        var buffer = new byte[BufferSize];
-        var countPointer = Marshal.AllocCoTaskMem(sizeof(int));
-        IStream? stream = null;
-        long total = 0;
-        try
-        {
-            stream = (IStream)Marshal.GetObjectForIUnknown(unknown);
-            while (true)
+            // GlobalSize is the allocation capacity. A provider can round it
+            // up beyond FD_FILESIZE, including for a legitimate empty file.
+            var capacity = checked((long)GlobalSize(memory).ToUInt64());
+            if (capacity > MaximumFileBytes || (capacity == 0 && Marshal.GetLastPInvokeError() != 0))
+                throw new InvalidDataException("The virtual-file memory size is invalid.");
+            var length = announcedSize ?? capacity;
+            if (length > capacity || length > limit)
+                throw new InvalidDataException("The virtual-file memory length is inconsistent with its size limit.");
+            if (length == 0)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                stream.Read(buffer, buffer.Length, countPointer);
-                var count = Marshal.ReadInt32(countPointer);
-                if (count < 0 || count > buffer.Length) throw new InvalidDataException("Invalid virtual stream read count.");
-                if (count == 0)
-                {
-                    break;
-                }
-                total = checked(total + count);
-                if (total > MaximumFileBytes)
-                {
-                    throw new InvalidDataException("A virtual-file stream exceeded the per-file limit.");
-                }
-                if (allowAsync) await destination.WriteAsync(buffer.AsMemory(0, count), cancellationToken);
-                else destination.Write(buffer, 0, count);
                 if (allowAsync) await Task.Yield();
+                return 0;
             }
-            return total;
+            var pointer = GlobalLock(memory);
+            if (pointer == nint.Zero) throw new InvalidDataException("The virtual-file memory could not be locked.");
+            try
+            {
+                for (long offset = 0; offset < length;)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var count = (int)Math.Min(_buffer.Length, length - offset);
+                    Marshal.Copy(pointer + checked((int)offset), _buffer, 0, count);
+                    await WriteChunkAsync(destination, count, allowAsync, cancellationToken);
+                    offset += count;
+                }
+                return length;
+            }
+            finally
+            {
+                _ = GlobalUnlock(memory);
+            }
         }
-        finally
+
+        private async ValueTask WriteChunkAsync(Stream destination, int count,
+            bool allowAsync, CancellationToken cancellationToken)
         {
-            Marshal.FreeCoTaskMem(countPointer);
-            if (stream is not null && Marshal.IsComObject(stream))
+            if (!allowAsync)
             {
-                _ = Marshal.ReleaseComObject(stream);
+                destination.Write(_buffer, 0, count);
+                return;
             }
-            if (releaseInterfacePointer)
-            {
-                _ = Marshal.Release(unknown);
-            }
+
+            var write = destination.WriteAsync(_buffer.AsMemory(0, count), cancellationToken);
+            var synchronous = write.IsCompleted;
+            await write;
+            if (synchronous) await Task.Yield();
         }
+
+        public void Dispose() => ArrayPool<byte>.Shared.Return(_buffer, clearArray: true);
     }
 
-    private static void ValidateAnnouncedSizes(IReadOnlyList<VirtualFileDescriptor> descriptors)
+    private sealed class BatchNames(string root)
     {
-        long total = 0;
-        foreach (var descriptor in descriptors)
-        {
-            if (descriptor.AnnouncedSize > MaximumFileBytes)
-            {
-                throw new InvalidDataException("A virtual file announced an unsupported size.");
-            }
+        private readonly string _prefix = root + Path.DirectorySeparatorChar;
+        private readonly HashSet<string> _reserved = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, int> _nextSuffix = new(StringComparer.OrdinalIgnoreCase);
 
-            total = checked(total + descriptor.AnnouncedSize);
-            if (total > MaximumBatchBytes)
+        public string Reserve(string leafName)
+        {
+            var stem = Path.GetFileNameWithoutExtension(leafName);
+            var extension = Path.GetExtension(leafName);
+            for (var suffix = _nextSuffix.GetValueOrDefault(leafName); suffix < 10_000; suffix++)
             {
-                throw new InvalidDataException("The virtual-file batch announced an unsupported size.");
-            }
-        }
-    }
-
-    private static async Task<long> CopyGlobalMemoryAsync(
-        nint memory,
-        Stream destination,
-        bool allowAsync,
-        CancellationToken cancellationToken)
-    {
-        if (memory == nint.Zero)
-        {
-            throw new InvalidDataException("The virtual-file memory handle is null.");
-        }
-        var length = checked((long)GlobalSize(memory).ToUInt64());
-        if (length > MaximumFileBytes)
-        {
-            throw new InvalidDataException("A virtual-file memory payload exceeded the per-file limit.");
-        }
-        var pointer = GlobalLock(memory);
-        if (pointer == nint.Zero)
-        {
-            throw new InvalidDataException("The virtual-file memory could not be locked.");
-        }
-        try
-        {
-            var buffer = new byte[BufferSize];
-            long offset = 0;
-            while (offset < length)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var count = (int)Math.Min(buffer.Length, length - offset);
-                Marshal.Copy(pointer + checked((int)offset), buffer, 0, count);
-                if (allowAsync) await destination.WriteAsync(buffer.AsMemory(0, count), cancellationToken);
-                else destination.Write(buffer, 0, count);
-                offset += count;
-                if (allowAsync) await Task.Yield();
-            }
-            return length;
-        }
-        finally
-        {
-            _ = GlobalUnlock(memory);
-        }
-    }
-
-    private static string GetUniqueConfinedPath(string root, string leafName, HashSet<string> reservedPaths)
-    {
-        var stem = Path.GetFileNameWithoutExtension(leafName);
-        var extension = Path.GetExtension(leafName);
-        for (var suffix = 0; suffix < 10_000; suffix++)
-        {
-            var name = suffix == 0 ? leafName : $"{stem} ({suffix}){extension}";
-            var candidate = Path.GetFullPath(Path.Combine(root, name));
-            if (!candidate.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidDataException("A virtual filename escaped the staging root.");
-            }
-            if (!File.Exists(candidate) && !Directory.Exists(candidate) && reservedPaths.Add(candidate))
-            {
+                var name = suffix == 0 ? leafName : $"{stem} ({suffix}){extension}";
+                var candidate = Path.GetFullPath(Path.Combine(root, name));
+                if (!candidate.StartsWith(_prefix, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("A virtual filename escaped the staging root.");
+                if (!_reserved.Add(candidate) || File.Exists(candidate) || Directory.Exists(candidate)) continue;
+                _nextSuffix[leafName] = suffix + 1;
                 return candidate;
             }
+            throw new IOException("A unique virtual filename could not be allocated.");
         }
-        throw new IOException("A unique virtual filename could not be allocated.");
     }
 
     private static string ValidateLeafName(string? name)
@@ -541,7 +498,7 @@ internal sealed class VirtualFileMaterializer
         tymed = medium,
     };
 
-    internal readonly record struct VirtualFileDescriptor(string FileName, long AnnouncedSize);
+    internal readonly record struct VirtualFileDescriptor(string FileName, long? AnnouncedSize);
 
     private sealed class OwnedVirtualMedium(string destination, STGMEDIUM medium) : IDisposable
     {

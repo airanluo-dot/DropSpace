@@ -1,5 +1,7 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
+using DropSpace.Core.Policies;
 
 namespace DropSpace.Core.Transfer;
 
@@ -18,59 +20,53 @@ public static class HandoffMessagePolicy
         DateTimeOffset? nowUtc = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(payload);
-        var normalized = kind == HandoffMessageKind.Url ? NormalizeUrl(payload) : NormalizeText(payload);
-        var bytes = Encoding.UTF8.GetBytes(normalized);
-        var message = new HandoffMessage(
+        var normalized = NormalizePayload(kind, payload);
+        var sender = SafeDisplayName(senderDisplayName);
+        ValidateSender(senderDeviceId, sender);
+        var length = Encoding.UTF8.GetByteCount(normalized);
+        if (length > MaximumBytes(kind))
+            throw new InvalidDataException("The handoff message integrity or size is invalid.");
+
+        return new HandoffMessage(
             Guid.NewGuid(),
             senderDeviceId,
-            SafeDisplayName(senderDisplayName),
+            sender,
             kind,
-            bytes.LongLength,
-            Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(),
+            length,
+            FingerprintService.ForText(normalized),
             normalized,
             NormalizeLabel(displayLabel),
             (nowUtc ?? DateTimeOffset.UtcNow).ToUniversalTime());
-        Validate(message);
-        return message;
     }
 
     public static void Validate(HandoffMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
-        if (message.SessionId == Guid.Empty || message.SenderDeviceId == Guid.Empty ||
-            string.IsNullOrWhiteSpace(message.SenderDisplayName) || message.SenderDisplayName.Length > 64 ||
-            message.SenderDisplayName.Any(char.IsControl) ||
-            message.ByteLength < 1 || string.IsNullOrWhiteSpace(message.Sha256) || message.Sha256.Length != 64 || message.Sha256.Any(character => !Uri.IsHexDigit(character)) ||
+        ValidateSender(message.SenderDeviceId, message.SenderDisplayName);
+        Span<byte> declaredHash = stackalloc byte[SHA256.HashSizeInBytes];
+        if (message.SessionId == Guid.Empty || message.ByteLength < 1 ||
+            message.Sha256 is not { Length: SHA256.HashSizeInBytes * 2 } ||
+            Convert.FromHexString(message.Sha256, declaredHash, out _, out _) != OperationStatus.Done ||
             message.CreatedAtUtc.Offset != TimeSpan.Zero || string.IsNullOrEmpty(message.Utf8Payload))
         {
             throw new InvalidDataException("The handoff message metadata is invalid.");
         }
 
-        var normalized = message.Kind switch
-        {
-            HandoffMessageKind.Text => NormalizeText(message.Utf8Payload),
-            HandoffMessageKind.Url => NormalizeUrl(message.Utf8Payload),
-            _ => throw new InvalidDataException("The handoff message kind is not supported."),
-        };
+        var normalized = NormalizePayload(message.Kind, message.Utf8Payload);
         if (!string.Equals(normalized, message.Utf8Payload, StringComparison.Ordinal))
         {
             throw new InvalidDataException("The handoff message payload is not normalized.");
         }
 
-        var bytes = Encoding.UTF8.GetBytes(message.Utf8Payload);
-        var maximum = message.Kind == HandoffMessageKind.Url ? MaximumUrlBytes : MaximumTextBytes;
-        byte[] declaredHash;
-        try
+        if (message.ByteLength > MaximumBytes(message.Kind) ||
+            Encoding.UTF8.GetByteCount(message.Utf8Payload) != message.ByteLength)
         {
-            declaredHash = Convert.FromHexString(message.Sha256);
-        }
-        catch (FormatException exception)
-        {
-            throw new InvalidDataException("The handoff message hash is invalid.", exception);
+            throw new InvalidDataException("The handoff message integrity or size is invalid.");
         }
 
-        if (bytes.LongLength != message.ByteLength || bytes.LongLength > maximum ||
-            !CryptographicOperations.FixedTimeEquals(SHA256.HashData(bytes), declaredHash))
+        Span<byte> actualHash = stackalloc byte[SHA256.HashSizeInBytes];
+        FingerprintService.WriteTextHash(message.Utf8Payload, actualHash);
+        if (!CryptographicOperations.FixedTimeEquals(actualHash, declaredHash))
         {
             throw new InvalidDataException("The handoff message integrity or size is invalid.");
         }
@@ -82,6 +78,22 @@ public static class HandoffMessagePolicy
             throw new InvalidDataException("The handoff display label is too long.");
         }
     }
+
+    private static void ValidateSender(Guid id, string name)
+    {
+        if (id == Guid.Empty || string.IsNullOrWhiteSpace(name) || name.Length > 64 || name.Any(char.IsControl))
+            throw new InvalidDataException("The handoff message metadata is invalid.");
+    }
+
+    private static int MaximumBytes(HandoffMessageKind kind) =>
+        kind == HandoffMessageKind.Url ? MaximumUrlBytes : MaximumTextBytes;
+
+    private static string NormalizePayload(HandoffMessageKind kind, string payload) => kind switch
+    {
+        HandoffMessageKind.Text => NormalizeText(payload),
+        HandoffMessageKind.Url => NormalizeUrl(payload),
+        _ => throw new InvalidDataException("The handoff message kind is not supported."),
+    };
 
     public static string NormalizeText(string payload)
     {

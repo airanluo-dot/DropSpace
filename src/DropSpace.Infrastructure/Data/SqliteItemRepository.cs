@@ -26,12 +26,103 @@ public sealed partial class SqliteItemRepository(
         CancellationToken cancellationToken = default) =>
         AddFileCoreAsync(candidate, ItemSource.Space, null, metadataJson, null, cancellationToken);
 
+    public async Task AddSpaceFilesAsync(
+        IReadOnlyList<FileCandidate> candidates,
+        Guid batchId,
+        long? dropSessionId,
+        string acquisitionKind,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(candidates);
+        ArgumentException.ThrowIfNullOrWhiteSpace(acquisitionKind);
+        if (candidates.Count == 0) return;
+        var snapshot = candidates.ToArray();
+        await database.WriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await Task.Run(() => AddSpaceFilesCoreAsync(snapshot, batchId, dropSessionId, acquisitionKind, cancellationToken),
+                CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            database.WriteGate.Release();
+        }
+    }
+
+    private async Task AddSpaceFilesCoreAsync(FileCandidate[] candidates, Guid batchId, long? dropSessionId,
+        string acquisitionKind, CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await using var lookup = CreateSpaceLookup(connection, transaction);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var additions = new List<FileCandidate>(candidates.Length);
+        foreach (var candidate in candidates)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ArgumentNullException.ThrowIfNull(candidate);
+            if (!seen.Add(candidate.NormalizedPath)) continue;
+            if (await ReuseSpaceFileAsync(lookup, candidate.NormalizedPath, cancellationToken).ConfigureAwait(false) is null)
+                additions.Add(candidate);
+        }
+
+        // Only newly inserted rows belong to this drop. Number them in their
+        // original order after excluding restored and already-present references.
+        await using var insert = CreateFileInsert(connection, transaction);
+        for (var index = 0; index < additions.Count; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var metadata = JsonSerializer.Serialize(new DropBatchMetadata(batchId, dropSessionId, index, additions.Count, acquisitionKind));
+            await InsertFileAsync(insert, Guid.NewGuid(), ItemSource.Space, additions[index], DateTimeOffset.UtcNow,
+                null, null, metadata, cancellationToken).ConfigureAwait(false);
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+    }
+
     public Task<DropItem> AddOwnedSpaceFileAsync(
         FileCandidate candidate,
         PayloadRecord payload,
         string? metadataJson,
         CancellationToken cancellationToken = default) =>
         AddFileCoreAsync(candidate, ItemSource.Space, null, metadataJson, payload, cancellationToken);
+
+    public async Task AddOwnedSpaceFilesAsync(
+        IReadOnlyList<OwnedFileCandidate> files, Guid batchId, long? dropSessionId, string acquisitionKind,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        ArgumentException.ThrowIfNullOrWhiteSpace(acquisitionKind);
+        if (files.Count == 0) return;
+
+        // The staging worker has already finished every payload copy. Hold
+        // the database writer only for the metadata transaction. Each copy has
+        // its own generated path and must retain its own payload identity.
+        var entries = files.ToArray();
+        await database.WriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+            await using var payload = CreatePayloadInsert(connection, transaction);
+            await using var insert = CreateFileInsert(connection, transaction);
+            for (var index = 0; index < entries.Length; index++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var entry = entries[index];
+                await InsertPayloadAsync(payload, entry.Payload, cancellationToken).ConfigureAwait(false);
+                var metadata = JsonSerializer.Serialize(new DropBatchMetadata(batchId, dropSessionId, index, entries.Length, acquisitionKind));
+                await InsertFileAsync(insert, Guid.NewGuid(), ItemSource.Space, entry.Candidate, DateTimeOffset.UtcNow,
+                    null, entry.Payload.Id, metadata, cancellationToken).ConfigureAwait(false);
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            database.WriteGate.Release();
+        }
+    }
 
     public Task<DropItem> AddClipboardFileAsync(
         FileCandidate candidate,
@@ -59,6 +150,7 @@ public sealed partial class SqliteItemRepository(
             await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
             await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
             var itemIds = new List<Guid>(candidates.Count);
+            await using var insert = CreateFileInsert(connection, (SqliteTransaction)transaction);
             foreach (var entry in candidates)
             {
                 ArgumentNullException.ThrowIfNull(entry);
@@ -66,46 +158,38 @@ public sealed partial class SqliteItemRepository(
                 ArgumentException.ThrowIfNullOrWhiteSpace(entry.Fingerprint);
                 var itemId = Guid.NewGuid();
                 var now = DateTimeOffset.UtcNow;
-                await InsertBaseItemAsync(
-                        connection,
-                        transaction,
-                        itemId,
-                        ItemSource.Clipboard,
-                        entry.Candidate.EntryKind == FileEntryKind.Folder ? ItemKind.Folder : ItemKind.File,
-                        entry.Candidate.Title,
-                        now,
-                        entry.Candidate.Status,
-                        ContentClassifier.BuildSearchText(entry.Candidate.Title, entry.Candidate.OriginalPath),
-                        entry.Fingerprint,
-                        null,
-                        cancellationToken,
-                        entry.MetadataJson)
-                    .ConfigureAwait(false);
-                await InsertFileReferenceAsync(
-                        connection,
-                        transaction,
-                        itemId,
-                        entry.Candidate,
-                        now,
-                        cancellationToken)
-                    .ConfigureAwait(false);
+                await InsertFileAsync(insert, itemId, ItemSource.Clipboard, entry.Candidate, now,
+                    entry.Fingerprint, null, entry.MetadataJson, cancellationToken).ConfigureAwait(false);
                 itemIds.Add(itemId);
             }
 
             // A cancellation after all rows are written must not leave the caller unsure
-            // whether the transaction committed. Commit and reload are the durable tail of
-            // this operation and therefore complete with a non-cancelable token.
-            await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+            // whether the transaction committed. Materialize before committing so a
+            // reload failure rolls back the entire batch.
             var result = new List<DropItem>(itemIds.Count);
-            foreach (var itemId in itemIds)
+            await using var reload = connection.CreateCommand();
+            reload.Transaction = (SqliteTransaction)transaction;
+            reload.CommandText = $"""
+                {SelectColumns}
+                FROM json_each(@ids) AS batch CROSS JOIN items i ON i.id = unhex(batch.value)
+                {ItemJoins}
+                WHERE i.pending_delete_token IS NULL ORDER BY batch.key;
+                """;
+            var keys = reload.Parameters.Add("@ids", SqliteType.Text);
+            foreach (var batch in itemIds.Chunk(MaximumIdsPerCommand))
             {
-                var item = await GetWithConnectionAsync(connection, itemId, CancellationToken.None).ConfigureAwait(false);
-                if (item is null)
+                keys.Value = IdsJson(batch);
+                await using var reader = await reload.ExecuteReaderAsync(CancellationToken.None).ConfigureAwait(false);
+                while (await reader.ReadAsync(CancellationToken.None).ConfigureAwait(false))
                 {
-                    throw new InvalidDataException("A committed clipboard file row could not be reloaded.");
+                    result.Add(ReadItem(reader));
                 }
-                result.Add(item);
             }
+            if (result.Count != itemIds.Count)
+            {
+                throw new InvalidDataException("A clipboard file row could not be reloaded.");
+            }
+            await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
             return result;
         }
         finally
@@ -148,26 +232,14 @@ public sealed partial class SqliteItemRepository(
         CancellationToken cancellationToken)
     {
         await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        var duplicate = source == ItemSource.Space
-            ? await FindFileDuplicateAsync(connection, source, candidate.NormalizedPath, cancellationToken)
-                .ConfigureAwait(false)
-            : null;
-        if (duplicate is { } existing)
+        if (source == ItemSource.Space)
         {
-            // Re-adding during Undo restores this reference now. The rest of a pending
-            // batch still belongs to its original token and keeps its original deadline.
-            if (existing.Pending)
+            await using var lookup = CreateSpaceLookup(connection, null);
+            if (await ReuseSpaceFileAsync(lookup, candidate.NormalizedPath, cancellationToken).ConfigureAwait(false) is { } existingId)
             {
-                await using var restore = connection.CreateCommand();
-                restore.CommandText = """
-                    UPDATE items SET pending_delete_token = NULL, pending_delete_expires_at_utc = NULL,
-                        revision = revision + 1 WHERE id = @id AND pending_delete_token IS NOT NULL;
-                    """;
-                restore.Parameters.AddWithValue("@id", ToBytes(existing.Id));
-                await restore.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+                logger.LogInformation("An existing Space reference was reused instead of creating a duplicate.");
+                return (await GetWithConnectionAsync(connection, existingId, CancellationToken.None).ConfigureAwait(false))!;
             }
-            logger.LogInformation("An existing Space reference was reused instead of creating a duplicate.");
-            return (await GetWithConnectionAsync(connection, existing.Id, CancellationToken.None).ConfigureAwait(false))!;
         }
 
         var now = DateTimeOffset.UtcNow;
@@ -177,26 +249,10 @@ public sealed partial class SqliteItemRepository(
         {
             await InsertPayloadAsync(connection, transaction, payload, cancellationToken).ConfigureAwait(false);
         }
-        await InsertBaseItemAsync(
-                connection,
-                transaction,
-                itemId,
-                source,
-                candidate.EntryKind == FileEntryKind.Folder ? ItemKind.Folder : ItemKind.File,
-                candidate.Title,
-                now,
-                candidate.Status,
-                ContentClassifier.BuildSearchText(candidate.Title, candidate.OriginalPath),
-                fingerprint,
-                payload?.Id,
-                cancellationToken,
-                metadataJson)
-            .ConfigureAwait(false);
-
-        await InsertFileReferenceAsync(connection, transaction, itemId, candidate, now, cancellationToken)
-            .ConfigureAwait(false);
-        await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
-        return (await GetWithConnectionAsync(connection, itemId, CancellationToken.None).ConfigureAwait(false))!;
+        await using var insert = CreateFileInsert(connection, (SqliteTransaction)transaction);
+        await InsertFileAsync(insert, itemId, source, candidate, now, fingerprint, payload?.Id, metadataJson,
+            cancellationToken).ConfigureAwait(false);
+        return await ReadAndCommitItemAsync(connection, transaction, itemId).ConfigureAwait(false);
     }
 
     public Task<DropItem> AddTextAsync(TextCandidate candidate, CancellationToken cancellationToken = default) =>
@@ -221,6 +277,8 @@ public sealed partial class SqliteItemRepository(
             await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
             var itemId = Guid.NewGuid();
             var now = DateTimeOffset.UtcNow;
+            var title = ContentClassifier.Truncate(candidate.Title, 512);
+            var searchText = ContentClassifier.BuildSearchText(candidate.Title, candidate.Text);
             await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
             await InsertBaseItemAsync(
                     connection,
@@ -228,10 +286,10 @@ public sealed partial class SqliteItemRepository(
                     itemId,
                     source,
                     candidate.Kind,
-                    candidate.Title,
+                    title,
                     now,
                     ItemStatus.Available,
-                    ContentClassifier.BuildSearchText(candidate.Title, candidate.Text),
+                    searchText,
                     candidate.Fingerprint,
                     null,
                     cancellationToken,
@@ -244,10 +302,10 @@ public sealed partial class SqliteItemRepository(
                 textCommand.CommandText = """
                     INSERT INTO text_payloads (
                         item_id, inline_text, character_count, detected_subtype, detection_confidence, language_hint)
-                    VALUES (@item_id, @inline_text, @character_count, @detected_subtype, @detection_confidence, NULL);
+                    VALUES (@item_id, CAST(@inline_text AS TEXT), @character_count, @detected_subtype, @detection_confidence, NULL);
                     """;
                 textCommand.Parameters.AddWithValue("@item_id", ToBytes(itemId));
-                textCommand.Parameters.AddWithValue("@inline_text", candidate.Text);
+                textCommand.Parameters.AddWithValue("@inline_text", DbText(candidate.Text));
                 textCommand.Parameters.AddWithValue("@character_count", candidate.Text.Length);
                 textCommand.Parameters.AddWithValue("@detected_subtype", (int)candidate.Subtype);
                 textCommand.Parameters.AddWithValue("@detection_confidence", (int)candidate.Confidence);
@@ -260,18 +318,33 @@ public sealed partial class SqliteItemRepository(
                 urlCommand.Transaction = (SqliteTransaction)transaction;
                 urlCommand.CommandText = """
                     INSERT INTO url_metadata (item_id, normalized_url, display_url, host, scheme)
-                    VALUES (@item_id, @normalized_url, @display_url, @host, @scheme);
+                    VALUES (@item_id, @normalized_url, CAST(@display_url AS TEXT), @host, @scheme);
                     """;
                 urlCommand.Parameters.AddWithValue("@item_id", ToBytes(itemId));
                 urlCommand.Parameters.AddWithValue("@normalized_url", candidate.Url.NormalizedUrl);
-                urlCommand.Parameters.AddWithValue("@display_url", candidate.Url.DisplayUrl);
+                urlCommand.Parameters.AddWithValue("@display_url", DbText(candidate.Url.DisplayUrl));
                 urlCommand.Parameters.AddWithValue("@host", candidate.Url.Host);
                 urlCommand.Parameters.AddWithValue("@scheme", candidate.Url.Scheme);
                 await urlCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+                return await ReadAndCommitItemAsync(connection, transaction, itemId).ConfigureAwait(false);
             }
 
+            // SQLite encodes strings as UTF-8. Unpaired surrogates are replaced
+            // on write, so read the stored values back in that exceptional case.
+            if (HasUnpairedSurrogate(candidate.Text) || HasUnpairedSurrogate(title) ||
+                HasUnpairedSurrogate(candidate.Fingerprint) || HasUnpairedSurrogate(metadataJson))
+            {
+                return await ReadAndCommitItemAsync(connection, transaction, itemId).ConfigureAwait(false);
+            }
+
+            // All fields of a new text item are known. Reuse the same immutable
+            // strings instead of joining and decoding the entire body again.
+            var saved = new DropItem(itemId, source, candidate.Kind, title, now, null, false,
+                ItemStatus.Available, searchText, 1, candidate.Fingerprint, metadataJson, null,
+                new TextPayload(candidate.Text, candidate.Text.Length, candidate.Subtype, candidate.Confidence, null),
+                null, null, null);
             await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
-            return (await GetWithConnectionAsync(connection, itemId, CancellationToken.None).ConfigureAwait(false))!;
+            return saved;
         }
         finally
         {
@@ -319,8 +392,7 @@ public sealed partial class SqliteItemRepository(
             imageCommand.Parameters.AddWithValue("@mime_type", candidate.MimeType);
             imageCommand.Parameters.AddWithValue("@has_alpha", DbValue(candidate.HasAlpha is null ? null : candidate.HasAlpha.Value ? 1 : 0));
             await imageCommand.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-            await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
-            return (await GetWithConnectionAsync(connection, itemId, CancellationToken.None).ConfigureAwait(false))!;
+            return await ReadAndCommitItemAsync(connection, transaction, itemId).ConfigureAwait(false);
         }
         finally
         {
@@ -331,51 +403,62 @@ public sealed partial class SqliteItemRepository(
     public async Task<IReadOnlyList<DropItem>> QueryAsync(ItemQuery query, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(query);
-        var offset = Math.Max(query.Offset, 0);
-        var effectiveQuery = query with { Offset = 0 };
-        ItemQueryCursor? cursor = null;
-
-        while (offset > 0)
-        {
-            var step = Math.Min(offset, 1_000);
-            var skipped = await QueryPageAsync(
-                    effectiveQuery with { Limit = step },
-                    cursor,
-                    cancellationToken)
-                .ConfigureAwait(false);
-            if (skipped.Items.Count < step || skipped.NextCursor is null)
-            {
-                return Array.Empty<DropItem>();
-            }
-
-            offset -= skipped.Items.Count;
-            cursor = skipped.NextCursor;
-        }
-
-        var page = await QueryPageAsync(effectiveQuery, cursor, cancellationToken).ConfigureAwait(false);
+        var page = await ReadPageAsync(query, null, Math.Max(0, query.Offset), cancellationToken).ConfigureAwait(false);
         return page.Items;
     }
 
-    public async Task<ItemQueryPage> QueryPageAsync(
+    public Task<ItemQueryPage> QueryPageAsync(
         ItemQuery query,
         ItemQueryCursor? cursor = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        ReadPageAsync(query, cursor, 0, cancellationToken);
+
+    private async Task<ItemQueryPage> ReadPageAsync(
+        ItemQuery query,
+        ItemQueryCursor? cursor,
+        int offset,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
         await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         var normalizedSearch = string.IsNullOrWhiteSpace(query.Search)
             ? null
             : SearchNormalizer.Normalize(query.Search);
-        // SQLite's trigram tokenizer counts Unicode characters, not UTF-16 code units.
-        var useTrigramIndex = normalizedSearch is not null && normalizedSearch.EnumerateRunes().Take(3).Count() == 3;
-        var selectSql = useTrigramIndex
-            ? SelectSql.Replace(
-                "FROM items i",
-                "FROM items i\nJOIN items_search ON items_search.rowid = i.rowid",
-                StringComparison.Ordinal)
-            : SelectSql;
-        var sql = new StringBuilder(selectSql);
+        // Microsoft.Data.Sqlite runs sqlite3_step synchronously. Let SQLite
+        // check the token during a long scan, including time before the first
+        // row. Only this search owns the handle until it returns to the pool.
+        var handle = normalizedSearch is not null && cancellationToken.CanBeCanceled ? connection.Handle : null;
+        if (handle is not null)
+        {
+            SQLitePCL.raw.sqlite3_progress_handler(handle, 2048,
+                static state => ((CancellationToken)state).IsCancellationRequested ? 1 : 0, cancellationToken);
+        }
+        try
+        {
+            var page = await QueryPageCoreAsync(connection, query, normalizedSearch, cursor, offset, cancellationToken)
+                .ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return page;
+        }
+        catch (Exception exception) when (cancellationToken.IsCancellationRequested &&
+            (exception is SqliteException { SqliteErrorCode: SQLitePCL.raw.SQLITE_INTERRUPT } ||
+             exception is OperationCanceledException cancelled && cancelled.CancellationToken != cancellationToken))
+        {
+            throw new OperationCanceledException("Query cancelled.", exception, cancellationToken);
+        }
+        finally
+        {
+            if (handle is not null) SQLitePCL.raw.sqlite3_progress_handler(handle, 0, null, null);
+        }
+    }
+
+    private static async Task<ItemQueryPage> QueryPageCoreAsync(
+        SqliteConnection connection, ItemQuery query, string? normalizedSearch, ItemQueryCursor? cursor,
+        int offset, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         var clauses = new List<string> { "i.pending_delete_token IS NULL" };
+
         await using var command = connection.CreateCommand();
 
         if (query.Source is not null)
@@ -401,85 +484,303 @@ public sealed partial class SqliteItemRepository(
             command.Parameters.AddWithValue("@status", (int)query.Status.Value);
         }
 
-        const string rankExpression =
-            "CASE WHEN i.search_text = @exact THEN 0 WHEN i.search_text LIKE @prefix ESCAPE '\\' THEN 1 ELSE 2 END";
+        if (query.InlineTextLimit is < 0) throw new ArgumentOutOfRangeException(nameof(query.InlineTextLimit));
+        command.Parameters.AddWithValue("@include_search_text", query.IncludeInlineSearchText);
+        command.Parameters.AddWithValue("@inline_limit", DbValue(query.InlineTextLimit));
+        var requestedLimit = Math.Clamp(query.Limit, 1, 100_000);
+        command.Parameters.AddWithValue("@limit", requestedLimit + 1);
+        var useTrigramIndex = false;
+        var fullHead = false;
+        var containsSearch = "instr(i.search_text, @exact) > 0";
+        var rankExpression = "0";
+        string? windowFilters = null;
         if (normalizedSearch is not null)
         {
-            if (useTrigramIndex)
+            var escaped = EscapeLike(normalizedSearch);
+            command.Parameters.AddWithValue("@exact", DbText(normalizedSearch));
+            // MATCH treats NUL as the end of the phrase. SQLite also caps the
+            // escaped LIKE pattern at 50,000 bytes, including the trailing '%'.
+            if (normalizedSearch.Contains('\0') || Encoding.UTF8.GetByteCount(escaped) >= 50_000)
             {
-                clauses.Add("items_search MATCH @fts_query");
-                command.Parameters.AddWithValue("@fts_query", EscapeFtsPhrase(normalizedSearch));
+                const string term = "CAST(@exact AS TEXT)";
+                clauses.Add($"(instr(lower(i.search_text), {term}) > 0 OR instr(lower(i.title), {term}) > 0)");
+                rankExpression = $"CASE WHEN i.search_text = {term} THEN 0 WHEN instr(lower(i.search_text), {term}) = 1 THEN 1 ELSE 2 END";
             }
             else
             {
-                clauses.Add("i.search_text LIKE @search ESCAPE '\\'");
-                command.Parameters.AddWithValue("@search", $"%{EscapeLike(normalizedSearch)}%");
+                if (offset == 0 && requestedLimit <= 250 && normalizedSearch.Length > 0)
+                {
+                    windowFilters = string.Join(" AND ", clauses);
+                }
+
+                // The trigram tokenizer counts Unicode characters, not UTF-16 code units.
+                var headLength = normalizedSearch.EnumerateRunes().Take(8).Count();
+                useTrigramIndex = headLength >= 3;
+                fullHead = headLength == 8;
+                if (useTrigramIndex)
+                {
+                    command.Parameters.AddWithValue("@fts_query", EscapeFtsPhrase(normalizedSearch));
+                }
+                else
+                {
+                    // LIKE stops at embedded NULs and only folds ASCII case.
+                    // For other scripts a literal search covers the entire value.
+                    if (normalizedSearch.AsSpan().IndexOfAnyInRange('a', 'z') >= 0)
+                    {
+                        containsSearch = """
+                            (i.search_text LIKE @search ESCAPE '\' OR
+                                (instr(i.search_text, char(0)) > 0 AND instr(lower(i.search_text), @exact) > 0))
+                            """;
+                        command.Parameters.AddWithValue("@search", $"%{escaped}%");
+                    }
+                    clauses.Add(containsSearch);
+                }
+                rankExpression = "CASE WHEN i.search_text = @exact THEN 0 WHEN i.search_text LIKE @prefix ESCAPE '\\' THEN 1 ELSE 2 END";
+                command.Parameters.AddWithValue("@prefix", $"{escaped}%");
             }
-            command.Parameters.AddWithValue("@exact", normalizedSearch);
-            command.Parameters.AddWithValue("@prefix", $"{EscapeLike(normalizedSearch)}%");
         }
 
         if (cursor is not null)
         {
             if (normalizedSearch is not null)
             {
-                clauses.Add(
-                    $"({rankExpression} > @cursor_rank OR ({rankExpression} = @cursor_rank AND " +
-                    "(i.created_at_utc < @cursor_created OR (i.created_at_utc = @cursor_created AND i.id < @cursor_id))))");
+                clauses.Add($"({rankExpression} > @cursor_rank OR ({rankExpression} = @cursor_rank AND {BeforeCursor}))");
                 command.Parameters.AddWithValue("@cursor_rank", cursor.SearchRank);
             }
             else
             {
-                clauses.Add("(i.created_at_utc < @cursor_created OR (i.created_at_utc = @cursor_created AND i.id < @cursor_id))");
+                clauses.Add(BeforeCursor);
             }
             command.Parameters.AddWithValue("@cursor_created", ToTimestamp(cursor.CreatedAtUtc));
             command.Parameters.AddWithValue("@cursor_id", ToBytes(cursor.Id));
         }
 
-        sql.Append(" WHERE ").AppendJoin(" AND ", clauses);
-        if (normalizedSearch is not null)
+        // A deferred read transaction keeps both probes and the page on the
+        // same snapshot without taking the WAL writer lock.
+        using var snapshot = windowFilters is null ? null : connection.BeginTransaction(deferred: true);
+        command.Transaction = snapshot;
+        var window = 4 * (requestedLimit + 1);
+        if (windowFilters is not null && useTrigramIndex)
         {
-            sql.Append($" ORDER BY {rankExpression}, i.created_at_utc DESC, i.id DESC");
+            // Keep the complete list for a sparse search so FTS only runs once.
+            // For a dense one the rowid span only sizes an optimistic window.
+            command.CommandText = """
+                SELECT CASE WHEN COUNT(*) < @limit THEN json_group_array(hit)
+                            ELSE MAX(hit) - MIN(hit) + 1 END
+                FROM (SELECT rowid AS hit FROM items_search WHERE items_search MATCH @fts_query LIMIT @limit);
+                """;
+            var sample = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+            if (sample is string hitList)
+            {
+                if (hitList == "[]") return new ItemQueryPage([], null, false);
+                command.Parameters.AddWithValue("@hits", hitList);
+                command.CommandText = $"""
+                    {SelectPageColumns}, {rankExpression} AS search_rank
+                    FROM json_each(@hits) AS hit CROSS JOIN items i ON i.rowid = hit.value {ItemJoins}
+                    WHERE {string.Join(" AND ", clauses)}
+                    ORDER BY search_rank, i.created_at_utc DESC, i.id DESC;
+                    """;
+                return await ReadPageRowsAsync(command, requestedLimit, true, query.InlineTextLimit, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            // Allow a quarter extra for gaps and filtered items. Decline a
+            // timeline scan if the estimated cost exceeds sixteen pages.
+            var span = Convert.ToDouble(sample, CultureInfo.InvariantCulture);
+            var maxWindow = 16 * (requestedLimit + 1);
+            if (span > maxWindow) windowFilters = null;
+            else window = Math.Min((int)(span * 1.25), maxWindow);
+        }
+        if (useTrigramIndex) clauses.Add("items_search MATCH @fts_query");
+
+        if (windowFilters is not null)
+        {
+            command.Parameters.AddWithValue("@window", window);
+            var prefix = fullHead ? "= substr(@exact, 1, 8)" : "LIKE @prefix ESCAPE '\\'";
+            var plan = cursor is null
+                ? await ProbeSearchAsync(command, prefix, requestedLimit + 1, cancellationToken).ConfigureAwait(false)
+                : new SearchPlan(cursor.SearchRank, false);
+            command.CommandText = RecentSearchSql(windowFilters, rankExpression, useTrigramIndex,
+                containsSearch, cursor is not null, prefix, plan);
+            var page = await ReadPageRowsAsync(command, requestedLimit, true, query.InlineTextLimit, cancellationToken).ConfigureAwait(false);
+            if (page.HasMore) return page;
+        }
+
+        var where = string.Join(" AND ", clauses);
+        var limit = "LIMIT @limit";
+        if (offset > 0)
+        {
+            limit += " OFFSET @offset";
+            command.Parameters.AddWithValue("@offset", offset);
+        }
+
+        if (normalizedSearch is null && offset == 0)
+        {
+            command.CommandText = $"{SelectPageColumns} FROM items i {ItemJoins} WHERE {where} ORDER BY i.created_at_utc DESC, i.id DESC {limit};";
         }
         else
         {
-            sql.Append(" ORDER BY i.created_at_utc DESC, i.id DESC");
+            // Limit narrow keys before joining file, text, image, URL and payload data.
+            // FTS supplies candidate rowids; a sparse match must not scan the whole timeline.
+            var from = useTrigramIndex
+                ? "items_search CROSS JOIN items i ON i.rowid = items_search.rowid"
+                : "items i";
+            var order = normalizedSearch is null ? "" : "search_rank, ";
+            command.CommandText = $"""
+                WITH page AS MATERIALIZED (
+                    SELECT i.rowid AS item_rowid, i.created_at_utc, i.id, {rankExpression} AS search_rank
+                    FROM {from} WHERE {where}
+                    ORDER BY {order}i.created_at_utc DESC, i.id DESC {limit}
+                )
+                {SelectRankedPage} ORDER BY {RankedOrder};
+                """;
         }
 
-        var requestedLimit = Math.Clamp(query.Limit, 1, 100_000);
-        sql.Append(" LIMIT @limit;");
-        command.Parameters.AddWithValue("@limit", requestedLimit + 1);
-        command.CommandText = sql.ToString();
+        return await ReadPageRowsAsync(command, requestedLimit, normalizedSearch is not null, query.InlineTextLimit, cancellationToken)
+            .ConfigureAwait(false);
+    }
 
-        var items = new List<DropItem>(Math.Min(requestedLimit + 1, 1_024));
+    private const string BeforeCursor = "(i.created_at_utc, i.id) < (@cursor_created, @cursor_id)";
+    private const string SelectRankedPage = $"""
+        {SelectPageColumns}, page.search_rank
+        FROM page CROSS JOIN items i ON i.rowid = page.item_rowid
+        {ItemJoins}
+        """;
+    private const string RankedOrder = "page.search_rank, page.created_at_utc DESC, page.id DESC";
+
+    private readonly record struct SearchPlan(int Rank, bool IncludeStronger);
+
+    private const string ExactHead = """
+        substr(i.search_text, 1, 8) COLLATE NOCASE = substr(@exact, 1, 8)
+        AND length(CAST(i.search_text AS BLOB)) = length(CAST(@exact AS BLOB))
+        """;
+
+    private static async Task<SearchPlan> ProbeSearchAsync(SqliteCommand command, string prefix,
+        int limit, CancellationToken cancellationToken)
+    {
+        // These capped counts are upper bounds, including rows outside the
+        // user's filters. Every stronger hit must fit in the chosen head set.
+        command.CommandText = $"""
+            SELECT
+                (SELECT COUNT(*) FROM (SELECT 1 FROM items i WHERE i.pending_delete_token IS NULL
+                    AND {ExactHead} LIMIT @limit)),
+                (SELECT COUNT(*) FROM (SELECT 1 FROM items i WHERE i.pending_delete_token IS NULL
+                    AND substr(i.search_text, 1, 8) COLLATE NOCASE {prefix} LIMIT @limit));
+            """;
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+        var exact = reader.GetInt32(0);
+        var prefixes = reader.GetInt32(1);
+        if (exact >= limit) return new SearchPlan(0, false);
+        if (prefixes >= limit) return new SearchPlan(1, exact != 0);
+        return new SearchPlan(2, prefixes != 0);
+    }
+
+    private static string RecentSearchSql(string filters, string rank, bool trigram,
+        string containsSearch, bool hasCursor, string prefix, SearchPlan plan)
+    {
+        // Rowid bounds FTS work only. The filtered timeline decides which
+        // rows are newer. A cursor makes its own rank the best still eligible.
+        const string matches = """
+            recent.item_rowid IN (
+                SELECT rowid FROM items_search WHERE items_search MATCH @fts_query
+                AND rowid BETWEEN (SELECT MIN(item_rowid) FROM recent) AND (SELECT MAX(item_rowid) FROM recent))
+            """;
+        var selectedRank = hasCursor ? "@cursor_rank" : plan.Rank.ToString(CultureInfo.InvariantCulture);
+        var needsRank = hasCursor || plan.Rank != 2 || plan.IncludeStronger;
+        var join = needsRank || !trigram ? "CROSS JOIN items i ON i.rowid = recent.item_rowid" : "";
+        var checkRank = needsRank ? $"AND ({rank}) = {selectedRank}" : "";
+        var page = $"""
+            SELECT recent.*, {selectedRank} AS search_rank
+            FROM recent {join}
+            WHERE {(trigram ? matches : containsSearch)} {checkRank}
+            ORDER BY recent.created_at_utc DESC, recent.id DESC LIMIT @limit
+            """;
+        if (plan.IncludeStronger)
         {
-            items.Add(ReadItem(reader));
+            // Recheck the complete set of possible stronger matches, even
+            // those older than the timeline window. The ranks are disjoint.
+            var head = plan.Rank == 1 ? ExactHead : $"substr(i.search_text, 1, 8) COLLATE NOCASE {prefix}";
+            var verify = trigram
+                ? "EXISTS (SELECT 1 FROM items_search WHERE items_search MATCH @fts_query AND rowid = i.rowid)"
+                : containsSearch;
+            page = $"""
+                SELECT * FROM ({page})
+                UNION ALL
+                SELECT i.rowid, i.created_at_utc, i.id, {rank}
+                FROM items i INDEXED BY ix_items_active_search_head
+                WHERE {filters} AND {head} AND ({rank}) < {selectedRank} AND {verify}
+                ORDER BY search_rank, created_at_utc DESC, id DESC LIMIT @limit
+                """;
+        }
+        return $"""
+            WITH recent AS MATERIALIZED (
+                SELECT i.rowid AS item_rowid, i.created_at_utc, i.id
+                FROM items i WHERE {filters} {(hasCursor ? "AND " + BeforeCursor : "")}
+                ORDER BY i.created_at_utc DESC, i.id DESC LIMIT @window
+            ), page AS MATERIALIZED ({page})
+            {SelectRankedPage}
+            WHERE (SELECT COUNT(*) FROM page) = @limit
+            ORDER BY {RankedOrder};
+            """;
+    }
+
+    private static async Task<ItemQueryPage> ReadPageRowsAsync(
+        SqliteCommand command,
+        int requestedLimit,
+        bool isSearch,
+        int? inlineLimit,
+        CancellationToken cancellationToken)
+    {
+        var items = new List<DropItem>(Math.Min(requestedLimit + 1, 1_024));
+        var lastRank = 0;
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (items.Count < requestedLimit && await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            items.Add(ReadItem(reader, inlineLimit));
+            if (isSearch) lastRank = reader.GetInt32(reader.FieldCount - 1);
         }
 
-        var hasMore = items.Count > requestedLimit;
-        if (hasMore)
-        {
-            items.RemoveAt(items.Count - 1);
-        }
-
+        var hasMore = items.Count == requestedLimit && await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
         var last = items.Count == 0 ? null : items[^1];
-        var nextCursor = last is null
-            ? null
-            : new ItemQueryCursor(GetSearchRank(last, normalizedSearch), last.CreatedAtUtc, last.Id);
+        var nextCursor = last is null ? null : new ItemQueryCursor(lastRank, last.CreatedAtUtc, last.Id);
         return new ItemQueryPage(items, nextCursor, hasMore);
     }
 
-    public async Task<IReadOnlyList<DropItem>> QueryDropBatchAsync(
+    private const string DropBatchFilter = """
+        WHERE i.pending_delete_token IS NULL AND i.metadata_json IS NOT NULL
+          AND CASE WHEN json_valid(i.metadata_json) THEN json_extract(i.metadata_json, '$.DropBatchId') END = @batch
+        ORDER BY i.created_at_utc, i.id
+        """;
+
+    // Pin and remove target the entire stored batch, even when the UI shows
+    // only one page. Neither operation needs the five payload joins or bodies.
+    public Task<DropBatchSelection> QueryDropBatchSelectionAsync(
         Guid dropBatchId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) => Task.Run(async () =>
     {
         await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
-        command.CommandText = string.Concat(
-            SelectSql,
-            " WHERE i.pending_delete_token IS NULL AND json_valid(i.metadata_json) AND json_extract(i.metadata_json, '$.DropBatchId') = @batch ORDER BY i.created_at_utc, i.id;");
+        command.CommandText = $"SELECT i.id, i.is_pinned FROM items i {DropBatchFilter};";
+        command.Parameters.AddWithValue("@batch", dropBatchId.ToString());
+        var ids = new List<Guid>();
+        var allPinned = true;
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            ids.Add(ReadGuid(reader, 0));
+            allPinned = allPinned && reader.GetBoolean(1);
+        }
+        return new DropBatchSelection(ids, allPinned);
+    }, cancellationToken);
+
+    public Task<IReadOnlyList<DropItem>> QueryDropBatchAsync(
+        Guid dropBatchId,
+        CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<DropItem>>(async () =>
+    {
+        await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"{SelectSql} {DropBatchFilter};";
         command.Parameters.AddWithValue("@batch", dropBatchId.ToString());
         var items = new List<DropItem>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
@@ -488,18 +789,7 @@ public sealed partial class SqliteItemRepository(
             items.Add(ReadItem(reader));
         }
         return items;
-    }
-
-    public async Task<DropItem?> GetAsync(Guid id, CancellationToken cancellationToken = default)
-    {
-        return await Task.Run(() => GetCoreAsync(id, cancellationToken), cancellationToken).ConfigureAwait(false);
-    }
-
-    private async Task<DropItem?> GetCoreAsync(Guid id, CancellationToken cancellationToken)
-    {
-        await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        return await GetWithConnectionAsync(connection, id, cancellationToken).ConfigureAwait(false);
-    }
+    }, cancellationToken);
 
     public async Task SetPinnedAsync(Guid id, bool isPinned, CancellationToken cancellationToken = default)
     {
@@ -549,35 +839,9 @@ public sealed partial class SqliteItemRepository(
     {
         await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        var current = await ReadPinnedStatesAsync(
-                connection,
-                (SqliteTransaction)transaction,
-                distinctIds,
-                cancellationToken)
-            .ConfigureAwait(false);
-        var previousStates = current
-            .Where(entry => entry.Value != isPinned)
-            .ToDictionary(entry => entry.Key, entry => entry.Value);
-        if (previousStates.Count > 0)
-        {
-            foreach (var batch in previousStates.Keys.Chunk(MaximumIdsPerCommand))
-            {
-                await using var update = connection.CreateCommand();
-                update.Transaction = (SqliteTransaction)transaction;
-                update.CommandText = string.Concat(
-                    "UPDATE items SET is_pinned = @value, revision = revision + 1 ",
-                    "WHERE pending_delete_token IS NULL AND is_pinned <> @value AND id IN (",
-                    string.Join(",", batch.Select((_, index) => string.Concat("@id", index))),
-                    ");");
-                update.Parameters.AddWithValue("@value", isPinned ? 1 : 0);
-                for (var index = 0; index < batch.Length; index++)
-                {
-                    update.Parameters.AddWithValue(string.Concat("@id", index), ToBytes(batch[index]));
-                }
-
-                await update.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-            }
-        }
+        var previousStates = new Dictionary<Guid, bool>();
+        await UpdatePinBatchesAsync(connection, (SqliteTransaction)transaction,
+            distinctIds, isPinned, previousStates, cancellationToken).ConfigureAwait(false);
 
         cancellationToken.ThrowIfCancellationRequested();
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -592,8 +856,6 @@ public sealed partial class SqliteItemRepository(
         ArgumentNullException.ThrowIfNull(previousStates);
         var states = previousStates
             .Where(entry => entry.Key != Guid.Empty)
-            .GroupBy(entry => entry.Key)
-            .Select(group => group.First())
             .ToArray();
         if (states.Length == 0)
         {
@@ -618,18 +880,10 @@ public sealed partial class SqliteItemRepository(
         await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         var changed = 0;
-        foreach (var state in states)
+        foreach (var group in states.GroupBy(entry => entry.Value, entry => entry.Key))
         {
-            await using var command = connection.CreateCommand();
-            command.Transaction = (SqliteTransaction)transaction;
-            command.CommandText = """
-                UPDATE items
-                SET is_pinned = @value, revision = revision + 1
-                WHERE id = @id AND pending_delete_token IS NULL AND is_pinned <> @value;
-                """;
-            command.Parameters.AddWithValue("@value", state.Value ? 1 : 0);
-            command.Parameters.AddWithValue("@id", ToBytes(state.Key));
-            changed += await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            changed += await UpdatePinBatchesAsync(connection, (SqliteTransaction)transaction,
+                group, group.Key, null, cancellationToken).ConfigureAwait(false);
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -898,322 +1152,12 @@ public sealed partial class SqliteItemRepository(
             {
                 // Publish the cleanup obligation in the same transaction that removes
                 // ownership. The helpers retain payloads still referenced by another item.
-                await QueuePayloadDeleteAsync(connection, (SqliteTransaction)transaction, obsoletePayload, cancellationToken)
-                    .ConfigureAwait(false);
-                await using var deletePayload = connection.CreateCommand();
-                deletePayload.Transaction = (SqliteTransaction)transaction;
-                deletePayload.CommandText = "DELETE FROM payloads WHERE id = @id AND NOT EXISTS (SELECT 1 FROM items WHERE payload_id = @id);";
-                deletePayload.Parameters.AddWithValue("@id", ToBytes(obsoletePayload.Id));
-                await deletePayload.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+                await DeleteUnreferencedPayloadsAsync(connection, (SqliteTransaction)transaction,
+                    [obsoletePayload.Id], cancellationToken).ConfigureAwait(false);
             }
 
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             return true;
-        }
-        finally
-        {
-            database.WriteGate.Release();
-        }
-    }
-
-    public async Task<string?> RemoveAsync(Guid id, CancellationToken cancellationToken = default)
-    {
-        await database.WriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-            var removed = await RemoveManyCoreAsync(connection, [id], cancellationToken).ConfigureAwait(false);
-            return removed.PayloadPaths.FirstOrDefault();
-        }
-        finally
-        {
-            database.WriteGate.Release();
-        }
-    }
-
-    public async Task<int> BeginPendingRemovalAsync(
-        IReadOnlyCollection<Guid> ids,
-        string token,
-        DateTimeOffset expiresAtUtc,
-        CancellationToken cancellationToken = default)
-    {
-        ValidatePendingArguments(ids, token, expiresAtUtc);
-        if (ids.Count == 0)
-        {
-            return 0;
-        }
-
-        await database.WriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-            await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-            var marked = await MarkPendingIdsAsync(connection, (SqliteTransaction)transaction, ids, token, expiresAtUtc, cancellationToken)
-                .ConfigureAwait(false);
-            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-            return marked;
-        }
-        finally
-        {
-            database.WriteGate.Release();
-        }
-    }
-
-    public async Task<int> BeginPendingClipboardClearAsync(
-        DateTimeOffset? fromUtc,
-        bool includePinned,
-        string token,
-        DateTimeOffset expiresAtUtc,
-        CancellationToken cancellationToken = default)
-    {
-        ValidatePendingArguments(null, token, expiresAtUtc);
-        await database.WriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-            await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-            await using var command = connection.CreateCommand();
-            command.Transaction = (SqliteTransaction)transaction;
-            // Entering removal retires in-flight observations even if Undo restores
-            // the same ID and path before their native/file work returns.
-            var sql = new StringBuilder("UPDATE items SET pending_delete_token = @token, pending_delete_expires_at_utc = @expires, revision = revision + 1 WHERE source = @source AND pending_delete_token IS NULL");
-            command.Parameters.AddWithValue("@token", token);
-            command.Parameters.AddWithValue("@expires", ToTimestamp(expiresAtUtc));
-            command.Parameters.AddWithValue("@source", (int)ItemSource.Clipboard);
-            if (!includePinned)
-            {
-                sql.Append(" AND is_pinned = 0");
-            }
-
-            if (fromUtc is not null)
-            {
-                sql.Append(" AND created_at_utc >= @from");
-                command.Parameters.AddWithValue("@from", ToTimestamp(fromUtc.Value));
-            }
-
-            command.CommandText = sql.Append(';').ToString();
-            var marked = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-            return marked;
-        }
-        finally
-        {
-            database.WriteGate.Release();
-        }
-    }
-
-    public async Task<int> UndoPendingRemovalAsync(
-        string token,
-        CancellationToken cancellationToken = default)
-    {
-        ValidateToken(token);
-        await database.WriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-            await using var command = connection.CreateCommand();
-            command.CommandText = "UPDATE items SET pending_delete_token = NULL, pending_delete_expires_at_utc = NULL WHERE pending_delete_token = @token;";
-            command.Parameters.AddWithValue("@token", token);
-            return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            database.WriteGate.Release();
-        }
-    }
-
-    public async Task<FinalizedRemovalResult> FinalizePendingRemovalAsync(
-        string token,
-        CancellationToken cancellationToken = default)
-    {
-        ValidateToken(token);
-        await database.WriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-            await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-            var result = await FinalizePendingRemovalCoreAsync(connection, (SqliteTransaction)transaction, token, cancellationToken)
-                .ConfigureAwait(false);
-            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-            return result;
-        }
-        finally
-        {
-            database.WriteGate.Release();
-        }
-    }
-
-    public Task<FinalizedRemovalResult> FinalizeExpiredPendingRemovalsAsync(
-        DateTimeOffset nowUtc,
-        CancellationToken cancellationToken = default) =>
-        RecoverPendingRemovalsCoreAsync(nowUtc, restoreUnexpired: false, cancellationToken);
-
-    public Task<FinalizedRemovalResult> RecoverPendingRemovalsAsync(
-        DateTimeOffset nowUtc,
-        CancellationToken cancellationToken = default) =>
-        RecoverPendingRemovalsCoreAsync(nowUtc, restoreUnexpired: true, cancellationToken);
-
-    private async Task<FinalizedRemovalResult> RecoverPendingRemovalsCoreAsync(
-        DateTimeOffset nowUtc,
-        bool restoreUnexpired,
-        CancellationToken cancellationToken)
-    {
-        await database.WriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-            await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-            if (restoreUnexpired)
-            {
-                // A crash loses the UndoCoordinator's token/timer. Preserve the user's
-                // remaining undo opportunity by restoring these records atomically with
-                // expired-token cleanup, rather than leaving invisible orphaned items.
-                await using var restore = connection.CreateCommand();
-                restore.Transaction = (SqliteTransaction)transaction;
-                restore.CommandText = "UPDATE items SET pending_delete_token = NULL, pending_delete_expires_at_utc = NULL WHERE pending_delete_token IS NOT NULL AND (pending_delete_expires_at_utc IS NULL OR pending_delete_expires_at_utc > @now);";
-                restore.Parameters.AddWithValue("@now", ToTimestamp(nowUtc));
-                await restore.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-            }
-            await using var tokenCommand = connection.CreateCommand();
-            tokenCommand.Transaction = (SqliteTransaction)transaction;
-            tokenCommand.CommandText = "SELECT DISTINCT pending_delete_token FROM items WHERE pending_delete_token IS NOT NULL AND pending_delete_expires_at_utc <= @now;";
-            tokenCommand.Parameters.AddWithValue("@now", ToTimestamp(nowUtc));
-            var tokens = new List<string>();
-            await using (var reader = await tokenCommand.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
-            {
-                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-                {
-                    tokens.Add(reader.GetString(0));
-                }
-            }
-
-            var paths = new List<string>();
-            var removedCount = 0;
-            foreach (var token in tokens)
-            {
-                var result = await FinalizePendingRemovalCoreAsync(connection, (SqliteTransaction)transaction, token, cancellationToken)
-                    .ConfigureAwait(false);
-                removedCount += result.RemovedCount;
-                paths.AddRange(result.PayloadRelativePaths);
-            }
-
-            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-            return new FinalizedRemovalResult(removedCount, paths.Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
-        }
-        finally
-        {
-            database.WriteGate.Release();
-        }
-    }
-
-    public async Task<ClearResult> ClearClipboardAsync(
-        DateTimeOffset? fromUtc,
-        bool includePinned,
-        CancellationToken cancellationToken = default)
-    {
-        await database.WriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-            var sql = new StringBuilder("SELECT id FROM items WHERE source = @source AND pending_delete_token IS NULL");
-            await using var command = connection.CreateCommand();
-            command.Parameters.AddWithValue("@source", (int)ItemSource.Clipboard);
-            if (!includePinned)
-            {
-                sql.Append(" AND is_pinned = 0");
-            }
-
-            if (fromUtc is not null)
-            {
-                sql.Append(" AND created_at_utc >= @from");
-                command.Parameters.AddWithValue("@from", ToTimestamp(fromUtc.Value));
-            }
-
-            command.CommandText = sql.Append(';').ToString();
-            var ids = new List<Guid>();
-            await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
-            {
-                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-                {
-                    ids.Add(ReadGuid(reader, 0));
-                }
-            }
-
-            var removed = await RemoveManyCoreAsync(connection, ids, cancellationToken).ConfigureAwait(false);
-            return new ClearResult(removed.RemovedCount, removed.PayloadPaths);
-        }
-        finally
-        {
-            database.WriteGate.Release();
-        }
-    }
-
-    public Task<RetentionResult> ApplyRetentionAsync(
-        DateTimeOffset ageCutoffUtc,
-        int countLimit,
-        CancellationToken cancellationToken = default) =>
-        ApplyRetentionAsync(ageCutoffUtc, countLimit, Array.Empty<Guid>(), cancellationToken);
-
-    public async Task<RetentionResult> ApplyRetentionAsync(
-        DateTimeOffset ageCutoffUtc,
-        int countLimit,
-        IReadOnlyCollection<Guid> protectedIds,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(countLimit);
-        ArgumentNullException.ThrowIfNull(protectedIds);
-        // One JSON parameter avoids a parameter-count limit for large pin batches.
-        // Match SQLite's hex(BLOB) using the same byte order as persisted item IDs.
-        var protectedIdJson = JsonSerializer.Serialize(protectedIds
-            .Where(id => id != Guid.Empty).Distinct().Select(id => Convert.ToHexString(ToBytes(id))));
-        await database.WriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-            var ids = new List<Guid>();
-            await using (var command = connection.CreateCommand())
-            {
-                // Exclude Undo-protected rows before ranking so an unpin cannot
-                // push unrelated history past the count limit during its Undo window.
-                command.CommandText = """
-                    WITH ranked AS (
-                        SELECT id, created_at_utc,
-                               ROW_NUMBER() OVER (ORDER BY created_at_utc DESC, id DESC) AS retention_rank
-                        FROM items
-                        WHERE source = @source
-                          AND is_pinned = 0
-                          AND pending_delete_token IS NULL
-                          AND hex(id) NOT IN (SELECT value FROM json_each(@protected_ids))
-                    )
-                    SELECT id
-                    FROM ranked
-                    WHERE created_at_utc < @cutoff OR retention_rank > @count_limit;
-                    """;
-                command.Parameters.AddWithValue("@source", (int)ItemSource.Clipboard);
-                command.Parameters.AddWithValue("@cutoff", ToTimestamp(ageCutoffUtc));
-                command.Parameters.AddWithValue("@count_limit", countLimit);
-                command.Parameters.AddWithValue("@protected_ids", protectedIdJson);
-                await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-                {
-                    ids.Add(ReadGuid(reader, 0));
-                }
-            }
-
-            if (ids.Count == 0)
-            {
-                return new RetentionResult(0, Array.Empty<string>());
-            }
-
-            // Re-check source/pin/pending state in the actual DELETE as a second line of
-            // defense. This keeps the retention invariant correct even if a future writer
-            // accidentally bypasses the shared repository write gate.
-            return await RemoveManyCoreAsync(
-                    connection,
-                    ids,
-                    cancellationToken,
-                    protectPinnedClipboard: true)
-                .ConfigureAwait(false);
         }
         finally
         {
@@ -1261,7 +1205,7 @@ public sealed partial class SqliteItemRepository(
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT relative_path FROM payloads
-            UNION
+            UNION ALL
             SELECT relative_path FROM payload_delete_outbox;
             """;
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1274,18 +1218,23 @@ public sealed partial class SqliteItemRepository(
         return paths;
     }
 
-    public async Task CompletePayloadDeleteAsync(
-        string entryId,
+    public Task CompletePayloadDeleteAsync(string entryId, CancellationToken cancellationToken = default) =>
+        CompletePayloadDeletesAsync([entryId], cancellationToken);
+
+    public async Task CompletePayloadDeletesAsync(
+        IReadOnlyList<string> entryIds,
         CancellationToken cancellationToken = default)
     {
-        ValidateOutboxId(entryId);
+        if (entryIds.Count == 0) return;
+        foreach (var id in entryIds) ValidateOutboxId(id);
+        var keys = JsonSerializer.Serialize(entryIds);
         await database.WriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
             await using var command = connection.CreateCommand();
-            command.CommandText = "DELETE FROM payload_delete_outbox WHERE id = @id;";
-            command.Parameters.AddWithValue("@id", entryId);
+            command.CommandText = "DELETE FROM payload_delete_outbox WHERE id IN (SELECT value FROM json_each(@ids));";
+            command.Parameters.AddWithValue("@ids", keys);
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -1410,43 +1359,82 @@ public sealed partial class SqliteItemRepository(
         }
     }
 
-    private static async Task<Dictionary<Guid, bool>> ReadPinnedStatesAsync(
-        SqliteConnection connection,
-        SqliteTransaction transaction,
-        IReadOnlyList<Guid> ids,
-        CancellationToken cancellationToken)
+    // IDs are BLOBs in Guid.ToByteArray order. Decode the input list, never the
+    // indexed column. One bound parameter avoids quadratic named-parameter lookup.
+    private static string IdsJson(IEnumerable<Guid> ids)
     {
-        var result = new Dictionary<Guid, bool>();
-        foreach (var batch in ids.Chunk(MaximumIdsPerCommand))
+        if (!ids.TryGetNonEnumeratedCount(out var count))
         {
-            await using var command = connection.CreateCommand();
-            command.Transaction = transaction;
-            command.CommandText = string.Concat(
-                "SELECT id, is_pinned FROM items WHERE pending_delete_token IS NULL AND id IN (",
-                string.Join(",", batch.Select((_, index) => string.Concat("@id", index))),
-                ");");
-            for (var index = 0; index < batch.Length; index++)
-            {
-                command.Parameters.AddWithValue(string.Concat("@id", index), ToBytes(batch[index]));
-            }
-
-            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-            {
-                result[new Guid((byte[])reader[0])] = reader.GetInt32(1) != 0;
-            }
+            var snapshot = ids.ToArray();
+            ids = snapshot;
+            count = snapshot.Length;
         }
+        if (count == 0) return "[]";
 
-        return result;
+        // Hex digits never need JSON escaping. Each element is 32 digits,
+        // two quotes and a comma. The last comma becomes the closing bracket.
+        return string.Create(checked(1 + count * 35), ids, static (output, values) =>
+        {
+            output[0] = '[';
+            var index = 1;
+            Span<byte> bytes = stackalloc byte[16];
+            foreach (var id in values)
+            {
+                output[index++] = '"';
+                id.TryWriteBytes(bytes);
+                Convert.TryToHexString(bytes, output[index..], out var written);
+                index += written;
+                output[index++] = '"';
+                output[index++] = ',';
+            }
+            output[^1] = ']';
+        });
     }
 
-    private static async Task<(Guid Id, bool Pending)?> FindFileDuplicateAsync(
+    private static async Task<int> UpdatePinBatchesAsync(
         SqliteConnection connection,
-        ItemSource source,
-        string normalizedPath,
+        SqliteTransaction transaction,
+        IEnumerable<Guid> ids,
+        bool isPinned,
+        Dictionary<Guid, bool>? previousStates,
         CancellationToken cancellationToken)
     {
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            UPDATE items SET is_pinned = @value, revision = revision + 1
+            WHERE id IN (SELECT unhex(value) FROM json_each(@ids))
+              AND pending_delete_token IS NULL AND is_pinned <> @value
+            """;
+        if (previousStates is not null) command.CommandText += " RETURNING id";
+        command.Parameters.AddWithValue("@value", isPinned ? 1 : 0);
+        var keys = command.Parameters.Add("@ids", SqliteType.Text);
+        var changed = 0;
+        foreach (var batch in ids.Chunk(MaximumIdsPerCommand))
+        {
+            keys.Value = IdsJson(batch);
+            if (previousStates is null)
+            {
+                changed += await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+                continue;
+            }
+
+            // The boolean constraint and <> predicate determine the old value.
+            // RETURNING excludes missing, unchanged and pending rows from Undo.
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                previousStates.Add(ReadGuid(reader, 0), !isPinned);
+                changed++;
+            }
+        }
+        return changed;
+    }
+
+    private static SqliteCommand CreateSpaceLookup(SqliteConnection connection, SqliteTransaction? transaction)
+    {
+        var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             SELECT f.item_id, i.pending_delete_token IS NOT NULL AS pending
             FROM file_references f
@@ -1457,14 +1445,45 @@ public sealed partial class SqliteItemRepository(
             ORDER BY pending, i.created_at_utc DESC, i.id
             LIMIT 1;
             """;
-        command.Parameters.AddWithValue("@source", (int)source);
-        command.Parameters.AddWithValue("@path", normalizedPath);
+        command.Parameters.AddWithValue("@source", (int)ItemSource.Space);
+        command.Parameters.Add("@path", SqliteType.Text);
         command.Parameters.AddWithValue("@now", ToTimestamp(DateTimeOffset.UtcNow));
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-        return await reader.ReadAsync(cancellationToken).ConfigureAwait(false)
-            ? (ReadGuid(reader, 0), reader.GetBoolean(1))
-            : null;
+        return command;
     }
+
+    private static async Task<Guid?> ReuseSpaceFileAsync(SqliteCommand lookup, string normalizedPath,
+        CancellationToken cancellationToken)
+    {
+        lookup.Parameters["@path"].Value = normalizedPath;
+        Guid id;
+        await using (var reader = await lookup.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false)) return null;
+            id = ReadGuid(reader, 0);
+            if (!reader.GetBoolean(1)) return id;
+        }
+
+        // Re-adding during Undo restores only this reference. Its siblings
+        // retain their existing removal token and deadline.
+        await using var restore = lookup.Connection!.CreateCommand();
+        restore.Transaction = lookup.Transaction;
+        restore.CommandText = """
+            UPDATE items SET pending_delete_token = NULL, pending_delete_expires_at_utc = NULL,
+                revision = revision + 1 WHERE id = @id AND pending_delete_token IS NOT NULL;
+            """;
+        restore.Parameters.AddWithValue("@id", ToBytes(id));
+        await restore.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        return id;
+    }
+
+    private const string InsertBaseItemSql = """
+        INSERT INTO items (
+            id, source, kind, title, created_at_utc, last_used_at_utc, is_pinned, status,
+            fingerprint, search_text, payload_id, metadata_json, revision)
+        VALUES (
+            @id, @source, @kind, CAST(@title AS TEXT), @created_at_utc, NULL, 0, @status,
+            @fingerprint, CAST(@search_text AS TEXT), @payload_id, @metadata_json, 1);
+        """;
 
     private static async Task InsertBaseItemAsync(
         SqliteConnection connection,
@@ -1483,25 +1502,34 @@ public sealed partial class SqliteItemRepository(
     {
         await using var command = connection.CreateCommand();
         command.Transaction = (SqliteTransaction)transaction;
-        command.CommandText = """
-            INSERT INTO items (
-                id, source, kind, title, created_at_utc, last_used_at_utc, is_pinned, status,
-                fingerprint, search_text, payload_id, metadata_json, revision)
-            VALUES (
-                @id, @source, @kind, @title, @created_at_utc, NULL, 0, @status,
-                @fingerprint, @search_text, @payload_id, @metadata_json, 1);
-            """;
+        command.CommandText = InsertBaseItemSql;
+        BindItem(command, itemId, source, kind, title, createdAtUtc, status, searchText, fingerprint, payloadId, metadataJson);
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static void BindItem(
+        SqliteCommand command,
+        Guid itemId,
+        ItemSource source,
+        ItemKind kind,
+        string title,
+        DateTimeOffset createdAtUtc,
+        ItemStatus status,
+        string searchText,
+        string? fingerprint,
+        Guid? payloadId,
+        string? metadataJson = null)
+    {
         command.Parameters.AddWithValue("@id", ToBytes(itemId));
         command.Parameters.AddWithValue("@source", (int)source);
         command.Parameters.AddWithValue("@kind", (int)kind);
-        command.Parameters.AddWithValue("@title", title.Length <= 512 ? title : title[..512]);
+        command.Parameters.AddWithValue("@title", DbText(ContentClassifier.Truncate(title, 512)));
         command.Parameters.AddWithValue("@created_at_utc", ToTimestamp(createdAtUtc));
         command.Parameters.AddWithValue("@status", (int)status);
         command.Parameters.AddWithValue("@fingerprint", DbValue(fingerprint));
-        command.Parameters.AddWithValue("@search_text", searchText);
+        command.Parameters.AddWithValue("@search_text", DbText(searchText));
         command.Parameters.AddWithValue("@payload_id", payloadId is null ? DBNull.Value : ToBytes(payloadId.Value));
         command.Parameters.AddWithValue("@metadata_json", DbValue(metadataJson));
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task InsertPayloadAsync(
@@ -1510,14 +1538,26 @@ public sealed partial class SqliteItemRepository(
         PayloadRecord payload,
         CancellationToken cancellationToken)
     {
-        await using var command = connection.CreateCommand();
-        command.Transaction = (SqliteTransaction)transaction;
+        await using var command = CreatePayloadInsert(connection, (SqliteTransaction)transaction);
+        await InsertPayloadAsync(command, payload, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static SqliteCommand CreatePayloadInsert(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO payloads (
                 id, kind, relative_path, byte_length, content_hash, created_at_utc, storage_version)
             VALUES (
                 @id, @kind, @relative_path, @byte_length, @content_hash, @created_at_utc, @storage_version);
             """;
+        return command;
+    }
+
+    private static Task<int> InsertPayloadAsync(SqliteCommand command, PayloadRecord payload, CancellationToken cancellationToken)
+    {
+        command.Parameters.Clear();
         command.Parameters.AddWithValue("@id", ToBytes(payload.Id));
         command.Parameters.AddWithValue("@kind", payload.Kind);
         command.Parameters.AddWithValue("@relative_path", payload.RelativePath);
@@ -1525,45 +1565,74 @@ public sealed partial class SqliteItemRepository(
         command.Parameters.AddWithValue("@content_hash", Convert.FromHexString(payload.ContentHash));
         command.Parameters.AddWithValue("@created_at_utc", ToTimestamp(payload.CreatedAtUtc));
         command.Parameters.AddWithValue("@storage_version", payload.StorageVersion);
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        return command.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    private static async Task InsertFileReferenceAsync(
-        SqliteConnection connection,
-        System.Data.Common.DbTransaction transaction,
-        Guid itemId,
-        FileCandidate candidate,
-        DateTimeOffset now,
-        CancellationToken cancellationToken)
+    private static SqliteCommand CreateFileInsert(SqliteConnection connection, SqliteTransaction transaction)
     {
-        await using var command = connection.CreateCommand();
-        command.Transaction = (SqliteTransaction)transaction;
-        command.CommandText = """
+        var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = InsertBaseItemSql + """
             INSERT INTO file_references (
                 item_id, original_path, normalized_path, entry_kind, extension, known_size,
                 known_modified_at_utc, volume_hint, last_checked_at_utc, availability_reason)
             VALUES (
-                @item_id, @original_path, @normalized_path, @entry_kind, @extension, @known_size,
-                @known_modified_at_utc, NULL, @last_checked_at_utc, @availability_reason);
+                @id, @original_path, @normalized_path, @entry_kind, @extension, @known_size,
+                @known_modified_at_utc, NULL, @created_at_utc, @availability_reason);
             """;
-        command.Parameters.AddWithValue("@item_id", ToBytes(itemId));
+        return command;
+    }
+
+    private static Task<int> InsertFileAsync(
+        SqliteCommand command, Guid itemId, ItemSource source, FileCandidate candidate, DateTimeOffset now,
+        string? fingerprint, Guid? payloadId, string? metadata, CancellationToken cancellationToken)
+    {
+        // One reusable pair of statements for every row in this transaction.
+        // The base item and its reference share identity and observation time.
+        command.Parameters.Clear();
+        BindItem(command, itemId, source, candidate.EntryKind == FileEntryKind.Folder ? ItemKind.Folder : ItemKind.File,
+            candidate.Title, now, candidate.Status, ContentClassifier.BuildSearchText(candidate.Title, candidate.OriginalPath),
+            fingerprint, payloadId, metadata);
         command.Parameters.AddWithValue("@original_path", candidate.OriginalPath);
         command.Parameters.AddWithValue("@normalized_path", candidate.NormalizedPath);
         command.Parameters.AddWithValue("@entry_kind", (int)candidate.EntryKind);
         command.Parameters.AddWithValue("@extension", DbValue(candidate.Extension));
         command.Parameters.AddWithValue("@known_size", DbValue(candidate.KnownSize));
         command.Parameters.AddWithValue("@known_modified_at_utc", DbTimestamp(candidate.KnownModifiedAtUtc));
-        command.Parameters.AddWithValue("@last_checked_at_utc", ToTimestamp(now));
         command.Parameters.AddWithValue("@availability_reason", DbValue(candidate.AvailabilityReason));
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        return command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private static bool HasUnpairedSurrogate(ReadOnlySpan<char> text)
+    {
+        int index;
+        while ((index = text.IndexOfAnyInRange('\ud800', '\udfff')) >= 0)
+        {
+            if (index + 1 >= text.Length || !char.IsSurrogatePair(text[index], text[index + 1])) return true;
+            text = text[(index + 2)..];
+        }
+        return false;
+    }
+
+    private static async Task<DropItem> ReadAndCommitItemAsync(
+        SqliteConnection connection, System.Data.Common.DbTransaction transaction, Guid id)
+    {
+        // A caller may delete its staged payload on failure. Don't commit a
+        // reference until we know we can return the complete saved item.
+        var saved = await GetWithConnectionAsync(connection, id, CancellationToken.None, (SqliteTransaction)transaction)
+            .ConfigureAwait(false) ?? throw new InvalidDataException("The saved item could not be reloaded.");
+        await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+        return saved;
     }
 
     private static async Task<DropItem?> GetWithConnectionAsync(
         SqliteConnection connection,
         Guid id,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        SqliteTransaction? transaction = null)
     {
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = string.Concat(SelectSql, " WHERE i.pending_delete_token IS NULL AND i.id = @id LIMIT 1;");
         command.Parameters.AddWithValue("@id", ToBytes(id));
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
@@ -1573,18 +1642,19 @@ public sealed partial class SqliteItemRepository(
     private static void ValidatePendingArguments(
         IReadOnlyCollection<Guid>? ids,
         string token,
-        DateTimeOffset expiresAtUtc)
+        DateTimeOffset? expiresAtUtc,
+        TimeSpan undoWindow)
     {
-        if (ids is not null && ids.Any(id => id == Guid.Empty))
+        if (ids is not null && ids.Contains(Guid.Empty))
         {
             throw new ArgumentException("Pending removal IDs must be non-empty.", nameof(ids));
         }
 
         ValidateToken(token);
-        if (expiresAtUtc == default)
-        {
-            throw new ArgumentOutOfRangeException(nameof(expiresAtUtc));
-        }
+        if (expiresAtUtc.HasValue)
+            ArgumentOutOfRangeException.ThrowIfEqual(expiresAtUtc.Value, default, nameof(expiresAtUtc));
+        else
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(undoWindow, TimeSpan.Zero);
     }
 
     private static void ValidateToken(string token)
@@ -1595,171 +1665,6 @@ public sealed partial class SqliteItemRepository(
         }
     }
 
-    private static async Task<int> MarkPendingIdsAsync(
-        SqliteConnection connection,
-        SqliteTransaction transaction,
-        IReadOnlyCollection<Guid> ids,
-        string token,
-        DateTimeOffset expiresAtUtc,
-        CancellationToken cancellationToken)
-    {
-        var marked = 0;
-        foreach (var id in ids.Distinct())
-        {
-            await using var command = connection.CreateCommand();
-            command.Transaction = transaction;
-            command.CommandText = "UPDATE items SET pending_delete_token = @token, pending_delete_expires_at_utc = @expires, revision = revision + 1 WHERE id = @id AND pending_delete_token IS NULL;";
-            command.Parameters.AddWithValue("@token", token);
-            command.Parameters.AddWithValue("@expires", ToTimestamp(expiresAtUtc));
-            command.Parameters.AddWithValue("@id", ToBytes(id));
-            marked += await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        return marked;
-    }
-
-    private static async Task<FinalizedRemovalResult> FinalizePendingRemovalCoreAsync(
-        SqliteConnection connection,
-        SqliteTransaction transaction,
-        string token,
-        CancellationToken cancellationToken)
-    {
-        var payloads = new List<(Guid Id, string Path)>();
-        await using (var select = connection.CreateCommand())
-        {
-            select.Transaction = transaction;
-            select.CommandText = """
-                SELECT DISTINCT p.id, p.relative_path
-                FROM items i
-                JOIN payloads p ON p.id = i.payload_id
-                WHERE i.pending_delete_token = @token;
-                """;
-            select.Parameters.AddWithValue("@token", token);
-            await using var reader = await select.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-            {
-                payloads.Add((ReadGuid(reader, 0), reader.GetString(1)));
-            }
-        }
-
-        int removedCount;
-        await using (var delete = connection.CreateCommand())
-        {
-            delete.Transaction = transaction;
-            delete.CommandText = "DELETE FROM items WHERE pending_delete_token = @token;";
-            delete.Parameters.AddWithValue("@token", token);
-            removedCount = await delete.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        var deletedPayloadPaths = new List<string>();
-        foreach (var payload in payloads)
-        {
-            await QueuePayloadDeleteAsync(connection, transaction, payload, cancellationToken).ConfigureAwait(false);
-            await using var deletePayload = connection.CreateCommand();
-            deletePayload.Transaction = transaction;
-            deletePayload.CommandText = "DELETE FROM payloads WHERE id = @id AND NOT EXISTS (SELECT 1 FROM items WHERE payload_id = @id);";
-            deletePayload.Parameters.AddWithValue("@id", ToBytes(payload.Id));
-            if (await deletePayload.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) > 0)
-            {
-                deletedPayloadPaths.Add(payload.Path);
-            }
-        }
-
-        return new FinalizedRemovalResult(
-            removedCount,
-            deletedPayloadPaths
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToArray());
-    }
-
-    private static async Task<RetentionResult> RemoveManyCoreAsync(
-        SqliteConnection connection,
-        IReadOnlyCollection<Guid> ids,
-        CancellationToken cancellationToken,
-        bool protectPinnedClipboard = false)
-    {
-        if (ids.Count == 0)
-        {
-            return new RetentionResult(0, Array.Empty<string>());
-        }
-
-        var payloads = new List<(Guid Id, string Path)>();
-        var deletedPayloadPaths = new List<string>();
-        var removedCount = 0;
-        await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var id in ids)
-        {
-            await using (var select = connection.CreateCommand())
-            {
-                select.Transaction = (SqliteTransaction)transaction;
-                select.CommandText = """
-                    SELECT p.id, p.relative_path
-                    FROM items i
-                    JOIN payloads p ON p.id = i.payload_id
-                    WHERE i.id = @id;
-                    """;
-                select.Parameters.AddWithValue("@id", ToBytes(id));
-                await using var reader = await select.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
-                if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-                {
-                    payloads.Add((ReadGuid(reader, 0), reader.GetString(1)));
-                }
-            }
-
-            await using var delete = connection.CreateCommand();
-            delete.Transaction = (SqliteTransaction)transaction;
-            delete.CommandText = protectPinnedClipboard
-                ? "DELETE FROM items WHERE id = @id AND source = @source AND is_pinned = 0 AND pending_delete_token IS NULL;"
-                : "DELETE FROM items WHERE id = @id;";
-            delete.Parameters.AddWithValue("@id", ToBytes(id));
-            if (protectPinnedClipboard)
-            {
-                delete.Parameters.AddWithValue("@source", (int)ItemSource.Clipboard);
-            }
-            removedCount += await delete.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        foreach (var payload in payloads.DistinctBy(payload => payload.Id))
-        {
-            await QueuePayloadDeleteAsync(connection, (SqliteTransaction)transaction, payload, cancellationToken).ConfigureAwait(false);
-            await using var deletePayload = connection.CreateCommand();
-            deletePayload.Transaction = (SqliteTransaction)transaction;
-            deletePayload.CommandText = "DELETE FROM payloads WHERE id = @id AND NOT EXISTS (SELECT 1 FROM items WHERE payload_id = @id);";
-            deletePayload.Parameters.AddWithValue("@id", ToBytes(payload.Id));
-            if (await deletePayload.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) > 0)
-            {
-                deletedPayloadPaths.Add(payload.Path);
-            }
-        }
-
-        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return new RetentionResult(
-            removedCount,
-            deletedPayloadPaths.Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
-    }
-
-    private static async Task QueuePayloadDeleteAsync(
-        SqliteConnection connection,
-        SqliteTransaction transaction,
-        (Guid Id, string Path) payload,
-        CancellationToken cancellationToken)
-    {
-        await using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = """
-            INSERT OR IGNORE INTO payload_delete_outbox (
-                id, relative_path, created_at_utc, attempt_count, last_attempt_at_utc, last_error_category)
-            SELECT @id, relative_path, @created, 0, NULL, NULL
-            FROM payloads
-            WHERE id = @payload_id
-              AND NOT EXISTS (SELECT 1 FROM items WHERE payload_id = @payload_id);
-            """;
-        command.Parameters.AddWithValue("@id", Guid.NewGuid().ToString("N"));
-        command.Parameters.AddWithValue("@payload_id", ToBytes(payload.Id));
-        command.Parameters.AddWithValue("@created", ToTimestamp(DateTimeOffset.UtcNow));
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-    }
-
     private static void ValidateOutboxId(string entryId)
     {
         if (string.IsNullOrWhiteSpace(entryId) || entryId.Length > 128)
@@ -1768,7 +1673,7 @@ public sealed partial class SqliteItemRepository(
         }
     }
 
-    private static DropItem ReadItem(SqliteDataReader reader)
+    private static DropItem ReadItem(SqliteDataReader reader, int? inlineLimit = null)
     {
         var file = reader.IsDBNull(13)
             ? null
@@ -1785,7 +1690,9 @@ public sealed partial class SqliteItemRepository(
         var text = reader.IsDBNull(21)
             ? null
             : new TextPayload(
-                GetNullableString(reader, 21),
+                inlineLimit.HasValue
+                    ? ContentClassifier.Truncate(reader.GetString(21), inlineLimit.Value)
+                    : reader.GetString(21),
                 reader.GetInt32(22),
                 (DetectedSubtype)reader.GetInt32(23),
                 (DetectionConfidence)reader.GetInt32(24),
@@ -1816,7 +1723,7 @@ public sealed partial class SqliteItemRepository(
                 reader.GetString(37),
                 reader.GetString(38),
                 reader.GetInt64(39),
-                Convert.ToHexString((byte[])reader.GetValue(40)).ToLowerInvariant(),
+                Convert.ToHexStringLower((byte[])reader.GetValue(40)),
                 ParseTimestamp(reader.GetString(41)),
                 reader.GetInt32(42));
 
@@ -1840,17 +1747,42 @@ public sealed partial class SqliteItemRepository(
             payload);
     }
 
-    private const string SelectSql = """
+    private const string SelectSql = SelectColumns + " FROM items i " + ItemJoins;
+
+    private const string SelectColumns = $"""
+        {ItemColumns}, i.search_text, {FileColumns}, t.inline_text, {PayloadColumns}
+        """;
+
+    // SQLite substr(TEXT) counts scalars and stops at NUL. Read a byte prefix
+    // large enough for every requested UTF-16 unit and the next scalar, then
+    // trim once in ReadItem. Island summaries fetch the full body on demand.
+    private const string SelectPageColumns = $"""
+        {ItemColumns}, CASE WHEN @include_search_text OR t.item_id IS NULL THEN i.search_text ELSE '' END, {FileColumns},
+        CASE WHEN @inline_limit IS NULL OR t.character_count <= @inline_limit THEN t.inline_text
+             ELSE CAST(substr(CAST(t.inline_text AS BLOB), 1, 3 * @inline_limit + 4) AS TEXT) END,
+        {PayloadColumns}
+        """;
+
+    private const string ItemColumns = """
         SELECT
             i.id, i.source, i.kind, i.title, i.created_at_utc, i.last_used_at_utc,
-            i.is_pinned, i.status, i.search_text, i.revision, i.fingerprint, i.metadata_json, i.payload_id,
+            i.is_pinned, i.status
+        """;
+
+    private const string FileColumns = """
+            i.revision, i.fingerprint, i.metadata_json, i.payload_id,
             f.original_path, f.normalized_path, f.entry_kind, f.extension, f.known_size,
-            f.known_modified_at_utc, f.last_checked_at_utc, f.availability_reason,
-            t.inline_text, t.character_count, t.detected_subtype, t.detection_confidence, t.language_hint,
+            f.known_modified_at_utc, f.last_checked_at_utc, f.availability_reason
+        """;
+
+    private const string PayloadColumns = """
+            t.character_count, t.detected_subtype, t.detection_confidence, t.language_hint,
             im.pixel_width, im.pixel_height, im.encoded_bytes, im.mime_type, im.has_alpha, im.thumbnail_revision,
             u.normalized_url, u.display_url, u.host, u.scheme,
             p.id, p.kind, p.relative_path, p.byte_length, p.content_hash, p.created_at_utc, p.storage_version
-        FROM items i
+        """;
+
+    private const string ItemJoins = """
         LEFT JOIN file_references f ON f.item_id = i.id
         LEFT JOIN text_payloads t ON t.item_id = i.id
         LEFT JOIN image_payloads im ON im.item_id = i.id
@@ -1862,13 +1794,22 @@ public sealed partial class SqliteItemRepository(
 
     private static Guid ReadGuid(SqliteDataReader reader, int ordinal) => new((byte[])reader.GetValue(ordinal));
 
+    // The provider's large-string binder treats an embedded NUL as a
+    // terminator. Bind these values with a byte count and CAST back to TEXT
+    // in SQL so the stored value still matches its length and fingerprint.
+    private static object DbText(string value) =>
+        value.Contains('\0') ? Encoding.UTF8.GetBytes(value) : value;
+
     private static object DbValue(object? value) => value ?? DBNull.Value;
 
     private static object DbTimestamp(DateTimeOffset? value) => value is null ? DBNull.Value : ToTimestamp(value.Value);
 
     private static string ToTimestamp(DateTimeOffset value) => value.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
 
-    private static DateTimeOffset ParseTimestamp(string value) => DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+    private static DateTimeOffset ParseTimestamp(string value) =>
+        DateTimeOffset.TryParseExact(value, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out var timestamp)
+            ? timestamp
+            : DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
 
     private static DateTimeOffset? GetNullableTimestamp(SqliteDataReader reader, int ordinal) =>
         reader.IsDBNull(ordinal) ? null : ParseTimestamp(reader.GetString(ordinal));
@@ -1878,13 +1819,6 @@ public sealed partial class SqliteItemRepository(
 
     private static long? GetNullableInt64(SqliteDataReader reader, int ordinal) =>
         reader.IsDBNull(ordinal) ? null : reader.GetInt64(ordinal);
-
-    private static int GetSearchRank(DropItem item, string? normalizedSearch)
-    {
-        if (normalizedSearch is null) return 0;
-        if (string.Equals(item.SearchText, normalizedSearch, StringComparison.Ordinal)) return 0;
-        return item.SearchText.StartsWith(normalizedSearch, StringComparison.Ordinal) ? 1 : 2;
-    }
 
     private static string EscapeFtsPhrase(string value) =>
         string.Concat("\"", value.Replace("\"", "\"\"", StringComparison.Ordinal), "\"");

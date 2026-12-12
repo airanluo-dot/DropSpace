@@ -24,6 +24,37 @@ internal sealed class OverlayCompositionAnimator : IDisposable
     private float _hoverOpacity;
     private float _pressScale = 1;
     private bool _disposed;
+    private float? _surfaceOpacity, _tintOpacity;
+    private Pose _compactPose, _dragPose, _expandedPose, _contentPose;
+
+    // Only cache properties this animator owns. XAML still controls Size,
+    // which may change even when progress is unchanged.
+    private struct Pose
+    {
+        internal float? Opacity, Scale;
+        internal Vector3? Center, Translation;
+
+        internal void SetCenter(Visual visual, Vector3 center)
+        {
+            if (Center == center) return;
+            visual.CenterPoint = center;
+            Center = center;
+        }
+
+        internal void SetScale(Visual visual, float scale)
+        {
+            if (Scale == scale) return;
+            visual.Scale = new Vector3(scale, scale, 1);
+            Scale = scale;
+        }
+    }
+
+    private void ResetAppliedProperties()
+    {
+        _surfaceOpacity = _tintOpacity = null;
+        _compactPose = _dragPose = _expandedPose = _contentPose = default;
+    }
+
 
     public OverlayCompositionAnimator(
         FrameworkElement surface,
@@ -51,6 +82,7 @@ internal sealed class OverlayCompositionAnimator : IDisposable
         bool reducedMotion)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ResetAppliedProperties();
         _reducedMotion = reducedMotion;
         _contentIncomingOffsetDip = profile.IncomingOffsetDip;
         // A system-preference change can arrive while the pointer is still down.
@@ -61,31 +93,41 @@ internal sealed class OverlayCompositionAnimator : IDisposable
     public void ApplyMotion(OverlayMotionValues values, TaskbarDockSlot? slot = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        _surface.Opacity = (float)Math.Clamp(values.Opacity, 0, 1);
-        _compact.Opacity = (float)Math.Clamp(values.CompactContent, 0, 1);
-        _drag.Opacity = (float)Math.Clamp(values.DragContent, 0, 1);
-        _expanded.Opacity = (float)Math.Clamp(values.ExpandedContent, 0, 1);
-        ApplyContentPose(_compact, values.CompactContent, slot);
-        ApplyContentPose(_drag, values.DragContent, slot);
-        ApplyContentPose(_expanded, values.ExpandedContent, slot);
+        SetOpacity(_surface, ref _surfaceOpacity, values.Opacity);
+        SetOpacity(_compact, ref _compactPose.Opacity, values.CompactContent);
+        SetOpacity(_drag, ref _dragPose.Opacity, values.DragContent);
+        SetOpacity(_expanded, ref _expandedPose.Opacity, values.ExpandedContent);
+        ApplyContentPose(_compact, ref _compactPose, values.CompactContent, slot);
+        ApplyContentPose(_drag, ref _dragPose, values.DragContent, slot);
+        ApplyContentPose(_expanded, ref _expandedPose, values.ExpandedContent, slot);
         ApplyContentScale();
-        _interactionTint.Opacity = _hoverOpacity;
+        SetOpacity(_interactionTint, ref _tintOpacity, _hoverOpacity);
+    }
+
+    private static void SetOpacity(Visual visual, ref float? applied, double progress)
+    {
+        var opacity = (float)Math.Clamp(progress, 0, 1);
+        if (applied == opacity) return;
+        visual.Opacity = opacity;
+        applied = opacity;
     }
 
     private void ApplyContentScale()
     {
-        // Press feedback contracts around the current content center, including
-        // while its layout changes during a transition.
-        _content.CenterPoint = new Vector3(_content.Size.X / 2, _content.Size.Y / 2, 0);
-        _content.Scale = new Vector3(_pressScale, _pressScale, 1);
+        // Press feedback follows the content center across layout changes.
+        var size = _content.Size;
+        _contentPose.SetCenter(_content, new Vector3(size.X / 2, size.Y / 2, 0));
+        _contentPose.SetScale(_content, _pressScale);
     }
 
-    private void ApplyContentPose(Visual visual, double progress, TaskbarDockSlot? slot)
+    private void ApplyContentPose(Visual visual, ref Pose applied, double progress, TaskbarDockSlot? slot)
     {
         var pose = OverlayContentPose.FromProgress(progress, _reducedMotion, _contentIncomingOffsetDip);
-        visual.CenterPoint = slot is { } anchor
-            ? new Vector3(anchor.Centered ? visual.Size.X / 2 : anchor.FromRight ? visual.Size.X : 0, anchor.FromBottom ? visual.Size.Y : 0, 0)
-            : new Vector3(visual.Size.X / 2, 0, 0);
+        var size = slot is { Centered: false, FromRight: false, FromBottom: false } ? default : visual.Size;
+        var center = slot is { } anchor
+            ? new Vector3(anchor.Centered ? size.X / 2 : anchor.FromRight ? size.X : 0, anchor.FromBottom ? size.Y : 0, 0)
+            : new Vector3(size.X / 2, 0, 0);
+        applied.SetCenter(visual, center);
         var offset = (float)pose.OffsetY;
         var translation = slot?.Edge switch
         {
@@ -94,13 +136,18 @@ internal sealed class OverlayCompositionAnimator : IDisposable
             TaskbarEdge.Right => new Vector3(-offset, 0, 0),
             _ => new Vector3(0, offset, 0),
         };
-        visual.Properties.InsertVector3("Translation", translation);
-        visual.Scale = new Vector3((float)pose.Scale, (float)pose.Scale, 1);
+        if (applied.Translation != translation)
+        {
+            visual.Properties.InsertVector3("Translation", translation);
+            applied.Translation = translation;
+        }
+        applied.SetScale(visual, (float)pose.Scale);
     }
 
     public void SnapTo(OverlayMotionValues values)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ResetAppliedProperties();
         _contentIncomingOffsetDip = 0;
         _hoverOpacity = 0;
         _pressScale = 1;
@@ -111,7 +158,7 @@ internal sealed class OverlayCompositionAnimator : IDisposable
     {
         if (_disposed) return;
         _hoverOpacity = entered ? 0.08f : 0;
-        _interactionTint.Opacity = _hoverOpacity;
+        SetOpacity(_interactionTint, ref _tintOpacity, _hoverOpacity);
     }
 
     public void ApplyPress(bool pressed, bool reducedMotion)

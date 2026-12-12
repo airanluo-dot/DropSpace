@@ -206,8 +206,8 @@ CREATE TABLE payload_delete_outbox (
   last_error_category TEXT NULL
 );
 
-CREATE INDEX ix_payload_delete_outbox_created
-  ON payload_delete_outbox(created_at_utc, id);
+CREATE INDEX ix_payload_delete_outbox_retry
+  ON payload_delete_outbox(last_attempt_at_utc, created_at_utc, id);
 ```
 
 Foreign-key reference from `items.payload_id` is enforced in the final migration SQL after ordering/cycle behavior is verified; deletion uses an application transaction plus deferred physical cleanup.
@@ -269,6 +269,42 @@ and clear-on-startup behavior are covered by migration tests.
 7. On failure, preserve the original and show recovery; never create a blank replacement silently.
 
 Migrations are forward-only in production. Downgrade means restoring a compatible backup, not reverse-running SQL.
+
+## SQLite schema v7
+
+Windows 1.4 Beta 1 rebuilds indexes inside the existing migration transaction.
+Each attempt to upgrade a v6 database finishes its own backup before the first
+change. The `pre-migration-6-*.db` file appears after SQLite closes the backup.
+The migration keeps the tables, item IDs, payloads, search text, settings and
+retention limits unchanged. The first upgrade needs
+space for that backup and the new indexes. Earlier Windows releases reject a v7
+database. A rollback requires the matching backup and does not include later edits.
+
+- File reference lookup and its index share the registered `DROPSPACE_PATH`
+  ordinal case-insensitive comparison. All writers must register that collation.
+- Active timelines order ties by the stored GUID bytes. Source, status, pending
+  deletion, non-null payload and drop batch lookups have separate indexes.
+  Invalid legacy JSON is excluded from the batch key by the guarded expression.
+- The active search index stores the first eight Unicode characters under
+  SQLite NOCASE and the byte length of the normalized text. Bounded counts
+  identify possible exact and prefix hits. On dense searches a recent window
+  can supply a page only after accounting for all possible stronger matches
+  and the continuation row. A short window falls back to full ranking.
+  Sparse searches reuse their complete set of FTS row IDs. Each page uses
+  one read snapshot and sorts by match rank, timestamp and stored GUID bytes.
+- Cancellable searches install a SQLite progress handler on their private
+  reader. The handler is removed before returning the connection to the pool.
+- Cleanup uses the retry index in last-attempt, creation and ID order. Each
+  bounded pass acknowledges only files successfully deleted or already missing.
+  Other entries stay in the outbox. The separate file journal covers payloads
+  outside a committed removal.
+- WAL connections use private page caches so active readers hold independent
+  snapshots without taking table locks across pooled connections.
+- Pin changes return only rows whose boolean changed. Bulk requests use the
+  same GUID byte order as single-item writes. Clipboard retention returns the
+  deleted IDs so visible and pending pages can retire exactly those records.
+  Recent retention also returns the IDs it removed, allowing pending arrivals
+  without a row to finish.
 
 ## Cache and payload consistency
 

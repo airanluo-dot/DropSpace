@@ -29,15 +29,17 @@ public static class ActionOutputPolicy
         string directory,
         string stem,
         string extension,
-        out string path) =>
-        CreateNewFile(directory, stem, extension, FileAccess.Write, out path);
+        out string path,
+        int bufferSize = 81_920) =>
+        CreateNewFile(directory, stem, extension, FileAccess.Write, out path, bufferSize);
 
     public static FileStream CreateNewFile(
         string directory,
         string stem,
         string extension,
         FileAccess access,
-        out string path)
+        out string path,
+        int bufferSize = 81_920)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         ArgumentException.ThrowIfNullOrWhiteSpace(extension);
@@ -63,7 +65,7 @@ public static class ActionOutputPolicy
                     FileMode.CreateNew,
                     access,
                     FileShare.None,
-                    81_920,
+                    bufferSize,
                     FileOptions.Asynchronous | FileOptions.SequentialScan);
                 path = candidate;
                 return output;
@@ -106,7 +108,9 @@ public static class ActionOutputPolicy
 
         if (sanitized.Length > MaximumStemLength)
         {
-            sanitized = sanitized[..MaximumStemLength].TrimEnd(' ', '.');
+            var length = MaximumStemLength;
+            if (char.IsHighSurrogate(sanitized[length - 1]) && char.IsLowSurrogate(sanitized[length])) length--;
+            sanitized = sanitized[..length].TrimEnd(' ', '.');
         }
 
         return string.IsNullOrWhiteSpace(sanitized) ? "DropSpace export" : sanitized;

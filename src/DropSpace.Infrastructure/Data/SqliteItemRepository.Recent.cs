@@ -1,4 +1,3 @@
-using System.Text.Json;
 using DropSpace.Core.Models;
 using DropSpace.Core.Policies;
 using Microsoft.Data.Sqlite;
@@ -19,7 +18,7 @@ public sealed partial class SqliteItemRepository
         command.CommandText = SelectSql + "\n" + """
             WHERE i.source IN (@recent, @space)
               AND f.normalized_path = @path COLLATE DROPSPACE_PATH AND i.pending_delete_token IS NULL
-            ORDER BY i.source ASC LIMIT 1;
+            ORDER BY i.source ASC, i.created_at_utc DESC, i.id LIMIT 1;
             """;
         command.Parameters.AddWithValue("@recent", (int)ItemSource.Recent);
         command.Parameters.AddWithValue("@space", (int)ItemSource.Space);
@@ -28,7 +27,9 @@ public sealed partial class SqliteItemRepository
         return await reader.ReadAsync(cancellationToken).ConfigureAwait(false) ? ReadItem(reader) : null;
     }
 
-    public async Task<DropItem> UpsertRecentFileAsync(FileCandidate candidate, RecentItemMetadata metadata, CancellationToken cancellationToken = default)
+    public async Task<(DropItem? Item, int? PreviousRevision)> UpsertRecentFileAsync(
+        FileCandidate candidate, RecentItemMetadata metadata, Guid? expectedItemId = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(candidate);
         ArgumentNullException.ThrowIfNull(metadata);
@@ -37,6 +38,12 @@ public sealed partial class SqliteItemRepository
         {
             await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
             var existing = await FindRecentFileWithConnectionAsync(connection, candidate.NormalizedPath, cancellationToken).ConfigureAwait(false);
+            // Check under the same write gate as the update. A relay stability
+            // sample cannot recreate an item after Remove or Locate, overwrite
+            // another item at that path, or turn a manual folder into a file.
+            if ((expectedItemId.HasValue && existing?.Id != expectedItemId) ||
+                existing?.File?.EntryKind == FileEntryKind.Folder) return (null, null);
+
             var now = DateTimeOffset.UtcNow;
             var id = existing?.Id ?? Guid.NewGuid();
             var merged = RecentItemMetadata.Merge(existing?.MetadataJson, metadata);
@@ -44,17 +51,14 @@ public sealed partial class SqliteItemRepository
                 existing.Title == candidate.Title && old.KnownSize == candidate.KnownSize &&
                 old.KnownModifiedAtUtc == candidate.KnownModifiedAtUtc && old.EntryKind == candidate.EntryKind &&
                 old.AvailabilityReason == candidate.AvailabilityReason && existing.MetadataJson == merged)
-                return existing;
+                return (existing, existing.Revision);
 
             await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
             if (existing is null)
             {
-                await InsertBaseItemAsync(connection, transaction, id, ItemSource.Recent,
-                    candidate.EntryKind == FileEntryKind.Folder ? ItemKind.Folder : ItemKind.File,
-                    candidate.Title, now, candidate.Status,
-                    ContentClassifier.BuildSearchText(candidate.Title, candidate.OriginalPath),
-                    null, null, cancellationToken, merged).ConfigureAwait(false);
-                await InsertFileReferenceAsync(connection, transaction, id, candidate, now, cancellationToken).ConfigureAwait(false);
+                await using var insert = CreateFileInsert(connection, transaction);
+                await InsertFileAsync(insert, id, ItemSource.Recent, candidate, now, null, null, merged,
+                    cancellationToken).ConfigureAwait(false);
             }
             else
             {
@@ -90,8 +94,8 @@ public sealed partial class SqliteItemRepository
                 command.Parameters.AddWithValue("@reason", DbValue(candidate.AvailabilityReason));
                 await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
             }
-            await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
-            return (await GetWithConnectionAsync(connection, id, CancellationToken.None).ConfigureAwait(false))!;
+            var saved = await ReadAndCommitItemAsync(connection, transaction, id).ConfigureAwait(false);
+            return (saved, existing?.Revision);
         }
         finally { database.WriteGate.Release(); }
     }
@@ -112,34 +116,21 @@ public sealed partial class SqliteItemRepository
         finally { database.WriteGate.Release(); }
     }
 
-    public async Task<int> ApplyRecentRetentionAsync(DateTimeOffset ageCutoffUtc, int countLimit, IReadOnlyCollection<Guid> protectedIds, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlySet<Guid>> ApplyRecentRetentionAsync(DateTimeOffset ageCutoffUtc, int countLimit, IReadOnlyCollection<Guid> protectedIds, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(countLimit);
         ArgumentNullException.ThrowIfNull(protectedIds);
-        var protectedJson = JsonSerializer.Serialize(protectedIds.Distinct().Select(id => Convert.ToHexString(ToBytes(id))));
-        await database.WriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        var protectedKeys = protectedIds.Distinct().ToArray();
+        return await RunRemovalAsync<IReadOnlySet<Guid>>(async command =>
         {
-            await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-            await using var command = connection.CreateCommand();
-            // Recent rows reference external files and never own payloads. Refuse to collect any
-            // unexpected owned row; cleanup cannot turn a future schema mistake into lost content.
-            command.CommandText = """
-                WITH ranked AS (
-                    SELECT id, created_at_utc, ROW_NUMBER() OVER (ORDER BY created_at_utc DESC, id DESC) AS n
-                    FROM items WHERE source=@recent AND is_pinned=0 AND payload_id IS NULL
-                      AND pending_delete_token IS NULL
-                      AND hex(id) NOT IN (SELECT value FROM json_each(@protected))
-                )
-                DELETE FROM items WHERE id IN (SELECT id FROM ranked WHERE created_at_utc<@cutoff OR n>@count)
-                  AND source=@recent AND is_pinned=0 AND payload_id IS NULL AND pending_delete_token IS NULL;
-                """;
-            command.Parameters.AddWithValue("@recent", (int)ItemSource.Recent);
-            command.Parameters.AddWithValue("@protected", protectedJson);
-            command.Parameters.AddWithValue("@cutoff", ToTimestamp(ageCutoffUtc));
-            command.Parameters.AddWithValue("@count", countLimit);
-            return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        }
-        finally { database.WriteGate.Release(); }
+            // Recent only owns external references. Leave unexpected owned rows intact.
+            PrepareRetention(command, ItemSource.Recent, ageCutoffUtc, countLimit, protectedKeys);
+            command.CommandText += " RETURNING id;";
+            var removed = new HashSet<Guid>();
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                removed.Add(ReadGuid(reader, 0));
+            return removed;
+        }, cancellationToken).ConfigureAwait(false);
     }
 }

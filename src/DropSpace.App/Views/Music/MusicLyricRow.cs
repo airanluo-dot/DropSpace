@@ -36,6 +36,8 @@ internal sealed class MusicLyricRow : Grid
     private LyricsLine? _line;
     private (int Start, int End)[] _words = [];
     private readonly List<(int Start, int End, Rect Bounds, bool RightToLeft)> _glyphs = [];
+    private int[][]? _visualRows;
+    private List<Rect>? _completedClips;
     private bool _layoutDirty = true, _timed, _beforeLine, _effectFailed;
     private int _completedLength = -1;
     private CompositionVisualSurface? _surface;
@@ -72,6 +74,8 @@ internal sealed class MusicLyricRow : Grid
 
     internal void Update(LyricsLine line, string? secondary, double originalSize, double translationSize)
     {
+        if (_line?.Text != line.Text || !ReferenceEquals(_line?.Words, line.Words))
+            _words = line.Words.Count == 0 ? [] : LyricsDisplayPolicy.WordTextRanges(line);
         _line = line;
         if (_run.Text != line.Text)
         {
@@ -88,7 +92,6 @@ internal sealed class MusicLyricRow : Grid
         _translation.FontSize = translationSize; _translation.LineHeight = translationSize * 1.35;
         _translation.Visibility = string.IsNullOrEmpty(secondary) ? Visibility.Collapsed : Visibility.Visible;
         foreach (var layer in _completedLayers) UpdateCompletedLayer(layer.Text);
-        _words = LyricsDisplayPolicy.WordTextRanges(line);
     }
 
     internal void Highlight(LyricsHighlightFrame frame, bool active, bool wordHighlighting, bool beforeLine = false)
@@ -110,10 +113,18 @@ internal sealed class MusicLyricRow : Grid
         {
             var word = _words[frame.WordIndex];
             done = word.Start;
-            var glyphs = _glyphs.Where(glyph => glyph.Start >= word.Start && glyph.Start < word.End).ToArray();
-            var remaining = glyphs.Sum(glyph => glyph.Bounds.Width) * Math.Clamp(frame.WordProgress, 0, 1);
-            foreach (var glyph in glyphs)
+            // Native glyphs are in logical text order. Keep the original
+            // accumulation order and direction, without a per-frame array.
+            var first = 0;
+            while (first < _glyphs.Count && _glyphs[first].Start < word.Start) first++;
+            var past = first;
+            var width = 0d;
+            while (past < _glyphs.Count && _glyphs[past].Start < word.End)
+                width += _glyphs[past++].Bounds.Width;
+            var remaining = width * Math.Clamp(frame.WordProgress, 0, 1);
+            for (var index = first; index < past; index++)
             {
+                var glyph = _glyphs[index];
                 if (remaining >= glyph.Bounds.Width)
                 { done = glyph.End; remaining -= glyph.Bounds.Width; continue; }
                 clip = glyph.Bounds;
@@ -129,13 +140,21 @@ internal sealed class MusicLyricRow : Grid
             // Clip a retained white text layer to native glyph geometry. Mutating
             // TextHighlighter.Ranges did not reliably redraw the captured source
             // in WinUI, leaving already sung text dim while only the partial glyph lit.
-            var clips = new List<Rect>();
-            foreach (var row in _glyphs.Where(glyph => glyph.End <= done && glyph.Bounds.Width > 0)
-                         .GroupBy(glyph => Math.Round(glyph.Bounds.Y, 1)))
+            var clips = _completedClips ??= [];
+            clips.Clear();
+            // Visual order is fixed for this layout, including mixed RTL/LTR
+            // rows. Only membership in the completed prefix changes over time.
+            _visualRows ??= Enumerable.Range(0, _glyphs.Count)
+                .Where(index => _glyphs[index].Bounds.Width > 0)
+                .GroupBy(index => Math.Round(_glyphs[index].Bounds.Y, 1))
+                .Select(group => group.OrderBy(index => _glyphs[index].Bounds.X).ToArray()).ToArray();
+            foreach (var row in _visualRows)
             {
                 Rect? run = null;
-                foreach (var glyph in row.OrderBy(glyph => glyph.Bounds.X))
+                foreach (var index in row)
                 {
+                    var glyph = _glyphs[index];
+                    if (glyph.End > done) continue;
                     if (run is { } span && glyph.Bounds.X <= span.Right + .5)
                         run = new Rect(span.X, span.Y, Math.Max(span.Right, glyph.Bounds.Right) - span.X, Math.Max(span.Height, glyph.Bounds.Height));
                     else
@@ -183,15 +202,18 @@ internal sealed class MusicLyricRow : Grid
     private void MeasureGlyphs()
     {
         _glyphs.Clear();
+        _visualRows = null;
         _completedLength = -1;
         if (_original.ActualWidth <= 0 || _original.ActualHeight <= 0) return;
-        var positions = System.Globalization.StringInfo.ParseCombiningCharacters(_run.Text);
+        var contentStart = _run.ContentStart;
+        var text = _run.Text;
+        var positions = System.Globalization.StringInfo.ParseCombiningCharacters(text);
         for (var i = 0; i < positions.Length; i++)
         {
             var start = positions[i];
-            var end = i + 1 < positions.Length ? positions[i + 1] : _run.Text.Length;
-            var pointer = _run.ContentStart.GetPositionAtOffset(start, LogicalDirection.Forward);
-            var endPointer = _run.ContentStart.GetPositionAtOffset(end, LogicalDirection.Backward);
+            var end = i + 1 < positions.Length ? positions[i + 1] : text.Length;
+            var pointer = contentStart.GetPositionAtOffset(start, LogicalDirection.Forward);
+            var endPointer = contentStart.GetPositionAtOffset(end, LogicalDirection.Backward);
             if (pointer is null || endPointer is null) continue;
             var bounds = pointer.GetCharacterRect(LogicalDirection.Forward);
             var trailing = endPointer.GetCharacterRect(LogicalDirection.Backward);
@@ -208,8 +230,6 @@ internal sealed class MusicLyricRow : Grid
 
     internal void Focus(int distance, bool idle, double top, double viewportHeight, bool reducedMotion)
     {
-        var visible = top < viewportHeight + 80 && top + ActualHeight > -80;
-        if (!visible) { ReleaseEffect(); return; }
         EnsureEffect();
         var amount = !idle || distance == 0 ? 0 : (float)Math.Min(7, .9 + distance * 1.15);
         var opacity = distance == 0 ? 1f : idle ? .50f : .66f;
@@ -282,7 +302,7 @@ internal sealed class MusicLyricRow : Grid
         target.StartAnimation(property, animation);
     }
 
-    private void ReleaseEffect()
+    internal void ReleaseEffect()
     {
         if (_surface is null && _sprite is null) return;
         ElementCompositionPreview.SetElementChildVisual(_output, null);

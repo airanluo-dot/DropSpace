@@ -42,9 +42,10 @@ public sealed class MediaApplicationIconService(MediaProcessResolver processes, 
             try
             {
                 using var cached = File.OpenRead(cachePath);
-                if (cached.Length is > 0 and <= MaximumIconBytes)
+                var length = cached.Length;
+                if (length is > 0 and <= MaximumIconBytes)
                 {
-                    var bytes = new byte[(int)cached.Length];
+                    var bytes = new byte[(int)length];
                     await cached.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
                     if (await artwork.DecodeAsync(bytes, token).ConfigureAwait(false) is { } image) return image;
                 }
@@ -57,9 +58,11 @@ public sealed class MediaApplicationIconService(MediaProcessResolver processes, 
 
         using var icon = await OpenIconAsync(source, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
-        if (icon is null || icon.Size is 0 or > MaximumIconBytes) return null;
+        if (icon is null) return null;
+        var size = icon.Size;
+        if (size is 0 or > MaximumIconBytes) return null;
         using var reader = new DataReader(icon);
-        var count = checked((uint)icon.Size);
+        var count = (uint)size;
         if (await NativeAsyncLifetime.AwaitAsync(reader.LoadAsync(count), token).ConfigureAwait(false) != count) return null;
         token.ThrowIfCancellationRequested();
         var data = new byte[count];

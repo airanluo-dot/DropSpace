@@ -1,19 +1,35 @@
-using System.Security.Cryptography;
+using System.Buffers;
 using System.Text;
 using DropSpace.Core.Models;
+using DropSpace.Core.Policies;
 
 namespace DropSpace.Core.Transfer;
 
 public static class TransferManifestPolicy
 {
+    private static readonly SearchValues<char> InvalidFileNameChars = SearchValues.Create(Path.GetInvalidFileNameChars());
+    private static readonly SearchValues<char> HexDigits = SearchValues.Create("0123456789abcdefABCDEF");
+
     public static TransferManifest Create(
         Guid sessionId,
         IReadOnlyList<TransferItemManifest> items,
         TransferLimits? limits = null,
         DateTimeOffset? nowUtc = null)
     {
-        ArgumentNullException.ThrowIfNull(items);
         limits ??= new TransferLimits();
+        var total = ValidateItems(sessionId, items, limits);
+        return new TransferManifest(
+            sessionId,
+            DropLinkProtocolVersion.V1,
+            items.ToArray(),
+            total,
+            (nowUtc ?? DateTimeOffset.UtcNow).ToUniversalTime(),
+            limits.ChunkBytes);
+    }
+
+    private static long ValidateItems(Guid sessionId, IReadOnlyList<TransferItemManifest> items, TransferLimits limits)
+    {
+        ArgumentNullException.ThrowIfNull(items);
         limits.Validate();
         if (sessionId == Guid.Empty)
         {
@@ -25,8 +41,8 @@ public static class TransferManifestPolicy
         }
 
         var total = 0L;
-        var ids = new HashSet<Guid>();
-        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var ids = new HashSet<Guid>(items.Count);
+        var paths = new HashSet<string>(items.Count, StringComparer.OrdinalIgnoreCase);
         foreach (var item in items)
         {
             var destination = ValidateItem(item, limits);
@@ -43,13 +59,7 @@ public static class TransferManifestPolicy
             throw new InvalidDataException("The transfer byte count exceeds the configured limit.");
         }
 
-        return new TransferManifest(
-            sessionId,
-            DropLinkProtocolVersion.V1,
-            items.ToArray(),
-            total,
-            (nowUtc ?? DateTimeOffset.UtcNow).ToUniversalTime(),
-            limits.ChunkBytes);
+        return total;
     }
 
     public static void Validate(TransferManifest manifest, TransferLimits? limits = null)
@@ -62,8 +72,8 @@ public static class TransferManifestPolicy
 
         limits ??= new TransferLimits();
         limits = limits with { ChunkBytes = manifest.ChunkBytes };
-        var expected = Create(manifest.SessionId, manifest.Items, limits, manifest.CreatedAtUtc);
-        if (expected.TotalBytes != manifest.TotalBytes || expected.CreatedAtUtc != manifest.CreatedAtUtc.ToUniversalTime())
+        var total = ValidateItems(manifest.SessionId, manifest.Items, limits);
+        if (total != manifest.TotalBytes)
         {
             throw new InvalidDataException("The transfer manifest total or timestamp is invalid.");
         }
@@ -87,14 +97,18 @@ public static class TransferManifestPolicy
             throw new InvalidDataException("A transfer path must be relative and bounded.");
         }
 
-        var segments = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (segments.Length == 0 || segments.Any(segment => segment is "." or ".." || segment.Contains('\0') ||
-                segment.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0))
+        var pathSpan = normalized.AsSpan();
+        var repeatedSeparator = false;
+        foreach (var part in pathSpan.Split('/'))
         {
-            throw new InvalidDataException("A transfer path contains an invalid segment.");
+            var segment = pathSpan[part];
+            if (segment.IsEmpty) repeatedSeparator = true;
+            else if (segment is "." or ".." || segment.ContainsAny(InvalidFileNameChars))
+                throw new InvalidDataException("A transfer path contains an invalid segment.");
         }
 
-        return string.Join('/', segments);
+        // Keep the original string for canonical paths, including during revalidation.
+        return repeatedSeparator ? string.Join('/', normalized.Split('/', StringSplitOptions.RemoveEmptyEntries)) : normalized;
     }
 
     public static string SafeDisplayName(string name)
@@ -114,7 +128,7 @@ public static class TransferManifestPolicy
     {
         if (item is null || !Enum.IsDefined(item.Kind) || item.Id == Guid.Empty || item.Size < 0 ||
             string.IsNullOrWhiteSpace(item.RelativePath) || item.RelativePath.Length > limits.MaxRelativePathLength ||
-            string.IsNullOrWhiteSpace(item.Sha256) || item.Sha256.Length != 64 || item.Sha256.Any(value => !Uri.IsHexDigit(value)))
+            string.IsNullOrWhiteSpace(item.Sha256) || item.Sha256.Length != 64 || item.Sha256.AsSpan().ContainsAnyExcept(HexDigits))
         {
             throw new InvalidDataException("A transfer item manifest is invalid.");
         }
@@ -161,8 +175,8 @@ public static class ClipboardEnvelopePolicy
             throw new ArgumentOutOfRangeException(nameof(kind));
         }
 
-        var bytes = Encoding.UTF8.GetBytes(text);
-        if (bytes.LongLength > HardTextLimitBytes)
+        var length = Encoding.UTF8.GetByteCount(text);
+        if (length > HardTextLimitBytes)
         {
             throw new InvalidDataException("Clipboard text exceeds the hard transfer limit.");
         }
@@ -173,8 +187,8 @@ public static class ClipboardEnvelopePolicy
             originSequence,
             kind,
             (nowUtc ?? DateTimeOffset.UtcNow).ToUniversalTime(),
-            Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(),
-            bytes.Length,
+            FingerprintService.ForText(text),
+            length,
             kind == ClipboardPayloadKind.Url ? "text/uri-list" : "text/plain",
             text,
             null);
@@ -185,39 +199,57 @@ public static class ClipboardEnvelopePolicy
         long originSequence,
         ReadOnlySpan<byte> bytes,
         string mime,
-        DateTimeOffset? nowUtc = null)
+        DateTimeOffset? nowUtc = null) =>
+        CreateImageCore(originDeviceId, originSequence, bytes, mime, nowUtc, null);
+
+    /// <summary>Transfers exclusive ownership of a newly read image to the envelope.</summary>
+    public static ClipboardEnvelope CreateOwnedImage(
+        Guid originDeviceId,
+        long originSequence,
+        byte[] bytes,
+        string mime,
+        DateTimeOffset? nowUtc = null) =>
+        CreateImageCore(originDeviceId, originSequence, bytes, mime, nowUtc, bytes);
+
+    private static ClipboardEnvelope CreateImageCore(
+        Guid originDeviceId,
+        long originSequence,
+        ReadOnlySpan<byte> bytes,
+        string mime,
+        DateTimeOffset? nowUtc,
+        byte[]? owned)
     {
         if (bytes.Length == 0 || bytes.Length > HardImageLimitBytes || string.IsNullOrWhiteSpace(mime))
         {
             throw new InvalidDataException("Clipboard image is empty, oversized, or missing a MIME type.");
         }
 
+        var image = owned ?? bytes.ToArray();
         return new ClipboardEnvelope(
             Guid.NewGuid(),
             originDeviceId,
             originSequence,
             ClipboardPayloadKind.Image,
             (nowUtc ?? DateTimeOffset.UtcNow).ToUniversalTime(),
-            Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(),
-            bytes.Length,
+            FingerprintService.ForBytes(image),
+            image.Length,
             mime,
             null,
-            bytes.ToArray());
+            image);
     }
 
-    public static bool IsAllowedAutomatically(ClipboardEnvelope envelope, ClipboardSyncMode mode) =>
-        mode switch
+    public static bool SupportsAutomatic(ClipboardPayloadKind kind, ClipboardSyncMode mode) =>
+        kind switch
         {
-            ClipboardSyncMode.AutomaticTextAndUrl =>
-                (envelope.Kind is ClipboardPayloadKind.Text or ClipboardPayloadKind.Url) &&
-                envelope.ByteLength <= AutomaticTextLimitBytes,
-            ClipboardSyncMode.AutomaticTextUrlAndImage =>
-                ((envelope.Kind is ClipboardPayloadKind.Text or ClipboardPayloadKind.Url) &&
-                 envelope.ByteLength <= AutomaticTextLimitBytes) ||
-                (envelope.Kind == ClipboardPayloadKind.Image &&
-                 envelope.ByteLength <= AutomaticImageLimitBytes),
+            ClipboardPayloadKind.Text or ClipboardPayloadKind.Url =>
+                mode is ClipboardSyncMode.AutomaticTextAndUrl or ClipboardSyncMode.AutomaticTextUrlAndImage,
+            ClipboardPayloadKind.Image => mode == ClipboardSyncMode.AutomaticTextUrlAndImage,
             _ => false,
         };
+
+    public static bool IsAllowedAutomatically(ClipboardEnvelope envelope, ClipboardSyncMode mode) =>
+        SupportsAutomatic(envelope.Kind, mode) &&
+        envelope.ByteLength <= (envelope.IsTextLike ? AutomaticTextLimitBytes : AutomaticImageLimitBytes);
 
     public static void Validate(ClipboardEnvelope envelope)
     {
@@ -229,26 +261,22 @@ public static class ClipboardEnvelopePolicy
             throw new InvalidDataException("The clipboard envelope metadata is invalid.");
         }
 
-        var actual = envelope.Kind switch
+        var actualLength = envelope.Kind switch
         {
             ClipboardPayloadKind.Text or ClipboardPayloadKind.Url when envelope.Text is not null =>
-                Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(envelope.Text))).ToLowerInvariant(),
-            ClipboardPayloadKind.Image when envelope.ImageBytes is not null =>
-                Convert.ToHexString(SHA256.HashData(envelope.ImageBytes)).ToLowerInvariant(),
+                Encoding.UTF8.GetByteCount(envelope.Text),
+            ClipboardPayloadKind.Image when envelope.ImageBytes is not null => envelope.ImageBytes.LongLength,
             _ => throw new InvalidDataException("The clipboard envelope payload is missing or mismatched."),
         };
-
-        var actualLength = envelope.Kind is ClipboardPayloadKind.Text or ClipboardPayloadKind.Url
-            ? Encoding.UTF8.GetByteCount(envelope.Text!)
-            : envelope.ImageBytes!.LongLength;
-        var hardLimit = envelope.Kind is ClipboardPayloadKind.Text or ClipboardPayloadKind.Url
-            ? HardTextLimitBytes
-            : HardImageLimitBytes;
+        var hardLimit = envelope.IsTextLike ? HardTextLimitBytes : HardImageLimitBytes;
         if (actualLength != envelope.ByteLength || actualLength > hardLimit || envelope.Mime.Length > 128)
         {
             throw new InvalidDataException("The clipboard payload length or MIME type is invalid.");
         }
 
+        var actual = envelope.IsTextLike
+            ? FingerprintService.ForText(envelope.Text!)
+            : FingerprintService.ForBytes(envelope.ImageBytes!);
         if (!string.Equals(actual, envelope.Sha256, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidDataException("Clipboard payload integrity validation failed.");

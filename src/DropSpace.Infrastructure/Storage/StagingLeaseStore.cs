@@ -40,6 +40,7 @@ public sealed class StagingLeaseStore(
 
     private readonly string _ownerId = string.Concat(Environment.ProcessId, "-", Guid.NewGuid().ToString("N"));
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly HashSet<string> _imports = new(StringComparer.Ordinal);
 
     public async Task<StagingLease> AcquireAsync(
         string kind,
@@ -86,8 +87,25 @@ public sealed class StagingLeaseStore(
             {
                 RootPath = root,
             };
-            await WriteAtomicAsync(lease, overwrite: false, cancellationToken).ConfigureAwait(false);
-            return lease;
+            try
+            {
+                await WriteAtomicAsync(lease, overwrite: false, cancellationToken).ConfigureAwait(false);
+                return lease;
+            }
+            catch
+            {
+                // Only an exclusively created, still-empty directory belongs
+                // to this failed acquisition. The caller never received a lease.
+                if (!allowExistingRoot)
+                {
+                    try { Directory.Delete(root, recursive: false); }
+                    catch (Exception error) when (IsFileFailure(error))
+                    {
+                        logger.LogWarning(error, "An empty staging directory could not be removed.");
+                    }
+                }
+                throw;
+            }
         }
         finally
         {
@@ -131,9 +149,38 @@ public sealed class StagingLeaseStore(
         }
     }
 
-    public async Task<bool> CompleteAsync(
+    internal async Task<StagingLease> BeginImportAsync(StagingLease lease)
+    {
+        ValidateLease(lease);
+        if (lease.OwnerId != _ownerId)
+            throw new InvalidOperationException("Only the staging owner may import a lease.");
+
+        // A pre-cancelled import must still retire the batch it owns. Resolve
+        // the durable root before any input path is inspected or removed.
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var active = ReadActiveLease(lease)
+                ?? throw new InvalidOperationException("The staging lease has already been completed.");
+            if (!_imports.Add(active.LeaseId))
+                throw new InvalidOperationException("This staging lease is already being imported.");
+            return active;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public Task<bool> CompleteAsync(StagingLease lease, CancellationToken cancellationToken = default) =>
+        SynchronizationContext.Current is null
+            ? CompleteCoreAsync(lease, finishingImport: false, cancellationToken)
+            : Task.Run(() => CompleteCoreAsync(lease, finishingImport: false, cancellationToken), cancellationToken);
+
+    internal Task<bool> CompleteImportAsync(StagingLease lease) =>
+        CompleteCoreAsync(lease, finishingImport: true, CancellationToken.None);
+
+    private async Task<bool> CompleteCoreAsync(
         StagingLease lease,
-        CancellationToken cancellationToken = default)
+        bool finishingImport,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(lease);
         ValidateLease(lease);
@@ -145,12 +192,14 @@ public sealed class StagingLeaseStore(
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (finishingImport) _imports.Remove(lease.LeaseId);
+            else if (_imports.Contains(lease.LeaseId)) return false;
+
             // A completed handle no longer owns this pathname. Another operation may
             // already have acquired a fresh lease for the same relative root.
             var active = ReadActiveLease(lease);
             if (active is null) return true;
-            var root = ResolveAndValidateRelativeRoot(active.RelativeRoot);
-            if (!TryDeleteConfinedTree(root, cancellationToken))
+            if (!TryDeleteConfinedTree(active.RootPath, cancellationToken))
             {
                 logger.LogWarning("Staging lease cleanup retained a lease because its root could not be removed.");
                 return false;
@@ -158,12 +207,7 @@ public sealed class StagingLeaseStore(
 
             try
             {
-                var leasePath = GetLeasePath(lease.LeaseId);
-                if (File.Exists(leasePath))
-                {
-                    File.Delete(leasePath);
-                }
-
+                File.Delete(GetLeasePath(lease.LeaseId));
                 return true;
             }
             catch (Exception exception) when ((exception is IOException or UnauthorizedAccessException) && exception is not InvalidDataException)
@@ -194,6 +238,10 @@ public sealed class StagingLeaseStore(
             EnsureNotReparsePoint(paths.StagingLeases);
             var recovered = 0;
             var now = DateTimeOffset.UtcNow;
+            // A failed record deletion can outlive the directory. Collect
+            // current owners first, independent of directory enumeration order.
+            var live = new List<string>();
+            var abandoned = new List<(string Record, string Root)>();
             foreach (var leasePath in Directory.EnumerateFiles(paths.StagingLeases, "*.json", SearchOption.TopDirectoryOnly))
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -212,13 +260,17 @@ public sealed class StagingLeaseStore(
                     logger.LogWarning(exception, "A staging lease could not be read; its record remains for a later recovery attempt.");
                     continue;
                 }
-                if (lease is null ||
-                    string.Equals(lease.OwnerId, _ownerId, StringComparison.Ordinal) && lease.ExpiresAtUtc > now)
-                {
-                    continue;
-                }
+                if (lease is null) continue;
+                if (lease.OwnerId == _ownerId && (lease.ExpiresAtUtc > now || _imports.Contains(lease.LeaseId)))
+                    live.Add(lease.RootPath);
+                else
+                    abandoned.Add((leasePath, lease.RootPath));
+            }
 
-                var root = ResolveAndValidateRelativeRoot(lease.RelativeRoot);
+            foreach (var (record, root) in abandoned)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (OverlapsLiveRoot(root, live)) continue;
                 if (!TryDeleteConfinedTree(root, cancellationToken))
                 {
                     logger.LogWarning("Abandoned staging lease was retained because its root could not be removed.");
@@ -227,7 +279,7 @@ public sealed class StagingLeaseStore(
 
                 try
                 {
-                    File.Delete(leasePath);
+                    File.Delete(record);
                     recovered++;
                 }
                 catch (Exception exception) when (IsFileFailure(exception))
@@ -270,6 +322,9 @@ public sealed class StagingLeaseStore(
         {
             throw new InvalidDataException("The staging lease file size is invalid.");
         }
+
+        if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException("A staging lease record must not be a reparse point.");
 
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4_096, FileOptions.SequentialScan);
         var lease = JsonSerializer.Deserialize<StagingLease>(stream, JsonOptions)
@@ -340,14 +395,26 @@ public sealed class StagingLeaseStore(
             throw new InvalidDataException("A staging lease cannot own the staging root itself.");
         }
 
-        var leaseRecordsRoot = Path.GetFullPath(paths.StagingLeases);
-        if (string.Equals(candidate, leaseRecordsRoot, StringComparison.OrdinalIgnoreCase) ||
-            candidate.StartsWith(string.Concat(leaseRecordsRoot, Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
+        if (IsWithin(candidate, paths.StagingLeases))
         {
             throw new InvalidDataException("A staging lease cannot own its lease-record directory.");
         }
 
         return candidate;
+    }
+
+    private static bool OverlapsLiveRoot(string root, List<string> live)
+    {
+        foreach (var other in live)
+            if (IsWithin(root, other) || IsWithin(other, root)) return true;
+        return false;
+    }
+
+    internal static bool IsWithin(string path, string root)
+    {
+        root = Path.TrimEndingDirectorySeparator(root);
+        return path.StartsWith(root, StringComparison.OrdinalIgnoreCase) &&
+               (path.Length == root.Length || path[root.Length] == Path.DirectorySeparatorChar);
     }
 
     private void EnsureDirectoryConfined(string directory)
@@ -377,12 +444,16 @@ public sealed class StagingLeaseStore(
     {
         try
         {
-            if (!Directory.Exists(root))
+            // Directory.Exists also returns false for inaccessible paths,
+            // dangling links and files. Only a missing entry can be retired.
+            try
             {
-                return true;
+                if ((File.GetAttributes(root) & FileAttributes.Directory) == 0) return false;
             }
+            catch (FileNotFoundException) { return true; }
+            catch (DirectoryNotFoundException) { return true; }
 
-            EnsureDirectoryConfined(root);
+            ReparseSafePathPolicy.ResolveExistingContainedPath(paths.Staging, root);
             DeleteDirectoryContents(root, cancellationToken);
             Directory.Delete(root, recursive: false);
             return true;

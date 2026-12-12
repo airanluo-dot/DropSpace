@@ -1,8 +1,8 @@
 // File-only adaptation of NovaClip Beta8 DownloadManager: durable admission, per-run ownership,
 // cancellation settlement, reservations and checkpoint persistence. No media resolver or FFmpeg.
-using System.Security.Cryptography;
-using DropSpace.Core.Downloads;
 using DropSpace.Core.Abstractions;
+using DropSpace.Core.Downloads;
+using DropSpace.Infrastructure.Storage;
 using Microsoft.Extensions.Logging;
 
 namespace DropSpace.Infrastructure.Downloads;
@@ -90,8 +90,8 @@ public sealed class DownloadManager : IAsyncDisposable
     }
     private void NotifyTask(DownloadTaskSnapshot snapshot)
     {
-        foreach (var observer in TaskChanged?.GetInvocationList() ?? [])
-            try { ((EventHandler<DownloadTaskSnapshot>)observer)(this, snapshot); }
+        foreach (var observer in Delegate.EnumerateInvocationList(TaskChanged))
+            try { observer(this, snapshot); }
             catch (Exception error) when (error is not OutOfMemoryException)
             { _logger?.LogWarning("Download observer failed: {Reason}", error.GetType().Name); }
     }
@@ -100,7 +100,7 @@ public sealed class DownloadManager : IAsyncDisposable
     private void TryHideStaging(string directory)
     {
         try { DownloadStorage.HideStagingDirectory(directory); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         { _logger?.LogWarning("Download working-directory visibility could not be updated: {Reason}", error.GetType().Name); }
     }
 
@@ -111,7 +111,11 @@ public sealed class DownloadManager : IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(_stopping, this);
-            var reservation = await _reservations.ReserveAsync(request.TaskId, directory, request.OutputFileName).ConfigureAwait(false);
+            // An uncontended admission can still run on the window thread.
+            // Directory probes, collision handling and the durable marker are synchronous.
+            var token = _lifetime.Token;
+            var reservation = await Task.Run(() => _reservations.ReserveAsync(
+                request.TaskId, request.OutputDirectory, request.OutputFileName, token), token).ConfigureAwait(false);
             var item = new Work(new() { Id = request.TaskId, Request = request, OutputPath = reservation.OutputPath, State = DownloadTaskState.Queued });
             item.Reservation = reservation;
             try { await _persistence.EnqueueCriticalAsync(item.Snapshot).ConfigureAwait(false); }
@@ -226,9 +230,9 @@ public sealed class DownloadManager : IAsyncDisposable
         if (snapshot.State is not (DownloadTaskState.Finalizing or DownloadTaskState.Failed) ||
             snapshot.FinalSha256 is not { Length: 64 } hash || !File.Exists(snapshot.OutputPath)) return false;
         DownloadStorage.Safe(snapshot.Request.OutputDirectory, snapshot.OutputPath);
-        await using var file = new FileStream(snapshot.OutputPath, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, true);
+        await using var file = new FileStream(snapshot.OutputPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
         if (snapshot.TotalBytes != file.Length ||
-            !string.Equals(Convert.ToHexString(await SHA256.HashDataAsync(file, token).ConfigureAwait(false)), hash, StringComparison.OrdinalIgnoreCase)) return false;
+            !string.Equals(Convert.ToHexString(await FileFingerprint.ComputeHashAsync(file, file.Length, token).ConfigureAwait(false)), hash, StringComparison.OrdinalIgnoreCase)) return false;
         await SetAsync(item, DownloadTaskState.Completed).ConfigureAwait(false);
         await TryCleanupAsync(item).ConfigureAwait(false);
         return true;
@@ -239,10 +243,17 @@ public sealed class DownloadManager : IAsyncDisposable
         try
         {
             var snapshot = item.Snapshot;
-            var marker = DownloadStorage.Safe(snapshot.Request.OutputDirectory, snapshot.OutputPath + ".dropspace-reservation");
-            item.Reservation ??= new(snapshot.Id, snapshot.OutputPath, marker);
-            await _reservations.ReleaseAsync(item.Reservation).ConfigureAwait(false);
-            item.Reservation = null;
+            // Recovery is a cleanup pass. Do not prepare a new download destination
+            // when the user has already removed the output directory.
+            var root = snapshot.Request.OutputDirectory;
+            var marker = snapshot.OutputPath + ".dropspace-reservation";
+            if (item.Reservation is not null || snapshot.CleanupPending || File.Exists(marker))
+            {
+                marker = ReparseSafePathPolicy.ResolveOwnedFilePathForDeletion(root, Path.GetRelativePath(root, marker));
+                item.Reservation ??= new(snapshot.Id, snapshot.OutputPath, marker);
+                await _reservations.ReleaseAsync(item.Reservation).ConfigureAwait(false);
+                item.Reservation = null;
+            }
             if (Directory.Exists(Path.GetDirectoryName(Staging(snapshot.Request))))
                 DownloadStorage.Clean(DownloadStorage.Safe(snapshot.Request.OutputDirectory, Staging(snapshot.Request)));
         }
@@ -256,8 +267,10 @@ public sealed class DownloadManager : IAsyncDisposable
         lock (_sync)
         {
             changed = item.Snapshot.CleanupPending != (cleanupError is not null) || item.Snapshot.CleanupErrorCode != cleanupError || item.Snapshot.ErrorCode is not null;
-            item.Snapshot = next = item.Snapshot with
-            { CleanupPending = cleanupError is not null, CleanupErrorCode = cleanupError, ErrorCode = null, UpdatedAt = DateTimeOffset.UtcNow };
+            if (changed)
+                item.Snapshot = item.Snapshot with
+                { CleanupPending = cleanupError is not null, CleanupErrorCode = cleanupError, ErrorCode = null, UpdatedAt = DateTimeOffset.UtcNow };
+            next = item.Snapshot;
         }
         if (cleanupError is not null) ScheduleCleanupRetry();
         if (changed)
@@ -402,9 +415,9 @@ public sealed class DownloadManager : IAsyncDisposable
             });
             await _engine.DownloadAsync(new Uri(request.Url), staging, _engine.OrdinaryPolicy, progress, token).ConfigureAwait(false);
             await SetAsync(item, DownloadTaskState.Finalizing).ConfigureAwait(false);
-            await using (var file = new FileStream(staging, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, true))
+            await using (var file = new FileStream(staging, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
-                var hash = Convert.ToHexString(await SHA256.HashDataAsync(file, token).ConfigureAwait(false));
+                var hash = Convert.ToHexString(await FileFingerprint.ComputeHashAsync(file, file.Length, token).ConfigureAwait(false));
                 lock (_sync) item.Snapshot = item.Snapshot with { FinalSha256 = hash, DownloadedBytes = file.Length, TotalBytes = file.Length };
             }
             await SetAsync(item, DownloadTaskState.Finalizing).ConfigureAwait(false);

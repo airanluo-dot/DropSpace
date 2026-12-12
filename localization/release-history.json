@@ -1,5 +1,24 @@
 [
   {
+    "tag": "v1.4.0-beta.1",
+    "date": "2026-12-12",
+    "en": [
+      "Search finds matches faster in large histories.",
+      "The Island uses less CPU time for its glow and music spectrum.",
+      "Items pinned in the Island now appear in the main window’s Pinned list right away."
+    ],
+    "zh-CN": [
+      "历史记录较多时，搜索结果显示更快。",
+      "灵动岛光晕和音乐频谱占用的 CPU 时间更少。",
+      "在灵动岛固定内容后，主窗口的「已固定」同步更新。"
+    ],
+    "zh-TW": [
+      "歷史記錄較多時，搜尋結果顯示得更快。",
+      "動態島光暈與音樂頻譜占用的 CPU 時間更少。",
+      "在動態島固定內容後，主視窗的「已固定」同步更新。"
+    ]
+  },
+  {
     "tag": "v1.3.0",
     "date": "2026-12-08",
     "en": [

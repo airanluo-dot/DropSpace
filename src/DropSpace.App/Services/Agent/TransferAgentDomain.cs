@@ -16,7 +16,7 @@ namespace DropSpace.App.Services.Agent;
 public sealed class TransferAgentDomain : AppAgentDomain
 {
     public TransferAgentDomain(DeviceHandoffService devices, DeviceHandoffUseCase handoff, CrossDeviceClipboardService clipboard,
-        SharingUseCase sharing, SecureInternetShareService internet, TransferRepository transfers, IItemRepository repository,
+        SharingUseCase sharing, SecureInternetShareService internet, TransferRepository transfers,
         IItemContentResolver content, IRecentItemsService recent, MainViewModel main, AppAgentDesktopControl desktop,
         IAppStringLocalizer strings, DispatcherQueue dispatcher)
     {
@@ -88,8 +88,7 @@ public sealed class TransferAgentDomain : AppAgentDomain
         Add("clipboard.send_item", "Send an existing supported text, URL or image object to a trusted discovered peer.", true, "peerId!:string,itemId!:string", async (args, token) =>
         {
             var peer = await ResolvePeerAsync(Id(args, "peerId"), token);
-            await recent.RefreshAsync(Id(args, "itemId"), token);
-            var item = await repository.GetAsync(Id(args, "itemId"), token) ?? throw new AppAgentCommandException("not_found", "Item not found.");
+            var item = await recent.RefreshAsync(Id(args, "itemId"), token) ?? throw new AppAgentCommandException("not_found", "Item not found.");
             if (item.Status != ItemStatus.Available) throw new AppAgentCommandException("content_unavailable", "The item is not currently available.");
             RequireHandoff();
             return Result(await clipboard.SendManualAsync(peer.Peer, peer.Endpoint, item, token));
@@ -125,8 +124,7 @@ public sealed class TransferAgentDomain : AppAgentDomain
             var result = new List<DropItem>();
             foreach (var id in ids)
             {
-                await recent.RefreshAsync(id, token);
-                var item = await repository.GetAsync(id, token) ?? throw new AppAgentCommandException("not_found", "Item not found.");
+                var item = await recent.RefreshAsync(id, token) ?? throw new AppAgentCommandException("not_found", "Item not found.");
                 if (item.Status != ItemStatus.Available) throw new AppAgentCommandException("content_unavailable", "A selected item is not currently available.");
                 result.Add(item);
             }

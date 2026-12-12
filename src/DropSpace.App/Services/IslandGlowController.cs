@@ -18,7 +18,7 @@ internal sealed class IslandGlowController : IDisposable
     private readonly ILogger _logger;
     private readonly double _scale;
     private IslandGlowRasterizer? _rasterizer;
-    private (int Width, int Height, int TopRadius, int BottomRadius) _shape;
+    private (int Width, int Height, int TopRadius, int BottomRadius, TaskbarEdge Edge) _shape;
     private int _left;
     private int _top;
     private double _surfaceOpacity;
@@ -69,14 +69,11 @@ internal sealed class IslandGlowController : IDisposable
     public void SetGeometry(int left, int top, int width, int height, int topRadius, int bottomRadius, double opacity)
     {
         if (!IsAvailable) return;
-        var shape = (width, height, topRadius, bottomRadius);
+        // A switch between opposing taskbar edges can leave the same
+        // dimensions, but it changes which side projects the simplified glow.
+        var shape = (width, height, topRadius, bottomRadius, DockEdge);
         var changed = _shape != shape || _left != left || _top != top || Math.Abs(_surfaceOpacity - opacity) > 0.002;
-        if (_shape != shape)
-        {
-            _shape = shape;
-            // Keep one working set through spring animation and subsequent songs.
-            // Geometry is materialized lazily only when this shape needs to glow.
-        }
+        _shape = shape;
         _left = left;
         _top = top;
         _surfaceOpacity = double.IsFinite(opacity) ? Math.Clamp(opacity, 0, 1) : 0;
@@ -169,14 +166,11 @@ internal sealed class IslandGlowController : IDisposable
                 return;
             }
             _rasterizer ??= new IslandGlowRasterizer(_shape.Width, _shape.Height,
-                _shape.TopRadius, _shape.BottomRadius, _scale);
+                _shape.TopRadius, _shape.BottomRadius, _scale, DockEdge);
             _rasterizer.SetGeometry(_shape.Width, _shape.Height, _shape.TopRadius, _shape.BottomRadius, DockEdge);
             var changed = _rasterizer.Render(_envelope.Phase, _envelope.Brightness * _surfaceOpacity, _envelope.Bands, _envelope.Simplification);
             if (changed || _presentationDirty)
-            {
-                _window.Present(_rasterizer, _left, _top);
-                _presentationDirty = false;
-            }
+                _presentationDirty = !_window.Present(_rasterizer, _left, _top, changed);
         }
         catch (Exception exception) when (exception is Win32Exception or OverflowException or ArgumentException)
         {

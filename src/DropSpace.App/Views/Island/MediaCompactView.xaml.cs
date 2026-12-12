@@ -14,24 +14,36 @@ public sealed partial class MediaCompactView : UserControl
 {
     private MediaViewModel? _view;
     private bool _subscribed;
-    private readonly MediaRenderQueue _renderQueue = new();
-    private EventHandler<object>? _renderHandler;
+    private readonly MediaRenderQueue _renderQueue;
     private bool _presentationActive = true;
     internal long RefreshCount { get; private set; }
     private readonly TextBlock _measure = new() { FontSize = 13, TextWrapping = TextWrapping.NoWrap };
     private LyricsLine? _wordRangeLine;
     private (int Start, int End)[] _wordRanges = [];
     private double _textWidth;
+    private double _primaryOffset, _secondaryOffset;
+    private string _horizontalSecondary = string.Empty;
+    private Rect? _highlightBounds;
     private double _secondaryTextWidth;
     private double _secondaryHeight;
     private double _secondaryFontSize;
     private bool _layoutPending;
     private bool _geometrySettled = true;
-    private readonly Dictionary<string, double> _prefixWidths = new(StringComparer.Ordinal);
+    private readonly Dictionary<int, double> _prefixWidths = [];
     private string? _trackIdentity;
     private long _lineStartTicks;
     private readonly LyricsMarqueeSession _secondaryMarquee = new();
-    private bool _translationWasVisible;
+    private bool? _translationWasVisible;
+    internal bool ObserveTranslationVisibility
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            _translationWasVisible = null;
+        }
+    } = true;
     private string _displayedTranslation = string.Empty;
     private LyricsTranslationOrigin _displayedOrigin;
     private bool _secondaryMeasureInvalid = true;
@@ -53,9 +65,11 @@ public sealed partial class MediaCompactView : UserControl
         if (_taskbarHeight == height && _taskbarPadding == padding && _vertical == vertical && _floatingVertical == floatingVertical) return;
         _floatingVertical = floatingVertical;
         _verticalLayout = null;
+        _horizontalLayout = null;
         if (_vertical != vertical)
         {
             _vertical = vertical;
+            _prefixWidths.Clear();
             _textWidth = 0;
             _secondaryMeasureInvalid = true;
             ResetScroll();
@@ -119,6 +133,7 @@ public sealed partial class MediaCompactView : UserControl
     public event EventHandler? TranslationVisibilityChanged;
     public MediaCompactView()
     {
+        _renderQueue = new(() => CanRender, Refresh);
         InitializeComponent();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
@@ -165,10 +180,11 @@ public sealed partial class MediaCompactView : UserControl
             RequestRefresh();
         }
     }
-    private readonly record struct VerticalLayout(double Width, double Height, double Padding, bool Artwork,
+    private readonly record struct CompactLayout(double Width, double Height, double Padding, bool Artwork,
         bool Spectrum, bool Interlude, string Original, string Secondary, double OriginalSize,
         double SecondarySize, bool DynamicLength, double TextLimit, double RasterizationScale);
-    private VerticalLayout? _verticalLayout;
+    private CompactLayout? _verticalLayout;
+    private CompactLayout? _horizontalLayout;
     internal double FloatingMusicThickness => _verticalLayout?.Width ?? IslandGeometry.EmptyCompact.Height;
     private CompactMusicMetrics _verticalMetrics;
     private bool _primaryFits, _secondaryFits, _stackLyricsAlongLength;
@@ -188,7 +204,7 @@ public sealed partial class MediaCompactView : UserControl
         var width = _floatingVertical
             ? CompactMusicMetrics.FloatingThickness(VerticalOriginal.CrossSize, VerticalSecondary.CrossSize, _availableWidth)
             : _availableWidth;
-        var layout = new VerticalLayout(width, _taskbarHeight, CompactMusicMetrics.SideInset(width),
+        var layout = new CompactLayout(width, _taskbarHeight, CompactMusicMetrics.SideInset(width),
             settings.IslandActivity.ShowArtwork, settings.IslandActivity.ShowSpectrum && view.HasSpectrumPresentation,
             showDots, original, secondary, BaseLine.FontSize, SecondaryLine.FontSize,
             settings.IslandActivity.CompactDynamicWidth, settings.Lyrics.UnlimitedScrollingWidth ? _taskbarHeight : settings.Lyrics.ScrollingMaxWidth,
@@ -211,7 +227,7 @@ public sealed partial class MediaCompactView : UserControl
 
     private bool _showVerticalDots;
 
-    private void MeasureVertical(VerticalLayout layout)
+    private void MeasureVertical(CompactLayout layout)
     {
         var innerWidth = layout.Width - 2 * layout.Padding;
         _primaryFits = layout.Original.Length > 0 && VerticalOriginal.CrossSize <= innerWidth;
@@ -341,34 +357,12 @@ public sealed partial class MediaCompactView : UserControl
         NotifyTranslationVisibility();
     }
 
-    internal void RefreshForPresentation()
-    {
-        CancelRefresh();
-        if (_renderQueue.BeginImmediateRender()) Refresh();
-    }
+    internal void RefreshForPresentation() => _renderQueue.RenderPending();
 
-    private bool CanRender => IsLoaded && _presentationActive && Visibility == Visibility.Visible;
+    private bool CanRender => _presentationActive && IsLoaded && Visibility == Visibility.Visible;
 
-    private void RequestRefresh()
-    {
-        if (!_renderQueue.Request(CanRender, out var generation)) return;
-        EventHandler<object>? handler = null;
-        handler = (_, _) =>
-        {
-            CompositionTarget.Rendering -= handler;
-            if (ReferenceEquals(_renderHandler, handler)) _renderHandler = null;
-            if (_renderQueue.BeginRender(CanRender, generation)) Refresh();
-        };
-        _renderHandler = handler;
-        CompositionTarget.Rendering += handler;
-    }
-
-    private void CancelRefresh()
-    {
-        if (_renderHandler is not null) CompositionTarget.Rendering -= _renderHandler;
-        _renderHandler = null;
-        _renderQueue.Cancel();
-    }
+    private void RequestRefresh() => _renderQueue.Request();
+    private void CancelRefresh() => _renderQueue.Cancel();
 
     private void OnVisibilityChanged(DependencyObject sender, DependencyProperty property)
     {
@@ -390,32 +384,69 @@ public sealed partial class MediaCompactView : UserControl
     {
         if (_view is null || BaseLine is null) return;
         RefreshCount++;
-        var previousHeight = IdealIslandHeight;
-        var lineStart = _view.LyricPresentation.Line?.Start.Ticks ?? 0;
-        if (_trackIdentity != _view.Session.TrackIdentity || _lineStartTicks != lineStart)
+        var presentation = _view.LyricPresentation;
+        var trackIdentity = _view.Session.TrackIdentity;
+        var lineStart = presentation.Line?.Start.Ticks ?? 0;
+        if (_trackIdentity != trackIdentity || _lineStartTicks != lineStart)
         {
-            _trackIdentity = _view.Session.TrackIdentity;
+            _trackIdentity = trackIdentity;
             _lineStartTicks = lineStart;
             ResetScroll();
             _prefixWidths.Clear();
         }
         var settings = _view.Settings;
         var lyricsEnabled = CompactLyricsEnabled;
-        var showDots = lyricsEnabled && _view.LyricPresentation.IsInterlude;
-        BaseLine.FontSize = lyricsEnabled ? settings.Lyrics.OriginalFontSize : 13;
-        HighlightLine.FontSize = BaseLine.FontSize;
-        SecondaryLine.FontSize = settings.Lyrics.TranslationFontSize;
-        var text = showDots ? string.Empty : LyricsDisplayPolicy.CompactText(lyricsEnabled ? _view.CurrentLyricText : _view.Title);
-        var secondary = showDots || !lyricsEnabled ? string.Empty : LyricsDisplayPolicy.CompactText(_view.SecondaryLyricText);
+        var showDots = lyricsEnabled && presentation.IsInterlude;
+        var originalSize = lyricsEnabled ? settings.Lyrics.OriginalFontSize : 13;
+        var secondarySize = settings.Lyrics.TranslationFontSize;
+        var original = showDots ? string.Empty : lyricsEnabled ? _view.CurrentLyricText : _view.Title;
+        var secondary = showDots || !lyricsEnabled ? string.Empty : _view.SecondaryLyricText ?? string.Empty;
         if (_vertical)
         {
-            RefreshVertical(showDots, text, secondary);
+            SetFontSizes(originalSize, secondarySize);
+            RefreshVertical(showDots, LyricsDisplayPolicy.CompactText(original), LyricsDisplayPolicy.CompactText(secondary));
             return;
         }
+        // Clock and spectrum updates drive the highlight, marquee, meter
+        // and visibility checks, but cannot change the grid or glyph metrics.
+        var spectrum = settings.IslandActivity.ShowSpectrum && _view.HasSpectrumPresentation;
+        var layout = new CompactLayout(_availableWidth, _taskbarHeight, _taskbarPadding,
+            settings.IslandActivity.ShowArtwork, spectrum, showDots, original, secondary, originalSize, secondarySize,
+            settings.IslandActivity.CompactDynamicWidth, settings.Lyrics.UnlimitedScrollingWidth ? _availableWidth : settings.Lyrics.ScrollingMaxWidth,
+            XamlRoot?.RasterizationScale ?? 1);
+        if (_horizontalLayout != layout || (_textWidth == 0 && original.Length > 0))
+        {
+            _horizontalLayout = layout;
+            MeasureHorizontal(layout);
+        }
+        if (spectrum)
+        {
+            SpectrumBars.SetArtworkColor(_view.IslandSpectrumColor);
+            SpectrumBars.Present(_view.SpectrumBarLevels);
+        }
+        RefreshHighlight();
+        InterludeDots.Present(_view, showDots);
+        NotifyTranslationVisibility();
+    }
+
+    private void SetFontSizes(double original, double secondary)
+    {
+        if (BaseLine.FontSize != original) BaseLine.FontSize = original;
+        if (HighlightLine.FontSize != original) HighlightLine.FontSize = original;
+        if (SecondaryLine.FontSize != secondary) SecondaryLine.FontSize = secondary;
+    }
+
+    private void MeasureHorizontal(CompactLayout layout)
+    {
+        var previousHeight = IdealIslandHeight;
+        var showDots = layout.Interlude;
+        SetFontSizes(layout.OriginalSize, layout.SecondarySize);
+        var text = LyricsDisplayPolicy.CompactText(layout.Original);
+        var secondary = LyricsDisplayPolicy.CompactText(layout.Secondary);
         var fontFamily = BaseLine.FontFamily?.Source;
         var fontSize = BaseLine.FontSize;
         var fontWeight = BaseLine.FontWeight.Weight;
-        var rasterizationScale = XamlRoot?.RasterizationScale ?? 1;
+        var rasterizationScale = layout.RasterizationScale;
         var measureChanged = !string.Equals(_measuredFontFamily, fontFamily, StringComparison.Ordinal) ||
             _measuredFontSize != fontSize || _measuredFontWeight != fontWeight ||
             Math.Abs(_measuredRasterizationScale - rasterizationScale) > 0.001;
@@ -426,7 +457,7 @@ public sealed partial class MediaCompactView : UserControl
             // same font/fallback, accessibility and rasterization context as rendering.
             BaseLine.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             _textWidth = BaseLine.DesiredSize.Width;
-            LyricTranslation.TranslateX = 0;
+            ScrollHorizontal(LyricTranslation, ref _primaryOffset, 0);
             LyricCanvas.Width = _textWidth;
             _primaryHeight = BaseLine.DesiredSize.Height;
             LyricCanvas.Height = BaseLine.DesiredSize.Height;
@@ -440,11 +471,11 @@ public sealed partial class MediaCompactView : UserControl
         if (_secondaryMeasureInvalid || SecondaryLine.Text != secondary || measureChanged ||
             _secondaryFontSize != SecondaryLine.FontSize)
         {
-            SecondaryLine.Text = secondary;
+            SecondaryLine.Text = _horizontalSecondary = secondary;
             SecondaryLine.Visibility = string.IsNullOrWhiteSpace(secondary) ? Visibility.Collapsed : Visibility.Visible;
             SecondaryViewport.Visibility = SecondaryLine.Visibility;
             SecondaryLine.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            SecondaryTranslation.TranslateX = 0;
+            ScrollHorizontal(SecondaryTranslation, ref _secondaryOffset, 0);
             _secondaryMarquee.Reset();
             _secondaryFontSize = SecondaryLine.FontSize;
             _secondaryTextWidth = SecondaryLine.DesiredSize.Width;
@@ -454,11 +485,11 @@ public sealed partial class MediaCompactView : UserControl
             DeferScrollUntilLayout();
         }
         var secondaryHeight = SecondaryLine.Visibility == Visibility.Visible ? _secondaryHeight : 0;
-        var docked = _taskbarHeight > 0;
+        var docked = layout.Height > 0;
         var primaryHeight = docked ? _primaryHeight : Math.Max(28, _primaryHeight);
-        var sideBySide = docked && secondaryHeight > 0 && primaryHeight + secondaryHeight > _taskbarHeight;
+        var sideBySide = docked && secondaryHeight > 0 && primaryHeight + secondaryHeight > layout.Height;
         LyricViewport.MinHeight = docked ? 0 : 28;
-        LyricViewport.Height = showDots ? (docked ? _taskbarHeight : 28) : primaryHeight;
+        LyricViewport.Height = showDots ? (docked ? layout.Height : 28) : primaryHeight;
         Canvas.SetTop(LyricCanvas, Math.Max(0, (LyricViewport.Height - LyricCanvas.Height) / 2));
         Grid.SetRow(SecondaryViewport, sideBySide ? 0 : 1);
         Grid.SetColumn(SecondaryViewport, sideBySide ? 1 : 0);
@@ -466,23 +497,16 @@ public sealed partial class MediaCompactView : UserControl
         var primaryShare = sideBySide ? CompactLineShare(_textWidth, _secondaryTextWidth) : 1;
         PrimaryColumn.Width = new GridLength(primaryShare, GridUnitType.Star);
         SecondaryColumn.Width = sideBySide ? new GridLength(1 - primaryShare, GridUnitType.Star) : new GridLength(0);
-        LyricRows.ColumnSpacing = sideBySide ? Math.Min(primaryHeight / 3, _availableWidth / 30) : 0;
-        IdealIslandHeight = docked ? _taskbarHeight : showDots ? 40 : IslandGeometry.MusicCompactHeight(primaryHeight + secondaryHeight + 12);
-        var spectrum = settings.IslandActivity.ShowSpectrum && _view.HasSpectrumPresentation;
-        var metrics = CompactMusicMetrics.Create(IdealIslandHeight, _availableWidth,
-            docked ? _taskbarPadding : CompactMusicMetrics.FloatingEndPadding, docked, settings.IslandActivity.ShowArtwork, spectrum);
+        LyricRows.ColumnSpacing = sideBySide ? Math.Min(primaryHeight / 3, layout.Width / 30) : 0;
+        IdealIslandHeight = docked ? layout.Height : showDots ? 40 : IslandGeometry.MusicCompactHeight(primaryHeight + secondaryHeight + 12);
+        var metrics = CompactMusicMetrics.Create(IdealIslandHeight, layout.Width,
+            docked ? layout.Padding : CompactMusicMetrics.FloatingEndPadding, docked, layout.Artwork, layout.Spectrum);
         ArtworkHost.Width = ArtworkHost.Height = SpectrumBars.Width = SpectrumBars.Height = metrics.Accessory;
         Layout.ColumnSpacing = metrics.Gap;
-        ArtworkHost.Visibility = settings.IslandActivity.ShowArtwork ? Visibility.Visible : Visibility.Collapsed;
-        SpectrumBars.Visibility = spectrum ? Visibility.Visible : Visibility.Collapsed;
-        if (spectrum)
-        {
-            SpectrumBars.SetArtworkColor(_view.IslandSpectrumColor);
-            SpectrumBars.Present(_view.SpectrumBarLevels);
-        }
-        var maximum = settings.Lyrics.UnlimitedScrollingWidth ? _availableWidth : settings.Lyrics.ScrollingMaxWidth;
+        ArtworkHost.Visibility = layout.Artwork ? Visibility.Visible : Visibility.Collapsed;
+        SpectrumBars.Visibility = layout.Spectrum ? Visibility.Visible : Visibility.Collapsed;
         var measuredWidth = sideBySide ? _textWidth + _secondaryTextWidth + LyricRows.ColumnSpacing : Math.Max(_textWidth, _secondaryTextWidth);
-        var width = metrics.Length(measuredWidth, maximum, settings.IslandActivity.CompactDynamicWidth,
+        var width = metrics.Length(measuredWidth, layout.TextLimit, layout.DynamicLength,
             showDots, InterludeDots.Width, rasterizationScale);
         if (docked)
         {
@@ -500,13 +524,12 @@ public sealed partial class MediaCompactView : UserControl
         }
         if (Math.Abs(width - IdealIslandWidth) > 0.5 || Math.Abs(previousHeight - IdealIslandHeight) > 0.5)
         { DeferScrollUntilLayout(); IdealIslandWidth = width; IdealWidthChanged?.Invoke(this, EventArgs.Empty); }
-        RefreshHighlight();
-        InterludeDots.Present(_view, showDots);
-        NotifyTranslationVisibility();
     }
+
     private void InvalidateTextMeasure()
     {
         _verticalLayout = null;
+        _horizontalLayout = null;
         VerticalOriginal.InvalidateLine();
         VerticalSecondary.InvalidateLine();
         _textWidth = 0;
@@ -526,8 +549,8 @@ public sealed partial class MediaCompactView : UserControl
     }
     private void ResetScroll()
     {
-        LyricTranslation.TranslateX = 0;
-        SecondaryTranslation.TranslateX = 0;
+        ScrollHorizontal(LyricTranslation, ref _primaryOffset, 0);
+        ScrollHorizontal(SecondaryTranslation, ref _secondaryOffset, 0);
         _secondaryMarquee.Reset();
         VerticalOriginal.Scroll(0);
         VerticalSecondary.Scroll(0);
@@ -540,10 +563,10 @@ public sealed partial class MediaCompactView : UserControl
     private static double CompactLineShare(double primary, double secondary) =>
         Math.Clamp(primary / Math.Max(1, primary + secondary), 0.3, 0.7);
 
-    private double ScrollViewport(double textWidth, double actualWidth)
+    private static double ScrollViewport(double textWidth, double actualWidth, double scale)
     {
         // At most half a physical pixel: absorb layout rounding, not true overflow.
-        var tolerance = 0.5 / Math.Max(1, XamlRoot?.RasterizationScale ?? 1);
+        var tolerance = 0.5 / Math.Max(1, scale);
         return textWidth <= actualWidth + tolerance ? Math.Max(textWidth, actualWidth) : actualWidth;
     }
     private void RefreshHighlight()
@@ -555,11 +578,13 @@ public sealed partial class MediaCompactView : UserControl
         var secondaryLength = _vertical ? VerticalSecondary.Advance : _secondaryTextWidth;
         var highlight = primaryLength;
         var presentation = _view.LyricPresentation;
-        if (CompactLyricsEnabled && presentation.BeforeLine) highlight = 0;
-        if (CompactLyricsEnabled && _view.Settings.Lyrics.WordSyncedHighlighting && frame.Line is { Words.Count: > 0 } line)
+        var lyricsEnabled = CompactLyricsEnabled;
+        if (lyricsEnabled && presentation.BeforeLine) highlight = 0;
+        if (lyricsEnabled && _view.Settings.Lyrics.WordSyncedHighlighting && frame.Line is { Words.Count: > 0 } line)
         {
             if (!ReferenceEquals(_wordRangeLine, line))
             {
+                if (_wordRangeLine?.Text != line.Text) _prefixWidths.Clear();
                 _wordRanges = LyricsDisplayPolicy.WordTextRanges(line);
                 _wordRangeLine = line;
             }
@@ -573,8 +598,16 @@ public sealed partial class MediaCompactView : UserControl
             }
         }
         if (_vertical) VerticalOriginal.Highlight(highlight);
-        else HighlightClip.Rect = new Rect(0, 0, Math.Max(0, highlight), Math.Max(28, BaseLine.ActualHeight));
-        if (!CanRender || !CompactLyricsEnabled ||
+        else
+        {
+            var bounds = new Rect(0, 0, Math.Max(0, highlight), Math.Max(28, BaseLine.ActualHeight));
+            if (_highlightBounds != bounds)
+            {
+                HighlightClip.Rect = bounds;
+                _highlightBounds = bounds;
+            }
+        }
+        if (!CanRender || !lyricsEnabled ||
             !_view.Settings.Lyrics.Scrolling || _view.IsReducedMotion)
         {
             ResetScroll();
@@ -584,8 +617,9 @@ public sealed partial class MediaCompactView : UserControl
         // row has already reset only its own offset; translated updates cannot
         // send the original row back to its beginning.
         if (_layoutPending) return;
-        var primaryViewport = ScrollViewport(primaryLength, _vertical ? VerticalOriginal.Height : LyricViewport.ActualWidth);
-        var secondaryViewport = ScrollViewport(secondaryLength, _vertical ? VerticalSecondary.Height : SecondaryViewport.ActualWidth);
+        var scale = XamlRoot?.RasterizationScale ?? 1;
+        var primaryViewport = ScrollViewport(primaryLength, _vertical ? VerticalOriginal.Height : LyricViewport.ActualWidth, scale);
+        var secondaryViewport = ScrollViewport(secondaryLength, _vertical ? VerticalSecondary.Height : SecondaryViewport.ActualWidth, scale);
         if (!_geometrySettled)
         {
             if (primaryLength <= primaryViewport) ScrollPrimary(0);
@@ -598,32 +632,44 @@ public sealed partial class MediaCompactView : UserControl
                 _view.Settings.Lyrics.WordSyncedHighlighting, highlight, primaryLength, primaryViewport));
         if (!_vertical || VerticalSecondary.Visibility == Visibility.Visible)
             ScrollSecondary(_secondaryMarquee.Update(new(
-                _view.Session.TrackIdentity, presentation.Line?.Start.Ticks ?? 0, _vertical ? VerticalSecondary.Line : SecondaryLine.Text,
-                SecondaryLine.FontSize, XamlRoot?.RasterizationScale ?? 1, secondaryLength, secondaryViewport,
+                _view.Session.TrackIdentity, presentation.Line?.Start.Ticks ?? 0, _vertical ? VerticalSecondary.Line : _horizontalSecondary,
+                SecondaryLine.FontSize, scale, secondaryLength, secondaryViewport,
                 true, _view.IsReducedMotion), _view.Position));
     }
 
     private double MeasurePrefix(string line, int end)
     {
-        var text = LyricsDisplayPolicy.CompactText(line[..end]);
-        return _vertical ? VerticalOriginal.PrefixAdvance(text.Length) : Measure(text);
+        // CompactText replaces CRLF with one space. All other whitespace
+        // replacements preserve UTF-16 length, including a split CRLF prefix.
+        if (_vertical) return VerticalOriginal.PrefixAdvance(end - line.AsSpan(0, end).Count("\r\n"));
+        if (_prefixWidths.TryGetValue(end, out var width)) return width;
+        return _prefixWidths[end] = Measure(LyricsDisplayPolicy.CompactText(line[..end]));
     }
 
     private void ScrollPrimary(double offset)
     {
         if (_vertical) VerticalOriginal.Scroll(offset);
-        else LyricTranslation.TranslateX = -offset;
+        else ScrollHorizontal(LyricTranslation, ref _primaryOffset, offset);
     }
 
     private void ScrollSecondary(double offset)
     {
         if (_vertical) VerticalSecondary.Scroll(offset);
-        else SecondaryTranslation.TranslateX = -offset;
+        else ScrollHorizontal(SecondaryTranslation, ref _secondaryOffset, offset);
+    }
+
+    private static void ScrollHorizontal(CompositeTransform translation, ref double current, double offset)
+    {
+        if (current == offset) return;
+        translation.TranslateX = -offset;
+        current = offset;
     }
 
     private void NotifyTranslationVisibility()
     {
+        if (!ObserveTranslationVisibility || TranslationVisibilityChanged is null) return;
         var visible = IsTranslationActuallyVisible;
+        if (!visible && _translationWasVisible == false) return;
         var translation = _vertical ? VerticalSecondary.Line : SecondaryLine.Text;
         var origin = _view?.LyricPresentation.Line?.TranslationOrigin ?? LyricsTranslationOrigin.None;
         if (_translationWasVisible == visible && _displayedTranslation == translation && _displayedOrigin == origin) return;
@@ -634,7 +680,6 @@ public sealed partial class MediaCompactView : UserControl
     }
     private double Measure(string text)
     {
-        if (_prefixWidths.TryGetValue(text, out var width)) return width;
         _measure.Padding = BaseLine.Padding;
         _measure.UseLayoutRounding = BaseLine.UseLayoutRounding;
         _measure.FontStretch = BaseLine.FontStretch;
@@ -643,6 +688,6 @@ public sealed partial class MediaCompactView : UserControl
         _measure.Language = BaseLine.Language; _measure.FlowDirection = BaseLine.FlowDirection;
         _measure.IsTextScaleFactorEnabled = BaseLine.IsTextScaleFactorEnabled;
         _measure.Text = text; _measure.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        return _prefixWidths[text] = _measure.DesiredSize.Width;
+        return _measure.DesiredSize.Width;
     }
 }

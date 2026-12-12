@@ -296,13 +296,9 @@ public sealed partial class MainPage
             // Read embedded bytes in both packaged and single-file deployments.
             using var resource = typeof(MainPage).Assembly.GetManifestResourceStream("DropSpace.Brand.AboutLogo.png")
                 ?? throw new InvalidDataException("Embedded About logo is missing.");
-            using var bytes = new MemoryStream(); resource.CopyTo(bytes);
-            using var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
-            using (var writer = new Windows.Storage.Streams.DataWriter(stream.GetOutputStreamAt(0)))
-            {
-                writer.WriteBytes(bytes.ToArray()); await writer.StoreAsync(); writer.DetachStream();
-            }
-            stream.Seek(0);
+            var bytes = new byte[checked((int)resource.Length)];
+            resource.ReadExactly(bytes);
+            using var stream = await NativeBufferStream.CreateAsync(bytes);
             var image = new BitmapImage();
             await image.SetSourceAsync(stream);
             if (logo.IsLoaded && !_dialogLifetime.IsCancellationRequested) logo.Source = image;

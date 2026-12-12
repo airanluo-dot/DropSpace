@@ -65,7 +65,7 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
     }
     private void Notify()
     {
-        foreach (EventHandler handler in Changed?.GetInvocationList() ?? [])
+        foreach (var handler in Delegate.EnumerateInvocationList(Changed))
             try { handler(this, EventArgs.Empty); }
             catch (Exception error) when (error is not OutOfMemoryException) { logger.LogWarning("Module UI subscriber failed: {Category}", error.GetType().Name); }
     }

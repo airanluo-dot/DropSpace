@@ -21,6 +21,12 @@ public sealed class ItemCardViewModel : ObservableObject
     private bool _isPinActionEnabled = true;
     private long _presentationGeneration;
     private bool _presentationRetired;
+    private ObservableCollection<QuickActionButtonViewModel>? _primaryQuickActions;
+    private Action<ItemCardViewModel, ObservableCollection<QuickActionButtonViewModel>>? _populateActions;
+    private string? _textPreview;
+    private string? _batchJson, _recentJson;
+    private DropBatchMetadata? _batchMetadata;
+    private RecentItemMetadata? _recentMetadata;
 
     public ItemCardViewModel(DropItem item, IAppStringLocalizer strings)
     {
@@ -28,17 +34,38 @@ public sealed class ItemCardViewModel : ObservableObject
         _strings = strings;
     }
 
-    public ObservableCollection<QuickActionButtonViewModel> PrimaryQuickActions { get; } = [];
+    // Virtualized and collapsed cards may never bind a button strip. On first
+    // access use the current item, language and preferences. Once bound, keep
+    // the same observable collection and update its changed slots immediately.
+    public ObservableCollection<QuickActionButtonViewModel> PrimaryQuickActions
+    {
+        get
+        {
+            if (_primaryQuickActions is not null) return _primaryQuickActions;
+            _primaryQuickActions = [];
+            _populateActions?.Invoke(this, _primaryQuickActions);
+            _populateActions = null;
+            return _primaryQuickActions;
+        }
+    }
+
+    internal void RefreshPrimaryActions(Action<ItemCardViewModel, ObservableCollection<QuickActionButtonViewModel>> populate)
+    {
+        if (_primaryQuickActions is null) _populateActions = populate;
+        else populate(this, _primaryQuickActions);
+    }
 
     public DropItem Item
     {
         get => _item;
         private set
         {
-            if (SetProperty(ref _item, value))
-            {
-                OnPropertyChanged(string.Empty);
-            }
+            if (_item == value) return;
+            OnPropertyChanging();
+            if (!ReferenceEquals(_item.Text?.InlineText, value.Text?.InlineText)) _textPreview = null;
+            _item = value;
+            OnPropertyChanged();
+            OnPropertyChanged(string.Empty);
         }
     }
 
@@ -50,12 +77,12 @@ public sealed class ItemCardViewModel : ObservableObject
 
     public string Preview => Item.File?.OriginalPath
         ?? Item.Url?.DisplayUrl
-        ?? CreateTextPreview(Item.Text?.InlineText)
+        ?? (Item.Text?.InlineText is { } text ? _textPreview ??= CreateTextPreview(text) : null)
         ?? (Item.Image is null
             ? string.Empty
             : _strings.Format("ImagePreview", Item.Image.PixelWidth, Item.Image.PixelHeight, FormatBytes(Item.Image.EncodedBytes)));
 
-    public string SourceLabel => RecentItemMetadata.Read(Item.MetadataJson) is { IsOutput: true } output
+    public string SourceLabel => RecentMetadata is { IsOutput: true } output
         ? _strings.Get(output.IsPartial ? "ItemSourcePartialOutput" : "ItemSourceOutput")
         : _strings.Get(Item.Source switch
         {
@@ -81,7 +108,7 @@ public sealed class ItemCardViewModel : ObservableObject
         ItemStatus.Available => Item.Source == ItemSource.Recent ? _strings.Get("ItemStatusCurrent") : string.Empty,
         ItemStatus.Missing => _strings.Get("ItemStatusMissing"),
         ItemStatus.Unavailable => _strings.Get("ItemStatusUnavailable"),
-        ItemStatus.Processing => _strings.Get(Item.Source == ItemSource.Recent || RecentItemMetadata.Read(Item.MetadataJson) is not null
+        ItemStatus.Processing => _strings.Get(IsRelayItem
             ? "ItemStatusWaiting" : "ItemStatusProcessing"),
         ItemStatus.Error => _strings.Get("ItemStatusError"),
         _ => string.Empty,
@@ -125,7 +152,36 @@ public sealed class ItemCardViewModel : ObservableObject
         OnPropertyChanged(nameof(PinActionLabel));
     }
 
-    public DropBatchMetadata? BatchMetadata => TryReadBatchMetadata(Item.MetadataJson);
+    // Bindings and grouping ask about the same immutable JSON repeatedly.
+    // Cache both successful and absent results, independently of pin/usage revisions.
+    public DropBatchMetadata? BatchMetadata
+    {
+        get
+        {
+            var json = Item.MetadataJson;
+            if (_batchJson == json) return _batchMetadata;
+            _batchMetadata = TryReadBatchMetadata(json);
+            _batchJson = json;
+            return _batchMetadata;
+        }
+    }
+
+    internal bool HasTextPreviewOnly =>
+        Item.Text is { InlineText: { } prefix } text && prefix.Length < text.CharacterCount;
+
+    internal bool IsRelayItem => Item.Source == ItemSource.Recent || RecentMetadata is not null;
+
+    internal RecentItemMetadata? RecentMetadata
+    {
+        get
+        {
+            var json = Item.MetadataJson;
+            if (_recentJson == json) return _recentMetadata;
+            _recentMetadata = RecentItemMetadata.Read(json);
+            _recentJson = json;
+            return _recentMetadata;
+        }
+    }
 
     public Guid? DropBatchId => BatchMetadata?.DropBatchId;
 
@@ -195,13 +251,6 @@ public sealed class ItemCardViewModel : ObservableObject
     internal bool IsPresentationCurrent(long generation) =>
         !_presentationRetired && generation == _presentationGeneration;
 
-    internal bool TryApplyPresentation(long generation, Action apply)
-    {
-        if (!IsPresentationCurrent(generation)) return false;
-        apply();
-        return true;
-    }
-
     public void Update(DropItem item) => TryUpdate(item);
 
     internal bool TryUpdate(DropItem item)
@@ -256,7 +305,10 @@ public sealed class ItemCardViewModel : ObservableObject
         }
         try
         {
-            return JsonSerializer.Deserialize<DropBatchMetadata>(json);
+            var batch = JsonSerializer.Deserialize<DropBatchMetadata>(json);
+            // Unrelated metadata (including relay-only JSON) deserializes
+            // with a default Guid. It does not describe a shared batch.
+            return batch is null || batch.DropBatchId == Guid.Empty ? null : batch;
         }
         catch (JsonException)
         {
@@ -264,22 +316,24 @@ public sealed class ItemCardViewModel : ObservableObject
         }
     }
 
-    private static string? CreateTextPreview(string? value)
-    {
-        if (value is null)
-        {
-            return null;
-        }
+    internal const int TextPreviewLength = 220;
 
-        // Trim and bound the retained span before copying/replacing clipboard text.
-        // CR/LF replacement preserves length, so the existing 220-character limit
-        // does not require materializing the rest of a potentially large body.
+    private static string CreateTextPreview(string value)
+    {
+        // Only the retained prefix needs replacing. A short line with no
+        // surrounding whitespace can use the original immutable text.
         var retained = value.AsSpan().Trim();
-        var truncated = retained.Length > 220;
-        var length = truncated ? 219 : retained.Length;
+        var truncated = retained.Length > TextPreviewLength;
+        if (!truncated && retained.Length == value.Length && retained.IndexOfAny('\r', '\n') < 0) return value;
+        var length = truncated ? TextPreviewLength - 1 : retained.Length;
         if (truncated && char.IsHighSurrogate(retained[length - 1]) && char.IsLowSurrogate(retained[length])) length--;
-        var singleLine = retained[..length].ToString().Replace('\r', ' ').Replace('\n', ' ');
-        return truncated ? string.Concat(singleLine, "…") : singleLine;
+        return string.Create(length + (truncated ? 1 : 0), retained[..length], static (output, prefix) =>
+        {
+            prefix.CopyTo(output);
+            if (output.Length > prefix.Length) output[^1] = '…';
+            output.Replace('\r', ' ');
+            output.Replace('\n', ' ');
+        });
     }
 
     private string FormatBytes(long bytes)

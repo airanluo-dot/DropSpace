@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 using DropSpace.Core.Abstractions;
@@ -22,14 +23,14 @@ public sealed class FilePayloadStore : IPayloadStore
         _deferredDeletePath = Path.Combine(paths.Data, "payload-delete.queue");
         TryDrainDeferredDeletes();
     }
-    public async Task<PayloadRecord> WriteAsync(
+    public Task<PayloadRecord> WriteAsync(
         string kind,
         Stream source,
         long maximumBytes,
         CancellationToken cancellationToken = default) =>
-        await WriteFileAsync(kind, null, source, maximumBytes, cancellationToken).ConfigureAwait(false);
+        WriteFileAsync(kind, null, source, maximumBytes, cancellationToken);
 
-    public async Task<PayloadRecord> WriteFileAsync(
+    public Task<PayloadRecord> WriteFileAsync(
         string kind,
         string? extension,
         Stream source,
@@ -38,73 +39,102 @@ public sealed class FilePayloadStore : IPayloadStore
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(kind);
         ArgumentNullException.ThrowIfNull(source);
+        return WriteCoreAsync(kind, extension, source, null, maximumBytes, cancellationToken);
+    }
+
+    public Task<PayloadRecord> WriteClipboardImageAsync(
+        ClipboardImageSnapshot image,
+        long maximumBytes,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        return WriteCoreAsync("images", ".png", null, image, maximumBytes, cancellationToken);
+    }
+
+    private async Task<PayloadRecord> WriteCoreAsync(
+        string kind, string? extension, Stream? source, ClipboardImageSnapshot? image,
+        long maximumBytes, CancellationToken cancellationToken)
+    {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumBytes);
 
-        paths.EnsureCreated();
+        cancellationToken.ThrowIfCancellationRequested();
+        if (image is not null && image.Bytes.Length > maximumBytes)
+            throw new InvalidDataException($"Payload exceeded the {maximumBytes} byte limit.");
         TryDrainDeferredDeletes();
         var id = Guid.NewGuid();
         var storedExtension = string.IsNullOrWhiteSpace(extension)
             ? string.Equals(kind, "images", StringComparison.OrdinalIgnoreCase) ? ".png" : ".txt"
             : extension;
         var relativePath = PayloadPathPolicy.CreateRelativePath(kind, id, storedExtension);
-        var destinationPath = ResolvePath(relativePath);
-        Directory.CreateDirectory(Path.GetDirectoryName(destinationPath)!);
+        var destinationPath = ReparseSafePathPolicy.PrepareContainedFileDestination(paths.Payloads, relativePath);
 
         var temporaryPath = string.Concat(destinationPath, ".", Guid.NewGuid().ToString("N"), ".tmp");
-        long total = 0;
-        byte[] hash;
-
+        var created = false;
         try
         {
-            using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            await using (var destination = new FileStream(
-                             temporaryPath,
-                             FileMode.CreateNew,
-                             FileAccess.Write,
-                             FileShare.None,
-                             81_920,
-                             FileOptions.Asynchronous | FileOptions.WriteThrough))
+            long total;
+            string hash;
+            await using (var destination = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write,
+                             FileShare.None, 1, FileOptions.Asynchronous | FileOptions.WriteThrough))
             {
-                var buffer = new byte[81_920];
-                while (true)
+                created = true;
+                if (image is not null)
                 {
-                    var read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
-                    if (read == 0)
-                    {
-                        break;
-                    }
-
-                    total += read;
-                    if (total > maximumBytes)
-                    {
-                        throw new InvalidDataException($"Payload exceeded the {maximumBytes} byte limit.");
-                    }
-
-                    hasher.AppendData(buffer, 0, read);
-                    await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                    total = image.Bytes.Length;
+                    hash = image.Fingerprint;
+                    await destination.WriteAsync(image.Bytes, cancellationToken).ConfigureAwait(false);
                 }
-
+                else
+                {
+                    (total, hash) = await CopyAndHashAsync(source!, destination, maximumBytes, cancellationToken).ConfigureAwait(false);
+                }
                 await destination.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            hash = hasher.GetHashAndReset();
+            cancellationToken.ThrowIfCancellationRequested();
+            ReparseSafePathPolicy.RevalidatePreparedDestination(paths.Payloads, destinationPath);
             File.Move(temporaryPath, destinationPath);
+            return new PayloadRecord(id, kind, relativePath, total, hash, DateTimeOffset.UtcNow, 1);
         }
         catch
         {
-            TryDelete(temporaryPath);
-            TryDelete(destinationPath);
+            // A failed non-overwriting rename does not grant ownership of an
+            // existing destination. Only the temporary file was created here.
+            if (created) TryDelete(temporaryPath);
             throw;
         }
+    }
 
-        return new PayloadRecord(
-            id,
-            kind,
-            relativePath,
-            total,
-            Convert.ToHexString(hash).ToLowerInvariant(),
-            DateTimeOffset.UtcNow,
-            1);
+    private static async Task<(long Length, string Hash)> CopyAndHashAsync(
+        Stream source, Stream destination, long maximumBytes, CancellationToken cancellationToken)
+    {
+        // Keep write-through durability while avoiding an OS flush per small
+        // provider read. Size the rented block to the known input when possible.
+        const int maximumBlock = 1024 * 1024;
+        var block = source is FileStream or MemoryStream && source.CanSeek
+            ? (int)Math.Clamp(source.Length - source.Position, 4096L, maximumBlock)
+            : 64 * 1024;
+        var buffer = ArrayPool<byte>.Shared.Rent(block);
+        try
+        {
+            long total = 0;
+            using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            while (true)
+            {
+                var remaining = maximumBytes - total;
+                var count = remaining < buffer.Length ? (int)remaining + 1 : buffer.Length;
+                var read = await source.ReadAtLeastAsync(buffer.AsMemory(0, count), count,
+                    throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
+                if (read > remaining) throw new InvalidDataException($"Payload exceeded the {maximumBytes} byte limit.");
+                if (read == 0) break;
+                total += read;
+                hasher.AppendData(buffer, 0, read);
+                await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                if (read < count) break;
+            }
+            return (total, Convert.ToHexStringLower(hasher.GetHashAndReset()));
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
     }
 
     public Task<Stream> OpenReadAsync(string relativePath, CancellationToken cancellationToken = default)
@@ -124,13 +154,7 @@ public sealed class FilePayloadStore : IPayloadStore
     {
         cancellationToken.ThrowIfCancellationRequested();
         var path = ResolvePath(relativePath);
-        try
-        {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-        }
+        try { DeleteFileIfPresent(path); }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             QueueDeferredDelete(relativePath);
@@ -139,6 +163,23 @@ public sealed class FilePayloadStore : IPayloadStore
 
         TryDrainDeferredDeletes();
         return Task.CompletedTask;
+    }
+
+    public Task DeleteQueuedAsync(string relativePath, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        // The database already owns this obligation. Do not scan or append to
+        // the separate journal for uncommitted payloads on every outbox entry.
+        DeleteFileIfPresent(ResolvePath(relativePath));
+        return Task.CompletedTask;
+    }
+
+    private static void DeleteFileIfPresent(string path)
+    {
+        // File.Exists also returns false on access failure or for a directory.
+        // Only a missing file (already a no-op) or missing parent is success.
+        try { File.Delete(path); }
+        catch (DirectoryNotFoundException) { }
     }
 
     public async Task ExportAsync(
@@ -221,16 +262,17 @@ public sealed class FilePayloadStore : IPayloadStore
         {
             try
             {
-                if (!EnumerateJournalPaths().Any()) return;
+                var journals = EnumerateJournalPaths().ToArray();
+                if (journals.Length == 0) return;
                 var remaining = new List<string>();
-                foreach (var relativePath in ReadDeferredDeleteJournal()
+                foreach (var relativePath in journals.SelectMany(File.ReadLines)
                              .Where(line => !string.IsNullOrWhiteSpace(line))
                              .Distinct(StringComparer.OrdinalIgnoreCase))
                 {
                     try
                     {
                         var path = ResolvePath(relativePath);
-                        if (File.Exists(path)) File.Delete(path);
+                        DeleteFileIfPresent(path);
                     }
                     catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                     {
@@ -243,7 +285,7 @@ public sealed class FilePayloadStore : IPayloadStore
                         System.Diagnostics.Debug.WriteLine($"Discarded malformed payload delete journal entry: {exception.GetType().Name}");
                     }
                 }
-                RewriteDeferredDeleteJournal(remaining);
+                RewriteDeferredDeleteJournal(journals, remaining);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
@@ -252,30 +294,23 @@ public sealed class FilePayloadStore : IPayloadStore
         }
     }
 
-    private void RewriteDeferredDeleteJournal(IReadOnlyCollection<string> entries)
+    private void RewriteDeferredDeleteJournal(string[] oldJournalPaths, List<string> entries)
     {
         paths.EnsureCreated();
         if (entries.Count == 0)
         {
-            foreach (var path in EnumerateJournalPaths().ToArray()) TryDelete(path);
+            foreach (var path in oldJournalPaths) TryDelete(path);
             return;
         }
 
-        var ordered = entries
-            .Where(entry => !string.IsNullOrWhiteSpace(entry))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-        var oldJournalPaths = EnumerateJournalPaths().ToArray();
         var generation = Guid.NewGuid().ToString("N");
-        var segmentPaths = ordered
-            .Chunk(DeferredDeleteSegmentEntries)
-            .Select((_, index) => GetCompactionSegmentPath(generation, index))
-            .ToArray();
+        var segmentPaths = new string[(entries.Count - 1) / DeferredDeleteSegmentEntries + 1];
         var temporaryPaths = new List<string>(segmentPaths.Length);
         try
         {
             for (var index = 0; index < segmentPaths.Length; index++)
             {
+                segmentPaths[index] = GetCompactionSegmentPath(generation, index);
                 var temporary = string.Concat(segmentPaths[index], ".", Guid.NewGuid().ToString("N"), ".tmp");
                 temporaryPaths.Add(temporary);
                 using var stream = new FileStream(
@@ -286,12 +321,10 @@ public sealed class FilePayloadStore : IPayloadStore
                     4_096,
                     FileOptions.WriteThrough);
                 using var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), 4_096, leaveOpen: true);
-                foreach (var entry in ordered
-                             .Skip(index * DeferredDeleteSegmentEntries)
-                             .Take(DeferredDeleteSegmentEntries))
-                {
-                    writer.WriteLine(entry);
-                }
+                var first = index * DeferredDeleteSegmentEntries;
+                var count = Math.Min(DeferredDeleteSegmentEntries, entries.Count - first);
+                for (var offset = 0; offset < count; offset++)
+                    writer.WriteLine(entries[first + offset]);
 
                 writer.Flush();
                 stream.Flush(flushToDisk: true);
@@ -317,19 +350,6 @@ public sealed class FilePayloadStore : IPayloadStore
         }
     }
 
-    private List<string> ReadDeferredDeleteJournal()
-    {
-        var result = new List<string>();
-        foreach (var path in EnumerateJournalPaths())
-        {
-            result.AddRange(File.ReadLines(path).Where(line => !string.IsNullOrWhiteSpace(line)));
-        }
-
-        return result
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-    }
-
     private IEnumerable<string> EnumerateJournalPaths()
     {
         if (File.Exists(_deferredDeletePath))
@@ -351,16 +371,12 @@ public sealed class FilePayloadStore : IPayloadStore
 
     private string GetAppendSegmentPath()
     {
-        var appendSegments = EnumerateJournalPaths()
-            .Where(IsAppendSegmentPath)
-            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-        if (appendSegments.Length == 0)
+        var current = EnumerateJournalPaths().LastOrDefault(IsAppendSegmentPath);
+        if (current is null)
         {
             return GetSegmentPath(0);
         }
 
-        var current = appendSegments[^1];
         var count = File.ReadLines(current).Count();
         if (count < DeferredDeleteSegmentEntries && EndsWithLineBreak(current))
         {

@@ -13,9 +13,13 @@ Official website: https://airanluo-dot.github.io/DropSpace/
 
 DropSpace **1.3.0** brings the Dynamic Island to the Windows 11 taskbar. Dock it on any edge, read lyrics vertically, or show the time when the Island is idle. [1.3.0 release notes](.github/release-notes/v1.3.0.md)
 
+The current Beta target is `v1.4.0-beta.1` (Beta 1). Large histories are faster to search, and the main window and the Island use less memory when listing long text. [Beta release notes](.github/release-notes/v1.4.0-beta.1.md) · [Performance measurements](docs/dev/performance-1.4-beta-1.md)
+
+v1.3.0 is the immediate upgrade baseline for this release. The first launch creates a database backup and upgrades the indexes to schema 7. Read the [rollback guidance](.github/release-notes/v1.4.0-beta.1.md#before-you-upgrade) before switching channels.
+
 Current downloads are listed on the [official Releases page](https://github.com/airanluo-dot/DropSpace/releases). The optional Beta channel receives Stable and prerelease versions, ordered by numeric sequence without downgrading. Historical Preview releases retain their original names.
 
-Beta1 adds optional official feature modules around the existing host. The host owns navigation, settings and Island presentation; a module supplies an independent worker, declarations and its own data. Existing built-in behavior, independent CUDA component delivery and optional AI translation off by default remain.
+[v0.3.2-beta.1](.github/release-notes/v0.3.2-beta.1.md) introduced optional official feature modules. The host owns navigation, settings and Island presentation; a module supplies an independent worker, declarations and its own data. Existing built-in behavior, independent CUDA component delivery and optional AI translation off by default remain.
 
 The [module guide](docs/dev/feature-modules.md), [release notes](.github/release-notes/v1.0.0.md) and [execution ledger](docs/dev/v1-release-2026-10-22.md) describe actual capabilities and validation boundaries. Actual publication is established by the exact integrated-main Windows producer and final Release/website readback.
 

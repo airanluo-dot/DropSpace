@@ -18,6 +18,8 @@ public sealed class SystemVisualPreferenceService : IDisposable
     private readonly IWindowsCapabilityService _capabilities;
     private readonly DispatcherQueue? _dispatcher;
     private DispatcherQueueTimer? _preferencePollTimer;
+    private bool _effectsSubscriptionActive;
+    private bool _colorsSubscriptionActive;
     private bool _highContrastSubscriptionActive;
     private bool _disposed;
 
@@ -28,7 +30,7 @@ public sealed class SystemVisualPreferenceService : IDisposable
         _capabilities = capabilities;
         _dispatcher = dispatcher;
         TrySubscribePreferenceEvents();
-        Current = ReadPreferences(OverlayMotionPreference.System);
+        Current = ReadPreferences();
         if (_dispatcher is not null)
         {
             _preferencePollTimer = _dispatcher.CreateTimer();
@@ -67,7 +69,17 @@ public sealed class SystemVisualPreferenceService : IDisposable
         try
         {
             _uiSettings.AdvancedEffectsEnabledChanged += OnSystemVisualPreferenceChanged;
+            _effectsSubscriptionActive = true;
+        }
+        catch (Exception) when (OperatingSystem.IsWindows())
+        {
+            // Color notifications can still be available independently.
+        }
+
+        try
+        {
             _uiSettings.ColorValuesChanged += OnSystemVisualPreferenceChanged;
+            _colorsSubscriptionActive = true;
         }
         catch (Exception) when (OperatingSystem.IsWindows())
         {
@@ -86,7 +98,7 @@ public sealed class SystemVisualPreferenceService : IDisposable
         }
     }
 
-    private OverlayVisualPreferences ReadPreferences(OverlayMotionPreference preference)
+    private OverlayVisualPreferences ReadPreferences()
     {
         var animationsEnabled = true;
         var advancedEffectsEnabled = true;
@@ -104,13 +116,6 @@ public sealed class SystemVisualPreferenceService : IDisposable
             animationsEnabled = false;
             advancedEffectsEnabled = false;
         }
-
-        var motion = preference switch
-        {
-            OverlayMotionPreference.Reduced => OverlayVisualPreferenceMode.Reduced,
-            OverlayMotionPreference.Full => OverlayVisualPreferenceMode.Full,
-            _ => animationsEnabled ? OverlayVisualPreferenceMode.Full : OverlayVisualPreferenceMode.Reduced,
-        };
 
         var acrylicSupported = false;
         var compositionSupported = false;
@@ -132,7 +137,7 @@ public sealed class SystemVisualPreferenceService : IDisposable
         }
 
         return new OverlayVisualPreferences(
-            motion,
+            animationsEnabled ? OverlayVisualPreferenceMode.Full : OverlayVisualPreferenceMode.Reduced,
             advancedEffectsEnabled,
             highContrast,
             _capabilities.Snapshot.OperatingSystem.Build >= WindowsCompatibilityPolicy.Windows11Build,
@@ -172,7 +177,7 @@ public sealed class SystemVisualPreferenceService : IDisposable
             return;
         }
 
-        var next = ReadPreferences(OverlayMotionPreference.System);
+        var next = ReadPreferences();
         if (!next.Equals(Current))
         {
             Current = next;
@@ -187,7 +192,7 @@ public sealed class SystemVisualPreferenceService : IDisposable
             return;
         }
 
-        Current = ReadPreferences(OverlayMotionPreference.System);
+        Current = ReadPreferences();
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -206,8 +211,8 @@ public sealed class SystemVisualPreferenceService : IDisposable
             _preferencePollTimer = null;
         }
 
-        _uiSettings.AdvancedEffectsEnabledChanged -= OnSystemVisualPreferenceChanged;
-        _uiSettings.ColorValuesChanged -= OnSystemVisualPreferenceChanged;
+        if (_effectsSubscriptionActive) _uiSettings.AdvancedEffectsEnabledChanged -= OnSystemVisualPreferenceChanged;
+        if (_colorsSubscriptionActive) _uiSettings.ColorValuesChanged -= OnSystemVisualPreferenceChanged;
         if (_highContrastSubscriptionActive)
         {
             _accessibilitySettings.HighContrastChanged -= OnSystemVisualPreferenceChanged;

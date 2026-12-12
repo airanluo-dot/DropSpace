@@ -11,6 +11,9 @@ internal static class AdaptiveDownloadScheduler
         maximum = Math.Clamp(maximum, 1, Math.Min(count, DownloadConnectionBudget.Maximum));
         var next = -1;
         var workers = new List<Task>();
+        // The ramp-up interval controls when to add more workers. It must not
+        // delay merging a fast transfer after the last part has been claimed.
+        var assigned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void AddWorker() => workers.Add(WorkerAsync());
         async Task WorkerAsync()
         {
@@ -19,6 +22,7 @@ internal static class AdaptiveDownloadScheduler
                 cancellationToken.ThrowIfCancellationRequested();
                 var index = Interlocked.Increment(ref next);
                 if (index >= count) return;
+                if (index == count - 1) assigned.TrySetResult();
                 await download(index).ConfigureAwait(false);
             }
         }
@@ -28,7 +32,9 @@ internal static class AdaptiveDownloadScheduler
         {
             while (workers.Count < maximum && Volatile.Read(ref next) < count - 1 && !workers.Any(task => task.IsFaulted))
             {
-                await Task.Delay(150, cancellationToken).ConfigureAwait(false);
+                var tick = Task.Delay(150, cancellationToken);
+                if (await Task.WhenAny(assigned.Task, tick).ConfigureAwait(false) == assigned.Task) break;
+                await tick.ConfigureAwait(false);
                 var current = completedBytes();
                 if (current > previous)
                 {

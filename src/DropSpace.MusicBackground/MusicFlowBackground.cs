@@ -3,6 +3,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using Lyricify.Backgrounds.AppleMusicInspired.Ios;
 using Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -23,9 +24,10 @@ public sealed class MusicFlowBackground : Grid, IDisposable
     { FrameRateLimit = PausedFrameRate, RenderScale = 0.75, RotationScale = 0.65, BassPulseScale = 1.2, BlurScale = 1.15 };
     private AppleMusicIosRenderer? _renderer;
     private SwapChainPanelPresenter? _presenter;
-    private CancellationTokenSource? _renderLifetime;
+    private CancellationTokenSource? _artworkRequest;
+    private DispatcherQueueTimer? _recoveryTimer;
+    private bool _hasSize;
     private byte[]? _artwork;
-    private int _artworkGeneration;
     private bool _playing, _reducedMotion, _visible = true, _disposed, _renderingHooked, _failed;
 
     public MusicFlowBackground()
@@ -53,8 +55,7 @@ public sealed class MusicFlowBackground : Grid, IDisposable
         cancellationToken.ThrowIfCancellationRequested();
         if (encoded?.Length > MaximumEncodedArtworkBytes) throw new InvalidDataException("Artwork exceeds the background input limit.");
         _artwork = encoded is { Length: > 0 } ? encoded.ToArray() : null;
-        var generation = ++_artworkGeneration;
-        if (_renderer is { } renderer) await ApplyArtworkAsync(renderer, _artwork, generation, cancellationToken);
+        if (_renderer is { } renderer) await ApplyArtworkAsync(renderer, _artwork, cancellationToken);
     }
 
     public void SetPlaybackState(bool playing, bool reducedMotion, bool visible)
@@ -89,7 +90,6 @@ public sealed class MusicFlowBackground : Grid, IDisposable
         {
             _failed = false;
             LastFault = null;
-            _renderLifetime = new CancellationTokenSource();
             _presenter = new SwapChainPanelPresenter(_panel, () => IsReady = true);
             _renderer = new AppleMusicIosRenderer(_settings, false, () => _playing, _presenter);
             _renderer.Faulted += OnRendererFaulted;
@@ -99,7 +99,7 @@ public sealed class MusicFlowBackground : Grid, IDisposable
             UpdateSize();
             _renderer.Initialize();
             UpdateRenderingSubscription();
-            _ = ApplyInitialArtworkAsync(_renderer, _artworkGeneration);
+            _ = ApplyInitialArtworkAsync(_renderer);
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
@@ -108,22 +108,44 @@ public sealed class MusicFlowBackground : Grid, IDisposable
         }
     }
 
-    private async Task ApplyInitialArtworkAsync(AppleMusicIosRenderer renderer, int generation)
+    private async Task ApplyInitialArtworkAsync(AppleMusicIosRenderer renderer)
     {
-        try { await ApplyArtworkAsync(renderer, _artwork, generation, CancellationToken.None); }
+        try { await ApplyArtworkAsync(renderer, _artwork, CancellationToken.None); }
         catch (OperationCanceledException) { }
         catch (Exception error) when (error is not OutOfMemoryException) { ReportFault(error); }
     }
 
-    private async Task ApplyArtworkAsync(AppleMusicIosRenderer renderer, byte[]? encoded, int generation, CancellationToken cancellationToken)
+    private async Task ApplyArtworkAsync(AppleMusicIosRenderer renderer, byte[]? encoded, CancellationToken cancellationToken)
     {
-        if (_renderLifetime is null) return;
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _renderLifetime.Token);
-        using var bitmap = await Task.Run(() => DecodeArtwork(encoded), linked.Token);
-        linked.Token.ThrowIfCancellationRequested();
-        if (_disposed || generation != _artworkGeneration || renderer != _renderer) return;
-        await renderer.SetArtworkAsync(bitmap, generation.ToString(System.Globalization.CultureInfo.InvariantCulture), linked.Token);
-        if (!_disposed && generation == _artworkGeneration && renderer == _renderer) RenderOnce();
+        // One owner spans both bitmap operations. A later track can arrive while the
+        // previous bitmap is still being converted, before its own decode finishes.
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var previous = _artworkRequest;
+        _artworkRequest = request;
+        previous?.Cancel();
+        try
+        {
+            var token = request.Token;
+            var artwork = await Task.Run(() =>
+            {
+                using var bitmap = DecodeArtwork(encoded);
+                token.ThrowIfCancellationRequested();
+                return AppleMusicIosRenderer.ArtworkData.FromBitmap(bitmap);
+            }, token);
+            token.ThrowIfCancellationRequested();
+            if (request != _artworkRequest) return;
+            renderer.ApplyArtwork(artwork);
+            RenderOnce();
+        }
+        catch (Exception error) when (error is not OutOfMemoryException && request != _artworkRequest)
+        {
+            // A superseded decode cannot update the new track or report a fault on it.
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        finally
+        {
+            if (request == _artworkRequest) _artworkRequest = null;
+        }
     }
 
     private static Bitmap DecodeArtwork(byte[]? encoded)
@@ -156,26 +178,62 @@ public sealed class MusicFlowBackground : Grid, IDisposable
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs args) => ReleaseRenderer();
-    private void OnSizeChanged(object sender, SizeChangedEventArgs args) { UpdateSize(); RenderOnce(); }
+    private void OnSizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        UpdateSize();
+        UpdateRenderingSubscription();
+        RenderOnce();
+    }
     private void OnCompositionScaleChanged(SwapChainPanel sender, object args) { UpdateSize(); RenderOnce(); }
     private void UpdateSize()
     {
-        _renderer?.SetVerticalLayout(ActualHeight > ActualWidth);
-        _renderer?.Resize(ActualWidth, ActualHeight, _panel.CompositionScaleX, _panel.CompositionScaleY);
+        var width = ActualWidth;
+        var height = ActualHeight;
+        _hasSize = width > 0 && height > 0;
+        _renderer?.SetVerticalLayout(height > width);
+        _renderer?.Resize(width, height, _panel.CompositionScaleX, _panel.CompositionScaleY);
     }
     private void UpdateRenderingSubscription()
     {
-        var shouldRender = !_disposed && !_failed && IsLoaded && _visible && !_reducedMotion && _renderer is not null;
+        var active = !_disposed && !_failed && IsLoaded && _visible && _hasSize && _renderer is not null;
+        var recovering = active && _renderer is { DeviceRecoveryPending: true };
+        if (recovering)
+        {
+            // A static (reduced-motion) surface has no frame callback to drive recovery.
+            if (_recoveryTimer is null)
+            {
+                _recoveryTimer = DispatcherQueue.CreateTimer();
+                _recoveryTimer.IsRepeating = false;
+                _recoveryTimer.Interval = TimeSpan.FromSeconds(1);
+                _recoveryTimer.Tick += OnRecoveryTick;
+            }
+            if (!_recoveryTimer.IsRunning) _recoveryTimer.Start();
+        }
+        else _recoveryTimer?.Stop();
+
+        var shouldRender = active && !_reducedMotion && !recovering;
         if (shouldRender == _renderingHooked) return;
         if (shouldRender) CompositionTarget.Rendering += OnRendering;
         else CompositionTarget.Rendering -= OnRendering;
         _renderingHooked = shouldRender;
     }
+    private void OnRecoveryTick(DispatcherQueueTimer sender, object args)
+    {
+        if (sender != _recoveryTimer || _disposed || _failed || !_visible || !_hasSize) return;
+        sender.Stop();
+        _renderer?.TryRecoverDevice();
+        UpdateRenderingSubscription();
+        RenderOnce();
+    }
     private void OnRendering(object? sender, object args) => RenderOnce();
     private void RenderOnce()
     {
-        if (_disposed || _failed || !_visible) return;
-        try { _renderer?.Render(); }
+        if (_disposed || _failed || !_visible || !_hasSize || _renderer is not { } renderer) return;
+        try
+        {
+            renderer.Render();
+            if (renderer.DeviceRecoveryPending) UpdateRenderingSubscription();
+        }
         catch (Exception error) when (error is not OutOfMemoryException) { OnRendererFaulted(this, error); }
     }
     private void OnRendererFaulted(object? sender, Exception error)
@@ -193,7 +251,15 @@ public sealed class MusicFlowBackground : Grid, IDisposable
     private void ReleaseRenderer()
     {
         if (_renderingHooked) { CompositionTarget.Rendering -= OnRendering; _renderingHooked = false; }
-        _renderLifetime?.Cancel(); _renderLifetime?.Dispose(); _renderLifetime = null;
+        if (_recoveryTimer is not null)
+        {
+            _recoveryTimer.Stop();
+            _recoveryTimer.Tick -= OnRecoveryTick;
+            _recoveryTimer = null;
+        }
+        var request = _artworkRequest;
+        _artworkRequest = null;
+        request?.Cancel();
         if (_renderer is { } renderer) { renderer.Faulted -= OnRendererFaulted; renderer.Dispose(); _renderer = null; }
         _presenter?.Dispose(); _presenter = null;
         IsReady = false;
@@ -206,7 +272,7 @@ public sealed class MusicFlowBackground : Grid, IDisposable
     public void Dispose()
     {
         if (_disposed) return;
-        VerifyAccess(); _disposed = true; ++_artworkGeneration;
+        VerifyAccess(); _disposed = true;
         Loaded -= OnLoaded; Unloaded -= OnUnloaded; SizeChanged -= OnSizeChanged;
         _panel.CompositionScaleChanged -= OnCompositionScaleChanged;
         ReleaseRenderer(); _artwork = null; Children.Clear();

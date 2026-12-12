@@ -23,6 +23,8 @@ public sealed partial class VerticalLyricColumn : Canvas
     private readonly Dictionary<int, double> _prefixes = [];
     private readonly List<(TextBlock Label, int Start, int End, bool Upright, double Top, double Advance)> _runs = [];
     private double _offset;
+    private double _renderedY;
+    private Rect? _highlightBounds;
     private double _fontSize;
     private bool _reverse;
     private bool _dirty = true;
@@ -142,7 +144,10 @@ public sealed partial class VerticalLyricColumn : Canvas
     internal void Highlight(double advance)
     {
         var length = Math.Clamp(advance, 0, Advance);
-        _highlightClip.Rect = new Rect(0, _reverse ? Advance - length : 0, CrossSize, length);
+        var bounds = new Rect(0, _reverse ? Advance - length : 0, CrossSize, length);
+        if (_highlightBounds == bounds) return;
+        _highlightClip.Rect = bounds;
+        _highlightBounds = bounds;
     }
 
     internal void SetViewport(double length)
@@ -155,10 +160,15 @@ public sealed partial class VerticalLyricColumn : Canvas
 
     internal void Scroll(double offset)
     {
-        if (!double.IsFinite(Height)) return;
-        _offset = Math.Clamp(offset, 0, Math.Max(0, Advance - Height));
-        _scroll.Y = Advance <= Height ? (Height - Advance) / 2 :
-            -(_reverse ? Advance - Height - _offset : _offset);
+        var height = Height;
+        if (!double.IsFinite(height)) return;
+        _offset = Math.Clamp(offset, 0, Math.Max(0, Advance - height));
+        // The same scroll offset can move the strip after a resize or an RTL change.
+        var y = Advance <= height ? (height - Advance) / 2 :
+            -(_reverse ? Advance - height - _offset : _offset);
+        if (_renderedY == y) return;
+        _scroll.Y = y;
+        _renderedY = y;
     }
 
     private static IEnumerable<(string Text, bool Upright)> Segment(string text)

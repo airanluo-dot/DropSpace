@@ -14,13 +14,10 @@ public sealed class WindowsImageTransformService(IItemContentResolver contentRes
     private const int MaximumEncodedBytes = 256 * 1024 * 1024;
     private readonly SemaphoreSlim _sourceInspectionSlots = new(4, 4);
 
-    private async Task<ResolvedItemContent> ResolveImageForExecutionAsync(
+    private Task<ResolvedItemContent> ResolveImageForExecutionAsync(
         DropItemSnapshot item, CancellationToken cancellationToken)
     {
-        var owned = InspectOwnedAsync();
-        _ = owned.ContinueWith(static failed => { _ = failed.Exception; }, CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-        return await owned.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return NativeAsyncLifetime.WaitForResultAsync(InspectOwnedAsync(), cancellationToken);
 
         async Task<ResolvedItemContent> InspectOwnedAsync()
         {

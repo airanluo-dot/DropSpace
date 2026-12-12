@@ -92,7 +92,7 @@ public sealed class WindowsNotificationActivityService(ILogger<WindowsNotificati
                         string.Join(Environment.NewLine, text?.Skip(1).Take(2).Select(item => Bound(item.Text, 1024)) ?? []), DateTimeOffset.UtcNow);
                     token.ThrowIfCancellationRequested();
                     if (NotificationReceived is not { } handlers) continue;
-                    foreach (EventHandler<SystemNotificationSnapshot> handler in handlers.GetInvocationList())
+                    foreach (var handler in Delegate.EnumerateInvocationList(handlers))
                         try { handler(this, snapshot); }
                         catch (Exception exception) { logger.LogDebug("Notification subscriber failed ({Category}).", exception.GetType().Name); }
                 }

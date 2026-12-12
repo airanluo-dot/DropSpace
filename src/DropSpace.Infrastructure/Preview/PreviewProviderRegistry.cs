@@ -1,3 +1,4 @@
+using DropSpace.Core.Content;
 using DropSpace.Core.Preview;
 using Microsoft.Extensions.Logging;
 
@@ -28,11 +29,26 @@ public sealed class PreviewProviderRegistry(
         DropItemSnapshot item,
         CancellationToken cancellationToken)
     {
+        // File providers in this pass inspect the same snapshot. Resolve each
+        // source once here, never across requests or the actual file open.
+        IItemContentResolver? resolver = null;
+        ResolvedItemContent? content = null;
         foreach (var provider in _providers)
         {
             try
             {
-                var capability = await provider.ProbeAsync(item, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                PreviewCapability capability;
+                if (provider is FilePreviewProviderBase file)
+                {
+                    if (content is null || !ReferenceEquals(resolver, file.ContentResolver))
+                    {
+                        content = file.ContentResolver.Resolve(item);
+                        resolver = file.ContentResolver;
+                    }
+                    capability = file.ProbeResolved(item, content);
+                }
+                else capability = await provider.ProbeAsync(item, cancellationToken).ConfigureAwait(false);
                 if (capability.CanPreview)
                 {
                     return capability;
@@ -82,7 +98,14 @@ public sealed class PreviewProviderRegistry(
             return UnknownPreviewProvider.CreateFallback(request.Item);
         }
 
-        if (!request.Item.HasExternalSource)
+        var provider = _providers.First(provider => string.Equals(provider.Id, capability.ProviderId, StringComparison.Ordinal));
+        // A PDF or image descriptor contains the original bytes, not a rendered
+        // page. Persisting them as base64 duplicates the file on every preview.
+        // URL, media and fallback descriptors only project existing metadata.
+        var cacheable = !request.Item.HasExternalSource &&
+            provider is not (ImagePreviewProvider or PdfPreviewProvider or UrlPreviewProvider or MediaPreviewProvider or UnknownPreviewProvider) &&
+            (provider is not TextPreviewProvider || request.Item.Text is null || capability.Kind == PreviewKind.Json);
+        if (cacheable)
         {
             try
             {
@@ -97,13 +120,13 @@ public sealed class PreviewProviderRegistry(
             }
         }
 
-        var provider = _providers.First(provider => string.Equals(provider.Id, capability.ProviderId, StringComparison.Ordinal));
         try
         {
             var descriptor = (await provider.LoadAsync(request, cancellationToken).ConfigureAwait(false))
                 with { CacheGeneration = generation };
-            // PDF is cached only after successful platform rendering in the App.
-            if (capability.Kind != PreviewKind.Pdf && !request.Item.HasExternalSource)
+            // A fallback (e.g. malformed JSON shown as code) does not match
+            // the cache key that was probed.
+            if (cacheable && descriptor.Kind == capability.Kind && capability.Kind != PreviewKind.Pdf)
             {
                 try
                 {

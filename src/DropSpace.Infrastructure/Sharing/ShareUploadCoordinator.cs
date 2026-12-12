@@ -17,6 +17,7 @@ public interface IShareBackendClient
 {
     Task<ShareBackendUploadSession> CreateAsync(Guid shareId, DateTimeOffset expiresAtUtc, int itemCount, long totalBytes, CancellationToken cancellationToken = default);
 
+    /// <summary>The caller may reuse the supplied memory after this task completes.</summary>
     Task UploadAsync(ShareBackendUploadSession session, string objectName, ReadOnlyMemory<byte> ciphertext, string contentType, CancellationToken cancellationToken = default);
 
     Task RevokeAsync(ShareBackendUploadSession session, Guid shareId, CancellationToken cancellationToken = default);
@@ -58,6 +59,7 @@ public sealed class InternetShareClient(
         // Internet protocol ceiling. Reject it before staging or backend creation.
         var maximumBytes = Math.Min(_limits.MaxTotalBytes, ShareLimits.DefaultInternetMaxBytes);
         var totalBytes = 0L;
+        var largestSource = 0L;
         foreach (var source in sources)
         {
             ValidateSource(source);
@@ -66,9 +68,12 @@ public sealed class InternetShareClient(
                 throw new InvalidDataException("The Internet share byte limit was exceeded.");
             }
             totalBytes += source.Length;
+            largestSource = Math.Max(largestSource, source.Length);
         }
         if (totalBytes < 1 || totalBytes > maximumBytes) throw new InvalidDataException("The Internet share byte limit was exceeded.");
 
+        cancellationToken.ThrowIfCancellationRequested();
+        var plain = new byte[(int)Math.Min(largestSource, ShareChunkBytes)];
         var shareId = Guid.NewGuid();
         var masterKey = crypto.CreateMasterKey();
         ShareBackendUploadSession? createdSession = null;
@@ -76,12 +81,13 @@ public sealed class InternetShareClient(
         string? stagedSourcesRoot = null;
         try
         {
-            var stagedSources = await StageSourcesAsync(sources, shareId, cancellationToken).ConfigureAwait(false);
+            var stagingBuffer = plain.AsMemory(0, Math.Min(plain.Length, 512 * 1024));
+            var stagedSources = await StageSourcesAsync(sources, shareId, stagingBuffer, cancellationToken).ConfigureAwait(false);
+            CryptographicOperations.ZeroMemory(stagingBuffer.Span);
             stagingLease = stagedSources.Lease;
             stagedSourcesRoot = stagedSources.RootPath;
             var expires = DateTimeOffset.UtcNow.Add(lifetime);
             var manifestItems = new List<EncryptedShareManifestItem>(sources.Count);
-            var encryptedFiles = new List<(ShareFileSource Source, EncryptedShareManifestItem Item)>();
             foreach (var source in stagedSources.Sources)
             {
                 var fileId = Guid.NewGuid();
@@ -89,7 +95,6 @@ public sealed class InternetShareClient(
                 var chunkCount = source.Length == 0 ? 0 : checked((int)Math.Ceiling(source.Length / (double)ShareChunkBytes));
                 var item = new EncryptedShareManifestItem(fileId, source.DisplayName, source.MimeType, source.Length, chunkCount, source.Sha256, noncePrefix);
                 manifestItems.Add(item);
-                encryptedFiles.Add((source, item));
             }
             var encryptedManifest = crypto.EncryptManifest(masterKey, shareId, manifestItems);
             var session = await backend.CreateAsync(shareId, expires, sources.Count, totalBytes, cancellationToken).ConfigureAwait(false);
@@ -100,16 +105,24 @@ public sealed class InternetShareClient(
             cancellationToken.ThrowIfCancellationRequested();
             await backend.UploadAsync(session, "manifest.bin", ShareCryptoService.PackManifestWire(encryptedManifest.Nonce, encryptedManifest.Ciphertext, encryptedManifest.Tag), "application/octet-stream", cancellationToken).ConfigureAwait(false);
 
-            foreach (var (source, item) in encryptedFiles)
+            // All objects are uploaded sequentially. Reuse only after the
+            // backend has finished consuming this exact ciphertext slice.
+            var wire = new byte[plain.Length + ShareCryptoService.AuthenticationTagBytes];
+            for (var fileIndex = 0; fileIndex < manifestItems.Count; fileIndex++)
             {
+                var source = stagedSources.Sources[fileIndex];
+                var item = manifestItems[fileIndex];
                 await using var stream = await source.OpenReadAsync(cancellationToken).ConfigureAwait(false);
                 for (var index = 0; index < item.ChunkCount; index++)
                 {
                     var length = (int)Math.Min(ShareChunkBytes, source.Length - (long)index * ShareChunkBytes);
-                    var plain = new byte[length];
-                    await ReadExactlyAsync(stream, plain, cancellationToken).ConfigureAwait(false);
-                    var chunk = crypto.EncryptChunk(masterKey, shareId, item.FileId, index, plain, item.NoncePrefix);
-                    await backend.UploadAsync(session, string.Concat(item.FileId.ToString("N"), ".", index, ".bin"), ShareCryptoService.PackChunkWire(chunk.Ciphertext, chunk.Tag), "application/octet-stream", cancellationToken).ConfigureAwait(false);
+                    await ReadExactlyAsync(stream, plain.AsMemory(0, length), cancellationToken).ConfigureAwait(false);
+                    var body = wire.AsMemory(0, length + ShareCryptoService.AuthenticationTagBytes);
+                    ShareCryptoService.EncryptChunkWire(masterKey, shareId, item.FileId, index,
+                        plain.AsSpan(0, length), item.NoncePrefix, body.Span);
+                    CryptographicOperations.ZeroMemory(plain.AsSpan(0, length));
+                    await backend.UploadAsync(session, string.Concat(item.FileId.ToString("N"), ".", index, ".bin"),
+                        body, "application/octet-stream", cancellationToken).ConfigureAwait(false);
                 }
             }
 
@@ -151,6 +164,7 @@ public sealed class InternetShareClient(
             }
             finally
             {
+                CryptographicOperations.ZeroMemory(plain);
                 CryptographicOperations.ZeroMemory(masterKey);
             }
         }
@@ -158,20 +172,16 @@ public sealed class InternetShareClient(
 
     public Task RevokeAsync(ShareBackendUploadSession session, Guid shareId, CancellationToken cancellationToken = default) => backend.RevokeAsync(session, shareId, cancellationToken);
 
-    private static async Task ReadExactlyAsync(Stream stream, byte[] buffer, CancellationToken cancellationToken)
+    private static async Task ReadExactlyAsync(Stream stream, Memory<byte> buffer, CancellationToken cancellationToken)
     {
-        var offset = 0;
-        while (offset < buffer.Length)
-        {
-            var read = await stream.ReadAsync(buffer.AsMemory(offset), cancellationToken).ConfigureAwait(false);
-            if (read == 0) throw new EndOfStreamException("The source changed during secure share upload.");
-            offset += read;
-        }
+        var read = await stream.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
+        if (read != buffer.Length) throw new EndOfStreamException("The source changed during secure share upload.");
     }
 
     private async Task<StagedShareSources> StageSourcesAsync(
         IReadOnlyList<ShareFileSource> sources,
         Guid shareId,
+        Memory<byte> buffer,
         CancellationToken cancellationToken)
     {
         var root = Path.Combine(
@@ -213,23 +223,27 @@ public sealed class InternetShareClient(
                                      FileMode.CreateNew,
                                      FileAccess.Write,
                                      FileShare.None,
-                                     81_920,
+                                     1,
                                      FileOptions.Asynchronous | FileOptions.WriteThrough))
                     {
                         using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                        var buffer = new byte[81_920];
                         while (true)
                         {
-                            var read = await input.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+                            // Coalesce short reads before each write-through operation.
+                            // At the declared boundary a single extra byte detects growth.
+                            var count = (int)Math.Min(buffer.Length, source.Length - length + 1);
+                            var read = await input.ReadAtLeastAsync(buffer[..count], count,
+                                throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
                             if (read == 0) break;
                             length += read;
                             if (length > source.Length) throw new InvalidDataException("A share source grew after metadata was captured.");
-                            hasher.AppendData(buffer, 0, read);
-                            await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                            hasher.AppendData(buffer.Span[..read]);
+                            await output.WriteAsync(buffer[..read], cancellationToken).ConfigureAwait(false);
+                            if (read < count) break;
                         }
 
                         await output.FlushAsync(cancellationToken).ConfigureAwait(false);
-                        hash = Convert.ToHexString(hasher.GetHashAndReset()).ToLowerInvariant();
+                        hash = Convert.ToHexStringLower(hasher.GetHashAndReset());
                     }
 
                     if (length != source.Length || !string.Equals(hash, source.Sha256, StringComparison.OrdinalIgnoreCase))
@@ -268,7 +282,7 @@ public sealed class InternetShareClient(
     private static Task<Stream> OpenStagedFileAsync(string path, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult<Stream>(ReparseSafeFileOpen.OpenRead(path));
+        return Task.FromResult<Stream>(ReparseSafeFileOpen.OpenRead(path, bufferSize: 1));
     }
 
     private static void TryDeleteDirectory(string path)
@@ -337,7 +351,7 @@ public sealed class CloudflareWorkerShareBackend(HttpClient client, Uri baseUri)
     {
         ShareBackendSessionPolicy.Validate(session);
         ValidateObjectName(objectName);
-        using var content = new ByteArrayContent(ciphertext.ToArray());
+        using var content = new ReadOnlyMemoryContent(ciphertext);
         content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
         using var request = new HttpRequestMessage(HttpMethod.Put, new Uri(session.UploadBaseUrl, objectName)) { Content = content };
         request.Headers.Add("Authorization", session.UploadAuthorization);

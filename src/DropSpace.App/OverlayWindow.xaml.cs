@@ -34,7 +34,20 @@ public sealed partial class OverlayWindow : Window
 {
     private bool _pageReducedMotion;
     private readonly IslandPageTransition _pageTransition = new();
-    private readonly Dictionary<FrameworkElement, TranslateTransform> _pageOffsets = [];
+    private readonly PagePresentation[] _pageVisuals = new PagePresentation[Enum.GetValues<IslandPage>().Length];
+    private OverlayFrameGeometry? _appliedSurface;
+    private (double X, double Y)? _appliedTranslation;
+
+    // The overlay owns these page properties. A geometry tick does not
+    // necessarily change a crossfade or the selected hit-test target.
+    private struct PagePresentation
+    {
+        public TranslateTransform? Offset;
+        public double? Opacity, OffsetY;
+        public Visibility? Visibility;
+        public bool? HitTest;
+    }
+
     private double HistoryWidth => Math.Clamp(AvailableContentWidthPixels / _monitor.Scale - 48, 1, 920);
     private double HistoryHeight => Math.Clamp(AvailableContentHeightPixels / _monitor.Scale - 64, 1, 640);
     private bool _historyVisible;
@@ -102,6 +115,9 @@ public sealed partial class OverlayWindow : Window
     private readonly OverlayCompositionAnimator _compositionAnimator;
     private readonly OverlayNativeRegionController _nativeRegionController;
     private readonly IslandGlowController _glow;
+    private readonly DispatcherQueue _dispatcher;
+    private readonly DispatcherQueueHandler _refreshGlowTarget;
+    private readonly DispatcherQueueHandler _refreshMediaGeometry;
     private bool _glowRefreshPending;
     private readonly OverlayMotionOrchestrator _motion;
     private OleDropTargetRegistration? _nativeDropTarget;
@@ -231,8 +247,11 @@ public sealed partial class OverlayWindow : Window
             _visualPreferences = visualPreferences;
             _experience = experience; _mediaViewModel = mediaViewModel;
             _operatingSystemBuild = capabilities.Snapshot.OperatingSystem.Build;
+            _dispatcher = DispatcherQueue.GetForCurrentThread();
+            _refreshGlowTarget = RefreshGlowTarget;
+            _refreshMediaGeometry = RefreshMediaGeometry;
             _animationTimerHandler = OnTimerAnimationFrame;
-            _animationTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+            _animationTimer = _dispatcher.CreateTimer();
             _animationTimer.Interval = TimeSpan.FromMilliseconds(16);
             _animationTimer.IsRepeating = true;
             _animationTimer.Tick += _animationTimerHandler;
@@ -249,7 +268,7 @@ public sealed partial class OverlayWindow : Window
             Root.DataContext = viewModel;
             RetrievalView.Initialize(retrievalViewModel, strings);
             _ = LoadBrandLogoAsync();
-            _rightHoldTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+            _rightHoldTimer = _dispatcher.CreateTimer();
             _rightHoldTimer.Interval = OverlayPlacementEditSession.HoldDuration;
             _rightHoldTimer.IsRepeating = false;
             _rightHoldTimer.Tick += OnRightHoldTimerTick;
@@ -312,7 +331,7 @@ public sealed partial class OverlayWindow : Window
             AppWindow.IsShownInSwitchers = false;
             SystemBackdrop = new IslandTransparentBackdrop();
             _nativeRegionController = new OverlayNativeRegionController(_windowHandle);
-            _glow = new IslandGlowController(_windowHandle, _monitor.Scale, DispatcherQueue.GetForCurrentThread(), logger);
+            _glow = new IslandGlowController(_windowHandle, _monitor.Scale, _dispatcher, logger);
             _mediaViewModel.PropertyChanged += OnGlowMediaChanged;
             MusicCompact.TranslationVisibilityChanged += OnGlowTranslationVisibilityChanged;
             MusicExpanded.TranslationVisibilityChanged += OnGlowTranslationVisibilityChanged;
@@ -917,6 +936,11 @@ public sealed partial class OverlayWindow : Window
     {
         if (_closing) return;
         if (args.PropertyName == nameof(MediaViewModel.IsIslandGlowActive)) return;
+        // Settings, ownership and track changes still run immediately. Pure
+        // clock/audio frames cannot light an inactive window or an off target.
+        if (_glowTransfer is null && (!_isActiveWindow || !_isVisible ||
+            _mediaViewModel.Settings.Lyrics.GlowMode == LyricsGlowMode.Off) &&
+            MediaViewModel.IsFrameChange(args.PropertyName)) return;
         if (_lastGlowSession is { } previous && !previous.IsSameTrack(_mediaViewModel.Session))
             _glow.InvalidateFrameCapture();
         // Observe invalidations immediately, so Off→On or A→B→A in one queued
@@ -933,11 +957,13 @@ public sealed partial class OverlayWindow : Window
     {
         if (_closing || _glowRefreshPending) return;
         _glowRefreshPending = true;
-        if (!DispatcherQueue.GetForCurrentThread().TryEnqueue(() =>
-        {
-            _glowRefreshPending = false;
-            if (!_closing) UpdateGlowTarget();
-        })) _glowRefreshPending = false;
+        if (!_dispatcher.TryEnqueue(_refreshGlowTarget)) _glowRefreshPending = false;
+    }
+
+    private void RefreshGlowTarget()
+    {
+        _glowRefreshPending = false;
+        if (!_closing) UpdateGlowTarget();
     }
 
     private void UpdateGlowTarget()
@@ -951,6 +977,7 @@ public sealed partial class OverlayWindow : Window
         if (!visible || _experience.Current.Variant == IslandPresentationVariant.Idle || preferences.HighContrast || !preferences.AdvancedEffectsEnabled)
         {
             _glowTransfer = null;
+            MusicCompact.ObserveTranslationVisibility = MusicExpanded.ObserveTranslationVisibility = false;
             _mediaViewModel.SetIslandGlowActive(this, false);
             _glow.HideImmediately();
             return;
@@ -958,25 +985,38 @@ public sealed partial class OverlayWindow : Window
 
         var values = _motion.Current.ProjectToSafeRange();
         var settings = _mediaViewModel.Settings;
-        var presentation = _mediaViewModel.LyricPresentation;
-        // A narrow side taskbar can show just the original lyric. Its simplified
-        // light can still follow the same translated line while music is visible.
-        var sideMusicLight = _taskbarAnchor is { Vertical: true } && settings.Lyrics.SimplifiedGlow &&
-            MusicCompact.Visibility == Visibility.Visible && _experience.Current.CompactContent == IslandContentKind.Music;
-        var compactLyricsVisible = (MusicCompact.IsTranslationVisibleWithin(Surface) || sideMusicLight) &&
-            CompactPanel.Visibility == Visibility.Visible && values.CompactContent > 0.01 &&
-            settings.IslandActivity.ShowLyricsInCompact;
-        var expandedLyricsVisible = !_historyVisible && MusicExpanded.IsTranslationActuallyVisible &&
-            ExpandedPanel.Visibility == Visibility.Visible && values.ExpandedContent > 0.01 &&
-            _pageTransition.Progress(IslandPage.Music) > 0.01;
-        var secondary = _mediaViewModel.SecondaryLyricText;
-        var translationVisible = (compactLyricsVisible || expandedLyricsVisible) &&
-            settings.Lyrics.Enabled && settings.Lyrics.SecondaryLyrics &&
-            !string.IsNullOrWhiteSpace(secondary);
-        var eligible = _glow.IsAvailable && LyricsGlowPolicy.IsEligible(settings.Lyrics.GlowMode,
-            _mediaViewModel.IsPlaying && !string.IsNullOrWhiteSpace(_mediaViewModel.Title),
-            eligibleSurface && values.Opacity > 0.01, translationVisible,
-            presentation.Line?.TranslationOrigin ?? LyricsTranslationOrigin.None, secondary);
+        var playing = _mediaViewModel.IsPlaying && !string.IsNullOrWhiteSpace(_mediaViewModel.Title);
+        var onScreen = eligibleSurface && values.Opacity > 0.01;
+        var observeTranslation = false;
+        var translationVisible = false;
+        var origin = LyricsTranslationOrigin.None;
+        string? secondary = null;
+        // Only the AI-lyrics mode depends on native text and viewport bounds.
+        // Check the inexpensive conditions before crossing into WinUI.
+        if (_glow.IsAvailable && playing && onScreen && settings.Lyrics.GlowMode == LyricsGlowMode.AiLyrics &&
+            settings.Lyrics.Enabled && settings.Lyrics.SecondaryLyrics)
+        {
+            origin = _mediaViewModel.LyricPresentation.Line?.TranslationOrigin ?? LyricsTranslationOrigin.None;
+            secondary = _mediaViewModel.SecondaryLyricText;
+            if (origin == LyricsTranslationOrigin.LocalAi && !string.IsNullOrWhiteSpace(secondary))
+            {
+                observeTranslation = true;
+                // A narrow side taskbar may only show the original. Its simplified
+                // light can still follow the same translated line.
+                var compact = settings.IslandActivity.ShowLyricsInCompact && values.CompactContent > 0.01 &&
+                    CompactPanel.Visibility == Visibility.Visible;
+                var sideMusicLight = compact && _taskbarAnchor is { Vertical: true } && settings.Lyrics.SimplifiedGlow &&
+                    MusicCompact.Visibility == Visibility.Visible && _experience.Current.CompactContent == IslandContentKind.Music;
+                translationVisible = sideMusicLight || (compact && MusicCompact.IsTranslationVisibleWithin(Surface)) ||
+                    (!_historyVisible && values.ExpandedContent > 0.01 && ExpandedPanel.Visibility == Visibility.Visible &&
+                     _pageTransition.Progress(IslandPage.Music) > 0.01 && MusicExpanded.IsTranslationActuallyVisible);
+            }
+        }
+        // LayoutUpdated runs for the entire visual tree. Only a displayed AI
+        // translation can change the target without a media or host change.
+        MusicCompact.ObserveTranslationVisibility = MusicExpanded.ObserveTranslationVisibility = observeTranslation;
+        var eligible = _glow.IsAvailable && LyricsGlowPolicy.IsEligible(settings.Lyrics.GlowMode, playing,
+            onScreen, translationVisible, origin, secondary);
         if (_glowTransfer is { } pending)
         {
             var layoutReady = eligible || values.Opacity > 0.01 && Surface.ActualHeight > 0 &&
@@ -992,11 +1032,13 @@ public sealed partial class OverlayWindow : Window
         // or an endpoint meter. Unavailable capture leaves only the quiet baseline.
         var spectrum = _mediaViewModel.Spectrum;
         var energy = 0d;
-        if (spectrum.CaptureMode == AudioCaptureMode.ProcessLoopback && spectrum.ResponseBands.Count > 0)
+        if (eligible && spectrum.CaptureMode == AudioCaptureMode.ProcessLoopback && spectrum.ResponseBands.Count > 0)
         {
             var peak = 0d;
-            foreach (var band in spectrum.ResponseBands)
+            var bands = spectrum.ResponseBands;
+            for (var i = 0; i < bands.Count; i++)
             {
+                var band = bands[i];
                 var level = double.IsFinite(band) ? Math.Clamp(band, 0, 1) : 0;
                 energy += level * level;
                 peak = Math.Max(peak, level);
@@ -1018,12 +1060,14 @@ public sealed partial class OverlayWindow : Window
         // Existing queued invalidations still own their callback and remain pending.
         if (_closing || _preparingMediaGeometry || _mediaGeometryRefreshPending || _presentationSnapshot is null) return;
         _mediaGeometryRefreshPending = true;
-        DispatcherQueue.GetForCurrentThread().TryEnqueue(() =>
-        {
-            _mediaGeometryRefreshPending = false;
-            if (_presentationSnapshot is not { } snapshot) return;
-            ApplySnapshot(snapshot, _isActiveWindow, _isActiveWindow, _viewModel.FileDragWakeMode, _viewModel.GetOverlayPlacement(_monitor.Id));
-        });
+        if (!_dispatcher.TryEnqueue(_refreshMediaGeometry)) _mediaGeometryRefreshPending = false;
+    }
+
+    private void RefreshMediaGeometry()
+    {
+        _mediaGeometryRefreshPending = false;
+        if (_closing || _presentationSnapshot is not { } snapshot) return;
+        ApplySnapshot(snapshot, _isActiveWindow, _isActiveWindow, _viewModel.FileDragWakeMode, _viewModel.GetOverlayPlacement(_monitor.Id));
     }
 
     private void OnCompactPanelVisibilityChanged(DependencyObject sender, DependencyProperty property) =>
@@ -1651,17 +1695,39 @@ public sealed partial class OverlayWindow : Window
 
     private void ApplyPage(FrameworkElement element, IslandPage page)
     {
-        if (_retrievalVisible || _historyVisible) { element.Visibility = Visibility.Collapsed; element.IsHitTestVisible = false; return; }
+        ref var last = ref _pageVisuals[(int)page];
+        var hidden = _retrievalVisible || _historyVisible;
         var progress = _pageTransition.Progress(page);
-        element.Opacity = progress;
-        element.Visibility = progress > 0 || page == _pageTransition.Target ? Visibility.Visible : Visibility.Collapsed;
-        element.IsHitTestVisible = page == _pageTransition.Target;
-        if (!_pageOffsets.TryGetValue(element, out var offset))
+        var target = !hidden && page == _pageTransition.Target;
+        var visibility = !hidden && (progress > 0 || target) ? Visibility.Visible : Visibility.Collapsed;
+        if (!hidden && last.Opacity != progress)
         {
-            offset = new TranslateTransform(); _pageOffsets[element] = offset;
-            element.RenderTransform = offset;
+            element.Opacity = progress;
+            last.Opacity = progress;
         }
-        offset.Y = _pageReducedMotion ? 0 : 4 * (1 - progress);
+        if (last.Visibility != visibility)
+        {
+            element.Visibility = visibility;
+            last.Visibility = visibility;
+        }
+        if (last.HitTest != target)
+        {
+            element.IsHitTestVisible = target;
+            last.HitTest = target;
+        }
+        if (hidden) return;
+        if (last.Offset is null)
+        {
+            var offset = new TranslateTransform();
+            element.RenderTransform = offset;
+            last.Offset = offset;
+        }
+        var offsetY = _pageReducedMotion ? 0 : 4 * (1 - progress);
+        if (last.OffsetY != offsetY)
+        {
+            last.Offset.Y = offsetY;
+            last.OffsetY = offsetY;
+        }
     }
 
     private bool ApplyMotionFrame(OverlayMotionValues values, bool updateGlowTarget = true)
@@ -1670,29 +1736,47 @@ public sealed partial class OverlayWindow : Window
         _compositionAnimator.ApplyMotion(values, _taskbarAnchor);
         var geometry = ProjectFrame(values);
         var signature = geometry.Region;
-        Surface.Width = geometry.WidthDips;
-        Surface.Height = geometry.HeightDips;
+        var previous = _appliedSurface;
+        _appliedSurface = null;
+        var widthDips = geometry.WidthDips;
+        var heightDips = geometry.HeightDips;
+        if (previous?.WidthDips != widthDips) Surface.Width = widthDips;
+        if (previous?.HeightDips != heightDips) Surface.Height = heightDips;
         FitVerticalMusicToFrame(geometry);
-        var radius = new CornerRadius(geometry.TopRadiusDips,
-            geometry.TopRadiusDips, geometry.BottomRadiusDips, geometry.BottomRadiusDips);
-        Surface.CornerRadius = new CornerRadius(0);
-        _materialController.SetCornerRadius(radius);
-        InteractionTintOverlay.CornerRadius = radius;
-        SurfaceTransform.ScaleX = geometry.SurfaceScale;
-        SurfaceTransform.ScaleY = geometry.SurfaceScale;
+        if (previous?.TopRadiusDips != geometry.TopRadiusDips ||
+            previous?.BottomRadiusDips != geometry.BottomRadiusDips)
+        {
+            var radius = new CornerRadius(geometry.TopRadiusDips,
+                geometry.TopRadiusDips, geometry.BottomRadiusDips, geometry.BottomRadiusDips);
+            _materialController.SetCornerRadius(radius);
+            InteractionTintOverlay.CornerRadius = radius;
+        }
+        if (previous?.SurfaceScale != geometry.SurfaceScale)
+        {
+            SurfaceTransform.ScaleX = geometry.SurfaceScale;
+            SurfaceTransform.ScaleY = geometry.SurfaceScale;
+        }
+        _appliedSurface = geometry;
         CollapseInvisibleContent(values);
         MusicCompact.SetGeometrySettled(!_motion.IsGeometryAnimating);
 
-        // Width/Height setters invalidate arrange; the native region and mask otherwise
-        // advance ahead of the allocated backdrop during a resize frame. Resolve only
-        // a changed allocation before publishing that frame's physical coverage.
-        if (Root.ActualWidth > 0 &&
-            (Math.Abs(Surface.ActualWidth - geometry.WidthDips) > 0.01 ||
-             Math.Abs(Surface.ActualHeight - geometry.HeightDips) > 0.01))
+        // A layout or DPI change can invalidate the allocation even on a
+        // repeated frame. Recheck it before publishing the mask and region.
+        var rootWidth = Root.ActualWidth;
+        if (rootWidth > 0 &&
+            (Math.Abs(Surface.ActualWidth - widthDips) > 0.01 ||
+             Math.Abs(Surface.ActualHeight - heightDips) > 0.01))
+        {
             Surface.UpdateLayout();
-        var rootWidth = Root.ActualWidth > 0 ? Root.ActualWidth : HostWidth;
-        SurfaceTransform.TranslateX = geometry.TranslationXDips(rootWidth);
-        SurfaceTransform.TranslateY = geometry.TranslationYDips;
+            rootWidth = Root.ActualWidth;
+        }
+        var x = geometry.TranslationXDips(rootWidth > 0 ? rootWidth : HostWidth);
+        var y = geometry.TranslationYDips;
+        var lastTranslation = _appliedTranslation;
+        _appliedTranslation = null;
+        if (lastTranslation?.X != x) SurfaceTransform.TranslateX = x;
+        if (lastTranslation?.Y != y) SurfaceTransform.TranslateY = y;
+        _appliedTranslation = (x, y);
         _materialController.SetGeometry(signature, _monitor.Scale, values.ExpandedContent);
 
         var width = signature.WidthPixels;
@@ -2353,13 +2437,9 @@ public sealed partial class OverlayWindow : Window
         {
             using var resource = typeof(OverlayWindow).Assembly.GetManifestResourceStream("DropSpace.Brand.TransparentLogo.png")
                 ?? throw new InvalidDataException("Embedded transparent logo is missing.");
-            using var bytes = new MemoryStream(); resource.CopyTo(bytes);
-            using var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
-            using (var writer = new Windows.Storage.Streams.DataWriter(stream.GetOutputStreamAt(0)))
-            {
-                writer.WriteBytes(bytes.ToArray()); await writer.StoreAsync(); writer.DetachStream();
-            }
-            stream.Seek(0);
+            var bytes = new byte[checked((int)resource.Length)];
+            resource.ReadExactly(bytes);
+            using var stream = await NativeBufferStream.CreateAsync(bytes);
             var image = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
             await image.SetSourceAsync(stream);
             if (_closing) return;
@@ -2551,7 +2631,9 @@ public sealed partial class OverlayWindow : Window
         }
         else if (cards.Length == 1 && cards[0].Item.Text?.InlineText is { } text)
         {
-            args.Data.SetText(text);
+            if (cards[0].HasTextPreviewOnly)
+                CardTextDrag.SetDeferredText(args.Data, cards[0].Item, _viewModel.ReadDragTextAsync);
+            else args.Data.SetText(text);
             if (cards[0].Item.Url is { NormalizedUrl: var url } && Uri.TryCreate(url, UriKind.Absolute, out var uri))
             {
                 args.Data.SetWebLink(uri);
@@ -2755,6 +2837,7 @@ public sealed partial class OverlayWindow : Window
                     .Select(static item => item.Path)
                     .Where(static path => !string.IsNullOrWhiteSpace(path))
                     .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Take(MainViewModel.MaximumManualBatchItems + 1)
                     .ToArray();
                 args.AcceptedOperation = paths.Length > 0
                     ? DataPackageOperation.Copy

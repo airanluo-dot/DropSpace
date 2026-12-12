@@ -132,7 +132,12 @@ public sealed record FileCandidate(
     ItemStatus Status,
     string? AvailabilityReason);
 
-public sealed record FileAvailabilityCheck(ItemStatus Status, string? Reason);
+public sealed record FileAvailabilityCheck(ItemStatus Status, string? Reason)
+{
+    public bool IsReparsePoint { get; init; }
+}
+
+public sealed record OwnedFileCandidate(FileCandidate Candidate, PayloadRecord Payload);
 
 public sealed record ClipboardFileCandidate(
     FileCandidate Candidate,
@@ -157,6 +162,13 @@ public sealed record ImageCandidate(
     bool? HasAlpha,
     PayloadRecord Payload);
 
+public sealed record InlineContentRange(long Offset, int Count, bool AsBytes = false, bool IncludeSearchText = false);
+
+/// <summary>Data from one item revision. For inline text the requested range is in
+/// Text.InlineText (UTF-16) or Bytes (UTF-8), and the counts describe the whole value.
+/// File references and other items retain their regular metadata.</summary>
+public sealed record ItemContentPage(DropItem Item, byte[]? Bytes = null, long ByteLength = 0);
+
 public sealed record ItemQuery(
     ItemSource? Source = null,
     bool PinnedOnly = false,
@@ -164,7 +176,15 @@ public sealed record ItemQuery(
     ItemStatus? Status = null,
     string? Search = null,
     int Limit = 250,
-    int Offset = 0);
+    int Offset = 0)
+{
+    // Search still uses the complete index. Card lists can omit the duplicate
+    // search string for text payloads. File cards must remain equal to their
+    // subsequent availability read. Only summaries should limit the inline
+    // UTF-16 prefix. CharacterCount always describes the original text.
+    public bool IncludeInlineSearchText { get; init; } = true;
+    public int? InlineTextLimit { get; init; }
+}
 
 public sealed record ItemQueryCursor(
     int SearchRank,
@@ -197,12 +217,20 @@ public enum ClearRange
 
 public sealed record ClearResult(int RemovedCount, IReadOnlyList<string> PayloadPaths);
 
+public readonly record struct PendingRemovalResult(int MarkedCount, DateTimeOffset ExpiresAtUtc);
+
 public sealed record FinalizedRemovalResult(int RemovedCount, IReadOnlyList<string> PayloadPaths)
 {
     public IReadOnlyList<string> PayloadRelativePaths => PayloadPaths;
 }
 
-public sealed record RetentionResult(int RemovedCount, IReadOnlyList<string> PayloadPaths);
+public sealed record RetentionResult(int RemovedCount, IReadOnlyList<string> PayloadPaths)
+{
+    public IReadOnlyList<Guid> RemovedIds { get; init; } = [];
+}
+
+/// <summary>All active members and their combined pin state from one read.</summary>
+public sealed record DropBatchSelection(IReadOnlyList<Guid> Ids, bool AllPinned);
 
 public sealed record DropBatchMetadata(
     Guid DropBatchId,

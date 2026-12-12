@@ -35,6 +35,11 @@ internal sealed class OverlayMaterialController : IDisposable
     {
         _backdrop = backdrop;
         _fallback = fallback;
+        // The transparent host and physical coverage mask own the AA edge.
+        // Overpainting or a second hard clip would discard fractional coverage.
+        _backdrop.Margin = new Thickness(0);
+        _fallback.Margin = new Thickness(0);
+        _backdrop.CornerRadius = new CornerRadius(0);
         _capabilities = capabilities;
         _monitorRefreshRate = monitorRefreshRate;
         _glass = new LiquidGlassSurface(window) { Opacity = 0 };
@@ -111,16 +116,7 @@ internal sealed class OverlayMaterialController : IDisposable
         }
     }
 
-    public void SetCornerRadius(CornerRadius radius)
-    {
-        // Transparent HWND backing preserves the actual antialiased edge.
-        // Overpainting into a hard HRGN would discard its fractional coverage.
-        _backdrop.Margin = new Thickness(0);
-        _fallback.Margin = new Thickness(0);
-        // The installed native Acrylic rounded clip is binary; coverage owns this edge.
-        _backdrop.CornerRadius = new CornerRadius(0);
-        _fallback.CornerRadius = radius;
-    }
+    public void SetCornerRadius(CornerRadius radius) => _fallback.CornerRadius = radius;
 
     internal void SetGeometry(OverlayRegionSignature geometry, double dpi = 1, double expandedProgress = 0)
     {

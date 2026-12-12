@@ -115,7 +115,7 @@ internal sealed class LyricsFontSizeEditSession
     private void NotifyChanged()
     {
         if (Changed is not { } changed) return;
-        foreach (EventHandler subscriber in changed.GetInvocationList())
+        foreach (var subscriber in Delegate.EnumerateInvocationList(changed))
         {
             try { subscriber(this, EventArgs.Empty); }
             catch (Exception error) { System.Diagnostics.Debug.WriteLine($"Font-size observer failed: {error.GetType().Name}"); }

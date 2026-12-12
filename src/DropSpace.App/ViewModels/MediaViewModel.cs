@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DropSpace.Core.Lyrics;
@@ -13,11 +14,29 @@ namespace DropSpace.App.ViewModels;
 
 public sealed class MediaViewModel : ObservableObject
 {
+    // The observer names are constant, including during high-rate playback.
+    private static readonly PropertyChangingEventArgs PositionChanging = new(nameof(Position));
+    private static readonly PropertyChangedEventArgs PositionChanged = new(nameof(Position));
+    private static readonly PropertyChangedEventArgs PositionSecondsChanged = new(nameof(PositionSeconds));
+    private static readonly PropertyChangedEventArgs LyricsChanged = new(nameof(Lyrics));
+    private static readonly PropertyChangingEventArgs SpectrumChanging = new(nameof(Spectrum));
+    private static readonly PropertyChangedEventArgs SpectrumChanged = new(nameof(Spectrum));
+    private static readonly PropertyChangedEventArgs SpectrumBarsChanged = new(nameof(SpectrumBarLevels));
+
     private MediaSessionSnapshot _session = MediaSessionSnapshot.Empty;
     private LyricsHighlightFrame _lyrics = LyricsHighlightFrame.Empty;
     private LyricsDocument _lyricsDocument = LyricsDocument.Empty;
     private string _lyricsDocumentTrackIdentity = string.Empty;
     private int _currentLyricIndex = -1;
+    private static readonly LyricsPresentation NoPresentation = new(false, null, false, false);
+    private LyricsPresentation _presentation = NoPresentation;
+    private IReadOnlyList<LyricsLine>? _presentedLines;
+    private TimeSpan _presentedPosition;
+    private int _presentedDelay;
+    private int _presentedIndex;
+    private LyricsLine? _secondaryLine;
+    private AppSettings? _secondarySettings;
+    private string? _secondaryText;
     private LyricsQueryStatus _lyricsStatus = LyricsQueryStatus.Disabled;
     private readonly CapsuleSpectrumMotion _capsules = new();
     private long _spectrumTick;
@@ -33,6 +52,8 @@ public sealed class MediaViewModel : ObservableObject
     internal void SetArtworkColor(Color? color) => SetProperty(ref _artworkColor, color, nameof(IslandSpectrumColor));
     internal void SetHighContrast(bool value) => SetProperty(ref _highContrast, value, nameof(IslandSpectrumColor));
     private TimeSpan _position;
+    private (long Seconds, string? Text) _elapsed, _remaining;
+    private (TimeSpan Position, int Delay, LyricsLine? Line, string? Text)? _preview;
     private AppSettings _settings = new();
     private AppUiMessage _controlError = AppUiMessage.Empty;
     private bool _isReducedMotion;
@@ -157,7 +178,7 @@ public sealed class MediaViewModel : ObservableObject
             if (hadSpectrumPresentation != HasSpectrumPresentationFor(currentTrack)) OnPropertyChanged(nameof(HasSpectrumPresentation));
             if (startChanged)
             {
-                OnPropertyChanged(nameof(PositionSeconds)); OnPropertyChanged(nameof(ElapsedText));
+                OnPropertyChanged(PositionSecondsChanged); OnPropertyChanged(nameof(ElapsedText));
             }
             if (previous.Timeline.End != value.Timeline.End ||
                 (previous.Timeline.Duration > TimeSpan.Zero) != (value.Timeline.Duration > TimeSpan.Zero))
@@ -184,7 +205,7 @@ public sealed class MediaViewModel : ObservableObject
             var index = FindLyricIndex(value.Line);
             SetProperty(ref _currentLyricIndex, index, nameof(CurrentLyricIndex));
             // Observers of the frame can now read its corresponding row index immediately.
-            OnPropertyChanged(nameof(Lyrics));
+            OnPropertyChanged(LyricsChanged);
             NotifyLyricTextChanges();
         }
     }
@@ -204,6 +225,9 @@ public sealed class MediaViewModel : ObservableObject
         if (ReferenceEquals(_lyricsDocument, document) &&
             string.Equals(_lyricsDocumentTrackIdentity, Session.TrackIdentity, StringComparison.Ordinal)) return;
         _lyricsDocument = document;
+        _preview = null;
+        _presentedLines = null;
+        _presentation = NoPresentation;
         _lyricsDocumentTrackIdentity = Session.TrackIdentity;
         var index = FindLyricIndex(_lyrics.Line);
         var rowChanged = _currentLyricIndex != index;
@@ -231,13 +255,18 @@ public sealed class MediaViewModel : ObservableObject
             var hadSpectrumPresentation = HasSpectrumPresentationFor(trackIdentity);
             if (IsPlaying && value.CaptureMode == AudioCaptureMode.ProcessLoopback)
                 _spectrumPresentationTrackIdentity = trackIdentity;
-            SetProperty(ref _spectrum, value);
+            if (_spectrum != value)
+            {
+                OnPropertyChanging(SpectrumChanging);
+                _spectrum = value;
+                OnPropertyChanged(SpectrumChanged);
+            }
             var now = System.Diagnostics.Stopwatch.GetTimestamp();
             var elapsed = _spectrumTick == 0 ? 1d / 60 : System.Diagnostics.Stopwatch.GetElapsedTime(_spectrumTick, now).TotalSeconds;
             _spectrumTick = now;
-            if (HasSpectrumPresentation && Settings.IslandActivity.ShowSpectrum &&
+            if (HasSpectrumPresentationFor(trackIdentity) && Settings.IslandActivity.ShowSpectrum &&
                 _capsules.Advance(value.Bands, IsPlaying, IsReducedMotion, elapsed))
-                OnPropertyChanged(nameof(SpectrumBarLevels));
+                OnPropertyChanged(SpectrumBarsChanged);
             if (hadSpectrumPresentation != HasSpectrumPresentationFor(trackIdentity)) OnPropertyChanged(nameof(HasSpectrumPresentation));
         }
     }
@@ -263,10 +292,13 @@ public sealed class MediaViewModel : ObservableObject
         get => _position;
         internal set
         {
+            if (_position == value) return;
             var oldElapsed = DisplaySeconds(Position - Session.Timeline.Start);
             var oldRemaining = DisplaySeconds(Session.Timeline.End - Position);
-            if (!SetProperty(ref _position, value)) return;
-            OnPropertyChanged(nameof(PositionSeconds));
+            OnPropertyChanging(PositionChanging);
+            _position = value;
+            OnPropertyChanged(PositionChanged);
+            OnPropertyChanged(PositionSecondsChanged);
             if (oldElapsed != DisplaySeconds(Position - Session.Timeline.Start)) OnPropertyChanged(nameof(ElapsedText));
             if (Session.Timeline.Duration > TimeSpan.Zero && oldRemaining != DisplaySeconds(Session.Timeline.End - Position))
                 OnPropertyChanged(nameof(RemainingText));
@@ -276,7 +308,10 @@ public sealed class MediaViewModel : ObservableObject
     public string Title => Session.TrackTitle;
     public string Artist => Session.Artist;
     public string SourceDisplayName => Session.SourceDisplayName;
-    public string ArtistAlbum => string.Join(" · ", new[] { Artist, Session.AlbumTitle }.Where(value => !string.IsNullOrWhiteSpace(value)));
+    public string ArtistAlbum => JoinMetadata(Artist, Session.AlbumTitle);
+    internal static string JoinMetadata(string first, string second) =>
+        string.IsNullOrWhiteSpace(second) ? string.IsNullOrWhiteSpace(first) ? string.Empty : first :
+        string.IsNullOrWhiteSpace(first) ? second : string.Concat(first, " · ", second);
     public string PlayPauseLabel => _strings.Get(IsPlaying ? "MediaPauseLabel" : "MediaPlayLabel");
     internal bool SeekEstimate { get => _seekEstimate; set { if (SetProperty(ref _seekEstimate, value)) OnPropertyChanged(nameof(TimelineStatus)); } }
     public string TimelineStatus => string.IsNullOrEmpty(Title) ? string.Empty : PositionEstimated || SeekEstimate ? _strings.Get("MediaEstimatedTimeline") : string.Empty;
@@ -284,23 +319,64 @@ public sealed class MediaViewModel : ObservableObject
     {
         get
         {
-            if (!string.Equals(_lyricsDocumentTrackIdentity, Session.TrackIdentity, StringComparison.Ordinal))
-                return new(false, null, false, false);
-            // Progressive translations replace a document before the next highlight frame.
-            // Always render the current document's text and origin at the stable original index.
-            var frame = CurrentLyricIndex >= 0 && CurrentLyricIndex < LyricsLines.Count
-                ? Lyrics with { Line = LyricsLines[CurrentLyricIndex] } : LyricsHighlightFrame.Empty;
-            return LyricsDisplayPolicy.Presentation(LyricsLines, frame,
-                Position - Session.Timeline.Start, Settings.Lyrics.DelayMilliseconds, CurrentLyricIndex);
+            var lines = LyricsLines;
+            if (lines.Count == 0) return NoPresentation;
+            var index = CurrentLyricIndex;
+            var active = index >= 0 && index < lines.Count ? lines[index] : null;
+            var position = Position - Session.Timeline.Start;
+            var delay = Settings.Lyrics.DelayMilliseconds;
+            // Word progress does not change an active row. Waiting and
+            // interlude cues, however, advance with the clock even in a gap.
+            if (ReferenceEquals(lines, _presentedLines) && index == _presentedIndex &&
+                (active is not null || (position == _presentedPosition && delay == _presentedDelay)))
+                return _presentation;
+
+            // Progressive translation can replace the row before the next
+            // highlight frame. Always read from the current document.
+            var frame = active is null ? LyricsHighlightFrame.Empty :
+                ReferenceEquals(Lyrics.Line, active) ? Lyrics : Lyrics with { Line = active };
+            _presentation = LyricsDisplayPolicy.Presentation(lines, frame, position, delay, index);
+            _presentedLines = lines;
+            _presentedPosition = position;
+            _presentedDelay = delay;
+            _presentedIndex = index;
+            return _presentation;
         }
     }
-    public string CurrentLyricText => Settings.Lyrics.Enabled && LyricPresentation.HasLyrics
-        ? LyricPresentation.Line?.Text ?? string.Empty : Title;
-    public string? SecondaryLyricText => LyricsDisplayPolicy.SecondaryPresentation(LyricPresentation.Line, LyricsTranslationTargetPolicy.ToLanguageTag(Settings.LyricsTranslationTarget), Settings.Lyrics.Enabled && Settings.Lyrics.SecondaryLyrics, Settings.Lyrics.ShowAiLyricsLabel);
-    public string? NextLyricText => Settings.Lyrics.Enabled &&
-        string.Equals(_lyricsDocumentTrackIdentity, Session.TrackIdentity, StringComparison.Ordinal)
-            ? LyricsPreviewPolicy.NextLine(LyricsLines, Lyrics, Position - Session.Timeline.Start,
-                Settings.Lyrics.DelayMilliseconds)?.Text : null;
+    public string CurrentLyricText => Settings.Lyrics.Enabled && LyricPresentation is { HasLyrics: true } presentation
+        ? presentation.Line?.Text ?? string.Empty : Title;
+    public string? SecondaryLyricText
+    {
+        get
+        {
+            var line = LyricPresentation.Line;
+            var settings = Settings;
+            if (ReferenceEquals(line, _secondaryLine) && ReferenceEquals(settings, _secondarySettings))
+                return _secondaryText;
+            _secondaryText = LyricsDisplayPolicy.SecondaryPresentation(line,
+                LyricsTranslationTargetPolicy.ToLanguageTag(settings.LyricsTranslationTarget),
+                settings.Lyrics.Enabled && settings.Lyrics.SecondaryLyrics, settings.Lyrics.ShowAiLyricsLabel);
+            _secondaryLine = line;
+            _secondarySettings = settings;
+            return _secondaryText;
+        }
+    }
+    public string? NextLyricText
+    {
+        get
+        {
+            if (!Settings.Lyrics.Enabled || _lyricsDocumentTrackIdentity != Session.TrackIdentity) return null;
+            // The clock may move before the new highlight frame arrives during a seek.
+            // Only reuse the preview for the same document, clock and anchor line.
+            var position = Position - Session.Timeline.Start;
+            var delay = Settings.Lyrics.DelayMilliseconds;
+            if (_preview is { } preview && preview.Position == position && preview.Delay == delay &&
+                ReferenceEquals(preview.Line, Lyrics.Line)) return preview.Text;
+            var text = LyricsPreviewPolicy.NextLine(_lyricsDocument.Lines, Lyrics, position, delay)?.Text;
+            _preview = (position, delay, Lyrics.Line, text);
+            return text;
+        }
+    }
     public string NextLyricLabel => _strings.Get("MediaNextLyricLabel");
     public string CurrentLyricsLabel => _strings.Get("MusicLyricsSection");
     public string LyricsStatusText => string.IsNullOrEmpty(Title) || !Settings.Lyrics.Enabled ? string.Empty : LyricsStatus switch
@@ -318,8 +394,9 @@ public sealed class MediaViewModel : ObservableObject
     public double PositionSeconds => Math.Max(0, (Position - Session.Timeline.Start).TotalSeconds);
     public double ProgressSliderSeconds => Math.Min(PositionSeconds, Session.Timeline.Duration.TotalSeconds);
     public double DurationSeconds => Math.Max(1, Session.Timeline.Duration.TotalSeconds);
-    public string ElapsedText => FormatTime(Position - Session.Timeline.Start);
-    public string RemainingText => Session.Timeline.Duration > TimeSpan.Zero ? "-" + FormatTime(Session.Timeline.End - Position) : "—";
+    public string ElapsedText => FormatTime(Position - Session.Timeline.Start, ref _elapsed);
+    public string RemainingText => Session.Timeline.Duration > TimeSpan.Zero
+        ? FormatTime(Session.Timeline.End - Position, ref _remaining, "-") : "—";
     public IAsyncRelayCommand PlayPauseCommand { get; }
     public IAsyncRelayCommand PreviousCommand { get; }
     public IAsyncRelayCommand NextCommand { get; }
@@ -343,6 +420,13 @@ public sealed class MediaViewModel : ObservableObject
         return -1;
     }
 
+    // The view model raises a separate content notification when a frame
+    // changes the visible text, selected line, spectrum availability or status.
+    internal static bool IsFrameChange(string? name) => name is nameof(Position)
+        or nameof(PositionSeconds) or nameof(ElapsedText)
+        or nameof(RemainingText) or nameof(Spectrum)
+        or nameof(SpectrumBarLevels) or nameof(Lyrics);
+
     private void NotifyLyricTextChanges()
     {
         SetProperty(ref _notifiedCurrentLyricText, CurrentLyricText, nameof(CurrentLyricText));
@@ -353,9 +437,11 @@ public sealed class MediaViewModel : ObservableObject
     private static bool SameOriginal(LyricsLine left, LyricsLine right) =>
         left.Start == right.Start && left.End == right.End && left.Text == right.Text;
     private static long DisplaySeconds(TimeSpan time) => Math.Max(0, (long)time.TotalSeconds);
-    private static string FormatTime(TimeSpan time)
+    private static string FormatTime(TimeSpan time, ref (long Seconds, string? Text) last, string prefix = "")
     {
         var seconds = DisplaySeconds(time);
-        return $"{seconds / 60}:{seconds % 60:00}";
+        if (last.Seconds != seconds || last.Text is null)
+            last = (seconds, $"{prefix}{seconds / 60}:{seconds % 60:00}");
+        return last.Text;
     }
 }

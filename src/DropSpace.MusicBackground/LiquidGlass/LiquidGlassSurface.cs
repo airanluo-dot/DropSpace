@@ -42,6 +42,7 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
     private bool _hasRendered;
     private bool _waitingForPanelLayout;
     private bool _hostMovePending;
+    private EventHandler<object>? _hostMoveHandler;
     private CaptureInterop.Point _renderedOrigin;
     private double _renderedPanelWidth, _renderedPanelHeight;
     private GlassRefreshMeasurement? _measurement;
@@ -70,6 +71,7 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
         if (_disposed) return;
         var optionsChanged = _options != options;
         _dirty |= optionsChanged; _options = options;
+        if (!enabled && !_wanted && !_excluded) return;
         if (_wanted != enabled) { _wanted = enabled; Failure = null; }
         if (!enabled) { Stop(); return; }
         EnsureStarted();
@@ -124,21 +126,30 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
         // Several input events before one display frame need only the final origin.
         if (_hostMovePending) return;
         _hostMovePending = true;
-        CompositionTarget.Rendering += OnHostMoveFrame;
+        _hostMoveHandler ??= CreateHostMoveHandler(_generation);
+        CompositionTarget.Rendering += _hostMoveHandler;
     }
 
-    private void OnHostMoveFrame(object? sender, object args)
+    private EventHandler<object> CreateHostMoveHandler(int generation) => (_, _) =>
     {
-        CompositionTarget.Rendering -= OnHostMoveFrame;
+        // A callback copied before Stop must not consume a new monitor's move.
+        if (generation != _generation || !_hostMovePending) return;
+        CompositionTarget.Rendering -= _hostMoveHandler;
         _hostMovePending = false;
         Render();
-    }
+    };
     private void OnLoaded(object sender, RoutedEventArgs args) => EnsureStarted();
     private void OnUnloaded(object sender, RoutedEventArgs args) => Stop();
 
-    private async void EnsureStarted()
+    private void EnsureStarted()
     {
-        if (!_wanted || _disposed || !IsLoaded || Failure is not null || _starting || _diagnosticFrozen || _session is not null || _frame.Width <= 0) return;
+        if (!_wanted || _disposed || _session is not null || _starting || Failure is not null ||
+            _diagnosticFrozen || _frame.Width <= 0 || !IsLoaded) return;
+        StartCapture();
+    }
+
+    private async void StartCapture()
+    {
         _starting = true;
         var generation = ++_generation;
         try
@@ -184,14 +195,14 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
     {
         // An outgoing pool's queued callback cannot suppress the new pool's first frame.
         int queued = 0;
-        void Consume()
+        DispatcherQueueHandler consume = () =>
         {
             Interlocked.Exchange(ref queued, 0);
             if (generation == _generation && !_diagnosticFrozen) ConsumeFrame();
-        }
+        };
         return () =>
         {
-            if (Interlocked.Exchange(ref queued, 1) == 0 && !_uiQueue.TryEnqueue(Consume))
+            if (Interlocked.Exchange(ref queued, 1) == 0 && !_uiQueue.TryEnqueue(consume))
                 Interlocked.Exchange(ref queued, 0);
         };
     }
@@ -242,7 +253,9 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
     private void Render()
     {
         if (_lastFrame is null || _renderer is null) return;
-        _waitingForPanelLayout = _panel.ActualWidth <= 0 || _panel.ActualHeight <= 0;
+        var width = _panel.ActualWidth;
+        var height = _panel.ActualHeight;
+        _waitingForPanelLayout = width <= 0 || height <= 0;
         if (_waitingForPanelLayout) return;
         try
         {
@@ -250,16 +263,16 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
             var origin = new CaptureInterop.Point();
             if (!CaptureInterop.ClientToScreen(_window, ref origin)) throw new InvalidOperationException("Cannot locate the island background.");
             if (!_dirty && _hasRendered && origin.X == _renderedOrigin.X && origin.Y == _renderedOrigin.Y &&
-                _panel.ActualWidth == _renderedPanelWidth && _panel.ActualHeight == _renderedPanelHeight)
+                width == _renderedPanelWidth && height == _renderedPanelHeight)
             {
                 _measurement?.SkippedRender();
                 return;
             }
             _renderer.Render(_lastFrame, origin.X + _frame.Left - _monitorRect.Left, origin.Y + _frame.Top - _monitorRect.Top,
-                _frame, _options, (float)(_frame.Width / _panel.ActualWidth), (float)(_frame.Height / _panel.ActualHeight));
+                _frame, _options, (float)(_frame.Width / width), (float)(_frame.Height / height));
             if (measuredAt != 0) _measurement?.Render(measuredAt);
             _hasRendered = true; _renderedOrigin = origin;
-            _renderedPanelWidth = _panel.ActualWidth; _renderedPanelHeight = _panel.ActualHeight;
+            _renderedPanelWidth = width; _renderedPanelHeight = height;
             _dirty = false;
             if (!IsReady) { IsReady = true; StateChanged?.Invoke(this, EventArgs.Empty); }
         }
@@ -315,9 +328,10 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
     {
         if (_hostMovePending)
         {
-            CompositionTarget.Rendering -= OnHostMoveFrame;
+            CompositionTarget.Rendering -= _hostMoveHandler;
             _hostMovePending = false;
         }
+        _hostMoveHandler = null;
         ++_generation; _starting = false; _diagnosticFrozen = false; _timer.Stop();
         if (_item is not null && _captureClosed is not null) _item.Closed -= _captureClosed;
         _captureClosed = null;

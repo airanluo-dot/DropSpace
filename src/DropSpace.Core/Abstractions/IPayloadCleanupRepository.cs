@@ -20,6 +20,10 @@ public interface IPayloadCleanupRepository
         string entryId,
         CancellationToken cancellationToken = default);
 
+    Task CompletePayloadDeletesAsync(
+        IReadOnlyList<string> entryIds,
+        CancellationToken cancellationToken = default);
+
     Task RecordPayloadDeleteFailureAsync(
         string entryId,
         string errorCategory,

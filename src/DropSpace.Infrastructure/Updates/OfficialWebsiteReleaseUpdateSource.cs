@@ -32,10 +32,7 @@ public sealed class OfficialWebsiteReleaseUpdateSource(
         }
 
         using var request = CreateRequest(endpoint, "application/json");
-        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-            .ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        var bytes = await UpdateMetadataReader.ReadBoundedAsync(response.Content, MaximumReleaseMetadataBytes, cancellationToken)
+        var bytes = await UpdateMetadataReader.SendBoundedAsync(client, request, MaximumReleaseMetadataBytes, cancellationToken)
             .ConfigureAwait(false);
         ReleaseApiDto payload;
         try
@@ -72,10 +69,7 @@ public sealed class OfficialWebsiteReleaseUpdateSource(
         }
 
         using var request = CreateRequest(matches[0].DownloadUri, "application/octet-stream");
-        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
-            .ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        return await UpdateMetadataReader.ReadBoundedAsync(response.Content, UpdateManifestParser.MaximumManifestBytes, cancellationToken)
+        return await UpdateMetadataReader.SendBoundedAsync(client, request, UpdateManifestParser.MaximumManifestBytes, cancellationToken)
             .ConfigureAwait(false);
     }
 

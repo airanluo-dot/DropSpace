@@ -42,6 +42,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
     private readonly SemaphoreSlim _lyricsMaintenance = new(1, 1);
     private readonly DispatcherQueueTimer _frames;
     private readonly DispatcherQueueTimer _seekObservation;
+    private bool _framesRunning, _observingSeek;
     private readonly Timer _audioRecovery;
     private long _lastAudioAttempt;
     private readonly MediaSoftRestartOperation _restart = new(TimeSpan.FromSeconds(20));
@@ -403,7 +404,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
                             _view.Lyrics = LyricsHighlightFrame.Empty;
                         }
                         if (coverChanged) _view.SetArtworkColor(null);
-                        if (trackChanged) _view.Artwork = null;
+                        if (trackChanged || (coverChanged && session.Artwork is null)) _view.Artwork = null;
                         _view.Settings = settings; _view.Session = session; _view.PositionEstimated = _clock.IsEstimated;
                         if (resetLyrics)
                             _view.LyricsStatus = settings.Lyrics.Enabled && !string.IsNullOrWhiteSpace(session.TrackTitle)
@@ -449,7 +450,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
                             }).WaitAsync(token).ConfigureAwait(false);
                     }
                     if (reloadArtwork)
-                        artworkPending = !_artworkWork.TryStart(
+                        artworkPending = session.Artwork is not null && !_artworkWork.TryStart(
                             workToken => LoadArtworkAsync(session, artworkGeneration, sampleColor, workToken), token,
                             () => _changes.Writer.TryWrite(true));
                     var sourceKey = playing && ((settings.IslandActivity.ShowSpectrum && _view.IsSpectrumPresentationVisible) || _view.IsIslandGlowActive || _view.IsMusicWindowAudioActive) ? session.SourceAppUserModelId : string.Empty;
@@ -744,8 +745,9 @@ public sealed class MediaExperienceService : IAsyncDisposable
     {
         _clock.AcceptSeek(session, target, sentAt, superseded);
         if (superseded) return;
-        _seekObservation.Stop();
-        if (_clock.IsAwaitingSeek) _seekObservation.Start();
+        if (_observingSeek) _seekObservation.Stop();
+        _observingSeek = _clock.IsAwaitingSeek;
+        if (_observingSeek) _seekObservation.Start();
         RenderFrame();
     }
     private void OnVisualPreferencesChanged(object? sender, EventArgs args) => ApplyVisualPreferences();
@@ -758,7 +760,11 @@ public sealed class MediaExperienceService : IAsyncDisposable
     {
         _view.Position = _clock.Position;
         _view.SeekEstimate = _clock.IsSeekEstimate;
-        if (!_clock.IsAwaitingSeek) _seekObservation.Stop();
+        if (_observingSeek && !_clock.IsAwaitingSeek)
+        {
+            _seekObservation.Stop();
+            _observingSeek = false;
+        }
         // SMTC timelines may have a non-zero media start. Lyric timestamps are track-relative,
         // so keep the clock absolute for seeking/display but feed the lyric engine a relative
         // position.
@@ -767,7 +773,8 @@ public sealed class MediaExperienceService : IAsyncDisposable
             TimeSpan.FromMilliseconds(Math.Clamp(_view.Settings.Lyrics.DelayMilliseconds, -30_000, 30_000))).Ticks);
         _view.Lyrics = _timeline.GetFrame(_document, lyricPosition, _view.Settings.Lyrics.DelayMilliseconds);
         var observation = Volatile.Read(ref _spectrum);
-        _view.Spectrum = SpectrumFreshnessPolicy.Apply(observation.Frame, Stopwatch.GetElapsedTime(observation.Timestamp));
+        _view.Spectrum = SpectrumFreshnessPolicy.Apply(observation.Frame, Stopwatch.GetElapsedTime(observation.Timestamp),
+            _view.Spectrum);
     }
     private void OnExperienceChanged(object? sender, IslandExperienceSnapshot snapshot)
     {
@@ -775,11 +782,15 @@ public sealed class MediaExperienceService : IAsyncDisposable
     }
     private void UpdateFrameTimer()
     {
-        if (!_initialized || _disposed) { _frames.Stop(); return; }
-        var settling = !_view.IsPlaying && _view.IsSpectrumPresentationVisible && _view.HasSpectrumPresentation &&
-            _view.Settings.IslandActivity.ShowSpectrum && _view.SpectrumBarsMoving;
-        if (settling || (_view.IsPlaying && (_view.IsPresentationVisible || _view.IsIslandGlowActive || _view.IsMusicWindowAudioActive))) _frames.Start();
+        var running = _initialized && !_disposed && (_view.IsPlaying
+            ? _view.IsPresentationVisible || _view.IsIslandGlowActive || _view.IsMusicWindowAudioActive
+            : _view.IsSpectrumPresentationVisible && _view.HasSpectrumPresentation &&
+                _view.Settings.IslandActivity.ShowSpectrum && _view.SpectrumBarsMoving);
+        // Repeated SMTC observations must not restart an already ticking timer.
+        if (_framesRunning == running) return;
+        if (running) _frames.Start();
         else _frames.Stop();
+        _framesRunning = running;
     }
     private void OnPresentationChanged(object? sender, PropertyChangedEventArgs args)
     {
@@ -798,6 +809,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
         _audioRecovery.Dispose();
         _frames.Stop();
         _seekObservation.Stop();
+        _framesRunning = _observingSeek = false;
         _seekObservation.Tick -= OnFrame;
         _view.SeekAccepted -= OnSeekAccepted;
         _frames.Tick -= OnFrame; _experience.Changed -= OnExperienceChanged;

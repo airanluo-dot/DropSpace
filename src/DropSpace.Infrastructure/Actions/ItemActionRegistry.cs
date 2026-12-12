@@ -14,22 +14,25 @@ public sealed class ItemActionRegistry(
     private readonly TaskCompletionSource _drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _activeExecutions;
     private bool _stopping;
-    private readonly IReadOnlyDictionary<ItemActionId, IItemAction> _byId = actions
+    // Registration and descriptor order are fixed for this registry's lifetime.
+    // Availability and action execution still use the current selection.
+    public IReadOnlyList<IItemAction> Actions { get; } = Array.AsReadOnly(actions
         .GroupBy(action => action.Descriptor.Id)
-        .ToDictionary(group => group.Key, group => group.OrderByDescending(action => action.Descriptor.Order).First());
-
-    public IReadOnlyList<IItemAction> Actions => _byId.Values
+        .Select(group => group.OrderByDescending(action => action.Descriptor.Order).First())
         .OrderBy(action => action.Descriptor.Group)
         .ThenBy(action => action.Descriptor.Order)
-        .ToArray();
+        .ToArray());
 
     public IReadOnlyList<ItemActionCapability> Evaluate(ItemSelectionSnapshot selection)
     {
         ArgumentNullException.ThrowIfNull(selection);
-        return Actions
-            .Select(action => action.Evaluate(selection))
-            .Where(capability => capability.IsAvailable)
-            .ToArray();
+        var available = new List<ItemActionCapability>(Actions.Count);
+        for (var i = 0; i < Actions.Count; i++)
+        {
+            var capability = Actions[i].Evaluate(selection);
+            if (capability.IsAvailable) available.Add(capability);
+        }
+        return available;
     }
 
     public IReadOnlyList<ItemActionCapability> EvaluatePrimary(ItemSelectionSnapshot selection) => Evaluate(selection).Take(3).ToArray();
@@ -77,7 +80,8 @@ public sealed class ItemActionRegistry(
     private async Task<ItemActionResult> ExecuteCoreAsync(
         ItemActionId actionId, ItemActionContext context, CancellationToken cancellationToken)
     {
-        if (!_byId.TryGetValue(actionId, out var action))
+        var action = Actions.FirstOrDefault(candidate => candidate.Descriptor.Id == actionId);
+        if (action is null)
         {
             return ItemActionResult.Failure("unknown-action", "ActionUnavailable");
         }

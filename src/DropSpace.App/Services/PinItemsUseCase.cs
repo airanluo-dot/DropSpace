@@ -8,22 +8,12 @@ namespace DropSpace.App.Services;
 /// </summary>
 public sealed class PinItemsUseCase(UndoCoordinator undo)
 {
-    public async Task<BatchPinResult> ToggleAsync(
-        IReadOnlyList<DropItem> items,
+    public Task<BatchPinResult> ToggleAsync(
+        DropBatchSelection selection,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(items);
-        if (items.Count == 0)
-        {
-            return new BatchPinResult(new Dictionary<Guid, bool>(), Array.Empty<Guid>());
-        }
-
-        var target = items.Any(item => !item.IsPinned);
-        return await SetAsync(
-                items.Select(item => item.Id).ToArray(),
-                target,
-                cancellationToken)
-            .ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(selection);
+        return SetAsync(selection.Ids, !selection.AllPinned, cancellationToken);
     }
 
     public Task<BatchPinResult> SetAsync(

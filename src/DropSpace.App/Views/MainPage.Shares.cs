@@ -1,3 +1,4 @@
+using DropSpace.App.Services;
 using DropSpace.Core.Transfer;
 using DropSpace.Infrastructure.Actions;
 using DropSpace.Infrastructure.Sharing;
@@ -7,7 +8,6 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
-using Windows.Storage.Streams;
 
 namespace DropSpace.App.Views;
 
@@ -214,6 +214,19 @@ public sealed partial class MainPage
         }
     }
 
+    private static async Task<BitmapImage> CreateShareQrAsync(Uri url, CancellationToken token)
+    {
+        // Encoding can outlast a UI frame for long encrypted links. Create and
+        // initialize the XAML bitmap on its owning dispatcher after encoding.
+        var bytes = await Task.Run(() => QrCodeActionService.RenderPng(url.ToString()), token);
+        using var stream = await NativeBufferStream.CreateAsync(bytes, token);
+        token.ThrowIfCancellationRequested();
+        var bitmap = new BitmapImage();
+        await bitmap.SetSourceAsync(stream);
+        token.ThrowIfCancellationRequested();
+        return bitmap;
+    }
+
     private async Task<bool> ShowNearbyQrAsync(Guid shareId, CancellationToken pageToken)
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(pageToken);
@@ -238,34 +251,20 @@ public sealed partial class MainPage
         {
             var descriptor = _sharing.GetNearbyShareDescriptor(shareId);
             if (descriptor is null) return false;
-            using var stream = new InMemoryRandomAccessStream();
-            using (var output = stream.GetOutputStreamAt(0))
-            using (var writer = new DataWriter(output))
-            {
-                writer.WriteBytes(QrCodeActionService.RenderPng(descriptor.Url.ToString()));
-                await writer.StoreAsync();
-                writer.DetachStream();
-            }
-            stream.Seek(0);
-            var bitmap = new BitmapImage();
-            await bitmap.SetSourceAsync(stream);
-            pageToken.ThrowIfCancellationRequested();
+            var bitmap = await CreateShareQrAsync(descriptor.Url, lifetime.Token);
             if (invalidated || _sharing.GetNearbyShareDescriptor(shareId) is null) return false;
             qr.Source = bitmap;
             AutomationProperties.SetName(qr, _strings.Get("NearbyLinkQrAutomationName"));
-            try
+            await ShowOwnedDialogAsync(new ContentDialog
             {
-                await ShowOwnedDialogAsync(new ContentDialog
-                {
-                    XamlRoot = XamlRoot,
-                    Title = _strings.Get("OpenShareQr"),
-                    Content = qr,
-                    CloseButtonText = _strings.Get("CommonClose"),
-                }, lifetime.Token);
-            }
-            catch (OperationCanceledException) when (invalidated && !pageToken.IsCancellationRequested) { return false; }
+                XamlRoot = XamlRoot,
+                Title = _strings.Get("OpenShareQr"),
+                Content = qr,
+                CloseButtonText = _strings.Get("CommonClose"),
+            }, lifetime.Token);
             return _sharing.GetNearbyShareDescriptor(shareId) is not null;
         }
+        catch (OperationCanceledException) when (invalidated && !pageToken.IsCancellationRequested) { return false; }
         finally
         {
             active = false;
@@ -278,7 +277,7 @@ public sealed partial class MainPage
     private enum NearbyLinkAction { Close, Copy, Qr, Revoke }
     private sealed record NearbyLinkRequest(NearbyLinkAction Action, Guid? ShareId, string? DisplayName);
 
-    private async Task ShowShareDescriptorAsync(ShareDescriptor descriptor)
+    private async Task ShowShareDescriptorAsync(ShareDescriptor descriptor, CancellationToken pageToken)
     {
         if (!descriptor.IsEncrypted)
         {
@@ -304,20 +303,14 @@ public sealed partial class MainPage
             TextWrapping = TextWrapping.Wrap,
         });
         ContentDialog? dialog = null;
+        var revokeRequested = false;
         if (descriptor.IsEncrypted && _sharing.CanRevokeInternet(descriptor.ShareId))
         {
             var revokeButton = new Button { Content = _strings.Get("RevokeShareButton"), HorizontalAlignment = HorizontalAlignment.Left };
-            revokeButton.Click += async (_, _) =>
+            revokeButton.Click += (_, _) =>
             {
+                revokeRequested = true;
                 dialog?.Hide();
-                if (!await ShowConfirmationAsync(_strings.Get("RevokeShareTitle"), _strings.Get("RevokeShareContent"), _strings.Get("RevokeShareButton"))) return;
-                await RunAsync(async () =>
-                {
-                    var revoked = await _sharing.RevokeInternetAsync(descriptor.ShareId);
-                    await ShowMessageAsync(
-                        revoked ? _strings.Get("RevokeShareTitle") : _strings.Get("TransferUnavailableTitle"),
-                        revoked ? _strings.Get("RevokeShareCompleted") : _strings.Get("ActionUnavailable"));
-                });
             };
             content.Children.Add(revokeButton);
         }
@@ -331,23 +324,27 @@ public sealed partial class MainPage
             CloseButtonText = _strings.Get("CommonClose"),
             DefaultButton = ContentDialogButton.Primary,
         };
-        var result = await ShowOwnedDialogAsync(dialog);
-        if (result == ContentDialogResult.Primary)
+        var result = await ShowOwnedDialogAsync(dialog, pageToken);
+        pageToken.ThrowIfCancellationRequested();
+        if (revokeRequested)
         {
-            await _viewModel.CopyTextAsync(descriptor.Url.ToString(), _dialogLifetime.Token);
+            // Wait for the first dialog to close. Keep cancellation and errors
+            // on the original action rather than an async click callback.
+            if (!await ShowConfirmationAsync(_strings.Get("RevokeShareTitle"), _strings.Get("RevokeShareContent"), _strings.Get("RevokeShareButton"))) return;
+            pageToken.ThrowIfCancellationRequested();
+            var revoked = await _sharing.RevokeInternetAsync(descriptor.ShareId);
+            pageToken.ThrowIfCancellationRequested();
+            await ShowMessageAsync(
+                revoked ? _strings.Get("RevokeShareTitle") : _strings.Get("TransferUnavailableTitle"),
+                revoked ? _strings.Get("RevokeShareCompleted") : _strings.Get("ActionUnavailable"));
+        }
+        else if (result == ContentDialogResult.Primary)
+        {
+            await _viewModel.CopyTextAsync(descriptor.Url.ToString(), pageToken);
         }
         else if (result == ContentDialogResult.Secondary)
         {
-            using var stream = new InMemoryRandomAccessStream();
-            using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
-            {
-                writer.WriteBytes(QrCodeActionService.RenderPng(descriptor.Url.ToString()));
-                await writer.StoreAsync();
-                writer.DetachStream();
-            }
-            stream.Seek(0);
-            var bitmap = new BitmapImage();
-            await bitmap.SetSourceAsync(stream);
+            var bitmap = await CreateShareQrAsync(descriptor.Url, pageToken);
             var qr = new Image { Source = bitmap, MaxWidth = 320, MaxHeight = 320 };
             try
             {
@@ -357,7 +354,7 @@ public sealed partial class MainPage
                     Title = _strings.Get("OpenShareQr"),
                     Content = qr,
                     CloseButtonText = _strings.Get("CommonClose"),
-                });
+                }, pageToken);
             }
             finally { qr.Source = null; }
         }

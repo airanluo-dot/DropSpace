@@ -22,8 +22,12 @@ internal sealed class SwapChainPanelPresenter : IDisposable
     private IntPtr panelReference;
     private IntPtr panelNative;
     private IDXGISwapChain1? swapChain;
-    private int width;
-    private int height;
+    private ID3D11RenderTargetView? renderTarget;
+    private Matrix3x2? appliedTransform;
+    internal int Width { get; private set; }
+    internal int Height { get; private set; }
+    internal ID3D11RenderTargetView RenderTarget =>
+        renderTarget ?? throw new InvalidOperationException("The swap chain has no drawable back buffer.");
     private bool firstFrameRaised;
 
     internal nint DiagnosticSwapChainAddress => swapChain?.NativePointer ?? 0;
@@ -51,9 +55,9 @@ internal sealed class SwapChainPanelPresenter : IDisposable
     {
         pixelWidth = Math.Max(1, pixelWidth);
         pixelHeight = Math.Max(1, pixelHeight);
+        if (device == null) throw new InvalidOperationException("Presenter is not initialized.");
         if (swapChain == null)
         {
-            if (device == null) throw new InvalidOperationException("Presenter is not initialized.");
             using IDXGIDevice dxgiDevice = device.QueryInterface<IDXGIDevice>();
             using IDXGIAdapter adapter = dxgiDevice.GetAdapter();
             using IDXGIFactory2 factory = adapter.GetParent<IDXGIFactory2>();
@@ -71,8 +75,11 @@ internal sealed class SwapChainPanelPresenter : IDisposable
             swapChain = factory.CreateSwapChainForComposition(device, description, null);
             SetSwapChain(swapChain.NativePointer);
         }
-        else if (width != pixelWidth || height != pixelHeight)
+        else if (Width != pixelWidth || Height != pixelHeight)
         {
+            // Both renderers unbind the target before Present. The view owns
+            // the final buffer reference and must be released before resize.
+            ReleaseTarget();
             swapChain.ResizeBuffers(
                 2,
                 pixelWidth,
@@ -81,21 +88,32 @@ internal sealed class SwapChainPanelPresenter : IDisposable
                 SwapChainFlags.None).CheckError();
         }
 
-        width = pixelWidth;
-        height = pixelHeight;
-        using IDXGISwapChain2 swapChain2 = swapChain.QueryInterface<IDXGISwapChain2>();
-        SetMatrixTransform(
-            swapChain2.NativePointer,
-            Matrix3x2.CreateScale(
-                1f / Math.Max(0.001f, scaleX),
-                1f / Math.Max(0.001f, scaleY)));
+        Width = pixelWidth;
+        Height = pixelHeight;
+        if (renderTarget is null)
+        {
+            // D3D11 tracks back buffer zero across flip-model presents. Rebind
+            // this view for each final pass, retaining it only until resize.
+            using var buffer = swapChain.GetBuffer<ID3D11Texture2D>(0);
+            renderTarget = device.CreateRenderTargetView(buffer);
+        }
+
+        var transform = Matrix3x2.CreateScale(
+            1f / Math.Max(0.001f, scaleX),
+            1f / Math.Max(0.001f, scaleY));
+        if (appliedTransform == transform) return;
+        using var swapChain2 = swapChain.QueryInterface<IDXGISwapChain2>();
+        SetMatrixTransform(swapChain2.NativePointer, transform);
+        appliedTransform = transform;
     }
 
-    public void Present(ID3D11DeviceContext context, ID3D11Texture2D source)
+    // Caller owns the temporary texture reference and must read it before Present.
+    internal ID3D11Texture2D GetDiagnosticBackBuffer() =>
+        swapChain?.GetBuffer<ID3D11Texture2D>(0) ?? throw new InvalidOperationException("No swap chain.");
+
+    public void Present()
     {
         if (swapChain == null) return;
-        using ID3D11Texture2D backBuffer = swapChain.GetBuffer<ID3D11Texture2D>(0);
-        context.CopyResource(backBuffer, source);
         swapChain.Present(1, PresentFlags.None).CheckError();
         if (firstFrameRaised) return;
         firstFrameRaised = true;
@@ -137,29 +155,44 @@ internal sealed class SwapChainPanelPresenter : IDisposable
 
     public void Dispose()
     {
-        ReleaseSwapChain();
-        if (panelNative != IntPtr.Zero)
+        try { ReleaseSwapChain(); }
+        finally
         {
-            Marshal.Release(panelNative);
-            panelNative = IntPtr.Zero;
+            if (panelNative != IntPtr.Zero)
+            {
+                Marshal.Release(panelNative);
+                panelNative = IntPtr.Zero;
+            }
+            if (panelReference != IntPtr.Zero)
+            {
+                Marshal.Release(panelReference);
+                panelReference = IntPtr.Zero;
+            }
         }
-        if (panelReference != IntPtr.Zero)
-        {
-            Marshal.Release(panelReference);
-            panelReference = IntPtr.Zero;
-        }
+    }
+
+    private void ReleaseTarget()
+    {
+        renderTarget?.Dispose();
+        renderTarget = null;
+        appliedTransform = null;
     }
 
     private void ReleaseSwapChain()
     {
-        if (panelNative != IntPtr.Zero && swapChain != null)
+        ReleaseTarget();
+        try
         {
-            SetSwapChain(IntPtr.Zero);
+            if (panelNative != IntPtr.Zero && swapChain != null) SetSwapChain(IntPtr.Zero);
         }
-        swapChain?.Dispose();
-        swapChain = null;
-        width = 0;
-        height = 0;
-        firstFrameRaised = false;
+        finally
+        {
+            swapChain?.Dispose();
+            swapChain = null;
+            device = null;
+            Width = 0;
+            Height = 0;
+            firstFrameRaised = false;
+        }
     }
 }

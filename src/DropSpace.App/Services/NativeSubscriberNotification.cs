@@ -7,7 +7,7 @@ internal static class NativeSubscriberNotification
     internal static void Invoke<T>(EventHandler<T>? handlers, object sender, T args, ILogger logger)
     {
         if (handlers is null) return;
-        foreach (EventHandler<T> handler in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
         {
             try { handler(sender, args); }
             catch (Exception exception) { Report(logger, exception); }
@@ -17,7 +17,7 @@ internal static class NativeSubscriberNotification
     internal static void Invoke(EventHandler? handlers, object sender, ILogger logger)
     {
         if (handlers is null) return;
-        foreach (EventHandler handler in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
         {
             try { handler(sender, EventArgs.Empty); }
             catch (Exception exception) { Report(logger, exception); }

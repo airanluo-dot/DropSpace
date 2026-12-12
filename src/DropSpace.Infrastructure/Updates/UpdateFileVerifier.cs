@@ -22,7 +22,7 @@ public sealed class UpdateFileVerifier(AppStoragePaths paths) : IUpdateVerifier
         var filePath = Path.GetFullPath(update.FilePath);
         var relative = Path.GetRelativePath(updatesRoot, filePath);
         if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative) ||
-            !File.Exists(filePath) || new FileInfo(filePath).Length != update.Size)
+            !File.Exists(filePath))
         {
             return false;
         }
@@ -36,8 +36,11 @@ public sealed class UpdateFileVerifier(AppStoragePaths paths) : IUpdateVerifier
             return false;
         }
 
-        await using var stream = ReparseSafeFileOpen.OpenRead(filePath);
-        var actual = await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false);
+        // Verify length and digest on the same handle. The fingerprint reader
+        // already rents a bounded buffer and rechecks length after the last byte.
+        await using var stream = ReparseSafeFileOpen.OpenRead(filePath, bufferSize: 1);
+        if (stream.Length != update.Size) return false;
+        var actual = await FileFingerprint.ComputeHashAsync(stream, update.Size, cancellationToken).ConfigureAwait(false);
         return CryptographicOperations.FixedTimeEquals(actual, Convert.FromHexString(update.Sha256));
     }
 }

@@ -90,35 +90,52 @@ public sealed class MonitorLayoutService(
     {
         var window = GetForegroundWindow();
         var thread = GetWindowThreadProcessId(window, out var pid);
-        var monitor = monitors.FirstOrDefault(item => item.Handle == MonitorFromWindow(window, MonitorDefaultToNearest));
+        var target = MonitorFromWindow(window, MonitorDefaultToNearest);
+        MonitorDescriptor? monitor = null;
+        for (var index = 0; index < monitors.Count; index++)
+        {
+            if (monitors[index].Handle != target) continue;
+            monitor = monitors[index];
+            break;
+        }
+
         long started = 0;
         var shellFlyout = false;
-        try
+        if (pid != 0)
         {
-            using var process = System.Diagnostics.Process.GetProcessById(checked((int)pid));
-            try { started = process.StartTime.ToUniversalTime().Ticks; }
-            catch (System.ComponentModel.Win32Exception) { }
-            shellFlyout = started != 0 && Foreground.ProcessId == pid && Foreground.ProcessStarted == started
-                ? _foregroundIsShellFlyout
-                : IsShellFlyout(process, pid);
+            try
+            {
+                // A PID may be reused. Sample the process creation time on each
+                // observation, but only resolve its shell identity on a change.
+                using var handle = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);
+                if (!handle.IsInvalid)
+                {
+                    if (GetProcessTimes(handle, out var created, out _, out _, out _))
+                        started = DateTime.FromFileTimeUtc(created).Ticks;
+                    shellFlyout = started != 0 && Foreground.ProcessId == pid && Foreground.ProcessStarted == started
+                        ? _foregroundIsShellFlyout
+                        : IsShellFlyout(pid, handle);
+                }
+            }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or OverflowException) { }
         }
-        catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or OverflowException) { }
         ShellPopupVisible = shellFlyout || LauncherVisible() || TaskbarMenuVisible(thread, monitor);
-        var snapshot = new ForegroundPresentationSnapshot(window, pid, started, monitor?.Id,
-            monitor is not null && !ShellPopupVisible && IsWindowFullscreen(window, monitor));
-        if (snapshot != Foreground)
-            logger.LogInformation("Foreground {Window}, PID {Pid}/{Started}, monitor {Monitor}, fullscreen {Fullscreen}",
-                window, pid, started, monitor?.Id, snapshot.IsFullscreen);
+        var fullscreen = monitor is not null && !ShellPopupVisible && IsWindowFullscreen(window, pid, monitor);
         _foregroundIsShellFlyout = shellFlyout;
-        Foreground = snapshot;
-        return snapshot;
+        var previous = Foreground;
+        if (previous.Window == window && previous.ProcessId == pid && previous.ProcessStarted == started &&
+            previous.MonitorId == monitor?.Id && previous.IsFullscreen == fullscreen) return previous;
+
+        logger.LogInformation("Foreground {Window}, PID {Pid}/{Started}, monitor {Monitor}, fullscreen {Fullscreen}",
+            window, pid, started, monitor?.Id, fullscreen);
+        return Foreground = new ForegroundPresentationSnapshot(window, pid, started, monitor?.Id, fullscreen);
     }
-    private static bool IsShellFlyout(System.Diagnostics.Process process, uint pid)
+
+    private static bool IsShellFlyout(uint pid, Microsoft.Win32.SafeHandles.SafeProcessHandle handle)
     {
+        using var process = System.Diagnostics.Process.GetProcessById(checked((int)pid));
         if (!FullscreenWindowClassifier.IsShellFlyoutHost(process.ProcessName)) return false;
         // Query the installed identity, also on non-default package volumes.
-        using var handle = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);
-        if (handle.IsInvalid) return false;
         uint length = 0;
         if (GetPackageFamilyName(handle, ref length, null) == 122 /* ERROR_INSUFFICIENT_BUFFER */)
         {
@@ -137,6 +154,11 @@ public sealed class MonitorLayoutService(
 
     [DllImport("kernel32.dll")]
     private static extern Microsoft.Win32.SafeHandles.SafeProcessHandle OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetProcessTimes(Microsoft.Win32.SafeHandles.SafeProcessHandle process,
+        out long creation, out long exit, out long kernel, out long user);
+
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern int GetPackageFamilyName(Microsoft.Win32.SafeHandles.SafeProcessHandle process,
         ref uint length, StringBuilder? family);
@@ -221,7 +243,7 @@ public sealed class MonitorLayoutService(
     }
 
     public bool IsForegroundFullscreen(MonitorDescriptor monitor) => Foreground.IsFullscreen && Foreground.MonitorId == monitor.Id;
-    private bool IsWindowFullscreen(nint foreground, MonitorDescriptor monitor)
+    private bool IsWindowFullscreen(nint foreground, uint processId, MonitorDescriptor monitor)
     {
         if (foreground == nint.Zero ||
             !GetWindowRect(foreground, out var bounds))
@@ -229,6 +251,12 @@ public sealed class MonitorLayoutService(
             return false;
         }
 
+        // Most foreground windows do not cover a display. Avoid class, style
+        // and DWM calls until this necessary condition is met. Recheck monitor
+        // membership for the covering case in case the window moved.
+        var covers = bounds.Left <= monitor.Left && bounds.Top <= monitor.Top &&
+            bounds.Right >= monitor.Left + monitor.Width && bounds.Bottom >= monitor.Top + monitor.Height;
+        if (!covers) return false;
         var foregroundMonitor = MonitorFromWindow(foreground, MonitorDefaultToNearest);
         var classNameBuffer = new StringBuilder(256);
         _ = GetClassName(foreground, classNameBuffer, classNameBuffer.Capacity);
@@ -239,22 +267,18 @@ public sealed class MonitorLayoutService(
             DwmWindowAttributeCloaked,
             out cloaked,
             sizeof(int));
-        _ = GetWindowThreadProcessId(foreground, out var processId);
         var facts = new ForegroundWindowFacts(
             IsWindowVisible(foreground),
             cloakedResult >= 0 && cloaked != 0,
             IsIconic(foreground),
             foreground == GetDesktopWindow() || foreground == GetShellWindow(),
             foregroundMonitor == monitor.Handle,
-            bounds.Left <= monitor.Left &&
-            bounds.Top <= monitor.Top &&
-            bounds.Right >= monitor.Left + monitor.Width &&
-            bounds.Bottom >= monitor.Top + monitor.Height,
+            covers,
             GetWindowLongPointer(foreground, StyleIndex).ToInt64(),
             GetWindowLongPointer(foreground, ExtendedStyleIndex).ToInt64(),
             className);
         var fullscreen = FullscreenWindowClassifier.IsFullscreenApplication(facts);
-        if (fullscreen)
+        if (fullscreen && logger.IsEnabled(LogLevel.Debug))
         {
             logger.LogDebug(
                 "Foreground HWND {WindowHandle}, PID {ProcessId}, class {ClassName} is a visible uncloaked full-screen application on monitor {MonitorId}.",

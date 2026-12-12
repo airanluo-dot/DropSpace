@@ -1,7 +1,6 @@
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics.Imaging;
-using Windows.Storage.Streams;
 using Windows.UI;
 
 namespace DropSpace.App.Services.Media;
@@ -16,14 +15,7 @@ public sealed class MediaArtworkService(DispatcherQueue dispatcher)
     {
         token.ThrowIfCancellationRequested();
         if (bytes is null || bytes.Length == 0 || bytes.Length > 4 * 1024 * 1024) return default;
-        using var stream = new InMemoryRandomAccessStream();
-        using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
-        {
-            writer.WriteBytes(bytes);
-            await NativeAsyncLifetime.AwaitAsync(writer.StoreAsync(), token).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
-            writer.DetachStream();
-        }
+        using var stream = await NativeBufferStream.CreateAsync(bytes, token).ConfigureAwait(false);
         var decoder = await NativeAsyncLifetime.AwaitAsync(BitmapDecoder.CreateAsync(stream), token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         if (decoder.PixelWidth == 0 || decoder.PixelHeight == 0 || decoder.PixelWidth > 8192 || decoder.PixelHeight > 8192 ||

@@ -1,4 +1,5 @@
 using DropSpace.Core.Models;
+using DropSpace.Core.Transfer;
 
 namespace DropSpace.Core.Abstractions;
 
@@ -16,6 +17,8 @@ public interface ISettingsService
     SettingsRecoveryReport LastLoadRecovery { get; }
 
     Task<AppSettings> LoadAsync(CancellationToken cancellationToken = default);
+
+    ValueTask<ClipboardImageBudget> LoadImageBudgetAsync(CancellationToken cancellationToken = default);
 
     Task SaveAsync(AppSettings settings, CancellationToken cancellationToken = default);
 

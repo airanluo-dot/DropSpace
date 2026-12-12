@@ -1,3 +1,4 @@
+using System.Numerics;
 using DropSpace.Core.Overlay;
 
 namespace DropSpace.App.Services;
@@ -18,8 +19,17 @@ internal sealed class IslandGlowRasterizer
     private static readonly DistanceProfile[] DistanceProfiles = CreateDistanceProfiles();
     private readonly record struct DistanceProfile(double Distance, double Coverage, double BaseLight, double CoreLight);
     private readonly record struct Sample(int Pixel, int Lookup, int SimplifiedLookup, float SimplifiedCoverage);
+    private readonly record struct Projection(double SourceY, double Coverage, double Lateral, int Around);
+    private Projection[] _projection = [];
     private readonly List<Sample> _samples = [];
     private readonly int[] _lookup = new int[AroundSteps * DistanceSteps];
+    // A compact edge samples only a fraction of the distance profile. Track
+    // those exact bins for each perimeter position, including the projected
+    // glow during transitions. The lookup itself remains shared across shapes.
+    private const int MaskWords = (DistanceSteps + 63) / 64;
+    private readonly ulong[] _fullBins = new ulong[AroundSteps * MaskWords];
+    private readonly ulong[] _projectedBins = new ulong[AroundSteps * MaskWords];
+    private readonly ulong[] _computedBins = new ulong[AroundSteps * MaskWords];
     private readonly double[] _frameBands = new double[6];
     private readonly double _scale;
     private (int Width, int Height, int TopRadius, int BottomRadius) _shape;
@@ -30,12 +40,13 @@ internal sealed class IslandGlowRasterizer
     private double _lastSimplification;
     private bool _hasRenderedFrame;
 
-    public IslandGlowRasterizer(int surfaceWidth, int surfaceHeight, int topRadius, int bottomRadius, double scale)
+    public IslandGlowRasterizer(int surfaceWidth, int surfaceHeight, int topRadius, int bottomRadius, double scale,
+        TaskbarEdge edge = TaskbarEdge.Top)
     {
         if (!double.IsFinite(scale) || scale <= 0) throw new ArgumentOutOfRangeException(nameof(scale));
         _scale = scale;
         PaddingPixels = checked((int)Math.Ceiling(PaddingDips * scale));
-        SetGeometry(surfaceWidth, surfaceHeight, topRadius, bottomRadius);
+        SetGeometry(surfaceWidth, surfaceHeight, topRadius, bottomRadius, edge);
     }
 
     // An Island spring changes its physical contour every display frame. Retain
@@ -53,13 +64,17 @@ internal sealed class IslandGlowRasterizer
         // Clear the previous extent, including pixels outside a newly smaller
         // contour. Capacity is not the active bitmap extent; native upload uses
         // PixelCount exclusively.
-        Array.Clear(Pixels, 0, PixelCount);
+        var oldPixelCount = PixelCount;
         Width = checked(surfaceWidth + 2 * PaddingPixels);
         Height = checked(surfaceHeight + 2 * PaddingPixels);
         var pixelCount = PixelCount;
         if (Pixels.Length < pixelCount)
             Pixels = new int[checked((pixelCount + 131_071) / 131_072 * 131_072)];
+        else
+            Array.Clear(Pixels, 0, oldPixelCount);
         _samples.Clear();
+        Array.Clear(_fullBins);
+        Array.Clear(_projectedBins);
         _geometryDirty = true;
         var scale = _scale;
         var halfWidth = surfaceWidth / 2d;
@@ -67,10 +82,13 @@ internal sealed class IslandGlowRasterizer
         var bottomQuarter = HalfContourLength(halfWidth, halfHeight, bottomRadius);
         var topQuarter = HalfContourLength(halfWidth, halfHeight, topRadius);
         var perimeter = 2 * (bottomQuarter + topQuarter);
+        var vertical = edge is TaskbarEdge.Left or TaskbarEdge.Right;
+        BuildProjection(vertical, halfWidth, halfHeight, bottomQuarter, topQuarter, perimeter);
         for (var y = 1; y < Height - 1; y++)
         {
             var dy = y + 0.5 - PaddingPixels - halfHeight;
             var radius = dy < 0 ? topRadius : bottomRadius;
+            var rowOutward = edge == TaskbarEdge.Bottom ? -dy : dy;
             var qy = Math.Abs(dy) - halfHeight + radius;
             // The central rectangle is guaranteed deeper than the finite inner
             // overlap. Skip it without evaluating a distance/arc for every fully
@@ -88,15 +106,16 @@ internal sealed class IslandGlowRasterizer
                 }
                 var dx = x + 0.5 - PaddingPixels - halfWidth;
                 var qx = Math.Abs(dx) - halfWidth + radius;
-                var ox = Math.Max(0, qx);
-                var oy = Math.Max(0, qy);
-                var distance = (Math.Sqrt(ox * ox + oy * oy) + Math.Min(Math.Max(qx, qy), 0) - radius) / scale;
+                // Only a corner needs a Euclidean distance. On either
+                // straight the signed distance is the larger component.
+                var corner = qx > 0 && qy > 0;
+                var distance = ((corner ? Math.Sqrt(qx * qx + qy * qy) : Math.Max(qx, qy)) - radius) / scale;
                 // The body is above this light. Only a finite inner overlap closes the edge gap.
                 if (distance <= -InnerOverlapDips || distance >= PaddingDips - 1) continue;
                 // Project onto the nearest point of the actual rounded contour.
                 // The same perimeter position applies across its outward normal:
                 // a lower-border mask must never become a cone from the center.
-                var localArc = qx > 0 && qy > 0
+                var localArc = corner
                     ? halfWidth - radius + radius * Math.Atan2(qx, qy)
                     : qx > qy
                         ? halfWidth - radius + Math.PI * radius / 2 + halfHeight - radius - Math.Abs(dy)
@@ -108,37 +127,66 @@ internal sealed class IslandGlowRasterizer
                 var around = (position + .75) % 1;
                 var aroundIndex = Math.Min(AroundSteps - 1, (int)(around * AroundSteps));
                 var distanceIndex = Math.Clamp((int)((distance + InnerOverlapDips) * DistanceSteps / (PaddingDips + InnerOverlapDips)), 0, DistanceSteps - 1);
-                // Express the inward-facing edge in tangent/normal coordinates.
-                // Only simplified projection rotates; the full halo keeps its contour phase.
-                var (along, outward, halfSpan, halfDepth, sourceRadius, centerArc) = edge switch
+                _fullBins[aroundIndex * MaskWords + distanceIndex / 64] |= 1UL << (distanceIndex % 64);
+
+                ref readonly var projection = ref _projection[vertical ? y : x];
+                var outward = vertical ? edge == TaskbarEdge.Left ? dx : -dx : rowOutward;
+                var projectedDistance = (outward - projection.SourceY) / scale;
+                var coverage = 0d;
+                var projectedLookup = 0;
+                if (projectedDistance > -InnerOverlapDips && projectedDistance < PaddingDips - 1)
                 {
-                    TaskbarEdge.Bottom => (-dx, -dy, halfWidth, halfHeight, topRadius, bottomQuarter + topQuarter),
-                    TaskbarEdge.Left => (-dy, dx, halfHeight, halfWidth, radius, bottomQuarter),
-                    TaskbarEdge.Right => (dy, -dx, halfHeight, halfWidth, radius, perimeter - bottomQuarter),
-                    _ => (dx, dy, halfWidth, halfHeight, bottomRadius, 0d),
-                };
-                var tangent = halfSpan - sourceRadius;
-                var sourceEndX = tangent + sourceRadius / Math.Sqrt(2);
-                var sourceX = Math.Min(Math.Abs(along), sourceEndX);
-                var cornerX = Math.Max(0, sourceX - tangent);
-                var sourceY = halfDepth - sourceRadius + Math.Sqrt(Math.Max(0, sourceRadius * sourceRadius - cornerX * cornerX));
-                var sourceArc = sourceX <= tangent ? sourceX : tangent + sourceRadius * Math.Asin(cornerX / sourceRadius);
-                var projectedDistance = (outward - sourceY) / scale;
-                var projectedArc = (perimeter + centerArc + (along >= 0 ? sourceArc : -sourceArc)) % perimeter;
-                var projectedAround = (projectedArc / perimeter + .75) % 1;
-                var projectedAroundIndex = Math.Min(AroundSteps - 1, (int)(projectedAround * AroundSteps));
-                var projectedDistanceIndex = Math.Clamp((int)((projectedDistance + InnerOverlapDips) * DistanceSteps /
-                    (PaddingDips + InnerOverlapDips)), 0, DistanceSteps - 1);
-                var bottomCornerEnd = tangent + Math.PI * sourceRadius / 4;
-                var feather = Math.Max(scale, Math.PI * sourceRadius / 16);
-                var coverage = Math.Clamp((bottomCornerEnd + feather / 2 - sourceArc) / feather, 0, 1);
-                coverage = coverage * coverage * (3 - 2 * coverage);
-                var lateral = Math.Max(0, Math.Abs(along) - sourceEndX) / scale;
-                coverage *= Gaussian(lateral / (1.8 + .45 * Math.Max(0, projectedDistance)));
-                if (projectedDistance <= -InnerOverlapDips || projectedDistance >= PaddingDips - 1) coverage = 0;
+                    var projectedDistanceIndex = Math.Clamp((int)((projectedDistance + InnerOverlapDips) * DistanceSteps /
+                        (PaddingDips + InnerOverlapDips)), 0, DistanceSteps - 1);
+                    coverage = projection.Coverage;
+                    if (projection.Lateral > 0)
+                        coverage *= Gaussian(projection.Lateral / (1.8 + .45 * Math.Max(0, projectedDistance)));
+                    projectedLookup = projection.Around * DistanceSteps + projectedDistanceIndex;
+                    if (coverage > 0)
+                        _projectedBins[projection.Around * MaskWords + projectedDistanceIndex / 64] |= 1UL << (projectedDistanceIndex % 64);
+                }
                 _samples.Add(new Sample(y * Width + x, aroundIndex * DistanceSteps + distanceIndex,
-                    projectedAroundIndex * DistanceSteps + projectedDistanceIndex, (float)coverage));
+                    projectedLookup, (float)coverage));
             }
+        }
+    }
+
+    // The simplified glow projects from one inward-facing edge. Every
+    // pixel on a normal shares the same source point, arc and feather.
+    // Build these once per column (or row on a vertical taskbar).
+    private void BuildProjection(bool vertical, double halfWidth, double halfHeight,
+        double bottomQuarter, double topQuarter, double perimeter)
+    {
+        var length = vertical ? Height : Width;
+        if (_projection.Length < length) _projection = new Projection[(length + 255) / 256 * 256];
+        var halfSpan = vertical ? halfHeight : halfWidth;
+        var halfDepth = vertical ? halfWidth : halfHeight;
+        var centerArc = _edge switch
+        {
+            TaskbarEdge.Bottom => bottomQuarter + topQuarter,
+            TaskbarEdge.Left => bottomQuarter,
+            TaskbarEdge.Right => perimeter - bottomQuarter,
+            _ => 0d,
+        };
+        for (var i = 1; i < length - 1; i++)
+        {
+            var offset = i + .5 - PaddingPixels - halfSpan;
+            var along = _edge is TaskbarEdge.Bottom or TaskbarEdge.Left ? -offset : offset;
+            var radius = (vertical ? offset < 0 : _edge == TaskbarEdge.Bottom) ? _shape.TopRadius : _shape.BottomRadius;
+            var tangent = halfSpan - radius;
+            var sourceEndX = tangent + radius / Math.Sqrt(2);
+            var sourceX = Math.Min(Math.Abs(along), sourceEndX);
+            var cornerX = Math.Max(0, sourceX - tangent);
+            var sourceY = halfDepth - radius + Math.Sqrt(Math.Max(0, radius * radius - cornerX * cornerX));
+            var sourceArc = sourceX <= tangent ? sourceX : tangent + radius * Math.Asin(cornerX / radius);
+            var arc = (perimeter + centerArc + (along >= 0 ? sourceArc : -sourceArc)) % perimeter;
+            var around = Math.Min(AroundSteps - 1, (int)(((arc / perimeter + .75) % 1) * AroundSteps));
+            var cornerEnd = tangent + Math.PI * radius / 4;
+            var feather = Math.Max(_scale, Math.PI * radius / 16);
+            var coverage = Math.Clamp((cornerEnd + feather / 2 - sourceArc) / feather, 0, 1);
+            coverage = coverage * coverage * (3 - 2 * coverage);
+            var lateral = Math.Max(0, Math.Abs(along) - sourceEndX) / _scale;
+            _projection[i] = new Projection(sourceY, coverage, lateral, around);
         }
     }
 
@@ -151,6 +199,9 @@ internal sealed class IslandGlowRasterizer
     public bool Render(double phase, double brightness, IReadOnlyList<double>? bands = null, double simplification = 0)
     {
         brightness = double.IsFinite(brightness) ? Math.Clamp(brightness, 0, 1) : 0;
+        // Round before the transparent-frame shortcut. Otherwise a sub-step
+        // fade after a resize could reuse lit pixels from the previous shape.
+        brightness = Math.Round(brightness * 1024) / 1024;
         if (brightness == 0)
         {
             if (_hasRenderedFrame && _lastBrightness == 0 && !_geometryDirty) return false;
@@ -164,7 +215,6 @@ internal sealed class IslandGlowRasterizer
         simplification = double.IsFinite(simplification) ? Math.Clamp(simplification, 0, 1) : 0;
         // Sub-byte opacity changes need no new bitmap/upload. This also lets
         // settled reduced-motion frames remain idle while their envelope runs.
-        brightness = Math.Round(brightness * 1024) / 1024;
         simplification = Math.Round(simplification * 1024) / 1024;
         var sameBands = true;
         for (var i = 0; i < _frameBands.Length; i++)
@@ -173,12 +223,9 @@ internal sealed class IslandGlowRasterizer
             sameBands &= _frameBands[i] == value;
             _frameBands[i] = value;
         }
-        if (_hasRenderedFrame && sameBands && phase == _lastPhase && brightness == _lastBrightness && simplification == _lastSimplification)
-        {
-            if (!_geometryDirty) return false;
-            FillPixels(simplification);
-            return true;
-        }
+        var sameLight = _hasRenderedFrame && sameBands && phase == _lastPhase && brightness == _lastBrightness;
+        if (sameLight && !_geometryDirty && simplification == _lastSimplification) return false;
+        if (!sameLight) Array.Clear(_computedBins);
         _lastPhase = phase;
         _lastBrightness = brightness;
         _lastSimplification = simplification;
@@ -196,8 +243,20 @@ internal sealed class IslandGlowRasterizer
         var bloomCenters = (Orange: .04 + phase * .045 + .07 * Math.Sin(phase * .28 + 1),
             Pink: .38 + phase * .05 + .08 * Math.Sin(phase * .32 + 3),
             Blue: .72 + phase * .04 + .07 * Math.Sin(phase * .26 + 5));
+        Span<ulong> needed = stackalloc ulong[MaskWords];
         for (var around = 0; around < AroundSteps; around++)
         {
+            ulong any = 0;
+            for (var word = 0; word < MaskWords; word++)
+            {
+                var slot = around * MaskWords + word;
+                var bins = simplification < 1 ? _fullBins[slot] : 0;
+                if (simplification > 0) bins |= _projectedBins[slot];
+                needed[word] = bins & ~_computedBins[slot];
+                _computedBins[slot] |= bins;
+                any |= needed[word];
+            }
+            if (any == 0) continue;
             var theta = around * (2 * Math.PI / AroundSteps);
             // Audio changes the thickness and diffusion of light around a fixed
             // edge. A broad wave sits inside that light, rather than becoming a
@@ -216,6 +275,9 @@ internal sealed class IslandGlowRasterizer
             var waveWidth = 1.25 + 10 * motion * crest;
             var bloomWidth = 3.2 + 7 * motion * crest;
             var localLight = .7 + .3 * motion;
+            var haloWidth = 8.5 + 1.5 * motion;
+            var haloStrength = .16 * brightness * localLight;
+            var bloomStrength = .32 * brightness * localLight * (.35 + .65 * motion * crest);
             var waveStrength = Math.Min(.95, 1.65 * brightness * localLight *
                 (.2 + .8 * motion) * (.65 + .35 * motion * crest));
             // Broad fields drift at separate speeds in the wave and diffusion.
@@ -227,32 +289,36 @@ internal sealed class IslandGlowRasterizer
             var haloColor = Palette(colorPosition - .08, bloomCenters);
             var coreColor = (R: baseColor.R * .88 + 255 * .12,
                 G: baseColor.G * .88 + 255 * .12, B: baseColor.B * .88 + 255 * .12);
-            for (var distance = 0; distance < DistanceSteps; distance++)
+            for (var word = 0; word < MaskWords; word++)
             {
-                var profile = DistanceProfiles[distance];
-                var d = profile.Distance;
-                // Independent premultiplied layers, from the widest diffusion to
-                // the attached base light. Gaussian widths are in DIPs at every DPI.
-                double alpha = 0, red = 0, green = 0, blue = 0;
-                Composite(ref alpha, ref red, ref green, ref blue, haloColor,
-                    .16 * brightness * localLight * Gaussian(d / (8.5 + 1.5 * motion)));
-                Composite(ref alpha, ref red, ref green, ref blue, bloomColor,
-                    .32 * brightness * localLight * (.35 + .65 * motion * crest) * Gaussian(d / bloomWidth));
-                Composite(ref alpha, ref red, ref green, ref blue, waveColor,
-                    waveStrength * Gaussian(d / waveWidth));
-                Composite(ref alpha, ref red, ref green, ref blue, baseColor,
-                    .95 * brightness * profile.BaseLight);
-                Composite(ref alpha, ref red, ref green, ref blue, coreColor,
-                    .42 * brightness * profile.CoreLight);
-                var coverage = profile.Coverage;
-                alpha *= coverage;
-                var a = (int)Math.Round(255 * alpha);
-                // Premultiplication is essential: straight-alpha RGB leaves colored
-                // residue after fading and dark rectangles on a layered HWND.
-                var r = Math.Min(a, (int)Math.Round(red * coverage));
-                var g = Math.Min(a, (int)Math.Round(green * coverage));
-                var b = Math.Min(a, (int)Math.Round(blue * coverage));
-                _lookup[around * DistanceSteps + distance] = a << 24 | r << 16 | g << 8 | b;
+                for (var bits = needed[word]; bits != 0; bits &= bits - 1)
+                {
+                    var distance = word * 64 + BitOperations.TrailingZeroCount(bits);
+                    var profile = DistanceProfiles[distance];
+                    var d = profile.Distance;
+                    // Independent premultiplied layers, from the widest diffusion to
+                    // the attached base light. Gaussian widths are in DIPs at every DPI.
+                    double alpha = 0, red = 0, green = 0, blue = 0;
+                    Composite(ref alpha, ref red, ref green, ref blue, haloColor,
+                        haloStrength * Gaussian(d / haloWidth));
+                    Composite(ref alpha, ref red, ref green, ref blue, bloomColor,
+                        bloomStrength * Gaussian(d / bloomWidth));
+                    Composite(ref alpha, ref red, ref green, ref blue, waveColor,
+                        waveStrength * Gaussian(d / waveWidth));
+                    Composite(ref alpha, ref red, ref green, ref blue, baseColor,
+                        .95 * brightness * profile.BaseLight);
+                    Composite(ref alpha, ref red, ref green, ref blue, coreColor,
+                        .42 * brightness * profile.CoreLight);
+                    var coverage = profile.Coverage;
+                    alpha *= coverage;
+                    var a = (int)Math.Round(255 * alpha);
+                    // Premultiplication is essential: straight-alpha RGB leaves colored
+                    // residue after fading and dark rectangles on a layered HWND.
+                    var r = Math.Min(a, (int)Math.Round(red * coverage));
+                    var g = Math.Min(a, (int)Math.Round(green * coverage));
+                    var b = Math.Min(a, (int)Math.Round(blue * coverage));
+                    _lookup[around * DistanceSteps + distance] = a << 24 | r << 16 | g << 8 | b;
+                }
             }
         }
         FillPixels(simplification);
@@ -261,11 +327,26 @@ internal sealed class IslandGlowRasterizer
 
     private void FillPixels(double simplification)
     {
+        if (simplification == 0)
+        {
+            foreach (var sample in _samples) Pixels[sample.Pixel] = _lookup[sample.Lookup];
+            _geometryDirty = false;
+            return;
+        }
         foreach (var sample in _samples)
         {
-            var pixel = _lookup[sample.Lookup];
-            if (simplification == 0) { Pixels[sample.Pixel] = pixel; continue; }
+            if (simplification == 1 && sample.SimplifiedCoverage == 0)
+            {
+                Pixels[sample.Pixel] = 0;
+                continue;
+            }
             var projected = _lookup[sample.SimplifiedLookup];
+            if (simplification == 1 && sample.SimplifiedCoverage == 1)
+            {
+                Pixels[sample.Pixel] = projected;
+                continue;
+            }
+            var pixel = _lookup[sample.Lookup];
             var coverage = simplification * sample.SimplifiedCoverage;
             // Scale every premultiplied channel together; transparent endpoints
             // must not leave RGB residue when the mode switches repeatedly.

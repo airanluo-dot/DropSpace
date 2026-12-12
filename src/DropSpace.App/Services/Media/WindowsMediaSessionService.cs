@@ -1,4 +1,6 @@
+using System.Buffers;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Channels;
 using DropSpace.Core.Lyrics;
 using DropSpace.Core.Media;
@@ -30,7 +32,8 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
     private readonly BoundedMediaOperation _controls;
     private readonly BoundedMediaOperation _discoveryReads;
     private readonly MediaSubscriptionAdmission _subscriptions;
-    private readonly HashSet<GlobalSystemMediaTransportControlsSession> _invalidSessions = new(new SessionReferenceComparer());
+    private static readonly IEqualityComparer<GlobalSystemMediaTransportControlsSession> SessionReferences = ReferenceEqualityComparer.Instance;
+    private readonly HashSet<GlobalSystemMediaTransportControlsSession> _invalidSessions = new(SessionReferences);
     private long _commandSequence;
     private PendingControl? _pendingControl;
 
@@ -49,7 +52,7 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
     }
     private readonly MediaSessionOwner<GlobalSystemMediaTransportControlsSession> _primary = new();
     private MediaEventSubscription? _managerSubscription;
-    private readonly Dictionary<GlobalSystemMediaTransportControlsSession, MediaEventSubscription> _recoverySubscriptions = new(new SessionReferenceComparer());
+    private readonly Dictionary<GlobalSystemMediaTransportControlsSession, MediaEventSubscription> _recoverySubscriptions = new(SessionReferences);
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
     private GlobalSystemMediaTransportControlsSession? _preparingSession;
     private GlobalSystemMediaTransportControlsSession? _session => _primary.Session;
@@ -60,18 +63,25 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
     private Task _consumer = Task.CompletedTask;
     private bool _disposed;
     private MediaSessionSnapshot _current = MediaSessionSnapshot.Empty;
-    private string[] _allowedSources = [];
+    // A null snapshot means unrestricted, an empty one allows no source.
+    private HashSet<string>? _allowedSources;
+    private string[] _availableSources = [];
     private long _metadataRevision;
     private long _generation;
     private long _artworkRevision = -1;
-    private bool _restrictSources;
     private string _sessionIdentity => _primary.Identity;
 
     public event EventHandler<MediaSessionSnapshot>? Changed;
     public MediaSessionSnapshot Current => Volatile.Read(ref _current);
     public bool IsAvailable { get; private set; }
     public string AvailabilityReason { get; private set; } = "NotInitialized";
-    public IReadOnlyList<string> AvailableSources { get; private set; } = [];
+    public IReadOnlyList<string> AvailableSources => Volatile.Read(ref _availableSources);
+
+    private void SetAvailableSources(string[] sources)
+    {
+        // Keep an immutable ordered snapshot until the displayed IDs actually change.
+        if (!_availableSources.AsSpan().SequenceEqual(sources)) Volatile.Write(ref _availableSources, sources);
+    }
 
     public Task SetEnabledAsync(bool enabled, CancellationToken cancellationToken = default) =>
         dispatcher is not null && !dispatcher.HasThreadAccess
@@ -132,9 +142,10 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
 
     public void SetAllowedSources(IEnumerable<string> sourceIds, bool restrictToList = false)
     {
-        Volatile.Write(ref _allowedSources, sourceIds.Where(id => !string.IsNullOrWhiteSpace(id))
-            .Distinct(StringComparer.OrdinalIgnoreCase).Take(128).ToArray());
-        Volatile.Write(ref _restrictSources, restrictToList || _allowedSources.Length > 0);
+        var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var id in sourceIds)
+            if (!string.IsNullOrWhiteSpace(id) && allowed.Add(id) && allowed.Count == 128) break;
+        Volatile.Write(ref _allowedSources, restrictToList || allowed.Count > 0 ? allowed : null);
         RequestRefresh();
     }
 
@@ -229,9 +240,14 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
                     timeout.CancelAfter(OperationTimeout);
                     var snapshot = await readSnapshot(timeout.Token);
                     token.ThrowIfCancellationRequested();
+                    var recovered = !IsAvailable;
                     IsAvailable = true;
                     AvailabilityReason = "Available";
-                    Publish(snapshot);
+                    // Metadata was published before optional artwork. Cached covers
+                    // need no second trip through the coordinator. Empty sessions can
+                    // still announce a new set of discovered players or a recovery.
+                    if (recovered || ReferenceEquals(snapshot, MediaSessionSnapshot.Empty) || !ReferenceEquals(snapshot, Current))
+                        Publish(snapshot);
                     firstRefresh?.TrySetResult();
                     consecutiveFailures = 0;
                 }
@@ -274,12 +290,9 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
         }
     }
 
-    private async Task<MediaSessionSnapshot> ReadSnapshotAsync(CancellationToken token)
+    private async Task<GlobalSystemMediaTransportControlsSession[]> DiscoverSessionsAsync(
+        GlobalSystemMediaTransportControlsSessionManager manager, CancellationToken token)
     {
-        var manager = _manager;
-        if (manager is null) return MediaSessionSnapshot.Empty;
-        var allowed = Volatile.Read(ref _allowedSources);
-        var restrict = Volatile.Read(ref _restrictSources);
         var discovery = await _discoveryReads.RunAsync(manager, _ =>
         {
             GlobalSystemMediaTransportControlsSession? current = null;
@@ -288,24 +301,50 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
             { logger.LogDebug("The current SMTC session is unavailable ({Category}).", exception.GetType().Name); }
             return Task.FromResult((Current: current, Sessions: manager.GetSessions().ToArray()));
         }, TimeSpan.FromSeconds(2), token);
-        var discovered = discovery.Sessions.Append(discovery.Current).Where(value => value is not null).ToArray();
-        _invalidSessions.RemoveWhere(value => !discovered.Any(current => ReferenceEquals(value, current)));
-        var ordered = (discovery.Current is null ? discovery.Sessions : new[] { discovery.Current }.Concat(discovery.Sessions))
-            .Distinct(new SessionReferenceComparer())
-            .Where(value => !_invalidSessions.Contains(value))
-            .OrderByDescending(value => ReferenceEquals(value, discovery.Current))
-            .ThenByDescending(value => ReferenceEquals(value, _session))
-            .ThenByDescending(IsRecoverySession).ToArray();
+        if (_invalidSessions.Count != 0)
+            _invalidSessions.RemoveWhere(value => !ReferenceEquals(value, discovery.Current) &&
+                !discovery.Sessions.Contains(value, SessionReferences));
+        var ordered = discovery.Sessions;
+        if (_invalidSessions.Count != 0 || ordered.Length > 1 ||
+            (discovery.Current is not null && (ordered.Length == 0 || !ReferenceEquals(discovery.Current, ordered[0]))))
+        {
+            ordered = (discovery.Current is null ? ordered : ordered.Prepend(discovery.Current))
+                .Distinct(SessionReferences)
+                .Where(value => !_invalidSessions.Contains(value))
+                .OrderByDescending(value => ReferenceEquals(value, discovery.Current))
+                .ThenByDescending(value => ReferenceEquals(value, _session))
+                .ThenByDescending(IsRecoverySession).ToArray();
+        }
+        if (ordered.Length == 0)
+        {
+            SetAvailableSources([]);
+            await ObserveRecoverySessionsAsync([], token);
+            return [];
+        }
+        if (ordered is [var only])
+        {
+            // No competing renderer to rank. Read the source on its native owner
+            // and let the regular metadata read supply the current playback state.
+            var source = await _discoveryReads.RunAsync(only, _ => Task.FromResult(TryReadSource(only)),
+                TimeSpan.FromMilliseconds(500), token);
+            if (source is null) SetAvailableSources([]);
+            else if (_availableSources is not [var listed] || listed != source) SetAvailableSources([source]);
+            var accepted = source is not null && Volatile.Read(ref _allowedSources)?.Contains(source) != false;
+            // Keep a not-yet-ready publisher subscribed until it reports its ID.
+            await ObserveRecoverySessionsAsync(accepted || source is null ? ordered : [], token);
+            return accepted ? ordered : [];
+        }
         var descriptors = await ReadCandidatesAsync(ordered,
-            async (value, readToken) => await _discoveryReads.RunAsync(value, _ =>
+            (value, readToken) => _discoveryReads.RunAsync(value, _ =>
                 Task.FromResult((Source: TryReadSource(value), Playing: IsPlaying(value))), TimeSpan.FromMilliseconds(500), readToken),
             TimeSpan.FromSeconds(1), token);
         var sources = descriptors.Where(value => value.Value.Source is not null)
-            .ToDictionary(value => value.Candidate, value => value.Value.Source!, new SessionReferenceComparer());
-        AvailableSources = sources.Values.Distinct(StringComparer.OrdinalIgnoreCase).Take(512).ToArray();
+            .ToDictionary(value => value.Candidate, value => value.Value.Source!, SessionReferences);
+        SetAvailableSources(sources.Values.Distinct(StringComparer.OrdinalIgnoreCase).Take(512).ToArray());
         string? Source(GlobalSystemMediaTransportControlsSession value) => sources.GetValueOrDefault(value);
+        var allowed = Volatile.Read(ref _allowedSources);
         var candidates = descriptors.Where(value => value.Value.Source is { } source &&
-                (!restrict || allowed.Contains(source, StringComparer.OrdinalIgnoreCase)))
+                (allowed is null || allowed.Contains(source)))
             .OrderByDescending(value => ReferenceEquals(value.Candidate, discovery.Current))
             .ThenByDescending(value => value.Value.Playing).Select(value => value.Candidate).Take(512).ToArray();
         // A discovered session may publish its source only after initialization. Keep
@@ -313,19 +352,14 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
         // An empty successful snapshot must not silently abandon those objects.
         var recovering = SelectRecoverySessions(candidates, Source, MaximumRecoverySessions)
             .Concat(ordered.Where(value => !sources.ContainsKey(value)))
-            .Distinct(new SessionReferenceComparer()).Take(MaximumRecoverySessions).ToArray();
-        if (candidates.Length == 0)
-        {
-            await ObserveRecoverySessionsAsync(recovering, token);
-            DetachSession();
-            return MediaSessionSnapshot.Empty;
-        }
+            .Distinct(SessionReferences).Take(MaximumRecoverySessions).ToArray();
         // NetEase can publish a weak native renderer and a richer InfLink renderer whose
         // track changes arrive in either order. Keep the bounded same-source candidate set
         // observed so a temporarily divergent richer renderer can announce that it caught up.
         // Otherwise we can switch to the weak renderer, unsubscribe from InfLink and never
         // regain its controls until the OS happens to raise a manager-level event.
         await ObserveRecoverySessionsAsync(recovering, token);
+        if (candidates.Length <= 1) return candidates;
         // Preserve the OS/player priority. Only replace its renderer with a richer
         // renderer from the same application reporting the same track.
         var richer = await SelectRicherSessionAsync(candidates, Source, ReadSelectionAsync, token, _session, TimeSpan.FromMilliseconds(500));
@@ -333,7 +367,19 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
         // session out of the bounded fallback list.
         var retained = _session is { } selected && candidates.Any(value => ReferenceEquals(value, selected))
             ? new[] { selected } : [];
-        candidates = new[] { richer }.Concat(retained).Concat(candidates).Distinct(new SessionReferenceComparer()).Take(MaximumRecoverySessions).ToArray();
+        return new[] { richer }.Concat(retained).Concat(candidates).Distinct(SessionReferences).Take(MaximumRecoverySessions).ToArray();
+    }
+
+    private async Task<MediaSessionSnapshot> ReadSnapshotAsync(CancellationToken token)
+    {
+        var manager = _manager;
+        if (manager is null) return MediaSessionSnapshot.Empty;
+        var candidates = await DiscoverSessionsAsync(manager, token);
+        if (candidates.Length == 0)
+        {
+            DetachSession();
+            return MediaSessionSnapshot.Empty;
+        }
         var previous = Current;
         Exception? lastFailure = null;
         foreach (var candidate in candidates)
@@ -393,7 +439,11 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
                     }
                     // Publish current metadata before optional artwork. A thumbnail publisher
                     // may ignore cancellation, but must never hold back the title or lyrics.
-                    var cachedArtwork = sameTrack && _artworkRevision == metadataRevision ? previous.Artwork : null;
+                    // An equivalent metadata event can still carry a new cover. Retain
+                    // the displayed cover during verification, never across tracks or
+                    // when a metadata change explicitly removes the thumbnail.
+                    var cachedArtwork = sameTrack && (_artworkRevision == metadataRevision || properties.Thumbnail is not null)
+                        ? previous.Artwork : null;
                     return native with
                     {
                         SessionId = _sessionIdentity, SourceDisplayName = FriendlyName(source, strings),
@@ -401,9 +451,15 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
                         Timeline = timeline,
                     };
                 }
+                Task<byte[]?> ReadCoverAsync(byte[]? displayed, CancellationToken readToken)
+                {
+                    // Reconfirmation may have replaced the native track and its thumbnail.
+                    if (properties.Thumbnail is not { } reference) return Task.FromResult<byte[]?>(null);
+                    return ReadOptionalArtworkAsync(artworkToken => ReadArtworkAsync(reference, displayed, artworkToken),
+                        readToken, candidate);
+                }
                 var snapshot = CreateSnapshot(properties, metadata.Revision);
-                return await CompleteArtworkAsync(snapshot, metadata.Revision,
-                    artworkToken => ReadArtworkAsync(properties.Thumbnail, artworkToken), candidate, token,
+                return await CompleteArtworkAsync(snapshot, metadata.Revision, ReadCoverAsync, token,
                     async readToken =>
                     {
                         // A/A equivalence proves only its read endpoint. A notification
@@ -451,11 +507,10 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
     }
 
     internal async Task<MediaSessionSnapshot> CompleteArtworkAsync(MediaSessionSnapshot snapshot, long metadataRevision,
-        Func<CancellationToken, Task<byte[]?>> read, object owner, CancellationToken token,
+        Func<byte[]?, CancellationToken, Task<byte[]?>> read, CancellationToken token,
         Func<CancellationToken, Task<StableMetadata<MediaSessionSnapshot>>>? reconfirm = null)
     {
         token.ThrowIfCancellationRequested();
-        var previous = Current;
         // Equivalence authorizes its exact revision endpoint, never a later notification.
         // One bounded reconfirmation keeps equivalent event storms moving without an
         // unbounded read loop or publishing an A/A proof after a real B notification.
@@ -468,7 +523,6 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
             if (confirmed.Value is null) return Current;
             snapshot = confirmed.Value;
             metadataRevision = confirmed.Revision;
-            previous = Current;
             if (!TryPublishMetadata(snapshot, metadataRevision))
             {
                 RequestRefresh();
@@ -480,8 +534,9 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
             RequestRefresh();
             return Current;
         }
+        if (snapshot.Artwork is not null && _artworkRevision == metadataRevision) return snapshot;
         byte[]? artwork;
-        try { artwork = snapshot.Artwork ?? await ReadOptionalArtworkAsync(read, token, owner); }
+        try { artwork = await read(snapshot.Artwork, token); }
         catch (OperationCanceledException) when (_lifetime is { IsCancellationRequested: false })
         {
             // The aggregate refresh budget may expire after metadata succeeded. Optional
@@ -493,10 +548,15 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
             RequestRefresh();
             return Current;
         }
-        if (snapshot.IsSameTrack(previous) && artwork is not null && previous.Artwork is not null && artwork.AsSpan().SequenceEqual(previous.Artwork))
-            artwork = previous.Artwork;
+        // Only a completed read can validate a provisional cover. The consumer
+        // checks its lifetime separately if the aggregate refresh budget expires.
+        if (token.IsCancellationRequested) return snapshot;
         _artworkRevision = metadataRevision;
-        return snapshot with { Artwork = artwork };
+        if (ReferenceEquals(artwork, snapshot.Artwork)) return snapshot;
+        var completed = snapshot with { Artwork = artwork };
+        if (TryPublishMetadata(completed, metadataRevision)) return completed;
+        RequestRefresh();
+        return Current;
     }
 
     // Only metadata notifications invalidate an in-flight metadata read. Continuous
@@ -679,18 +739,33 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
         }
     }
 
-    private async Task<byte[]?> ReadArtworkAsync(IRandomAccessStreamReference? reference, CancellationToken token)
+    private async Task<byte[]?> ReadArtworkAsync(IRandomAccessStreamReference reference, byte[]? displayed, CancellationToken token)
     {
-        if (reference is null) return null;
         token.ThrowIfCancellationRequested();
         using var stream = await AwaitOwnedNativeAsync(reference.OpenReadAsync(), token);
         token.ThrowIfCancellationRequested();
-        if (stream.Size is 0 or > MaximumArtworkBytes) return null;
-        var length = checked((uint)stream.Size);
+        var size = stream.Size;
+        if (size is 0 or > MaximumArtworkBytes) return null;
+        var length = (uint)size;
         using var reader = new DataReader(stream);
         token.ThrowIfCancellationRequested();
         if (await AwaitOwnedNativeAsync(reader.LoadAsync(length), token) != length) return null;
         token.ThrowIfCancellationRequested();
+        if (displayed?.Length == length)
+        {
+            // Avoid allocating a second large cover just to compare it. Only
+            // immutable exact-length arrays leave this native read operation.
+            var buffer = reader.DetachBuffer();
+            if (buffer.Length != length) return null;
+            var scratch = ArrayPool<byte>.Shared.Rent(displayed.Length);
+            try
+            {
+                var content = scratch.AsSpan(0, displayed.Length);
+                buffer.CopyTo(content);
+                return content.SequenceEqual(displayed) ? displayed : content.ToArray();
+            }
+            finally { ArrayPool<byte>.Shared.Return(scratch, clearArray: true); }
+        }
         var bytes = new byte[length];
         reader.ReadBytes(bytes);
         return bytes;
@@ -727,7 +802,7 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
             InvalidateMetadata();
             IsAvailable = false;
             AvailabilityReason = "Disabled";
-            AvailableSources = [];
+            SetAvailableSources([]);
             Publish(MediaSessionSnapshot.Empty);
         }
         finally { _sessionGate.Release(); }
@@ -775,15 +850,18 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
 
     private void DetachSession() => _primary.Clear();
 
-    private async Task ObserveRecoverySessionsAsync(IReadOnlyList<GlobalSystemMediaTransportControlsSession> sessions, CancellationToken token)
+    private async Task ObserveRecoverySessionsAsync(GlobalSystemMediaTransportControlsSession[] nextSessions, CancellationToken token)
     {
+        // Discovery owns these immutable arrays. A partially attached set must
+        // still try the missing subscriptions on the next refresh.
+        if (nextSessions.Length == _recoverySubscriptions.Count &&
+            nextSessions.AsSpan().SequenceEqual(_recoverySessions, SessionReferences)) return;
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
         budget.CancelAfter(TimeSpan.FromMilliseconds(500));
-        var nextSessions = sessions.ToArray();
         Volatile.Write(ref _recoverySessions, nextSessions);
         foreach (var previous in _recoverySubscriptions.Keys.ToArray())
         {
-            if (nextSessions.Any(value => ReferenceEquals(value, previous))) continue;
+            if (nextSessions.Contains(previous, SessionReferences)) continue;
             _recoverySubscriptions[previous].Retire();
             _recoverySubscriptions.Remove(previous);
         }
@@ -874,8 +952,12 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
     private void OnRecoveryTimelinePropertiesChanged(GlobalSystemMediaTransportControlsSession sender, TimelinePropertiesChangedEventArgs args)
     { if (IsRecoverySession(sender) && (!ReferenceEquals(sender, _session) || _sessionSubscription?.IsActive != true)) RequestRefresh(); }
 
-    private bool IsRecoverySession(GlobalSystemMediaTransportControlsSession session) =>
-        Volatile.Read(ref _recoverySessions).Any(value => ReferenceEquals(value, session));
+    private bool IsRecoverySession(GlobalSystemMediaTransportControlsSession session)
+    {
+        foreach (var candidate in Volatile.Read(ref _recoverySessions))
+            if (ReferenceEquals(candidate, session)) return true;
+        return false;
+    }
 
     private void RequestRefresh() => _refresh?.Writer.TryWrite(true);
     private void OnCurrentSessionChanged(GlobalSystemMediaTransportControlsSessionManager sender, CurrentSessionChangedEventArgs args) => OnManagerChanged(sender);
@@ -957,9 +1039,12 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
         if (identity.Equals("cloudmusic.exe", StringComparison.OrdinalIgnoreCase)) return strings?.Get("LyricsProviderNetEase") ?? "NetEase Cloud Music";
         if (identity.Contains("AppleMusic", StringComparison.OrdinalIgnoreCase)) return "Apple Music";
         if (identity.Contains("QQMusic", StringComparison.OrdinalIgnoreCase)) return "QQ Music";
-        var name = identity.Split('!')[0].Split('_')[0];
+        var name = identity.AsSpan();
+        var delimiter = name.IndexOfAny('!', '_');
+        if (delimiter >= 0) name = name[..delimiter];
         if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
-        return name[(name.LastIndexOf('.') + 1)..];
+        name = name[(name.LastIndexOf('.') + 1)..];
+        return name.Length == identity.Length ? identity : name.ToString();
     }
 
     private bool TryPublishMetadata(MediaSessionSnapshot snapshot, long revision)
@@ -1000,17 +1085,10 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
             }
         }
         if (Changed is not { } handlers) return;
-        foreach (EventHandler<MediaSessionSnapshot> handler in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
         {
             try { handler(this, snapshot); }
             catch (Exception exception) { logger.LogWarning("Media subscriber failed ({Category}).", exception.GetType().Name); }
         }
-    }
-
-    private sealed class SessionReferenceComparer : IEqualityComparer<GlobalSystemMediaTransportControlsSession>
-    {
-        public bool Equals(GlobalSystemMediaTransportControlsSession? x, GlobalSystemMediaTransportControlsSession? y) => ReferenceEquals(x, y);
-
-        public int GetHashCode(GlobalSystemMediaTransportControlsSession obj) => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj);
     }
 }

@@ -7,8 +7,11 @@ public sealed class ClipboardLoopGuard
     public static readonly TimeSpan DefaultLifetime = TimeSpan.FromHours(24);
 
     private readonly object _gate = new();
-    private readonly Dictionary<string, DateTimeOffset> _entries = new(StringComparer.Ordinal);
-    private readonly Queue<(string Key, DateTimeOffset SeenAtUtc)> _order = new();
+    private readonly record struct EventKey(Guid Origin, long Sequence, Guid Event, string Hash, long Length);
+    private readonly record struct Receipt(EventKey Key, DateTimeOffset SeenAtUtc);
+
+    private readonly Dictionary<EventKey, LinkedListNode<Receipt>> _entries = [];
+    private readonly LinkedList<Receipt> _order = new();
     private readonly int _maximumEntries;
     private readonly TimeSpan _lifetime;
 
@@ -31,13 +34,14 @@ public sealed class ClipboardLoopGuard
         lock (_gate)
         {
             Prune(now);
-            if (_entries.TryGetValue(key, out var seenAt) && now - seenAt <= _lifetime) return false;
-            _entries[key] = now;
-            _order.Enqueue((key, now));
-            while (_entries.Count > _maximumEntries && _order.TryDequeue(out var oldest))
+            if (_entries.TryGetValue(key, out var previous))
             {
-                if (_entries.TryGetValue(oldest.Key, out var current) && current == oldest.SeenAtUtc) _entries.Remove(oldest.Key);
+                if (now - previous.Value.SeenAtUtc <= _lifetime) return false;
+                // A clock change can leave this expired receipt behind a newer one.
+                _order.Remove(previous);
             }
+            _entries[key] = _order.AddLast(new Receipt(key, now));
+            if (_entries.Count > _maximumEntries) RemoveFirst();
             return true;
         }
     }
@@ -50,16 +54,8 @@ public sealed class ClipboardLoopGuard
         lock (_gate)
         {
             Prune(now);
-            if (!_entries.Remove(key)) return;
-
-            // Remove the corresponding queue tombstone as well. Leaving it behind makes
-            // repeated failed/rejected sends grow the FIFO without a dictionary entry, so a
-            // user retry storm could retain far more than the advertised entry bound.
-            var retained = _order
-                .Where(entry => !string.Equals(entry.Key, key, StringComparison.Ordinal))
-                .ToArray();
-            _order.Clear();
-            foreach (var entry in retained) _order.Enqueue(entry);
+            // Failed sends can be retried without copying all other receipts.
+            if (_entries.Remove(key, out var node)) _order.Remove(node);
         }
     }
 
@@ -74,21 +70,16 @@ public sealed class ClipboardLoopGuard
 
     private void Prune(DateTimeOffset now)
     {
-        while (_order.TryPeek(out var oldest) && now - oldest.SeenAtUtc > _lifetime)
-        {
-            _order.Dequeue();
-            if (_entries.TryGetValue(oldest.Key, out var current) && current == oldest.SeenAtUtc) _entries.Remove(oldest.Key);
-        }
+        while (_order.First is { } oldest && now - oldest.Value.SeenAtUtc > _lifetime) RemoveFirst();
     }
 
-    private static string CreateKey(ClipboardEnvelope envelope) => string.Concat(
-        envelope.OriginDeviceId.ToString("N"),
-        ":",
-        envelope.OriginSequence,
-        ":",
-        envelope.EventId.ToString("N"),
-        ":",
-        envelope.Sha256.ToLowerInvariant(),
-        ":",
-        envelope.ByteLength);
+    private void RemoveFirst()
+    {
+        _entries.Remove(_order.First!.Value.Key);
+        _order.RemoveFirst();
+    }
+
+    private static EventKey CreateKey(ClipboardEnvelope envelope) => new(
+        envelope.OriginDeviceId, envelope.OriginSequence, envelope.EventId,
+        envelope.Sha256.ToLowerInvariant(), envelope.ByteLength);
 }
