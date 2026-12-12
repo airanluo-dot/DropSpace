@@ -74,7 +74,7 @@ struct IslandView: View {
                 .font(.callout).lineLimit(2).multilineTextAlignment(.center)
             HStack(spacing: 12) {
                 Button(model.ui("CommonCancel"), action: controller.cancelPosition).keyboardShortcut(.cancelAction)
-                Button(model.ui("ApplyIslandPlacementButton.Content"), action: controller.savePosition)
+                Button(model.ui("ApplyIslandPlacementButton.Content"), systemImage: "checkmark") { controller.savePosition() }
                     .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
             }
         }.padding(.horizontal, 18)

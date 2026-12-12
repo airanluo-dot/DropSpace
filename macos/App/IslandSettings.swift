@@ -164,11 +164,8 @@ private struct IslandPositionSettings: View {
         return CGPoint(x: x, y: y)
     }
     private func load(choose: Bool) {
-        if choose {
-            let target = model.settings.overlayMonitor == "automatic"
-                ? screens.first { $0.islandHousing != nil } ?? NSScreen.main ?? screens.first
-                : screens.first { IslandController.screenKey($0) == model.settings.overlayMonitor } ?? screens.first
-            if let target { selectedID = IslandController.screenKey(target) }
+        if choose, let target = model.island?.preferredDisplay ?? screens.first {
+            selectedID = IslandController.screenKey(target)
         }
         if let selected { reset(selected, placement: saved) }
     }
@@ -185,7 +182,7 @@ private struct IslandPositionSettings: View {
         guard let point = coordinates else { return }
         let placement = MonitorPlacement(custom: true, x: min(screen.frame.width, max(0, point.x)),
                                          y: min(screen.frame.height, max(0, point.y)))
-        model.update { $0.overlayPlacements[selectedID] = placement }
+        model.island?.savePosition(placement, on: screen)
     }
 }
 

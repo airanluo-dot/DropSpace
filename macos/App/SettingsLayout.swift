@@ -2,11 +2,10 @@ import AppKit
 import SwiftUI
 import DropSpaceCore
 
-struct SettingsNavigation: View {
+struct SettingsNavigation: NSViewRepresentable {
     let model: WorkspaceModel
     let categories: [String]
     @Binding var selection: String
-    @FocusState private var focused: String?
 
     static func adjacent(to page: String, in pages: [String], backwards: Bool) -> String {
         guard let index = pages.firstIndex(of: page) else { return pages.first ?? page }
@@ -20,72 +19,100 @@ struct SettingsNavigation: View {
         default: model.ui("SettingsPage" + category)
         }
     }
-    private struct Tab: Identifiable {
+    struct Tab: Equatable {
         let id: String
         let title: String
-        let width: CGFloat
+        let symbol: String
+        var identifier: NSToolbarItem.Identifier { .init("settings-tab-" + id) }
     }
-    private func layout(in width: CGFloat) -> [Tab] {
-        let tabs = categories.map { category in
-            let name = title(category)
-            let size = (name as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)])
-            return Tab(id: category, title: name, width: ceil(size.width) + 24)
+
+    private func tab(_ category: String) -> Tab {
+        let symbol = switch category {
+        case "Island": "capsule.fill"
+        case "Shortcuts": "keyboard"
+        case "Relay": "folder.badge.plus"
+        case "Agents": "curlybraces"
+        case "Widgets": "square.grid.2x2"
+        case "DLC": "shippingbox"
+        case "Downloads": "arrow.down.circle"
+        case "SystemActivities": "bell"
+        case "Devices": "desktopcomputer"
+        case "Updates": "arrow.triangle.2.circlepath"
+        case "About": "info.circle"
+        default: "gearshape"
         }
-        // Different title lengths need different widths. A native button toggle
-        // keeps all twelve Chinese tabs visible at 820 pt without truncating
-        // longer languages or moving the active page into the overflow menu.
-        if tabs.reduce(CGFloat(0), { $0 + $1.width }) <= width { return tabs }
-        guard let active = tabs.first(where: { $0.id == selection }) else { return [] }
-        var remaining = width - active.width - 60
-        var visible = [selection]
-        for tab in tabs where tab.id != selection {
-            guard tab.width <= remaining else { break }
-            remaining -= tab.width
-            visible.append(tab.id)
-        }
-        return tabs.filter { visible.contains($0.id) }
+        return Tab(id: category, title: title(category), symbol: symbol)
     }
-    var body: some View {
-        GeometryReader { geometry in
-            let tabs = layout(in: geometry.size.width)
-            let visible = tabs.map(\.id)
-            let overflow = categories.filter { !visible.contains($0) }
-            HStack(spacing: 0) {
-                ForEach(tabs) { tab in
-                    let category = tab.id
-                    Toggle(isOn: controlBinding(get: { selection == category }, set: { if $0 { selection = category } })) {
-                        Text(tab.title).lineLimit(1).minimumScaleFactor(0.9)
-                    }
-                    .toggleStyle(.button)
-                    .frame(width: tab.width, height: 44)
-                    .help(tab.title)
-                    .focused($focused, equals: category)
-                    .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
-                        guard press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else { return .ignored }
-                        let next = Self.adjacent(to: category, in: categories, backwards: press.key == .leftArrow)
-                        selection = next
-                        focused = next
-                        return .handled
-                    }
-                    .accessibilityAddTraits(selection == category ? .isSelected : [])
-                    .accessibilityIdentifier("settings-tab-" + category)
-                }
-                if !overflow.isEmpty {
-                    Menu {
-                        ForEach(overflow, id: \.self) { category in
-                            Button(title(category)) { selection = category }
-                                .accessibilityIdentifier("settings-tab-" + category)
-                        }
-                    } label: {
-                        Label(model.ui("Mac.SettingsOverflow"), systemImage: "ellipsis.circle")
-                            .labelStyle(.iconOnly).frame(width: 36, height: 44)
-                    }.menuStyle(.borderlessButton).fixedSize()
-                        .accessibilityLabel(model.ui("Mac.SettingsOverflow"))
-                        .help(model.ui("Mac.SettingsOverflow"))
-                }
-                Spacer(minLength: 0)
+
+    func makeNSView(context: Context) -> Host { Host(frame: .zero) }
+
+    func updateNSView(_ host: Host, context: Context) {
+        let binding = $selection
+        host.select = { binding.wrappedValue = $0 }
+        host.configure(categories.map { tab($0) }, selection: selection)
+    }
+
+    // Let AppKit measure translated labels, route keyboard and VoiceOver
+    // actions, and move lower-priority items into the native overflow menu.
+    final class Host: NSView, NSToolbarDelegate {
+        private var tabs: [Tab] = []
+        private var selected = ""
+        private var bar: NSToolbar?
+        var select: ((String) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil { bar = nil }
+            else { install() }
+        }
+
+        func configure(_ tabs: [Tab], selection: String) {
+            let rebuild = self.tabs != tabs
+            self.tabs = tabs
+            selected = selection
+            if rebuild || window?.toolbar !== bar { install() }
+            else { highlight() }
+        }
+
+        private func install() {
+            guard let window, !tabs.isEmpty else { return }
+            let toolbar = NSToolbar(identifier: "DropSpace.Settings")
+            toolbar.delegate = self
+            toolbar.displayMode = .iconAndLabel
+            toolbar.allowsUserCustomization = false
+            window.toolbarStyle = .preference
+            bar = toolbar
+            window.toolbar = toolbar
+            highlight()
+        }
+
+        private func highlight() {
+            guard let bar, let tab = tabs.first(where: { $0.id == selected }) else { return }
+            for item in bar.items {
+                item.visibilityPriority = item.itemIdentifier == tab.identifier ? .high : .standard
             }
-        }.frame(height: 44).padding(.horizontal, 8)
+            bar.selectedItemIdentifier = tab.identifier
+        }
+
+        func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { tabs.map(\.identifier) }
+        func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { tabs.map(\.identifier) }
+        func toolbarSelectableItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { tabs.map(\.identifier) }
+
+        func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
+                     willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+            guard let tab = tabs.first(where: { $0.identifier == id }) else { return nil }
+            let item = NSToolbarItem(itemIdentifier: id)
+            item.label = tab.title
+            item.toolTip = tab.title
+            item.image = NSImage(systemSymbolName: tab.symbol, accessibilityDescription: tab.title)
+            item.target = self
+            item.action = #selector(choose(_:))
+            return item
+        }
+
+        @objc private func choose(_ sender: NSToolbarItem) {
+            if let tab = tabs.first(where: { $0.identifier == sender.itemIdentifier }) { select?(tab.id) }
+        }
     }
 }
 

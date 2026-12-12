@@ -39,7 +39,7 @@ struct WorkspaceNotices: View {
                     ProgressView().controlSize(.small)
                     Text(model.ui("QuickActionsSection") + " · " + String(model.actionJobs.activeCount))
                     Spacer()
-                    Button(model.ui("CommonCancel"), action: model.actionJobs.cancelAll)
+                    Button(model.ui("CommonCancel"), systemImage: "xmark.circle", action: model.actionJobs.cancelAll)
                 }
             }
         }.padding(.horizontal, 28).padding(.bottom, hasContent ? 10 : 0)
@@ -67,15 +67,15 @@ struct WorkspaceNotices: View {
                     Text(promises.cancelling ? model.ui("Mac.Promise.cancelling") :
                             model.ui("Mac.Promise.receiving", String(promises.received), String(promises.expected)))
                     Spacer()
-                    if !promises.cancelling { Button(model.ui("CommonCancel"), action: promises.cancel) }
+                    if !promises.cancelling { Button(model.ui("CommonCancel"), systemImage: "xmark.circle", action: promises.cancel) }
                 }
             }
             if let message = promises.issueMessage(model.ui) {
                 HStack(alignment: .top) {
                     Text(message).textSelection(.enabled)
                     Spacer()
-                    if promises.canRetry { Button(model.ui("Mac.Promise.retry"), action: promises.retry) }
-                    if !promises.active { Button(model.ui("CommonClose"), action: promises.dismissIssue) }
+                    if promises.canRetry { Button(model.ui("Mac.Promise.retry"), systemImage: "arrow.clockwise", action: promises.retry) }
+                    if !promises.active { Button(model.ui("CommonClose"), systemImage: "xmark", action: promises.dismissIssue) }
                 }
             }
         }.accessibilityIdentifier("promised-file-progress")

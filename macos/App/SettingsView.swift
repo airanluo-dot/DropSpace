@@ -20,8 +20,6 @@ struct SettingsView: View {
     }
     var body: some View {
         VStack(spacing: 0) {
-            SettingsNavigation(model: model, categories: categories, selection: $model.settingsSection)
-            Divider()
             SettingsError(model: model).padding(.horizontal, 24)
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -45,6 +43,10 @@ struct SettingsView: View {
             }
             .defaultScrollAnchor(section == "About" ? .center : .top, for: .alignment)
             .id(section)
+        }
+        .background {
+            SettingsNavigation(model: model, categories: categories, selection: $model.settingsSection)
+                .frame(width: 0, height: 0)
         }
         .onKeyPress(keys: [.tab]) { press in
             guard press.modifiers == .control || press.modifiers == [.control, .shift] else { return .ignored }

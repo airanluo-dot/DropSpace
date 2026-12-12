@@ -186,7 +186,7 @@ private struct ClipboardStatus: View {
             if !paused && clipboard.accessDenied {
                 Label(model.ui("Mac.Workspace.ClipboardDenied"), systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange)
-                Button(model.ui("Mac.Workspace.Retry")) {
+                Button(model.ui("Mac.Workspace.Retry"), systemImage: "arrow.clockwise") {
                     Task { do { try await clipboard.retryAccess() } catch { model.error = error.localizedDescription } }
                 }
             } else {
@@ -195,7 +195,7 @@ private struct ClipboardStatus: View {
                     .foregroundStyle(paused ? Color.secondary : Color.accentColor)
             }
             Spacer(minLength: 0)
-            Button(model.ui(paused ? "ClipboardIslandResume" : "ClipboardIslandPause")) {
+            Button(model.ui(paused ? "ClipboardIslandResume" : "ClipboardIslandPause"), systemImage: paused ? "play" : "pause") {
                 model.update { $0.clipboardPaused = !paused }
             }.disabled(model.savingSettings).accessibilityIdentifier("workspace-clipboard-toggle")
         }.font(.callout).controlSize(.small)

@@ -223,7 +223,7 @@ private struct NearbySharesView: View {
                 HStack {
                     ProgressView().controlSize(.small)
                     Text(ui("FileTransferPreparing"))
-                    Button(ui("CommonCancel")) { shares.cancelCreation() }
+                    Button(ui("CommonCancel"), systemImage: "xmark.circle") { shares.cancelCreation() }
                 }
             }
             if shares.items.isEmpty {

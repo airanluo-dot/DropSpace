@@ -225,7 +225,7 @@ private struct ReferenceWindowView: View {
                     Text(owner.zoom, format: .percent.precision(.fractionLength(0))).monospacedDigit().frame(minWidth: 46)
                     Button(model.ui("ReferenceZoomIn"), systemImage: "plus.magnifyingglass") { owner.setZoom(owner.zoom * 1.25) }
                         .labelStyle(.iconOnly).help(model.ui("ReferenceZoomIn")).accessibilityIdentifier("ReferenceZoomIn")
-                    Button(model.ui("ReferenceFitImage"), action: owner.fit)
+                    Button(model.ui("ReferenceFitImage"), systemImage: "arrow.up.left.and.arrow.down.right", action: owner.fit)
                 }
             }
         }.padding(16)

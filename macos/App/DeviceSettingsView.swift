@@ -148,7 +148,7 @@ private struct DeviceConnectionControls: View {
                     .accessibilityIdentifier("PairDeviceButton")
                 if devices.discovering || devices.pairing || devices.sending > 0 {
                     ProgressView().controlSize(.small)
-                    Button(model.ui("CommonCancel")) { devices.cancelOperations() }
+                    Button(model.ui("CommonCancel"), systemImage: "xmark.circle") { devices.cancelOperations() }
                         .accessibilityIdentifier("DropLinkCancelOperations")
                 }
             }
@@ -217,7 +217,7 @@ private struct DevicePeerControls: View {
         if let status = devices.clipboardStatus {
             HStack {
                 Text(status).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                Button(model.ui("CommonClose")) { devices.clearClipboardStatus() }
+                Button(model.ui("CommonClose"), systemImage: "xmark") { devices.clearClipboardStatus() }
             }
         }
         if !devices.peers.isEmpty {
@@ -238,7 +238,7 @@ private struct DevicePeerControls: View {
                                     set: { mode in model.update { $0.setClipboardMode(mode, for: peer.id) } }))
                                 .accessibilityIdentifier("ClipboardPeerMode-" + peer.id.dropLinkN)
                         }
-                        Button(model.ui("Mac.UnpairDevice")) { removing = peer }
+                        Button(model.ui("Mac.UnpairDevice"), systemImage: "minus.circle") { removing = peer }
                             .accessibilityLabel(model.ui("Mac.UnpairDevice") + " · " + peer.selectionLabel)
                             .accessibilityIdentifier("Unpair-" + peer.id.dropLinkN)
                     }

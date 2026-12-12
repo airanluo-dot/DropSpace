@@ -321,7 +321,7 @@ private struct WidgetTile: View {
                     TextField(model.ui("Mac.Widget.Seconds"), text: $seconds)
                         .textFieldStyle(.roundedBorder).frame(width: 100)
                         .onExitCommand { customDuration = false }
-                    Button(model.ui("HotkeySave")) {
+                    Button(model.ui("HotkeySave"), systemImage: "checkmark") {
                         guard let duration = customSeconds else { return }
                         runtime.editTimer(id) { $0 = .init(seconds: duration) }
                         customDuration = false

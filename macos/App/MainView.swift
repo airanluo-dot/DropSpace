@@ -88,9 +88,9 @@ private struct WorkspaceCollection: View {
                 if model.items.isEmpty { empty }
                 else { list }
                 if model.queryFailed {
-                    Button(model.ui("Mac.Workspace.Retry"), action: model.refresh).padding(8)
+                    Button(model.ui("Mac.Workspace.Retry"), systemImage: "arrow.clockwise", action: model.refresh).padding(8)
                 } else if model.hasMoreItems {
-                    Button(model.ui("ReleaseHistoryLoadMore"), action: model.loadMore).disabled(model.loadingItems).padding(8)
+                    Button(model.ui("ReleaseHistoryLoadMore"), systemImage: "chevron.down", action: model.loadMore).disabled(model.loadingItems).padding(8)
                 }
             }
             .padding(.horizontal, model.items.isEmpty ? 28 : 20)
@@ -171,7 +171,7 @@ private struct WorkspaceCollection: View {
             ContentUnavailableView {
                 Label(model.ui("SearchNoMatches"), systemImage: "magnifyingglass")
             } actions: {
-                Button(model.ui("Mac.Workspace.ClearFilters")) {
+                Button(model.ui("Mac.Workspace.ClearFilters"), systemImage: "eraser") {
                     model.search = ""
                     model.clearFilters()
                 }
@@ -196,7 +196,7 @@ private struct WorkspaceFooter: View {
         HStack(spacing: 12) {
             filters
             if model.hasFilters {
-                Button(model.ui("Mac.Workspace.ClearFilters"), action: model.clearFilters).buttonStyle(.link)
+                Button(model.ui("Mac.Workspace.ClearFilters"), systemImage: "eraser", action: model.clearFilters).buttonStyle(.link)
             }
             if !model.selection.isEmpty {
                 Text(model.ui("Mac.Workspace.Selected", String(model.selection.count))).foregroundStyle(.secondary).lineLimit(1)
@@ -205,9 +205,9 @@ private struct WorkspaceFooter: View {
             Spacer(minLength: 0)
             if model.section == "clipboard" {
                 Menu {
-                    Button(model.ui("ClearLastHourButton.Content")) { model.requestClipboardClear(.lastHour) }
-                    Button(model.ui("ClearTodayButton.Content")) { model.requestClipboardClear(.today) }
-                    Button(model.ui("ClearAllButton.Content")) { model.requestClipboardClear(.all) }
+                    Button(model.ui("ClearLastHourButton.Content"), systemImage: "clock.arrow.circlepath") { model.requestClipboardClear(.lastHour) }
+                    Button(model.ui("ClearTodayButton.Content"), systemImage: "calendar") { model.requestClipboardClear(.today) }
+                    Button(model.ui("ClearAllButton.Content"), systemImage: "trash") { model.requestClipboardClear(.all) }
                 } label: { Label(model.ui("ClearConfirmButton"), systemImage: "trash") }
                 .fixedSize().accessibilityIdentifier("workspace-clear-history")
             }
@@ -235,7 +235,7 @@ private struct WorkspaceFooter: View {
             }
             if model.section != "pinned" || model.isSearching { Toggle(model.ui("NavPinned.Content"), isOn: $model.pinnedFilter) }
             Divider()
-            Button(model.ui("Mac.Workspace.ClearFilters"), action: model.clearFilters)
+            Button(model.ui("Mac.Workspace.ClearFilters"), systemImage: "eraser", action: model.clearFilters)
         } label: {
             Label(model.ui("Mac.Workspace.Filters"), systemImage: model.hasFilters ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
         }.fixedSize().accessibilityIdentifier("workspace-filters")

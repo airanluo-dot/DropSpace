@@ -145,6 +145,7 @@ struct WorkspaceItemRow: View {
 
     private func batchControls(_ id: UUID) -> some View {
         let expanded = model.expandedBatches.contains(id)
+        let pinned = model.fullyPinnedBatches.contains(id)
         return HStack(spacing: 8) {
             Button { model.toggleBatch(id) } label: {
                 Label(model.ui("DropBatchLabel", String(item.batchCount ?? 1)), systemImage: expanded ? "chevron.down" : "chevron.right")
@@ -153,9 +154,11 @@ struct WorkspaceItemRow: View {
             .help(model.ui(expanded ? "CollapseBatch" : "ExpandBatch"))
             .accessibilityIdentifier("batch-toggle-" + id.uuidString)
             Spacer(minLength: 0)
-            Button(model.ui(model.fullyPinnedBatches.contains(id) ? "Mac.Workspace.UnpinGroup" : "PinBatchButton.Content")) { model.pinBatch(id) }
+            Button(model.ui(pinned ? "Mac.Workspace.UnpinGroup" : "PinBatchButton.Content"), systemImage: pinned ? "pin.slash" : "pin") {
+                model.pinBatch(id)
+            }
                 .accessibilityIdentifier("batch-pin-" + id.uuidString)
-            Button(model.ui("RemoveBatchButton.Content")) { model.removeBatch(id) }
+            Button(model.ui("RemoveBatchButton.Content"), systemImage: "xmark") { model.removeBatch(id) }
                 .accessibilityIdentifier("batch-remove-" + id.uuidString)
         }.font(.caption).lineLimit(1).controlSize(.small)
     }

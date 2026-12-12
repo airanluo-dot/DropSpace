@@ -42,6 +42,14 @@ import DropSpacePlatform
                 } else { window = NSApp.windows.first { $0.identifier?.rawValue == id } }
                 guard let window, window.isVisible else { throw Failure.window(name) }
                 try await save(window, to: directory.appendingPathComponent(name + ".png"))
+                if id == "settings" {
+                    guard let toolbar = window.toolbar, toolbar.isVisible,
+                          toolbar.items.allSatisfy({ $0.image != nil && !$0.label.isEmpty }),
+                          toolbar.selectedItemIdentifier?.rawValue == "settings-tab-" + model.settingsSection else {
+                        throw Failure.window(name + " toolbar selection")
+                    }
+                    receipt += "NSToolbar \(toolbar.visibleItems?.count ?? 0)/\(toolbar.items.count) · \(model.settingsSection)\n"
+                }
                 receipt += "\(name) \(Int(window.frame.width))×\(Int(window.frame.height))\n"
             }
             try await snapshot("space", "workspace")
@@ -90,7 +98,9 @@ import DropSpacePlatform
             if let preferences = NSApp.windows.first(where: { $0.isVisible &&
                 ($0.identifier?.rawValue == "settings" || $0.title.contains(model.ui("NavSettings.Content"))) }) {
                 preferences.setContentSize(.init(width: 720, height: 560))
-                model.settingsSection = "Shortcuts"
+                guard let shortcuts = preferences.toolbar?.items.first(where: { $0.itemIdentifier.rawValue == "settings-tab-Shortcuts" }),
+                      let action = shortcuts.action, NSApp.sendAction(action, to: shortcuts.target, from: shortcuts),
+                      model.settingsSection == "Shortcuts" else { throw Failure.window("shortcut toolbar action") }
                 try await snapshot("preferences-compact-shortcuts", "settings")
                 model.settingsSection = "About"
                 try await snapshot("preferences-compact-about", "settings")

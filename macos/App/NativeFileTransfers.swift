@@ -223,7 +223,7 @@ private struct FileTransfersView: View {
                                     }
                                 }
                                 if entry.canCancel {
-                                    Button(ui("CommonCancel")) { transfers.cancel(entry.id) }
+                                    Button(ui("CommonCancel"), systemImage: "xmark.circle") { transfers.cancel(entry.id) }
                                         .accessibilityLabel(ui("FileTransferCancelAutomationName", entry.name, entry.peerName))
                                 }
                                 if transfers.resumablePeer(entry.id) != nil {
@@ -244,7 +244,7 @@ private struct FileTransfersView: View {
             }.frame(maxHeight: 380)
             HStack {
                 if !receiving {
-                    Button(ui("FileTransfersClearCompleted")) { transfers.clearFinished() }.disabled(!transfers.entries.contains(where: \.settled))
+                    Button(ui("FileTransfersClearCompleted"), systemImage: "eraser") { transfers.clearFinished() }.disabled(!transfers.entries.contains(where: \.settled))
                 }
                 Spacer()
                 Button(ui("CommonClose")) { transfers.showsPanel = false }.keyboardShortcut(.cancelAction)
@@ -266,7 +266,7 @@ struct TransferInbox: View {
             Divider()
         }
         if devices.hasOlderTransfers {
-            Button(ui("ReleaseHistoryLoadMore")) { Task { await devices.refreshTransfers(more: true) } }.disabled(devices.loadingTransfers)
+            Button(ui("ReleaseHistoryLoadMore"), systemImage: "chevron.down") { Task { await devices.refreshTransfers(more: true) } }.disabled(devices.loadingTransfers)
         }
     }
 }
@@ -304,7 +304,7 @@ private struct ReceivedTransferRow: View {
                 }.accessibilityIdentifier("RevealReceive-" + transfer.id.dropLinkN)
             }
             if devices.handoffRequested && !transfer.state.isTerminal && transfer.state != .verifying {
-                Button(ui("CommonCancel")) { devices.cancelReceive(transfer.id) }
+                Button(ui("CommonCancel"), systemImage: "xmark.circle") { devices.cancelReceive(transfer.id) }
                     .accessibilityIdentifier("CancelReceive-" + transfer.id.dropLinkN)
             }
             if transfer.pendingCleanup, transfer.state.isTerminal, let error = transfer.cleanupError {

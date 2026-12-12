@@ -223,7 +223,7 @@ struct WorkspaceDialogs: ViewModifier {
             }
             .alert(model.ui("ActionCompleted"), isPresented: controlBinding(get: { model.lastOutput != nil },
                     set: { if !$0 { model.lastOutput = nil } }), presenting: model.lastOutput) { output in
-                Button(model.ui("OpenOutputFolder")) { NSWorkspace.shared.activateFileViewerSelecting([output]) }
+                Button(model.ui("OpenOutputFolder"), systemImage: "folder") { NSWorkspace.shared.activateFileViewerSelecting([output]) }
                 Button(model.ui("CommonAcknowledge"), role: .cancel) { }
             } message: { output in Text(model.ui("ActionOutputSaved", output.path)) }
     }

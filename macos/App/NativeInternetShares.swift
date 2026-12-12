@@ -273,7 +273,7 @@ private struct InternetSharesView: View {
                 Text(ui(progressKey))
                 Spacer()
             }
-            Button(ui("CommonCancel")) { shares.cancel() }
+            Button(ui("CommonCancel"), systemImage: "xmark.circle") { shares.cancel() }
         }
     }
     private var progressKey: String {

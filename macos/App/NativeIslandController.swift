@@ -27,8 +27,9 @@ import DropSpacePlatform
     private var mouseMonitor: Any?
     private var observers: [NSObjectProtocol] = []
     let drag = SmartDragObserver()
-    private var selectedScreen: NSScreen?
-    private var dragScreen: NSScreen?
+    private var interactionScreenID: String?
+    private var dragScreenID: String?
+    private var positionedScreenID: String?
     private(set) var directDropActive = false
     private var editingScreenID: String?
     private var animationTimer: Timer?
@@ -94,7 +95,7 @@ import DropSpacePlatform
         drag.onEnd = { [weak self] in
             guard let self else { return }
             directDropActive = false
-            dragScreen = nil
+            dragScreenID = nil
             experience.cancelDrag(now: Date()); apply()
         }
         drag.start()
@@ -208,7 +209,7 @@ import DropSpacePlatform
     }
     private func rememberFocus() {
         if NSApp.keyWindow !== panel { previousKeyWindow = NSApp.keyWindow }
-        selectedScreen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
+        interactionScreenID = Self.screenID(at: NSEvent.mouseLocation)
     }
     func closeDetail() { detail = nil; apply() }
     func returnFromDetail() {
@@ -246,9 +247,8 @@ import DropSpacePlatform
         return true
     }
     private func selectDropScreen(_ point: CGPoint) {
-        let target = NSScreen.screens.first { $0.frame.contains(point) }
-        if drag.settings.fileDragWakeMode == .smart { dragScreen = target }
-        if drag.settings.overlayMonitor == "automatic" { selectedScreen = target }
+        let followsDrag = drag.settings.fileDragWakeMode == .smart || drag.settings.overlayMonitor == "automatic"
+        dragScreenID = followsDrag ? Self.screenID(at: point) : nil
     }
     func dragPresence(_ inside: Bool) {
         guard !editingPosition else { return }
@@ -268,7 +268,7 @@ import DropSpacePlatform
     func dropAccepted() {
         drag.markDropAccepted()
         directDropActive = false
-        dragScreen = nil
+        dragScreenID = nil
         experience.completeDrop(model?.islandSpaceCount ?? 0, now: Date())
         apply()
     }
@@ -291,14 +291,20 @@ import DropSpacePlatform
         panel.isMovableByWindowBackground = true; panel.makeKey()
     }
     func savePosition() {
-        guard let screen = display, let frame = panel?.frame, let model else { return }
-        let key = Self.screenKey(screen)
+        guard let screen = display, let frame = panel?.frame else { return }
         let placement = MonitorPlacement(custom: true, x: frame.midX - screen.frame.minX, y: screen.frame.maxY - frame.maxY)
+        savePosition(placement, on: screen)
+    }
+    func savePosition(_ placement: MonitorPlacement, on screen: NSScreen) {
+        guard let model else { return }
+        let key = Self.screenKey(screen)
+        let fromEditor = editingScreenID == key
         Task { [weak self] in
             await model.update { $0.overlayPlacements[key] = placement }.value
-            guard let self, editingScreenID == key, model.settings.overlayPlacements[key] == placement else { return }
-            selectedScreen = screen
-            cancelPosition()
+            guard let self, model.settings.overlayPlacements[key] == placement else { return }
+            positionedScreenID = key
+            if fromEditor, editingScreenID == key { cancelPosition() }
+            else { refresh() }
         }
     }
     func cancelPosition() {
@@ -334,18 +340,30 @@ import DropSpacePlatform
         }
         return false
     }
+    private static func screenID(at point: CGPoint) -> String? {
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) else { return nil }
+        return screenKey(screen)
+    }
+    private func connectedScreen(_ id: String?) -> NSScreen? {
+        guard let id else { return nil }
+        return NSScreen.screens.first { Self.screenKey($0) == id }
+    }
+    var preferredDisplay: NSScreen? {
+        let monitor = model?.settings.overlayMonitor ?? "automatic"
+        if monitor == "primary" { return NSScreen.screens.first }
+        if monitor != "automatic", let pinned = connectedScreen(monitor) { return pinned }
+        if let id = positionedScreenID, model?.settings.overlayPlacements[id]?.custom == true,
+           let target = connectedScreen(id) { return target }
+        return NSScreen.screens.first { $0.islandHousing != nil } ?? NSScreen.main ?? NSScreen.screens.first
+    }
     private var display: NSScreen? {
-        guard let primary = NSScreen.screens.first else { return nil }
-        if let editingScreenID, let target = NSScreen.screens.first(where: { Self.screenKey($0) == editingScreenID }) { return target }
-        if let dragScreen, let target = NSScreen.screens.first(where: { $0.frame == dragScreen.frame }) { return target }
-        if model?.settings.overlayMonitor == "primary" { return primary }
-        if let id = model?.settings.overlayMonitor, id != "automatic",
-           let target = NSScreen.screens.first(where: { Self.screenKey($0) == id }) { return target }
-        if let selectedScreen {
-            let id = Self.screenKey(selectedScreen)
-            if let current = NSScreen.screens.first(where: { Self.screenKey($0) == id }) { return current }
-        }
-        return NSScreen.screens.first { $0.islandHousing != nil } ?? NSScreen.main ?? primary
+        if let editing = connectedScreen(editingScreenID) { return editing }
+        if let dragging = connectedScreen(dragScreenID) { return dragging }
+        if snapshot.state == .dismissing, let current = panel?.screen { return current }
+        // A keyboard invocation follows the pointer only for that presentation.
+        if experience.manuallyOpen, model?.settings.overlayMonitor == "automatic",
+           let target = connectedScreen(interactionScreenID) { return target }
+        return preferredDisplay
     }
     static func screenKey(_ screen: NSScreen) -> String {
         guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
@@ -363,7 +381,10 @@ import DropSpacePlatform
         model.activities.bannerMirror.setDestination(screen)
         let settings = model.settings
         let appearance = settings.islandAppearance
-        let reduced = settings.overlayMotion == .reduced || settings.overlayMotion == .system && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if !experience.manuallyOpen { interactionScreenID = nil }
+        let changingDisplay = panel.isVisible && panel.screen != nil && panel.screen != screen
+        let reduced = changingDisplay || settings.overlayMotion == .reduced ||
+            settings.overlayMotion == .system && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let custom = settings.overlayPlacements[Self.screenKey(screen)].flatMap { $0.custom ? $0 : nil }
         let visible = snapshot.state != .hidden && snapshot.state != .dismissing
         isVertical = appearance.orientation == .vertical
