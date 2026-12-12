@@ -335,18 +335,6 @@
     "pt-BR": "Arraste o widget para a grade ou clique para adicioná-lo. Arraste de volta à biblioteca para removê-lo. Widgets de mesmo tamanho podem trocar de lugar. Selecione um widget para redimensioná-lo ou movê-lo com as setas.",
     "ru-RU": "Чтобы добавить виджет, перетащите его на сетку или нажмите на него. Для удаления верните его в библиотеку. Виджеты одного размера можно менять местами. Выберите виджет, чтобы изменить его размер или переместить стрелками."
   },
-  "Mac.SettingsOverflow": {
-    "en-US": "More settings pages",
-    "zh-CN": "更多设置页面",
-    "zh-TW": "更多設定頁面",
-    "ja-JP": "その他の設定ページ",
-    "ko-KR": "설정 페이지 더 보기",
-    "de-DE": "Weitere Einstellungsseiten",
-    "fr-FR": "Autres pages de réglages",
-    "es-ES": "Más páginas de ajustes",
-    "pt-BR": "Mais páginas de ajustes",
-    "ru-RU": "Другие страницы настроек"
-  },
   "Mac.OpenData": {
     "en-US": "Open data folder",
     "zh-CN": "打开数据文件夹",

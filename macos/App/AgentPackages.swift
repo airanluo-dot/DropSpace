@@ -78,7 +78,7 @@ extension AgentCommandHandler {
         switch command {
         case "dlc.download":
             let size = aiModelSize(bytes(item), ui: ui)
-            let details = ui("DlcDownloadConfirm", item.name, size) + "\n\n" + ui("DlcSource", AIModelCatalog.releaseBase)
+            let details = aiModelDownloadConfirmation(item, size: size, ui: ui)
             guard try await confirm(command, details) else { return .cancelled }
             try Task.checkCancellation()
             models.install(id)

@@ -17,6 +17,8 @@ public struct AIModelDescriptor: Codable, Equatable, Identifiable, Sendable {
     public let licenseFiles: [String]
     public var id: String { modelId }
     public var workerProfile: String { id == "hy-mt2-7b-q8-plain-beta" ? "hy-mt2-7b-q8" : "hy-mt2-1.8b-q8" }
+    public var residentMemoryLimit: UInt64 { (id == "hy-mt2-7b-q8-plain-beta" ? 12 : 3) << 30 }
+    public var startupMemoryBytes: UInt64 { residentMemoryLimit + (1 << 30) }
     public var downloadDeadline: Duration { id == "hy-mt2-7b-q8-plain-beta" ? .seconds(7200) : .seconds(1800) }
 }
 public struct AIModelCatalog: Sendable {

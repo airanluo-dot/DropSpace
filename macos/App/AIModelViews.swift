@@ -11,6 +11,16 @@ func aiModelSize(_ bytes: Int64, ui: Localizer) -> String {
     return ui("DlcSizeFormat", gigabytes, bytes.formatted(.number.locale(locale)))
 }
 
+func aiModelMemoryRequirement(_ model: AIModelDescriptor, ui: Localizer) -> String {
+    let key = ProcessInfo.processInfo.physicalMemory < model.startupMemoryBytes ? "Mac.AI.MemoryTooSmall" : "Mac.AI.MemoryRequired"
+    return ui(key, String(model.startupMemoryBytes >> 30))
+}
+
+func aiModelDownloadConfirmation(_ model: AIModelDescriptor, size: String, ui: Localizer) -> String {
+    ui("DlcDownloadConfirm", model.name, size) + "\n" + aiModelMemoryRequirement(model, ui: ui) +
+        "\n\n" + ui("DlcSource", AIModelCatalog.releaseBase)
+}
+
 struct AIModelComponents: View {
     let models: NativeAIModels
     let model: WorkspaceModel
@@ -103,8 +113,7 @@ private struct ModelComponent: View {
                     Task { await models.remove(id); removed = models.failures[id] == nil }
                 }, secondaryButton: .cancel(Text(model.ui("CommonCancel"))))
             case .install, .repair:
-                let message = model.ui("DlcDownloadConfirm", descriptor.name, aiModelSize(downloadBytes, ui: model.ui)) +
-                    "\n" + model.ui("DlcSource", "github.com/airanluo-dot/DropSpace")
+                let message = aiModelDownloadConfirmation(descriptor, size: aiModelSize(downloadBytes, ui: model.ui), ui: model.ui)
                 let action = model.ui(choice == .repair ? "Mac.LyricsVerifyRepair" : "DlcDownload")
                 return Alert(title: Text(model.ui("AiLyricsConfirmTitle")), message: Text(message), primaryButton: .default(Text(action)) {
                     removed = false; models.install(id)
@@ -165,6 +174,10 @@ struct AIModelStatus: View {
     private var id: String { descriptor.id }
 
     var body: some View {
+        let insufficient = ProcessInfo.processInfo.physicalMemory < descriptor.startupMemoryBytes
+        Label(aiModelMemoryRequirement(descriptor, ui: model.ui),
+              systemImage: insufficient ? "exclamationmark.triangle" : "memorychip")
+            .font(.caption).foregroundStyle(insufficient ? Color.orange : .secondary)
         if models.cleaning.contains(id) {
             ProgressView(model.ui("ModulePendingCleanup")).controlSize(.small)
         } else if models.removing.contains(id) {

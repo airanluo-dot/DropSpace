@@ -34,5 +34,41 @@
     "es-ES": "Letra en caché",
     "pt-BR": "Letra em cache",
     "ru-RU": "Текст из кэша"
+  },
+  "Mac.AI.MemoryRequired": {
+    "en-US": "Starting this model requires at least {0} GiB of available memory.",
+    "zh-CN": "启动此模型至少需要 {0} GiB 可用内存。",
+    "zh-TW": "啟動此模型至少需要 {0} GiB 可用記憶體。",
+    "ja-JP": "起動には {0} GiB 以上の空きメモリが必要です。",
+    "ko-KR": "이 모델을 시작하려면 사용 가능한 메모리가 {0} GiB 이상 필요합니다.",
+    "de-DE": "Zum Starten werden mindestens {0} GiB verfügbarer Arbeitsspeicher benötigt.",
+    "fr-FR": "Le lancement du modèle nécessite au moins {0} Gio de mémoire disponible.",
+    "es-ES": "Para iniciar este modelo se necesitan al menos {0} GiB de memoria disponible.",
+    "pt-BR": "São necessários pelo menos {0} GiB de memória disponível para iniciar este modelo.",
+    "ru-RU": "Для запуска модели требуется не менее {0} ГиБ доступной оперативной памяти."
+  },
+  "Mac.AI.MemoryTooSmall": {
+    "en-US": "This Mac has less than the {0} GiB of memory needed to start this model.",
+    "zh-CN": "此 Mac 的总内存低于启动该模型所需的 {0} GiB。",
+    "zh-TW": "此 Mac 的記憶體總量低於啟動此模型所需的 {0} GiB。",
+    "ja-JP": "この Mac の搭載メモリは、起動に必要な {0} GiB 未満です。",
+    "ko-KR": "이 Mac의 총 메모리가 모델 시작에 필요한 {0} GiB보다 적습니다.",
+    "de-DE": "Dieser Mac hat weniger als die zum Starten erforderlichen {0} GiB Arbeitsspeicher.",
+    "fr-FR": "Ce Mac dispose de moins de {0} Gio de mémoire, le minimum requis pour lancer ce modèle.",
+    "es-ES": "Este Mac tiene menos de los {0} GiB de memoria necesarios para iniciar el modelo.",
+    "pt-BR": "Este Mac tem menos que os {0} GiB de memória necessários para iniciar o modelo.",
+    "ru-RU": "У этого Mac меньше {0} ГиБ оперативной памяти, необходимых для запуска модели."
+  },
+  "Mac.AI.RetryTranslation": {
+    "en-US": "Retry translation",
+    "zh-CN": "重试翻译",
+    "zh-TW": "重試翻譯",
+    "ja-JP": "翻訳を再試行",
+    "ko-KR": "번역 다시 시도",
+    "de-DE": "Übersetzung erneut versuchen",
+    "fr-FR": "Réessayer la traduction",
+    "es-ES": "Reintentar la traducción",
+    "pt-BR": "Tentar traduzir novamente",
+    "ru-RU": "Повторить перевод"
   }
 }

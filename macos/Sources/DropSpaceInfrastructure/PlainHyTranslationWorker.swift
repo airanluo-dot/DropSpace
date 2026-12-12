@@ -301,9 +301,8 @@ private final class PlainHyEngine: @unchecked Sendable {
         return digest.finalize().map { String(format: "%02x", $0) }.joined()
     }
     func admit(_ model: AIModelDescriptor) throws {
-        let maximum: UInt64 = model.id == "hy-mt2-7b-q8-plain-beta" ? 12 * 1024 * 1024 * 1024 : 3 * 1024 * 1024 * 1024
         guard !pressure.isRaised else { throw PlainHyWorkerFailure.memoryPressure }
-        guard Self.availableMemory() >= maximum + 1024 * 1024 * 1024 else { throw PlainHyWorkerFailure.unavailableMemory }
+        guard Self.availableMemory() >= model.startupMemoryBytes else { throw PlainHyWorkerFailure.unavailableMemory }
     }
     func inspectIdle() throws {
         guard process?.isRunning == true else { throw PlainHyWorkerFailure.pipeFailure }
@@ -313,7 +312,7 @@ private final class PlainHyEngine: @unchecked Sendable {
         let key = lease.model.fullsha + ":" + backend
         if sessionKey != key || process?.isRunning != true {
             stop(); try check(cancellation, deadline: deadline)
-            limit = lease.model.id == "hy-mt2-7b-q8-plain-beta" ? 12 * 1024 * 1024 * 1024 : 3 * 1024 * 1024 * 1024
+            limit = lease.model.residentMemoryLimit
             _ = try fingerprint()
             let child = Process(), incoming = Pipe(), outgoing = Pipe()
             child.executableURL = executable

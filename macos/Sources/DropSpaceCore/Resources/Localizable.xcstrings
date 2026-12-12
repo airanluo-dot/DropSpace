@@ -75649,6 +75649,198 @@
         }
       }
     },
+    "Mac.AI.MemoryRequired": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starting this model requires at least {0} GiB of available memory."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动此模型至少需要 {0} GiB 可用内存。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "啟動此模型至少需要 {0} GiB 可用記憶體。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起動には {0} GiB 以上の空きメモリが必要です。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 모델을 시작하려면 사용 가능한 메모리가 {0} GiB 이상 필요합니다."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zum Starten werden mindestens {0} GiB verfügbarer Arbeitsspeicher benötigt."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le lancement du modèle nécessite au moins {0} Gio de mémoire disponible."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para iniciar este modelo se necesitan al menos {0} GiB de memoria disponible."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "São necessários pelo menos {0} GiB de memória disponível para iniciar este modelo."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для запуска модели требуется не менее {0} ГиБ доступной оперативной памяти."
+          }
+        }
+      }
+    },
+    "Mac.AI.MemoryTooSmall": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Mac has less than the {0} GiB of memory needed to start this model."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 Mac 的总内存低于启动该模型所需的 {0} GiB。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 Mac 的記憶體總量低於啟動此模型所需的 {0} GiB。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この Mac の搭載メモリは、起動に必要な {0} GiB 未満です。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 Mac의 총 메모리가 모델 시작에 필요한 {0} GiB보다 적습니다."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Mac hat weniger als die zum Starten erforderlichen {0} GiB Arbeitsspeicher."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce Mac dispose de moins de {0} Gio de mémoire, le minimum requis pour lancer ce modèle."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este Mac tiene menos de los {0} GiB de memoria necesarios para iniciar el modelo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este Mac tem menos que os {0} GiB de memória necessários para iniciar o modelo."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "У этого Mac меньше {0} ГиБ оперативной памяти, необходимых для запуска модели."
+          }
+        }
+      }
+    },
+    "Mac.AI.RetryTranslation": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry translation"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重试翻译"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重試翻譯"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻訳を再試行"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "번역 다시 시도"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Übersetzung erneut versuchen"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réessayer la traduction"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reintentar la traducción"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tentar traduzir novamente"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Повторить перевод"
+          }
+        }
+      }
+    },
     "Mac.MediaAutomationDenied": {
       "localizations": {
         "en-US": {
@@ -78269,70 +78461,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Чтобы добавить виджет, перетащите его на сетку или нажмите на него. Для удаления верните его в библиотеку. Виджеты одного размера можно менять местами. Выберите виджет, чтобы изменить его размер или переместить стрелками."
-          }
-        }
-      }
-    },
-    "Mac.SettingsOverflow": {
-      "localizations": {
-        "en-US": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "More settings pages"
-          }
-        },
-        "zh-CN": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "更多设置页面"
-          }
-        },
-        "zh-TW": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "更多設定頁面"
-          }
-        },
-        "ja-JP": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "その他の設定ページ"
-          }
-        },
-        "ko-KR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "설정 페이지 더 보기"
-          }
-        },
-        "de-DE": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Weitere Einstellungsseiten"
-          }
-        },
-        "fr-FR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Autres pages de réglages"
-          }
-        },
-        "es-ES": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Más páginas de ajustes"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mais páginas de ajustes"
-          }
-        },
-        "ru-RU": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Другие страницы настроек"
           }
         }
       }

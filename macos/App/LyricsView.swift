@@ -45,6 +45,11 @@ struct LyricsView: View {
                 } else if service.translationState == .resourcesUnavailable || service.translationState == .unavailable {
                     Text(model.ui(service.translationState == .resourcesUnavailable ? "AiLyricsResourcesUnavailable" : "AiLyricsTemporarilyUnavailable"))
                         .font(.caption).foregroundStyle(.orange)
+                    Button(model.ui("Mac.AI.RetryTranslation"), systemImage: "arrow.clockwise") {
+                        service.resumeTranslation()
+                    }.controlSize(.small)
+                        .disabled(model.musicRestart.isRetiring || service.clearingCache)
+                        .accessibilityIdentifier("lyrics-retry-translation")
                 }
             }
         }

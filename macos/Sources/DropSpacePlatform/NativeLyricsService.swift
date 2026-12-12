@@ -205,12 +205,14 @@ import DropSpaceInfrastructure
         // allocate a model or start inference, even on a fast primary response.
         present(incoming, generation: run, translate: false)
     }
-    private func present(_ incoming: LyricsDocument, generation run: Int, translate: Bool) {
+    private enum Retry { case translation, gpu }
+    private func present(_ incoming: LyricsDocument, generation run: Int, translate: Bool, retry: Retry? = nil) {
         guard let settings = lastSettings, let query = lastQuery else { return }
         let target = query.preferredTranslationLanguage
         let previous = translationWork; previous?.cancel(); translationWork = nil
         translationRevision += 1; let revision = translationRevision
-        translationSource = incoming; document = PlainHyLyrics.markStates(incoming, target: target); status = .found
+        if retry == nil { translationSource = incoming }
+        document = PlainHyLyrics.markStates(incoming, target: target); status = .found
         let decision = incoming.translationAdmission?.decision
         missingTranslation = (decision == .allowAI || decision == .providerTarget) &&
             LyricsLanguagePolicy.current(incoming, target: target) &&
@@ -225,6 +227,11 @@ import DropSpaceInfrastructure
             await previous?.value
             guard let self, generation == run, translationRevision == revision, !Task.isCancelled else { return }
             guard shouldTranslate else { return }
+            if let retry {
+                if retry == .gpu { await worker.stop(clearFailures: true) }
+                await translator.resumeInference()
+                guard translationIsCurrent(run, revision), !Task.isCancelled else { return }
+            }
             do {
                 await worker.observeExecution { [weak self] value in
                     await self?.receiveExecution(value, run: run, revision: revision)
@@ -280,13 +287,19 @@ import DropSpaceInfrastructure
     /// Reuses the owned lookup/translation retirement chain. No view-owned task
     /// can outlive quit, reconnect or a later settings/track generation.
     public func resumeTranslation(retryGPU: Bool = false) {
-        guard !suspended, let settings = lastSettings, let query = lastQuery,
+        guard !suspended, !clearingCache, let settings = lastSettings, let query = lastQuery,
               let target = LyricsTarget(rawValue: query.preferredTranslationLanguage) else { return }
-        resetCircuitPending = true; translationPaused = false
+        translationPaused = false
         if retryGPU { preferenceGeneration &+= 1; executionStatus = .init(); canRetryGPU = false }
+        // Resume from validated occurrences of this exact song. Already
+        // translated rows stay visible, even if the provider has gone offline.
+        if sourceFinal, status == .found, settings.aiTranslationEnabled,
+           !PlainHyLyrics.eligible(document, target: target.rawValue).isEmpty {
+            present(document, generation: generation, translate: true, retry: retryGPU ? .gpu : .translation)
+            return
+        }
+        resetCircuitPending = true
         resetBackendPending = resetBackendPending || retryGPU
-        // Resume the current song with both caches intact. A manual source
-        // refresh is a separate action and may need an online lookup.
         configure(snapshot: playback, settings: settings, target: target)
     }
     @discardableResult public func clearCache() async -> Bool {
