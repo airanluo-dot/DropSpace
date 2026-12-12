@@ -55,15 +55,19 @@ public struct IslandContour: Sendable {
         // a single separator or a camera hole from breaking its silhouette.
         let middle = (left + right) / 2
         let probes = [(left + camera.lowerBound) / 2, middle, (right + camera.upperBound) / 2]
+        func hasMaterial(at y: Int) -> Bool {
+            probes.contains { alpha($0, y) >= 144 }
+        }
+        guard let top = (0...end).first(where: hasMaterial(at:)) else { return nil }
         var bottom = end
         for y in end..<height {
-            if probes.contains(where: { alpha($0, y) >= 144 }) { bottom = y }
+            if hasMaterial(at: y) { bottom = y }
             else if y - bottom > 3 { break }
         }
         let screen = housing.screen
         let box = CGRect(x: screen.minX + source.minX + CGFloat(left),
                          y: screen.maxY - CGFloat(bottom + 1),
-                         width: CGFloat(span), height: CGFloat(bottom + 1))
+                         width: CGFloat(span), height: CGFloat(bottom - top + 1))
         return housing.isAdjacent(box) ? box : nil
     }
 }

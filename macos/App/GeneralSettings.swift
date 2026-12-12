@@ -7,6 +7,7 @@ import DropSpacePlatform
 struct GeneralSettings: View {
     let model: WorkspaceModel
     @State private var invalidLimit = false
+    @State private var needsLoginApproval = false
     private var config: AppSettings { model.settings }
     private var sharing: Bool { config.enableDeviceHandoff || config.enableCrossDeviceClipboard || config.enableNearbySharing || config.enableInternetSharing }
     var body: some View {
@@ -54,7 +55,11 @@ struct GeneralSettings: View {
     private var appearance: some View {
         SettingsGroup(model.ui("AppearanceSection.Text")) {
             SettingsSwitch(model: model, title: "Mac.StartAtLogin", key: \.startAtLogin)
-            if SMAppService.mainApp.status == .requiresApproval {
+                .onChange(of: config.startAtLogin, initial: true) { _, _ in refreshLoginApproval() }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    refreshLoginApproval()
+                }
+            if needsLoginApproval {
                 Button(model.ui("Mac.SystemSettings"), systemImage: "gearshape") { SMAppService.openSystemSettingsLoginItems() }
             }
             SettingsRow(title: model.ui("LanguageTitle.Text")) {
@@ -66,7 +71,11 @@ struct GeneralSettings: View {
                 }.frame(width: 224, alignment: .trailing).help(model.ui("LanguageDescription.Text"))
             }
             SettingsRow(title: model.ui("ThemeTitle.Text")) {
-                ThemeChoice(model: model, key: \.theme)
+                Picker(model.ui("ThemeTitle.Text"), selection: model.preference(\.theme)) {
+                    Text(model.ui("ThemeSystem.Content")).tag(Theme.system)
+                    Text(model.ui("ThemeLight.Content")).tag(Theme.light)
+                    Text(model.ui("ThemeDark.Content")).tag(Theme.dark)
+                }.frame(width: 224, alignment: .trailing)
             }
             SettingsSwitch(model: model, title: "ShowFileRelaySettingsPage", key: \.showFileRelaySettingsPage)
                 .disabled(config.recentFiles.hasEnabledFolders)
@@ -89,6 +98,9 @@ struct GeneralSettings: View {
             }
         }
     }
+    private func refreshLoginApproval() {
+        needsLoginApproval = SMAppService.mainApp.status == .requiresApproval
+    }
     private func integer(_ title: String, _ key: WritableKeyPath<AppSettings, Int>, _ range: ClosedRange<Int>) -> some View {
         SettingsRow(title: model.ui(title)) {
             SettingsNumber(title: model.ui(title), model: model, key: key, range: range)
@@ -107,18 +119,6 @@ struct GeneralSettings: View {
                 }
                 return true
             }) { Int($0).formatted() }
-    }
-}
-
-struct ThemeChoice: View {
-    let model: WorkspaceModel
-    let key: WritableKeyPath<AppSettings, Theme>
-    var body: some View {
-        Picker(model.ui("ThemeTitle.Text"), selection: model.preference(key)) {
-            Text(model.ui("ThemeSystem.Content")).tag(Theme.system)
-            Text(model.ui("ThemeLight.Content")).tag(Theme.light)
-            Text(model.ui("ThemeDark.Content")).tag(Theme.dark)
-        }.frame(width: 224, alignment: .trailing)
     }
 }
 

@@ -82,5 +82,5 @@ jobs:
             https://github.com/airanluo-dot/DropSpace/releases/download/macos-v0.1.0-beta.1/DropSpace-macOS-arm64.zip
           python3 macos/scripts/review-swap.py --beta1-zip "$RUNNER_TEMP/DropSpace-macOS-beta1.zip"
       - name: Review the packaged language workers and optional 1.8B translation
-        if: ${{ !cancelled() && steps.package.outcome == 'success' && contains(github.event.head_commit.message, '[language]') }}
+        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[language]') && hashFiles('macos/dist/candidate/DropSpace-macOS-arm64.zip') != '' }}
         run: python3 macos/scripts/review-language.py --fetch-18b

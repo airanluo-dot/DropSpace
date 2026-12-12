@@ -64,8 +64,15 @@ public struct IslandHousing: Equatable, Sendable {
     /// The active area is the union of the housing, the exposed system frames
     /// and any estimated space needed when the OS publishes only a host window.
     public func exclusion(systemFrames: [CGRect], playing: Bool, receivingInput: Bool,
-                          powerBanner: Bool, extra: CGFloat) -> IslandExclusion {
+                          powerBanner: Bool, extra: CGFloat, contour: CGRect? = nil) -> IslandExclusion {
         var occupied = camera
+        var edge = top
+        if let contour, isAdjacent(contour), contour.minX <= camera.minX, contour.maxX >= camera.maxX {
+            occupied = occupied.union(contour.intersection(screen))
+            // The measured upper edge can differ across display scales and
+            // system versions. Status icons next to the camera lack this span.
+            if pill && contour.maxY >= camera.midY { edge = min(screen.maxY, contour.maxY) }
+        }
         for frame in systemFrames where isAdjacent(frame) {
             occupied = occupied.union(frame.intersection(screen))
         }
@@ -85,7 +92,7 @@ public struct IslandHousing: Equatable, Sendable {
             occupied = occupied.union(minimum)
         }
         let padding = camera.height * 0.15 + max(0, extra)
-        return IslandExclusion(screen: screen, top: top, bandHeight: top - camera.minY,
+        return IslandExclusion(screen: screen, top: edge, bandHeight: edge - camera.minY,
                                reserved: occupied.insetBy(dx: -padding, dy: 0).intersection(screen))
     }
 }

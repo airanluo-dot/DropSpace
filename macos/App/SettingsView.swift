@@ -39,8 +39,12 @@ struct SettingsView: View {
                     case "About": about
                     default: GeneralSettings(model: model)
                     }
-                }.frame(maxWidth: 780, alignment: .leading).padding(24).frame(maxWidth: .infinity, alignment: .leading)
-            }.id(section)
+                }
+                .frame(maxWidth: 780, alignment: .leading).padding(24)
+                .frame(maxWidth: .infinity, alignment: section == "About" ? .center : .leading)
+            }
+            .defaultScrollAnchor(section == "About" ? .center : .top, for: .alignment)
+            .id(section)
         }
         .onKeyPress(keys: [.tab]) { press in
             guard press.modifiers == .control || press.modifiers == [.control, .shift] else { return .ignored }
@@ -118,7 +122,7 @@ struct SettingsView: View {
             Link(destination: URL(string: "https://github.com/airanluo-dot/DropSpace")!) {
                 Label("GitHub", systemImage: "arrow.up.forward.square")
             }
-        }.frame(maxWidth: .infinity).padding(.top, 42)
+        }.frame(maxWidth: .infinity).padding(.vertical, 32)
     }
 }
 

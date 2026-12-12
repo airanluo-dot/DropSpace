@@ -74,4 +74,4 @@
 
 - [WorkspaceLayout.swift](../../App/WorkspaceLayout.swift) 的导航、模块入口使用 SwiftUI 侧边栏和系统选中态。传输、附近分享和加密分享的宿主独立保留。工作区的 [NSSearchField](https://developer.apple.com/documentation/appkit/nssearchfield) 由 [NativeBridges.swift](../../App/NativeBridges.swift) 接入，交给 AppKit 绘制查找、清除与焦点控件，组合输入期间保留字段编辑器中的标记文本。
 - [QuickActionLabels.swift](../../App/QuickActionLabels.swift) 统一 14 个快捷操作的符号和标签。WorkspaceItemRow 的快捷按钮、菜单，MainView、WorkspaceNotices 的关闭，NativeReferenceWindow 的缩放均使用具名系统控件。图标单独显示时保留本地化操作名与帮助。原生文件图标、Quick Look 缩略图、真实颜色样本和传输数量按各自内容显示。
-- 静态清单在 dafc785 的上述工作区文件及 NativeDragSource 中找到 54 个不同的 SF Symbols 名称，共 79 处引用。用 Swift 编译快捷操作映射，核对 14 项均有十种语言的标题。系统能否加载各个符号由 Mac 上的 [review-symbols.py](../../scripts/review-symbols.py) 检查。
+- 静态清单在 dafc785 的上述工作区文件及 NativeDragSource 中找到 54 个不同的 SF Symbols 名称，共 79 处引用。用 Swift 编译快捷操作映射，核对 14 项均有十种语言的标题。[该次独立执行的 Mac 符号检查](https://github.com/airanluo-dot/DropSpace/actions/runs/48987054128) 使用 [review-symbols.py](../../scripts/review-symbols.py) 确认全应用 142 个名称均可在 AppKit 加载。同次窗口编译因设置页键盘重载失败，后续另行核验。导航和空白状态统一使用 tray、clipboard、pin、clock，空白、无匹配和查询失败使用系统 ContentUnavailableView。

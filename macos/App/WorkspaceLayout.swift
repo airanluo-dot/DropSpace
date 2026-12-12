@@ -30,7 +30,7 @@ struct WorkspaceNavigation: View {
         if model.settings.recentFiles.hasEnabledFolders || !model.islandRecent.isEmpty || model.section == "recent" {
             pages.append(destination("recent", "ItemSourceRecent", "clock"))
         }
-        pages.append(destination("music", "NavMusic.Content", "speaker.wave.2"))
+        pages.append(destination("music", "NavMusic.Content", "music.note"))
         for snapshot in model.modules?.active ?? [] {
             guard let manifest = snapshot.manifest else { continue }
             let symbol = manifest.ui.icon == "Document" ? "doc" : manifest.ui.icon == "Tools" ? "gearshape" : "puzzlepiece.extension"

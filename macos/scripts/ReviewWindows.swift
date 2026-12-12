@@ -63,7 +63,14 @@ import DropSpacePlatform
             island.retrieval.showPreview()
             try await snapshot("island-preview")
             island.retrieval.escape()
-            try await ReviewClipboard.run(model, snapshot: snapshot)
+            var issues: [String] = []
+            do { try await ReviewClipboard.run(model, snapshot: snapshot) }
+            catch {
+                issues.append("Clipboard \(error)")
+                model.textPreview = nil
+                model.search = ""
+                model.navigate(to: "space")
+            }
             island.openPage(.clipboard)
             try await snapshot("island-clipboard")
             island.openPage(.widgets)
@@ -102,7 +109,13 @@ import DropSpacePlatform
             try await snapshot("island-playing")
             island.collapse()
             try await snapshot("island-compact")
-            receipt += try await reviewWings(island, directory)
+            do { receipt += try await reviewWings(island, directory) }
+            catch {
+                issues.append("Island layout \(error)")
+                island.reviewExclusion = nil
+                model.settings.overlayPlacements = [:]
+                island.dismiss()
+            }
             guard model.lyrics?.document.lines.isEmpty == false else { throw Failure.lyrics }
             let accessibility = NSWorkspace.shared
             receipt += "Reduce transparency \(accessibility.accessibilityDisplayShouldReduceTransparency), increase contrast \(accessibility.accessibilityDisplayShouldIncreaseContrast)\n"
@@ -128,7 +141,7 @@ import DropSpacePlatform
             island.dismiss()
             receipt += "Music scripts compiled " + String(try model.media.compileReviewScripts()) + "\n"
             receipt += try await ReviewAgent.run(model)
-            receipt = "OK " + receipt
+            receipt = (issues.isEmpty ? "OK " : "Failed " + issues.joined(separator: ", ") + "\n") + receipt
         } catch {
             receipt += "Failed \(error)\n" + (model.error ?? "")
         }

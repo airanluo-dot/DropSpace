@@ -192,35 +192,40 @@ struct LyricsFollowList: View {
         let seekable = media.canSeek && !media.positionEstimated && document.hasSynchronizedTiming && line.timeBasis != .untimed &&
             start <= media.duration && !model.musicRestart.isRetiring
         let track = media.trackID
-        return Button {
-            resumeFollow()
-            Task {
-                do { try await model.media.command(.seek(start), expectedTrackIdentity: track) }
-                catch is CancellationError { }
-                catch { if model.media.snapshot.trackID == track { model.error = model.ui("MediaControlFailed") } }
+        let content = VStack(alignment: .leading, spacing: window ? 6 : 2) {
+            if active && !display.waiting && settings.wordSyncedHighlighting && !line.words.isEmpty {
+                TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !media.playing)) { _ in
+                    let frame = LyricsTimeline.frame(document, position: media.interpolatedPosition(), delayMilliseconds: settings.delayMilliseconds)
+                    LyricWordFill(line: line, pointSize: originalSize, timed: frame.lineIndex == index,
+                                  wordIndex: frame.wordIndex, progress: frame.wordProgress,
+                                  foreground: window ? .white : .labelColor)
+                }
+            } else if window {
+                LyricWordFill(line: line, pointSize: originalSize, beforeLine: active && display.beforeLine)
+            } else {
+                Text(line.text).font(.system(size: originalSize, weight: active ? .semibold : .regular))
             }
-        } label: {
-            VStack(alignment: .leading, spacing: window ? 6 : 2) {
-                if active && !display.waiting && settings.wordSyncedHighlighting && !line.words.isEmpty {
-                    TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !media.playing)) { _ in
-                        let frame = LyricsTimeline.frame(document, position: media.interpolatedPosition(), delayMilliseconds: settings.delayMilliseconds)
-                        LyricWordFill(line: line, pointSize: originalSize, timed: frame.lineIndex == index,
-                                      wordIndex: frame.wordIndex, progress: frame.wordProgress,
-                                      foreground: window ? .white : .labelColor)
+            if let secondary {
+                Text(secondary).font(.system(size: translatedSize)).opacity(0.76)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            .contentShape(Rectangle())
+        return Group {
+            if seekable {
+                Button {
+                    resumeFollow()
+                    Task {
+                        do { try await model.media.command(.seek(start), expectedTrackIdentity: track) }
+                        catch is CancellationError { }
+                        catch { if model.media.snapshot.trackID == track { model.error = model.ui("MediaControlFailed") } }
                     }
-                } else if window {
-                    LyricWordFill(line: line, pointSize: originalSize, beforeLine: active && display.beforeLine)
-                } else {
-                    Text(line.text).font(.system(size: originalSize, weight: active ? .semibold : .regular))
-                }
-                if let secondary {
-                    Text(secondary).font(.system(size: translatedSize)).opacity(0.76)
-                }
-            }.frame(maxWidth: .infinity, alignment: .leading)
-                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                .contentShape(Rectangle())
-        }.buttonStyle(LyricRowButtonStyle())
-            .disabled(!seekable)
+                } label: { content }
+                    .buttonStyle(.plain)
+            } else {
+                content.accessibilityElement(children: .combine)
+            }
+        }
             .accessibilityLabel(line.text + (secondary.map { "\n" + $0 } ?? ""))
             .accessibilityHint(seekable ? model.ui("MediaSeek.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name") : model.ui("MusicWindowSeekUnavailable"))
             .opacity(opacity).blur(radius: blur)
@@ -229,12 +234,5 @@ struct LyricsFollowList: View {
     }
     private func resumeFollow() {
         following = true; interacting = false; idle = false; lastInteraction += 1
-    }
-}
-
-/// Unseekable recordings still need the normal lyric contrast and word mask.
-private struct LyricRowButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.opacity(configuration.isPressed ? 0.78 : 1)
     }
 }

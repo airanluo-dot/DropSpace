@@ -74,10 +74,9 @@ public extension NSScreen {
             }
         }
         contour.update(screen: screen, housing: next, enabled: measure && !NSApp.isHidden)
-        var frames = evidence.frames
-        if let frame = contour.frame { frames.append(frame) }
-        return next?.exclusion(systemFrames: frames, playing: playing || evidence.playing,
-                               receivingInput: evidence.recording, powerBanner: bannerUntil > Date(), extra: extra)
+        return next?.exclusion(systemFrames: evidence.frames, playing: playing || evidence.playing,
+                               receivingInput: evidence.recording, powerBanner: bannerUntil > Date(),
+                               extra: extra, contour: contour.frame)
     }
 
     public func stop() {

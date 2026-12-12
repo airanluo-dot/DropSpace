@@ -26,6 +26,22 @@ def digest(file):
             hasher.update(chunk)
         return hasher.hexdigest()
 
+def create_image(stage, dmg, version):
+    # Disk Arbitration can briefly hold a new image on hosted Macs. The
+    # output directory belongs to this invocation, so a retry can replace
+    # its partial image without touching any previously delivered build.
+    command = ["/usr/bin/hdiutil", "create", "-ov", "-volname", "DropSpace " + version,
+               "-srcfolder", stage, "-format", "UDZO", "-fs", "APFS", dmg]
+    for attempt in range(3):
+        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, env={**os.environ, "LC_ALL": "C"})
+        print(result.stdout, flush=True)
+        if result.returncode == 0:
+            return
+        if "resource busy" not in result.stdout.lower() or attempt == 2:
+            result.check_returncode()
+        time.sleep(2 ** (attempt + 1))
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--skip-build", action="store_true", help="Package previously built Release products; byte validation still runs")
@@ -58,7 +74,7 @@ def main():
         # The app is sealed by Xcode after the single embedding phase. Preserve
         # its runtime flags and Apple Events entitlement when staging packages.
         resources = app / "Contents/Resources"
-        for name in ("DropSpace.icns", "DropSpaceLogo.png", "LanguageModels/lid.176.bin", "Distribution.md",
+        for name in ("DropSpace.icns", "DropSpaceLogo.png", "default.metallib", "LanguageModels/lid.176.bin", "Distribution.md",
                      "ThirdPartyLicenses/Attribution.md", "ThirdPartyLicenses/llama.cpp-LICENSE.txt",
                      "ThirdPartyLicenses/fastText-LICENSE.txt"):
             if not (resources / name).is_file():
@@ -115,7 +131,7 @@ def main():
             "Do not disable Gatekeeper, SIP, or global security protections.\n"
             "https://support.apple.com/en-us/102445\n", encoding="utf-8")
         dmg = output / "DropSpace-macOS-arm64.dmg"
-        run("/usr/bin/hdiutil", "create", "-quiet", "-volname", "DropSpace " + version, "-srcfolder", stage, "-format", "UDZO", "-fs", "APFS", dmg)
+        create_image(stage, dmg, version)
         run("/usr/bin/hdiutil", "verify", dmg)
         def asset(file):
             return {"name": file.name, "url": f"https://github.com/airanluo-dot/DropSpace/releases/download/{tag}/{file.name}", "size": file.stat().st_size, "sha256": digest(file)}

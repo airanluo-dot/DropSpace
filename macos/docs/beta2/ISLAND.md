@@ -14,7 +14,7 @@
 
 - [IslandHousing](../../Sources/DropSpaceCore/IslandExclusion.swift) 读取 [safeAreaInsets](https://developer.apple.com/documentation/appkit/nsscreen/safeareainsets)、[auxiliaryTopLeftArea](https://developer.apple.com/documentation/appkit/nsscreen/auxiliarytopleftarea-uglc) 和右侧辅助区域。按显示器原点和实际点数计算中间空隙，支持左侧、上方和下方的副屏。无空隙的显示器保持单面板。
 - 普通屏幕以 `visibleFrame` 和安全区域的交集为工作区。`IslandViewport` 取工作区短边与空闲紧凑条半径的几何平均值的八分之一作为间距，限制在半径的 1.5 倍和短边的十六分之一以内，再按 `backingScaleFactor` 对齐像素。间距跟随当前屏幕、系统缩放和紧凑条缩放。更换歌词、切页、展开或拖放使用同一个顶部锚点。没有按机型或物理分辨率列出的间距表。
-- 两侧可用区域的间距小于顶部安全区高度的三倍时，按悬浮摄像头布局。顶部偏移按 40 点菜单栏对应 6.5 点计算。较宽的刘海贴近上沿。比例取自[公开实机记录](https://github.com/vorssaint/vorssaint-utils/issues/3998)，不依赖机型字符串。这里的阈值是推断值。
+- 两侧可用区域的间距小于顶部安全区高度的三倍时，按悬浮摄像头布局。如果用户同意轮廓测量且系统返回可用形状，悬浮摄像头以上沿实测位置为准。无实测值时，顶部偏移按 40 点菜单栏对应 6.5 点等比计算。较宽的刘海贴近上沿。比例取自[公开实机记录](https://github.com/vorssaint/vorssaint-utils/issues/3998)，不依赖机型字符串。这里的阈值是推断值。
 - 系统可能把录屏指示器直接合成在显示器上。一份 Mac17,13 的测量记录中，40 点菜单栏最宽收拢状态的左右范围约为 65.5 和 76.5 点。无权读取或看不到系统轮廓时，两侧以较宽值上取整后按菜单栏高度缩放，并各留 6 点边距。媒体、输入设备工作、输出音量变化及接通电源可暂时扩大保留范围。
 - [IslandSystemRegion](../../Sources/DropSpacePlatform/IslandSystemRegion.swift) 在需要避让的悬浮摄像头周围读取相邻系统窗口的矩形。仅在已有辅助功能授权时查询系统宿主邻近元素的位置和尺寸。Core Audio 只读取输入和输出的运行标志。这里不采集音频。电源来自 IOKit。默认观察间隔约半秒，屏幕休眠、用户会话离开、切换空间或隐藏时停止或重建。
 - [IslandContourMonitor](../../Sources/DropSpacePlatform/IslandContourMonitor.swift) 通过 [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit) 选择当前屏幕、与镜头区域相交的苹果菜单栏宿主窗口，只请求顶部局部区域。关闭指针、音频和麦克风。后台按每秒最多 15 帧读取透明度分量，[IslandContour](../../Sources/DropSpaceCore/IslandContour.swift) 寻找跨越镜头的连续轮廓，只将矩形传回主线程。全透明、整个区域不透明、远处的状态图标和没有可用窗口的情形不会触发整屏采样。没有图像存盘和上传。
