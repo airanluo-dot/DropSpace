@@ -153,7 +153,9 @@ struct LyricsFollowList: View {
             .padding(.horizontal, window ? 8 : 4)
             .padding(.vertical, window ? size.height * 0.43 : 8)
         }
-        .scrollIndicators(window ? .hidden : .automatic)
+        // With a mouse connected macOS can override .hidden. Keep native
+        // wheel, trackpad and keyboard scrolling in the full-window view.
+        .scrollIndicators(window ? .never : .automatic)
         .onScrollPhaseChange { previous, phase in
             switch phase {
             case .tracking, .interacting, .decelerating:

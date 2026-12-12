@@ -76,11 +76,35 @@ final class SQLiteConnection: @unchecked Sendable {
         do { let value = try body(); try execute("COMMIT"); return value }
         catch { try? execute("ROLLBACK"); throw error }
     }
+    /// Stream the old JSON rows once. Reuse the destination statement without
+    /// buffering old clipboard bodies or changing the source table mid-scan.
+    func indexRecords(_ insert: String, values: (String, Data) throws -> [SQLValue]) throws {
+        try statement("SELECT id,body FROM items", []) { read in
+            try statement(insert, []) { write in
+                while true {
+                    try Task.checkCancellation()
+                    let status = sqlite3_step(read)
+                    if status == SQLITE_DONE { return }
+                    guard status == SQLITE_ROW, let id = sqlite3_column_text(read, 0),
+                          let bytes = sqlite3_column_text(read, 1) else { throw failure() }
+                    let data = Data(bytes: bytes, count: Int(sqlite3_column_bytes(read, 1)))
+                    try bind(write, values(String(cString: id), data))
+                    guard sqlite3_step(write) == SQLITE_DONE, sqlite3_reset(write) == SQLITE_OK else { throw failure() }
+                }
+            }
+        }
+    }
+
     private func failure() -> DropSpaceError { .storage(String(cString: sqlite3_errmsg(handle))) }
     private func statement<T>(_ sql: String, _ values: [SQLValue], _ body: (OpaquePointer) throws -> T) throws -> T {
         var pointer: OpaquePointer?
         guard sqlite3_prepare_v2(handle,sql,-1,&pointer,nil) == SQLITE_OK, let pointer else { throw failure() }
         defer { sqlite3_finalize(pointer) }
+        try bind(pointer, values)
+        return try body(pointer)
+    }
+
+    private func bind(_ pointer: OpaquePointer, _ values: [SQLValue]) throws {
         for (offset,value) in values.enumerated() {
             let index = Int32(offset + 1); let result: Int32
             switch value {
@@ -91,6 +115,5 @@ final class SQLiteConnection: @unchecked Sendable {
             }
             guard result == SQLITE_OK else { throw failure() }
         }
-        return try body(pointer)
     }
 }

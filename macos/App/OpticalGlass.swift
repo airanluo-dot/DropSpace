@@ -173,7 +173,7 @@ struct OpticalGlassCrop: Equatable, Sendable {
         guard let next = target() else { stop(); return }
         let uniforms = OpticalGlassUniforms(crop: next, appearance: material, radius: radius, expanded: expanded)
         if crop == next {
-            capture?.renderer.update(uniforms)
+            capture?.update(uniforms)
             return
         }
         // A crop is immutable during capture. Stop the old stream immediately
@@ -219,7 +219,8 @@ struct OpticalGlassCrop: Equatable, Sendable {
 /// Single-display, single-rectangle session. Excluding the entire application
 /// covers both the main floating panel and any glow panels created later.
 @MainActor private final class OpticalGlassSession {
-    let renderer: OpticalGlassRenderer
+    private let renderer: OpticalGlassRenderer
+    private var uniforms: OpticalGlassUniforms
     private let stream: SCStream
     private let surface: CAMetalLayer
     private var stopped = false
@@ -240,6 +241,7 @@ struct OpticalGlassCrop: Equatable, Sendable {
         surface.framebufferOnly = true
         surface.maximumDrawableCount = 3
         self.surface = surface
+        self.uniforms = uniforms
         self.failure = failed
         renderer = OpticalGlassRenderer(device: device, layer: surface, uniforms: uniforms, failed: failed)
 
@@ -261,6 +263,12 @@ struct OpticalGlassCrop: Equatable, Sendable {
         layer.addSublayer(surface)
     }
 
+    func update(_ value: OpticalGlassUniforms) {
+        guard !stopped, uniforms != value else { return }
+        uniforms = value
+        renderer.update(value)
+    }
+
     func start() {
         stream.startCapture { [self] error in
             Task { @MainActor in
@@ -274,6 +282,7 @@ struct OpticalGlassCrop: Equatable, Sendable {
         stopped = true
         surface.removeFromSuperlayer()
         renderer.stop()
+        try? stream.removeStreamOutput(renderer, type: .screen)
         endStream()
     }
     private func endStream() { stream.stopCapture(completionHandler: nil) }

@@ -43,9 +43,9 @@ public actor ProcessAudioTap {
     private var io: AudioDeviceIOProcID?
     private var running = false
     private var samples: AudioSampleBuffer?
-    private var analyzer = SpectrumAnalyzer(sampleRate: 44_100)
+    private var analyzer: SpectrumAnalyzer?
     private var sampleRate = 44_100.0
-    private var scratch = [Float](repeating: 0, count: 16_384)
+    private var scratch: [Float] = []
     private var last = SpectrumFrame()
     private var dropped: UInt64 = 0
     private var lastTrace = 0.0
@@ -106,6 +106,7 @@ public actor ProcessAudioTap {
             boundProcesses = processes
             try Self.check(AudioDeviceStart(device, io), "start")
             running = true; analyzer = SpectrumAnalyzer(sampleRate: sampleRate)
+            scratch = [Float](repeating: 0, count: 16_384)
             last = .init(mode: .processLoopback); dropped = 0; packetTime = 0
             let token = epoch
             drainTask = Task { [weak self] in
@@ -136,7 +137,7 @@ public actor ProcessAudioTap {
             // Do not join FFT windows across missing packets.
             dropped = totalDropped; analyzer = SpectrumAnalyzer(sampleRate: sampleRate); last = .init(mode: .processLoopback)
         } else {
-            for index in 0..<count { if let frame = analyzer.add(Double(scratch[index])) { last = frame } }
+            for index in 0..<count { if let frame = analyzer?.add(Double(scratch[index])) { last = frame } }
         }
         packetTime = DSSpectrumBufferLastPacketTime(samples.pointer)
         #if DEBUG
@@ -151,6 +152,10 @@ public actor ProcessAudioTap {
     }
     public func stop() throws {
         epoch &+= 1; drainTask?.cancel(); drainTask = nil
+        // Stop the real-time producer first. Even if a HAL teardown needs to
+        // be retried, no more audio can enter the queue or analysis buffers.
+        if let samples { DSSpectrumBufferInvalidate(samples.pointer) }
+        analyzer = nil; scratch = []; last = .init(); packetTime = 0
         if running {
             let code = AudioDeviceStop(device, io)
             try Self.check(code, "stop")
@@ -174,7 +179,7 @@ public actor ProcessAudioTap {
             tap = 0
         }
         if samples != nil { trace("stopped tap=0 device=0 io=nil") }
-        samples = nil; last = .init(); boundProcesses = []
+        samples = nil; boundProcesses = []
     }
     func matchesCurrentProcesses(_ source: AudioProcessIdentity) -> Bool {
         (try? Self.processObjects(source)) == boundProcesses

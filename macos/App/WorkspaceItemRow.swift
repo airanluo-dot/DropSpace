@@ -104,6 +104,7 @@ struct WorkspaceItemRow: View {
     let item: DropItem
     let model: WorkspaceModel
     let isHeader: Bool
+    private var locale: Locale { Locale(identifier: model.ui.language) }
     private var selected: Bool { model.selection.contains(item.id) }
 
     var body: some View {
@@ -118,7 +119,7 @@ struct WorkspaceItemRow: View {
                     Spacer(minLength: 0)
                     actionIcons(values)
                 }
-                let preview = item.previewText
+                let preview = item.previewText(in: locale)
                 if !preview.isEmpty, preview != item.title {
                     Text(preview).font(.system(size: 13, design: item.kind == .code ? .monospaced : .default))
                         .foregroundStyle(.secondary).lineLimit(1).truncationMode(item.file == nil ? .tail : .middle)
@@ -159,7 +160,7 @@ struct WorkspaceItemRow: View {
             Text(model.ui(item.sourceResource))
             Text(model.ui(item.kind.labelResource))
             if let bytes = item.file?.size {
-                Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+                Text(bytes.formatted(.byteCount(style: .file).locale(locale)))
             }
             if let status = item.statusResource {
                 Text(model.ui(status)).fontWeight(.medium)

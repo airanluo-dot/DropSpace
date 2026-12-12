@@ -335,7 +335,7 @@ import DropSpaceInfrastructure
         guard settings.islandActivity.showArtwork, !selected.title.isEmpty, selected.artwork == nil,
               coverTask == nil, coverAttempts < 3, .now >= nextCoverAttempt else { return }
         let local = selected.sourceID == "com.apple.Music"
-        guard local || url != nil else { return }
+        guard local ? selected.sourceTrackID != MediaScripts.streamTitleID : url != nil else { return }
         // Artwork often arrives later than the track. Bound late-cover retries
         // per selection so a missing image cannot cause permanent network work.
         coverAttempts += 1
@@ -428,62 +428,110 @@ import DropSpaceInfrastructure
 }
 
 private actor MediaScripts {
+    static let streamTitleID = "current-stream-title"
+    private var observations: [String: NSAppleScript] = [:]
+
     func permission(_ id: String,ask: Bool) -> OSStatus {
         let descriptor = NSAppleEventDescriptor(bundleIdentifier: id)
         return AEDeterminePermissionToAutomateTarget(descriptor.aeDesc,typeWildCard,typeWildCard,ask)
     }
     func read(_ id: String) throws -> (snapshot: MediaSnapshot, artworkURL: URL?) {
         try Task.checkCancellation()
-        let script: String
-        if id == "com.apple.Music" {
-            script = """
-            tell application id "com.apple.Music"
-                if player state is stopped then return {"stopped", "", "", "", 0, 0, "", ""}
-                set trackIdentity to ""
-                set albumPerformer to ""
-                try
-                    set trackIdentity to persistent ID of current track
-                    set albumPerformer to album artist of current track
-                end try
-                return {player state as text, name of current track, artist of current track, album of current track, duration of current track, player position, trackIdentity, albumPerformer}
-            end tell
-            """
-        } else {
-            script = """
-            tell application id "com.spotify.client"
-                if player state is stopped then return {"stopped"}
-                set coverLink to ""
-                try
-                    set coverLink to artwork url of current track
-                end try
-                return {player state as text, name of current track, artist of current track, album of current track, (duration of current track) / 1000, player position, id of current track, "", coverLink}
-            end tell
-            """
-        }
-        let result = try execute(script)
+        let apple = id == "com.apple.Music"
+        guard apple || id == "com.spotify.client" else { throw DropSpaceError.invalid("Unknown player") }
+        let result = try execute(Self.observationSource(id, apple: apple), cacheID: id)
         guard result.atIndex(1)?.stringValue != "stopped" else { return (.init(), nil) }
         var snapshot = MediaSnapshot()
-        snapshot.sourceID = id; snapshot.sourceName = id == "com.apple.Music" ? "Apple Music" : "Spotify"
+        snapshot.sourceID = id; snapshot.sourceName = apple ? "Apple Music" : "Spotify"
         snapshot.playing = result.atIndex(1)?.stringValue == "playing"
         snapshot.title = result.atIndex(2)?.stringValue ?? ""; snapshot.artist = result.atIndex(3)?.stringValue ?? ""
         snapshot.album = result.atIndex(4)?.stringValue ?? ""
         snapshot.sourceTrackID = result.atIndex(7)?.stringValue ?? ""; snapshot.albumArtist = result.atIndex(8)?.stringValue ?? ""
-        if let duration = result.atIndex(5)?.doubleValue, let position = result.atIndex(6)?.doubleValue,
-           let timeline = PlaybackTimeline(position: position, duration: duration) {
-            snapshot.duration = timeline.duration; snapshot.position = timeline.position
-            snapshot.canSeek = true
-        } else { snapshot.positionEstimated = true }
-        snapshot.canPlayPause = !snapshot.title.isEmpty
-        snapshot.canSkip = snapshot.canPlayPause
-        let url = result.atIndex(9)?.stringValue.flatMap { URL(string: $0) }
+        if let duration = result.atIndex(5)?.doubleValue, (0...86400).contains(duration), duration > 0 {
+            snapshot.duration = duration
+        }
+        if let position = result.atIndex(6)?.doubleValue, (0...86400).contains(position),
+           snapshot.duration == 0 || position <= snapshot.duration {
+            snapshot.position = position
+            snapshot.canSeek = snapshot.duration > 0 && !snapshot.title.isEmpty
+        } else { snapshot.positionEstimated = !snapshot.title.isEmpty }
+        snapshot.canPlayPause = true
+        snapshot.canSkip = !snapshot.title.isEmpty && snapshot.sourceTrackID != Self.streamTitleID
+        let url = result.atIndex(9)?.stringValue.flatMap { $0.isEmpty ? nil : URL(string: $0) }
         return (snapshot, url)
+    }
+
+    /// macOS Music can return -1728 for a non-library track, or omit duration
+    /// and persistent ID on a station. Isolate optional properties so that a
+    /// missing value cannot discard the current state or unrelated metadata.
+    private static func observationSource(_ id: String, apple: Bool) -> String {
+        let length = apple ? "duration of current track" : "(duration of current track) / 1000"
+        let key = apple ? "persistent ID of current track" : "id of current track"
+        let optional = apple ? "set albumPerformer to album artist of current track" : "set coverLink to artwork url of current track"
+        let radio = apple ? """
+        if trackLabel is "" then
+            try
+                set streamLabel to current stream title
+                if streamLabel is not missing value and streamLabel is not "" then
+                    set trackLabel to streamLabel
+                    set trackIdentity to "\(Self.streamTitleID)"
+                end if
+            end try
+        end if
+        """ : ""
+        return """
+        if application id "\(id)" is not running then return {"stopped"}
+        tell application id "\(id)"
+            set playbackState to player state
+            if playbackState is stopped then return {"stopped"}
+            set {trackLabel, trackPerformer, recordLabel, trackIdentity, albumPerformer, coverLink} to {"", "", "", "", "", ""}
+            set {lengthValue, playheadValue} to {-1, -1}
+            try
+                set trackLabel to name of current track
+            end try
+            if trackLabel is missing value then set trackLabel to ""
+            if trackLabel is not "" then
+                try
+                    set trackPerformer to artist of current track
+                end try
+                try
+                    set recordLabel to album of current track
+                end try
+                try
+                    set lengthValue to (\(length)) as real
+                end try
+                try
+                    set playheadValue to player position as real
+                end try
+                try
+                    set trackIdentity to \(key)
+                end try
+                try
+                    \(optional)
+                end try
+            end if
+            \(radio)
+            if trackPerformer is missing value then set trackPerformer to ""
+            if recordLabel is missing value then set recordLabel to ""
+            if trackIdentity is missing value then set trackIdentity to ""
+            if albumPerformer is missing value then set albumPerformer to ""
+            if coverLink is missing value then set coverLink to ""
+            return {playbackState as text, trackLabel, trackPerformer, recordLabel, lengthValue, playheadValue, trackIdentity, albumPerformer, coverLink}
+        end tell
+        """
     }
     func cover(_ snapshot: MediaSnapshot) -> NativeMediaArtwork? {
         guard !Task.isCancelled else { return nil }
+        if let bytes = try? execute(Self.coverSource(snapshot), timeout: 1).data, !Task.isCancelled {
+            return NativeMediaArtwork.decode(bytes)
+        }
+        return nil
+    }
+    private static func coverSource(_ snapshot: MediaSnapshot) -> String {
         // Guard both sides of the optional read so a track transition cannot
         // attach the next recording's cover.
         let check = Self.trackGuard(snapshot)
-        let source = """
+        return """
         tell application id "com.apple.Music"
             \(check)
             set coverData to raw data of artwork 1 of current track
@@ -491,13 +539,13 @@ private actor MediaScripts {
             return coverData
         end tell
         """
-        if let bytes = try? execute(source, timeout: 1).data, !Task.isCancelled {
-            return NativeMediaArtwork.decode(bytes)
-        }
-        return nil
     }
     func command(_ expected: MediaSnapshot, _ command: MediaCommand) throws {
         try Task.checkCancellation()
+        let source = try Self.commandSource(expected, command)
+        _ = try execute(source)
+    }
+    private static func commandSource(_ expected: MediaSnapshot, _ command: MediaCommand) throws -> String {
         let id = expected.sourceID
         guard ["com.apple.Music", "com.spotify.client"].contains(id) else { throw DropSpaceError.invalid("Unknown player") }
         let body: String
@@ -510,30 +558,79 @@ private actor MediaScripts {
             let duration = id == "com.apple.Music" ? "duration of current track" : "(duration of current track) / 1000"
             body = "if \(seconds) > (\(duration)) then error \"The track duration changed before seeking\"\nset player position to \(seconds)"
         }
-        _ = try execute("tell application id \"\(id)\"\n\(Self.trackGuard(expected))\n\(body)\nend tell")
+        return "tell application id \"\(id)\"\n\(Self.trackGuard(expected))\n\(body)\nend tell"
     }
     private static func trackGuard(_ expected: MediaSnapshot) -> String {
         func literal(_ value: String) -> String {
             "\"" + value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
         }
-        var checks = ["name of current track is not \(literal(expected.title))", "artist of current track is not \(literal(expected.artist))", "album of current track is not \(literal(expected.album))"]
+        if expected.title.isEmpty { return "if player state is stopped then error \"The player stopped\"" }
+        if expected.sourceTrackID == streamTitleID {
+            return "if current stream title is not \(literal(expected.title)) then error \"The station changed\""
+        }
+        var checks = ["name of current track is not \(literal(expected.title))"]
+        if !expected.artist.isEmpty { checks.append("artist of current track is not \(literal(expected.artist))") }
+        if !expected.album.isEmpty { checks.append("album of current track is not \(literal(expected.album))") }
         if !expected.sourceTrackID.isEmpty {
             let property = expected.sourceID == "com.apple.Music" ? "persistent ID" : "id"
             checks.append("\(property) of current track is not \(literal(expected.sourceTrackID))")
         }
         return checks.map { "if \($0) then error \"The media recording changed before the command\"" }.joined(separator: "\n")
     }
-    private func execute(_ source: String, timeout: Int = 3) throws -> NSAppleEventDescriptor {
-        guard let script = NSAppleScript(source: "with timeout of \(timeout) seconds\n" + source + "\nend timeout") else { throw DropSpaceError.invalid("Media command could not compile") }
+    #if DEBUG && DROPSPACE_WINDOW_REVIEW
+    static func reviewSources() throws -> [(String, Int)] {
+        var track = MediaSnapshot()
+        track.sourceID = "com.apple.Music"
+        track.title = "海风来信 \"夏至\""
+        track.artist = "南岸"
+        track.album = "夏至"
+        track.sourceTrackID = "0000000000000001"
+        var sources = [(observationSource(track.sourceID, apple: true), 3), (coverSource(track), 1)]
+        for command: MediaCommand in [.playPause, .previous, .next, .seek(66.5)] {
+            sources.append((try commandSource(track, command), 3))
+        }
+        track.playing = true
+        sources.append((try commandSource(track, .playPause), 3))
+        track.sourceTrackID = streamTitleID
+        sources.append((try commandSource(track, .playPause), 3))
+        return sources
+    }
+    #endif
+    static func timed(_ source: String, _ timeout: Int) -> String {
+        "with timeout of \(timeout) seconds\n" + source + "\nend timeout"
+    }
+    private func execute(_ source: @autoclosure () -> String, timeout: Int = 3, cacheID: String? = nil) throws -> NSAppleEventDescriptor {
+        let cached = cacheID.flatMap { observations[$0] }
+        guard let script = cached ?? NSAppleScript(source: Self.timed(source(), timeout)) else {
+            throw DropSpaceError.invalid("Media command could not compile")
+        }
         var error: NSDictionary?
         let output = script.executeAndReturnError(&error)
-        if let error { throw DropSpaceError.unavailable(error[NSAppleScript.errorMessage] as? String ?? "Media command failed") }
+        if let error {
+            if let cacheID { observations[cacheID] = nil }
+            throw DropSpaceError.unavailable(error[NSAppleScript.errorMessage] as? String ?? "Media command failed")
+        }
+        if let cacheID, cached == nil { observations[cacheID] = script }
         return output
     }
 }
 
 #if DEBUG && DROPSPACE_WINDOW_REVIEW
 extension NativeMediaService {
+    /// Compile the actual Music.app scripts without delivering any Apple event.
+    public func compileReviewScripts() throws -> Int {
+        let sources = try MediaScripts.reviewSources()
+        for (index, entry) in sources.enumerated() {
+            var failure: NSDictionary?
+            guard let script = NSAppleScript(source: MediaScripts.timed(entry.0, entry.1)),
+                  script.compileAndReturnError(&failure) else {
+                let reason = failure?[NSAppleScript.errorMessage] as? String ?? "No error text"
+                throw DropSpaceError.invalid("Music.app script \(index + 1) failed to compile. \(reason)")
+            }
+        }
+        return sources.count
+    }
+
     /// Compiled only into the isolated window-review build. Keep the service
     /// suspended so the fixture can never issue playback or artwork requests.
     public func showReviewTrack() {

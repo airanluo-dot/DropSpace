@@ -123,14 +123,15 @@ private struct MusicWindowTimeline: View {
                     let expected = identity ?? media.trackID
                     identity = nil; preview = nil
                     presentation.request(.seek(seconds), model: model, trackID: expected)
-                }, trackID: media.trackID, label: label, identifier: "MusicWindowSeek")
+                }, trackID: media.trackID, label: label, identifier: "MusicWindowSeek", trackFillColor: .white)
                 .disabled(!media.canSeek || !presentation.active)
                 .opacity(media.canSeek ? 1 : 0.5)
                 .help(media.canSeek ? label : model.ui("MusicWindowSeekUnavailable"))
                 HStack {
                     Text(media.duration > 0 || media.positionEstimated ? Self.time(value) : "–:––")
                     Spacer()
-                    Text(media.duration > 0 ? "−" + Self.time(max(0, media.duration - value)) : "–:––")
+                    let remaining = max(0, media.duration.rounded(.down) - value.rounded(.down))
+                    Text(media.duration > 0 ? "−" + Self.time(remaining) : "–:––")
                 }
                 .font(.system(size: 12).monospacedDigit()).opacity(0.74)
                 .accessibilityHidden(true)

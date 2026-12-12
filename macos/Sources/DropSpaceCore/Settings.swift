@@ -207,6 +207,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         result.recentFiles = recentFiles.validated()
         result.internetShareBackendURL = ShareServiceAddress.parse(internetShareBackendURL)?.absoluteString
         result.showFileRelaySettingsPage = showFileRelaySettingsPage || result.recentFiles.hasEnabledFolders
+        // UI and Agent edits enable handoff explicitly. A stale profile must
+        // never start a listener, or show clipboard sync as active, on its own.
+        result.enableCrossDeviceClipboard = enableDeviceHandoff && enableCrossDeviceClipboard
         result.showDeviceSharingSettingsPage = showDeviceSharingSettingsPage || enableDeviceHandoff ||
             enableCrossDeviceClipboard || enableNearbySharing || enableInternetSharing
         if !["off","aiLyrics","music"].contains(lyrics.glowMode) { result.lyrics.glowMode = "off" }

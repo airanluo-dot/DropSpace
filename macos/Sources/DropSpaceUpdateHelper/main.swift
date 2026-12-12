@@ -33,6 +33,7 @@ import DropSpaceInfrastructure
             }
             var loaded = try JSONDecoder().decode(UpdateInstallPlan.self, from: Data(contentsOf: planURL))
             try loaded.validateLocations()
+            let environment = try loaded.launchEnvironments(inheriting: ProcessInfo.processInfo.environment)
             guard planURL == loaded.dataDirectory.appendingPathComponent("Updates/\(loaded.id.uuidString).plan.json"),
                   loaded.phase == "prepared" else { throw DropSpaceError.invalid("Installation plan already used") }
             try loaded.manifest.validate(channel: .beta, os: ProcessInfo.processInfo.operatingSystemVersion)
@@ -68,8 +69,7 @@ import DropSpaceInfrastructure
             do {
                 let configuration = NSWorkspace.OpenConfiguration()
                 configuration.createsNewApplicationInstance = true
-                configuration.environment = ["DROPSPACE_DATA_DIRECTORY": loaded.dataDirectory.path,
-                    "DROPSPACE_UPDATE_RECEIPT": loaded.receipt.path, "DROPSPACE_UPDATE_TOKEN": loaded.id.uuidString]
+                configuration.environment = environment.update
                 let app = try await NSWorkspace.shared.openApplication(at: loaded.application, configuration: configuration)
                 let launchDeadline = ContinuousClock.now.advanced(by: .seconds(45))
                 var acknowledged = false
@@ -118,7 +118,7 @@ import DropSpaceInfrastructure
                 loaded.phase = "rolledBack"; loaded.message = error.localizedDescription
                 plan = loaded; try loaded.save(to: planURL)
                 let configuration = NSWorkspace.OpenConfiguration()
-                configuration.environment = ["DROPSPACE_DATA_DIRECTORY": loaded.dataDirectory.path]
+                configuration.environment = environment.rollback
                 _ = try await NSWorkspace.shared.openApplication(at: loaded.application, configuration: configuration)
                 exit(1)
             }

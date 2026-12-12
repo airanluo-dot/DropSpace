@@ -33,14 +33,14 @@ public actor ItemStore: ItemRepository {
                 || (current.payloadPath == nil && observed != nil && observed != expected.file)
             if changed {
                 guard current.revision == expected.revision else { return .init(accepted: false, current: current) }
-                let previousKey = current.file?.pathKey
+                let previousKey = current.file?.lookupKey
                 if let observed, let original = current.file, current.payloadPath == nil {
                     if observed.path != original.path { current.title = URL(fileURLWithPath: observed.path).lastPathComponent }
                     current.file = observed
                 }
                 current.status = availability.status; current.file?.availabilityReason = availability.reason
                 current.file?.lastCheckedAt = availability.checkedAt; current.revision += 1
-                if current.file?.pathKey == previousKey, current.file?.path == expected.file?.path {
+                if current.file?.lookupKey == previousKey, current.file?.path == expected.file?.path {
                     try storage.writeState(current, to: db)
                 } else { try put(current, insert: false) }
             }
@@ -83,14 +83,12 @@ public actor ItemStore: ItemRepository {
                     throw DropSpaceError.invalid("Reference intake requires ordinary Space files")
                 }
                 guard seen.insert(file.pathKey).inserted else { continue }
-                let matches = try db.rows("""
-                    SELECT i.body,i.hidden FROM item_lookup l JOIN items i ON i.id=l.id
-                    WHERE i.source=? AND l.path_key IN (?,?) AND l.payload IS NULL
-                    ORDER BY i.hidden,i.created DESC,i.id LIMIT 1
-                    """, [.integer(Int64(ItemSource.space.rawValue)), .text(file.pathKey), .text(file.path)])
-                guard let row = matches.first else { additions.append(item); continue }
-                var current = try readItem(row)
-                if row["hidden"] == "1" {
+                guard let match = try referenceMatch(file, onlySpace: true, hidden: nil) else {
+                    additions.append(item)
+                    continue
+                }
+                var current = match.item
+                if match.hidden {
                     current.revision += 1
                     try storage.writeState(current, to: db)
                     try db.execute("UPDATE items SET hidden=0 WHERE id=?", [.text(current.id.uuidString)])

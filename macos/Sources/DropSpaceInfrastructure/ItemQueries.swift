@@ -111,7 +111,8 @@ extension ItemStore {
             if !needle.isEmpty {
                 let head = needle.unicodeScalars.prefix(8)
                 if rank < 2 {
-                    source = "item_lookup l JOIN items i ON i.id=l.id"
+                    source = "item_lookup l CROSS JOIN items i ON i.id=l.id"
+                    let prefixStart = clauses.count, prefixArgument = arguments.count
                     if rank == 0 || head.count == 8 {
                         clauses.append("l.head=?")
                         arguments.append(.text(String(head)))
@@ -121,25 +122,44 @@ extension ItemStore {
                             .replacingOccurrences(of: "%", with: "\\%").replacingOccurrences(of: "_", with: "\\_")
                         arguments.append(.text(escaped + "%"))
                     }
+                    if rank == 0 {
+                        clauses.append("length(CAST(l.search AS BLOB))=?")
+                        arguments.append(.integer(Int64(needle.utf8.count)))
+                    } else if clauses.count > prefixStart {
+                        // A popular prefix can cover the entire library. Read
+                        // those hits in timeline order and stop at this page.
+                        let probe = try db.rows("SELECT COUNT(*) AS n FROM (SELECT 1 FROM item_lookup l WHERE " +
+                            clauses[prefixStart] + " LIMIT 1024)", [arguments[prefixArgument]], cancellable: true)
+                        if probe.first?["n"] == "1024" {
+                            source = "items i CROSS JOIN item_lookup l ON l.id=i.id"
+                        }
+                    }
                     clauses.append(rank == 0 ? "l.search=?" : "instr(l.search,?)=1 AND l.search!=?")
                     arguments.append(.text(needle))
                     if rank == 1 { arguments.append(.text(needle)) }
                 } else {
                     source = "items i CROSS JOIN item_lookup l ON l.id=i.id"
+                    // Probe only lightweight keys. A short miss needs one
+                    // sequential scan, not a timeline join per stored item.
+                    let candidates: String, value: String
                     if hasFTS, head.count >= 3, !needle.contains("\0"), needle.utf8.count < 50_000 {
-                        let phrase = "\"" + needle.replacingOccurrences(of: "\"", with: "\"\"") + "\""
-                        // FTS is useful for sparse matches. Dense hits are faster
-                        // in timeline order. Embedded NULs need literal matching.
-                        let probe = try db.rows("SELECT COUNT(*) AS n FROM (SELECT rowid FROM item_fts WHERE item_fts MATCH ? LIMIT 1024)",
-                                                [.text(phrase)], cancellable: true)
-                        if probe.first?["n"] != "1024" {
-                            source = "item_lookup l JOIN items i ON i.id=l.id"
-                            clauses.append("""
-                                l.key IN (SELECT rowid FROM item_fts WHERE item_fts MATCH ?
-                                          UNION ALL SELECT key FROM item_lookup WHERE instr(search,char(0))>0)
-                                """)
-                            arguments.append(.text(phrase))
-                        }
+                        value = "\"" + needle.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+                        candidates = """
+                            SELECT rowid AS key FROM item_fts WHERE item_fts MATCH ?
+                            UNION ALL SELECT key FROM item_lookup WHERE instr(search,char(0))>0
+                            """
+                    } else {
+                        value = needle
+                        candidates = "SELECT key FROM item_lookup WHERE instr(search,?)>1"
+                    }
+                    let probe = try db.rows("""
+                        SELECT COUNT(*) AS n,json_group_array(key) AS ids FROM (\(candidates) LIMIT 1024)
+                        """, [.text(value)], cancellable: true)
+                    if probe.first?["n"] == "0" { continue }
+                    if probe.first?["n"] != "1024", let keys = probe.first?["ids"] {
+                        source = "item_lookup l CROSS JOIN items i ON i.id=l.id"
+                        clauses.append("l.key IN (SELECT value FROM json_each(?))")
+                        arguments.append(.text(keys))
                     }
                     clauses.append("instr(l.search,?)>1")
                     arguments.append(.text(needle))

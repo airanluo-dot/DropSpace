@@ -34,6 +34,39 @@ struct ItemStorage {
                     revision INTEGER NOT NULL, status INTEGER NOT NULL, batch TEXT, batch_index INTEGER,
                     path_key TEXT, payload TEXT, head TEXT NOT NULL COLLATE NOCASE, search TEXT NOT NULL)
                 """)
+            if version == 1 {
+                // File references and small items already have the right JSON
+                // representation. Only long text needs an updated card body.
+                var deferred: [String] = []
+                try db.indexRecords(Self.insertLookup) { id, data in
+                    let item = try decoder.decode(DropItem.self, from: data)
+                    guard item.id.uuidString == id else { throw DropSpaceError.storage("Mismatched workspace record") }
+                    if let text = item.text, text.utf8.count > ImageRules.maximumQRBytes {
+                        deferred.append(id)
+                        try db.execute("INSERT INTO item_text(id,content) VALUES(?,?)", [.text(id), .text(text)])
+                    }
+                    return lookupValues(item)
+                }
+                for id in deferred {
+                    try Task.checkCancellation()
+                    let key = SQLValue.text(id)
+                    guard let body = try db.rows("SELECT body FROM items WHERE id=?", [key]).first?["body"] else {
+                        throw DropSpaceError.storage("Unreadable workspace record")
+                    }
+                    let card = try decoder.decode(DropItem.self, from: Data(body.utf8)).asCard()
+                    try db.execute("UPDATE items SET body=? WHERE id=?",
+                                   [.text(String(decoding: try encoder.encode(card), as: UTF8.self)), key])
+                }
+                if let originals = try db.rows("SELECT originals FROM undo WHERE slot=1").first?["originals"] {
+                    for original in try decoder.decode([DropItem].self, from: Data(originals.utf8)) {
+                        try db.execute("INSERT INTO undo_members SELECT id, ? FROM items WHERE id=?",
+                                       [.integer(original.isPinned ? 1 : 0), .text(original.id.uuidString)])
+                    }
+                    try db.execute("UPDATE undo SET originals='[]'")
+                }
+                try db.execute("DROP INDEX IF EXISTS items_source_created")
+                try db.execute("DROP INDEX IF EXISTS items_pinned_created")
+            }
             try db.execute("CREATE INDEX items_live ON items(created DESC,id DESC) WHERE hidden=0")
             try db.execute("CREATE INDEX items_collection ON items(source,created DESC,id DESC) WHERE hidden=0")
             try db.execute("CREATE INDEX items_kept ON items(created DESC,id DESC) WHERE hidden=0 AND pinned=1")
@@ -50,13 +83,14 @@ struct ItemStorage {
                         SELECT payload FROM item_lookup WHERE id=old.id AND payload IS NOT NULL;
                 END
                 """)
-            try db.execute("CREATE INDEX lookup_head ON item_lookup(head)")
+            try db.execute("CREATE INDEX lookup_head ON item_lookup(head,length(CAST(search AS BLOB)))")
             try db.execute("CREATE INDEX lookup_embedded_nul ON item_lookup(key) WHERE instr(search,char(0))>0")
             let hasFTS = try !db.rows("SELECT 1 WHERE sqlite_compileoption_used('ENABLE_FTS5')").isEmpty
             if hasFTS {
                 // macOS ships SQLite. Use the system tokenizer without a separate
                 // search runtime or another copy of the normalized document.
                 try db.execute("CREATE VIRTUAL TABLE item_fts USING fts5(search, content='item_lookup', content_rowid='key', tokenize='trigram case_sensitive 1')")
+                if version == 1 { try db.execute("INSERT INTO item_fts(item_fts) VALUES('rebuild')") }
                 try db.execute("""
                     CREATE TRIGGER lookup_insert AFTER INSERT ON item_lookup BEGIN
                         INSERT INTO item_fts(rowid, search) VALUES(new.key, new.search);
@@ -74,29 +108,6 @@ struct ItemStorage {
                     END
                     """)
             }
-            if version == 1 {
-                // A single clipboard item can be many MiB. Rebuild one record at
-                // a time and commit the version only after every row succeeded.
-                for entry in try db.rows("SELECT id FROM items") {
-                    try Task.checkCancellation()
-                    guard let id = entry["id"],
-                          let body = try db.rows("SELECT body FROM items WHERE id=?", [.text(id)]).first?["body"] else {
-                        throw DropSpaceError.storage("Unreadable workspace record")
-                    }
-                    let item = try decoder.decode(DropItem.self, from: Data(body.utf8))
-                    guard item.id.uuidString == id else { throw DropSpaceError.storage("Mismatched workspace record") }
-                    try write(item, to: db, insert: false)
-                }
-                if let originals = try db.rows("SELECT originals FROM undo WHERE slot=1").first?["originals"] {
-                    for original in try decoder.decode([DropItem].self, from: Data(originals.utf8)) {
-                        try db.execute("INSERT INTO undo_members SELECT id, ? FROM items WHERE id=?",
-                                       [.integer(original.isPinned ? 1 : 0), .text(original.id.uuidString)])
-                    }
-                    try db.execute("UPDATE undo SET originals='[]'")
-                }
-                try db.execute("DROP INDEX IF EXISTS items_source_created")
-                try db.execute("DROP INDEX IF EXISTS items_pinned_created")
-            }
             try db.execute("PRAGMA user_version=2")
             return hasFTS
         }
@@ -106,33 +117,39 @@ struct ItemStorage {
         guard item.deferredTextLength == nil else { throw DropSpaceError.invalid("A card cannot replace its original content") }
         let card = item.asCard()
         let key = SQLValue.text(item.id.uuidString)
-        var values: [SQLValue] = [
+        let values: [SQLValue] = [
             .integer(Int64(card.source.rawValue)), .integer(Int64(card.kind.rawValue)), .integer(card.isPinned ? 1 : 0),
             .double(card.createdAt.timeIntervalSince1970), .text(String(decoding: try encoder.encode(card), as: UTF8.self)), key
         ]
         try db.execute(insert
             ? "INSERT INTO items(source,kind,pinned,created,body,id) VALUES(?,?,?,?,?,?)"
             : "UPDATE items SET source=?,kind=?,pinned=?,created=?,body=? WHERE id=?", values)
-        let search = item.searchText
-        values = [
-            key, .integer(Int64(card.revision)), .integer(Int64(card.status.rawValue)),
-            card.batchID.map { .text($0.uuidString) } ?? .null,
-            card.batchIndex.map { .integer(Int64($0)) } ?? .null,
-            card.file.map { .text($0.pathKey) } ?? .null, card.payloadPath.map(SQLValue.text) ?? .null,
-            .text(String(search.unicodeScalars.prefix(8))), .text(search)
-        ]
-        try db.execute("""
-            INSERT INTO item_lookup(id,revision,status,batch,batch_index,path_key,payload,head,search)
-                VALUES(?,?,?,?,?,?,?,?,?)
-            ON CONFLICT(id) DO UPDATE SET revision=excluded.revision, status=excluded.status, batch=excluded.batch,
+        try db.execute(Self.insertLookup + """
+             ON CONFLICT(id) DO UPDATE SET revision=excluded.revision, status=excluded.status, batch=excluded.batch,
                 batch_index=excluded.batch_index, path_key=excluded.path_key, payload=excluded.payload,
                 head=excluded.head, search=excluded.search
-            """, values)
+            """, lookupValues(item))
         if card.deferredTextLength != nil, let text = item.text {
             try db.execute("INSERT OR REPLACE INTO item_text(id,content) VALUES(?,?)", [key, .text(text)])
         } else if !insert {
             try db.execute("DELETE FROM item_text WHERE id=?", [key])
         }
+    }
+
+    private static let insertLookup = """
+        INSERT INTO item_lookup(id,revision,status,batch,batch_index,path_key,payload,head,search)
+        VALUES (?,?,?,?,?,?,?,?,?)
+        """
+
+    private func lookupValues(_ item: DropItem) -> [SQLValue] {
+        let search = item.searchText
+        return [
+            .text(item.id.uuidString), .integer(Int64(item.revision)), .integer(Int64(item.status.rawValue)),
+            item.batchID.map { .text($0.uuidString) } ?? .null,
+            item.batchIndex.map { .integer(Int64($0)) } ?? .null,
+            item.file.map { .text($0.lookupKey) } ?? .null, item.payloadPath.map(SQLValue.text) ?? .null,
+            .text(String(search.unicodeScalars.prefix(8))), .text(search)
+        ]
     }
 
     /// A pin, use or availability edit cannot change the indexed content.

@@ -46,12 +46,18 @@ extension WorkspaceModel {
         readPage(workspaceQuery, after: nextCursor)
     }
 
-    func refresh() {
+    func refresh() { refresh(affectedSource: nil) }
+
+    func refresh(affectedSource: ItemSource?) {
         guard ready, !isQuitting, let store else { return }
         if isItemSection {
             let query = workspaceQuery
             if previousQuery != query { resetQuery() }
-            else { readPage(query) }
+            // A clipboard write cannot change a source-specific Space query.
+            // Keep its in-flight page read and loaded selection intact.
+            else if affectedSource == nil || query.source == nil || query.source == affectedSource {
+                readPage(query)
+            }
         }
         islandItemsTask?.cancel()
         islandItemsTask = Task { [weak self] in

@@ -43,6 +43,9 @@ public struct AIModelCatalog: Sendable {
         guard let model = models.first(where: { $0.id == id }) else { throw DropSpaceError.invalid("Unknown or retired translation model") }; return model
     }
     public func licenses(_ model: AIModelDescriptor) -> [AIModelAsset] { supportingAssets.filter { model.licenseFiles.contains($0.name) } }
+    public func downloadBytes(_ model: AIModelDescriptor) -> Int64 {
+        licenses(model).reduce(model.fullsize) { $0 + $1.bytes }
+    }
     public static func trusted(_ url: URL) -> Bool {
         guard url.scheme?.lowercased() == "https", url.port == nil || url.port == 443, url.user == nil, url.password == nil else { return false }
         let host = url.host?.lowercased()

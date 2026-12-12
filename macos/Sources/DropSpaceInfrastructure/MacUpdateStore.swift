@@ -25,6 +25,28 @@ public struct UpdateInstallPlan: Codable, Sendable {
     public func save(to url: URL) throws {
         try JSONEncoder().encode(self).write(to: url, options: .atomic)
     }
+
+    /// An explicit profile also selects a separate Keychain namespace and
+    /// receive folder. Preserve the original string only for isolated runs.
+    public func launchEnvironments(inheriting original: [String: String]) throws -> (update: [String: String], rollback: [String: String]) {
+        let profile = original["DROPSPACE_DATA_DIRECTORY"]
+        let root = StoragePaths(root: profile.map { URL(fileURLWithPath: $0, isDirectory: true) }).root
+        guard root.standardizedFileURL.path == dataDirectory.standardizedFileURL.path else {
+            throw DropSpaceError.invalid("Update profile does not match the running app")
+        }
+        var rollback: [String: String] = [:]
+        rollback["DROPSPACE_DATA_DIRECTORY"] = profile
+        rollback["DROPSPACE_SHARE_BACKEND_URL"] = original["DROPSPACE_SHARE_BACKEND_URL"]
+        if profile != nil {
+            rollback["DROPSPACE_DROPLINK_LOOPBACK_VALIDATION"] = original["DROPSPACE_DROPLINK_LOOPBACK_VALIDATION"]
+            rollback["DROPSPACE_VALIDATION_PASTEBOARD"] = original["DROPSPACE_VALIDATION_PASTEBOARD"]
+        }
+        var update = rollback
+        update["DROPSPACE_UPDATE_RECEIPT"] = receipt.path
+        update["DROPSPACE_UPDATE_TOKEN"] = id.uuidString
+        return (update, rollback)
+    }
+
     public func validateLocations() throws {
         let parent = application.deletingLastPathComponent()
         let expectedRoot = dataDirectory.appendingPathComponent("Updates")

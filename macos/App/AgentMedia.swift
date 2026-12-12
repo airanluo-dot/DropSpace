@@ -16,7 +16,7 @@ extension AgentCommandHandler {
             else { try await setSettings { $0.lyrics.secondaryLyrics = args.bool("enabled") } }
             return musicWindowState()
         case "music.play_pause", "music.next", "music.previous", "music.seek":
-            let session = model.media.snapshot
+            let session = model.media.snapshot.connectedSession
             let action: MediaCommand
             switch command {
             case "music.seek":
@@ -51,7 +51,7 @@ extension AgentCommandHandler {
         let media = model.media
         // Local announcement text has no authenticated sender. Do not relay
         // it to command clients or treat it as a controllable session.
-        let current = media.snapshot.isBroadcastOnly ? MediaSnapshot() : media.snapshot
+        let current = media.snapshot.connectedSession
         let position = media.heldSeek ?? current.interpolatedPosition()
         let updated = current.observedAt.ISO8601Format()
         let timeline: AgentJSON = .object([
@@ -85,7 +85,7 @@ extension AgentCommandHandler {
     }
 
     private func musicWindowState() -> AgentJSON {
-        let window = model.musicWindow, session = model.media.snapshot
+        let window = model.musicWindow, session = model.media.snapshot.connectedSession
         let open = window.isOpen, presentation = window.presentation
         let header = open && presentation.portrait && presentation.lyricsVisible
         let scale = !open || header || session.playing ? 1.0 : 0.74

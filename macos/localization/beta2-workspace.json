@@ -83,6 +83,18 @@
     "pt-BR": "O macOS negou acesso a esta pasta.",
     "ru-RU": "macOS запретила доступ к этой папке."
   },
+  "Mac.Workspace.RelayRetention": {
+    "en-US": "Saving these limits removes older or excess recent records. Kept, pinned and currently referenced items are protected. Original files stay in place.",
+    "zh-CN": "保存后会清理超期或超量的最近记录。已保留、已固定及正在参照的项目会保留，原文件不受影响。",
+    "zh-TW": "儲存後會清理過期或超出數量的最近記錄。已保留、已釘選及正在參照的項目會保留，原始檔案不受影響。",
+    "ja-JP": "保存すると期限または件数を超えた最近の記録が削除されます。保持、ピン留め、参照中の項目と元のファイルは残ります。",
+    "ko-KR": "저장하면 기간이나 개수 제한을 초과한 최근 기록이 정리됩니다. 보관하거나 고정한 항목, 참조 중인 항목 및 원본 파일은 유지됩니다.",
+    "de-DE": "Beim Speichern werden ältere und überzählige Einträge entfernt. Behaltene, angeheftete und aktuell referenzierte Einträge sowie die Originaldateien bleiben erhalten.",
+    "fr-FR": "L’enregistrement supprime les entrées récentes expirées ou en excès. Les éléments conservés, épinglés ou consultés en référence et les fichiers d’origine restent intacts.",
+    "es-ES": "Al guardar se eliminan los registros recientes que superen los límites de tiempo o cantidad. Se mantienen los elementos conservados, fijados o en uso como referencia y los archivos originales.",
+    "pt-BR": "Ao salvar, serão removidos os registros recentes vencidos ou em excesso. Itens mantidos, fixados ou em uso como referência e os arquivos originais serão preservados.",
+    "ru-RU": "После сохранения устаревшие и лишние записи удаляются. Сохранённые, закреплённые и открытые для справки элементы и исходные файлы остаются на месте."
+  },
   "Mac.Workspace.RemoveMany": {
     "en-US": "Remove {0} items and their local copies from DropSpace? Original files stay in place.",
     "zh-CN": "从 DropSpace 移除 {0} 个项目及其本地副本？原始文件会保留在原处。",

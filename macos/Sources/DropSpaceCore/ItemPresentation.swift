@@ -85,10 +85,12 @@ extension DropItem {
         "tex", "toml", "m", "mm", "zsh", "bash"
     ]
 
-    public var previewText: String {
+    public var previewText: String { previewText(in: .autoupdatingCurrent) }
+
+    public func previewText(in locale: Locale) -> String {
         if let file { return file.path }
         if let image {
-            let size = ByteCountFormatter.string(fromByteCount: image.bytes, countStyle: .file)
+            let size = image.bytes.formatted(.byteCount(style: .file).locale(locale))
             return "\(image.width) × \(image.height) · \(size)"
         }
         guard let text else { return "" }

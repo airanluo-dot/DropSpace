@@ -146,7 +146,13 @@ import Observation
         }
         // Some versions omit a destroyed event. Confirm continued visibility only
         // during the five-second activity, with no ongoing idle polling.
-        guard let visibleUntil, visibleUntil > .now else { self.visibleUntil = nil; return }
+        guard let visibleUntil else { return }
+        guard visibleUntil > .now else {
+            // Use monotonic time as well as the activity's wall-clock expiry.
+            self.visibleUntil = nil
+            onBanner?(nil)
+            return
+        }
         check = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
             self?.refresh()
@@ -225,26 +231,50 @@ private actor VisibleBannerProbe {
     private func visibleLabels(_ banner: AXUIElement, pid: pid_t, desktop: AXUIElement,
                                display: CGRect, end: ContinuousClock.Instant) -> VisibleBanner? {
         guard let bounds = frame(banner), display.contains(bounds) else { return nil }
-        var result = [String: String]()
+        var candidates = [String: (AXUIElement, CGRect)]()
+        var nestedBanners = 0
         var pending = children(banner).reversed().map { ($0, 0) }
         var count = 0
         while let (node, depth) = pending.popLast(), count < 32, ContinuousClock.now < end, !Task.isCancelled {
             count += 1
             let role = attribute(node, kAXRoleAttribute) as? String
             if role == kAXGroupRole || role == kAXScrollAreaRole {
+                let subrole = attribute(node, kAXSubroleAttribute) as? String ?? ""
+                if banners.contains(subrole) {
+                    nestedBanners += 1
+                    guard nestedBanners == 1 else { return nil }
+                } else if subrole.hasPrefix("AXNotificationCenter") { continue }
                 if depth < 6 { pending += children(node).reversed().map { ($0, depth + 1) } }
                 continue
             }
             guard role == kAXStaticTextRole, let name = attribute(node, kAXIdentifierAttribute) as? String, labels.contains(name),
                   let region = frame(node), bounds.insetBy(dx: -1, dy: -1).contains(region),
-                  display.contains(region), isTopmost(node, rect: region, pid: pid, desktop: desktop),
-                  let text = attribute(node, kAXValueAttribute) as? String else { continue }
-            // A stack exposing duplicate fields is ambiguous. Never combine two messages.
-            guard result[name] == nil else { return nil }
+                  display.contains(region) else { continue }
+            // Detect ambiguous stacks before asking for any message text.
+            guard candidates[name] == nil else { return nil }
+            candidates[name] = (node, region)
+        }
+        guard pending.isEmpty else { return nil }
+        var result = [String: String]()
+        for (name, (node, region)) in candidates {
+            guard ContinuousClock.now < end, !Task.isCancelled else { return nil }
+            guard isTopmost(node, rect: region, pid: pid, desktop: desktop),
+                  let text = visibleText(node) else { continue }
             result[name] = String(text.unicodeScalars.prefix(512)).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         guard !Task.isCancelled else { return nil }
         return VisibleBanner(labels: result, identity: CFHash(banner))
+    }
+    private func visibleText(_ node: AXUIElement) -> String? {
+        // Static labels normally expose just AXValue. If the system provides
+        // a visible range, request only that substring, even when it is empty.
+        guard let range = attribute(node, kAXVisibleCharacterRangeAttribute) else {
+            return attribute(node, kAXValueAttribute) as? String
+        }
+        var value: CFTypeRef?
+        guard AXUIElementCopyParameterizedAttributeValue(node, kAXStringForRangeParameterizedAttribute as CFString,
+                                                        range, &value) == .success else { return nil }
+        return value as? String
     }
     private func isTopmost(_ node: AXUIElement, rect: CGRect, pid: pid_t, desktop: AXUIElement) -> Bool {
         var hit: AXUIElement?, owner: pid_t = 0

@@ -5,7 +5,7 @@ import DropSpaceCore
 @MainActor @Observable public final class NativeSpectrumService {
     public enum State: Sendable { case stopped, sourceUnconfirmed, starting, capturing, waiting, failed }
     public private(set) var state: State = .stopped
-    public private(set) var frame = SpectrumFrame()
+    @ObservationIgnored public private(set) var frame = SpectrumFrame()
     public private(set) var barLevels = [Double](repeating: 0, count: 6)
     // The mesh samples on its own display schedule. Analysis at 60 Hz must
     // not invalidate a paused, occluded or 30 Hz playback background.
@@ -26,6 +26,9 @@ import DropSpaceCore
     @ObservationIgnored private var visibleOwners = Set<UUID>()
     @ObservationIgnored private var glowOwners = Set<UUID>()
     @ObservationIgnored private var sleeping = false
+    @ObservationIgnored private var displayAsleep = false
+    @ObservationIgnored private var sessionInactive = false
+    private var pausedBySystem: Bool { sleeping || displayAsleep || sessionInactive }
     @ObservationIgnored private var musicWindowActive = false
     @ObservationIgnored private var motion = CapsuleSpectrumMotion()
     @ObservationIgnored private var response = LyricsGlowAudioResponse()
@@ -34,12 +37,22 @@ import DropSpaceCore
     @ObservationIgnored private var reducedMotion = false
     @ObservationIgnored private var sleepObservers: [NSObjectProtocol] = []
     public init() {
-        for name in [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification] {
-            sleepObservers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
-                let sleeping = notification.name == NSWorkspace.willSleepNotification
-                Task { @MainActor in
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification,
+                     NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification,
+                     NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            sleepObservers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
                     guard let self, !self.closed else { return }
-                    self.sleeping = sleeping; self.configure(snapshot: self.media, settings: self.settings)
+                    switch name {
+                    case NSWorkspace.willSleepNotification: self.sleeping = true
+                    case NSWorkspace.didWakeNotification: self.sleeping = false
+                    case NSWorkspace.screensDidSleepNotification: self.displayAsleep = true
+                    case NSWorkspace.screensDidWakeNotification: self.displayAsleep = false
+                    case NSWorkspace.sessionDidResignActiveNotification: self.sessionInactive = true
+                    case NSWorkspace.sessionDidBecomeActiveNotification: self.sessionInactive = false
+                    default: break
+                    }
+                    self.configure(snapshot: self.media, settings: self.settings)
                 }
             })
         }
@@ -59,7 +72,7 @@ import DropSpaceCore
             return
         }
         #endif
-        let wanted = !sleeping && !snapshot.isBroadcastOnly && settings.islandActivity.enableMediaActivity &&
+        let wanted = !pausedBySystem && !snapshot.isBroadcastOnly && settings.islandActivity.enableMediaActivity &&
             (settings.islandActivity.showSpectrum && !visibleOwners.isEmpty || !glowOwners.isEmpty || musicWindowActive)
         let identity = wanted && snapshot.playing && snapshot.hasSession ? Self.identity(snapshot.sourceID) : nil
         let changedTrack = trackIdentity != snapshot.trackID
@@ -98,7 +111,7 @@ import DropSpaceCore
     public func retry() {
         guard !closed, !suspended, !media.isBroadcastOnly else { return }
         let wanted = settings.islandActivity.showSpectrum && !visibleOwners.isEmpty || !glowOwners.isEmpty || musicWindowActive
-        let identity = !sleeping && settings.islandActivity.enableMediaActivity && wanted && media.playing ? Self.identity(media.sourceID) : nil
+        let identity = !pausedBySystem && settings.islandActivity.enableMediaActivity && wanted && media.playing ? Self.identity(media.sourceID) : nil
         target = identity
         replace(with: identity, idle: identity == nil && media.playing ? .sourceUnconfirmed : .stopped)
     }
@@ -109,7 +122,13 @@ import DropSpaceCore
         task = Task { [weak self] in
             await previous?.value
             guard let self, generation == run, !Task.isCancelled else { return }
-            guard let source else { return }
+            guard let source else {
+                // Join cancellation and retry any retained HAL handle. An old
+                // generation cannot report cleanup failures as the new state.
+                do { try await capture.stop() }
+                catch { if generation == run { state = .failed; failure = Self.describe(error) } }
+                return
+            }
             do {
                 while !Task.isCancelled && generation == run {
                     guard Self.identity(source.bundleID) == source else { state = .sourceUnconfirmed; break }
@@ -147,7 +166,8 @@ import DropSpaceCore
                         else if state != .waiting { state = .waiting }
                         let elapsed = Self.seconds(started.duration(to: .now))
                         if SpectrumFreshness.shouldRecover(wanted: true, mode: frame.mode, sampleAge: reading.sampleAge, sinceAttempt: elapsed) { break }
-                        try await Task.sleep(for: .milliseconds(16))
+                        let liveMeter = self.settings.islandActivity.showSpectrum && !visibleOwners.isEmpty
+                        try await Task.sleep(for: .milliseconds(liveMeter ? 16 : 33))
                     }
                     try await capture.stop()
                     guard generation == run, !Task.isCancelled else { break }
@@ -189,13 +209,18 @@ import DropSpaceCore
     /// The last real six-bar presentation remains in its slot across an audio
     /// interruption or pause. Only the bar heights settle, never the track ID.
     private func settlePresentation(unavailable: Bool = false) {
-        settling?.cancel()
+        settling?.cancel(); settling = nil
         response.reset(); backgroundEnergy = 0
         frame = .init(mode: unavailable ? .unavailable : .stopped)
+        if visibleOwners.isEmpty || pausedBySystem || !settings.islandActivity.showSpectrum {
+            motion = .init()
+            if barLevels != motion.positions { barLevels = motion.positions }
+            return
+        }
         guard !barLevels.allSatisfy({ $0 == 0 }) else { return }
         settling = Task { [weak self] in
             while let self, !Task.isCancelled {
-                let immediate = reducedMotion || visibleOwners.isEmpty || sleeping
+                let immediate = reducedMotion || visibleOwners.isEmpty || pausedBySystem
                 motion.advance(frame.bands, playing: false, reducedMotion: immediate, elapsed: 1.0 / 60)
                 barLevels = motion.positions
                 if !motion.isMoving { return }

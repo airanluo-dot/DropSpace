@@ -65,7 +65,7 @@ Mac 字段用声明类型加属性名标识。声明位于 `macos/Sources/DropSp
 | AppSettings.ShowFileRelaySettingsPage | AppSettings.showFileRelaySettingsPage | wired | 初始隐藏。启用任一监视文件夹时保持显示。显式打开可临时访问。 |
 | AppSettings.ShowDeviceSharingSettingsPage | AppSettings.showDeviceSharingSettingsPage | wired | 初始隐藏。接力、跨设备剪贴板、附近分享或网络分享启用时保持显示。 |
 | AppSettings.EnableDeviceHandoff | AppSettings.enableDeviceHandoff | wired | 设备页统一开启接力，运行时由 NativeDevices 管理配对与会话。 |
-| AppSettings.EnableCrossDeviceClipboard | AppSettings.enableCrossDeviceClipboard | wired | 跨设备剪贴板使用独立开关和逐设备同步策略。 |
+| AppSettings.EnableCrossDeviceClipboard | AppSettings.enableCrossDeviceClipboard | wired | 开启跨设备剪贴板时同步开启设备接力。关闭接力时停止同步。逐设备策略单独保存。 |
 | AppSettings.EnableNearbySharing | AppSettings.enableNearbySharing | wired | NativeShares 管理本地链接、可用状态和撤销。 |
 | AppSettings.EnableInternetSharing | AppSettings.enableInternetSharing | native-equivalent | NativeInternetShares 使用部署方提供的 HTTPS 后端和加密对象。需要可用的服务地址。 |
 | AppSettings.DefaultClipboardSyncMode | AppSettings.defaultClipboardSyncMode | wired | 缺省模式分为关闭、手动、文字与网址、文字网址和图片。 |
@@ -147,7 +147,7 @@ Mac 字段用声明类型加属性名标识。声明位于 `macos/Sources/DropSp
 ## Mac 专有配置与边界
 
 - `IslandAppearanceSettings.avoidNativeIsland` 默认开启。自动横向定位时，使用当前屏幕的安全区域、摄像头两侧可用区域和可见的相邻系统窗口计算保留区。紧凑内容分列两侧，左右空间会随保留区扩大。展开卡片位于下方。竖向或手动定位时保留用户布局。系统没有提供完整活动边界时，播放、输入和供电事件只能帮助估算余量。可用 `IslandAppearanceSettings.nativeIslandPadding` 在两侧各增加 0 至 240 点。硬件上各种系统活动的覆盖效果还需实测。
-- `IslandAppearanceSettings.measureNativeIsland` 默认关闭。开启并获得录屏权限后，`IslandContourMonitor` 仅在目标屏幕上匹配系统 MenuBarAgent 窗口，读取摄像头周围局部的透明度以测量轮廓。未找到窗口时保留几何估计。没有采集到横幅标签、音频或麦克风数据的路径。默认音量输出事件产生短暂的额外避让，用户关闭音量提示时，避让仍可工作。
+- `IslandAppearanceSettings.measureNativeIsland` 默认关闭。开启并获得录屏权限后，`IslandContourMonitor` 仅在目标屏幕上匹配系统 MenuBarAgent 窗口，读取摄像头周围局部的透明度以测量轮廓。未找到窗口时保留几何估计。轮廓测量不读取横幅标签、音频或麦克风数据。默认音量输出事件产生短暂的额外避让，用户关闭音量提示时，避让仍可工作。
 - `IslandAppearanceSettings.glassTint` 控制原生玻璃着色。`IslandAppearanceSettings.opticalGlassEnabled` 默认关闭。用户亲自启用高级效果时才请求屏幕录制权限。ScreenCaptureKit 只在悬浮玻璃样式下取样面板背后的局部区域及模糊边缘，Metal 在本机处理。权限不足时继续使用原生材质。
 - `IslandActivitySettings.accessibilityPlayerIDs` 保存用户为播放控制选择的应用。`IslandActivitySettings.previewPlayerIDs` 仅记录本机用户逐项选择的 Apple Music 或 Spotify 只读状态预览。在用户尚未决定自动化权限时，可显示播放器广播的标题、艺术家及播放状态。这两组权限都不允许 Agent 读取或修改。`LyricsSettings.translationScrollMode` 支持按时长与宽度自适应滚动及固定速度。原文与译文字号由一个持久化值计算。旧的诊断来源选择模型和选择模式均已退役。
 - `AppSettings.internetShareBackendURL` 是部署方的本机配置。智能体读写投影排除该地址、播放器授权列表及配对凭据。`RecentFileSettings.hasEnabledFolders` 从当前目录列表计算，无需保存。
@@ -156,7 +156,7 @@ Mac 字段用声明类型加属性名标识。声明位于 `macos/Sources/DropSp
 
 `SystemActivitySettings.showApplicationNotifications` 使用 UserNotifications 发送 DropSpace 及其模块自身的通知。来自其他应用的可见横幅由 `SystemActivitySettings.mirrorVisibleBanners` 单独控制，默认关闭。只有在本机设置页选择启用并明确确认后才请求辅助功能权限。关闭后卸载观察器并清除当前投影。
 
-`NativeBannerMirror` 对系统通知中心进程注册 [AXObserver](https://developer.apple.com/documentation/applicationservices/1460133-axobservercreate)。新窗口与布局变化均可触发读取。只匹配通知横幅组内带有 title、subtitle 或 body 标记的静态文本。在读取值前，核对屏幕、横幅内的坐标以及[屏幕位置的最上层辅助功能元素](https://developer.apple.com/documentation/applicationservices/1462077-axuielementcopyelementatposition)。预览隐藏、被遮挡、叠放内容无法区分或无法识别的布局均可能跳过。系统界面标签会随版本改变，参考 [macOS 26 横幅复用观察](https://github.com/NotWadeGrimridge/PingPlace/issues/44) 和 [通知横幅文本标识记录](https://github.com/chessper53/NotificationNanny/blob/main/docs/ARCHITECTURE.md)。
+`NativeBannerMirror` 对系统通知中心进程注册 [AXObserver](https://developer.apple.com/documentation/applicationservices/1460133-axobservercreate)。新窗口与布局变化均可触发读取。只匹配通知横幅组内带有 title、subtitle 或 body 标记的静态文本。在读取值前，核对屏幕、横幅内的坐标以及[屏幕位置的最上层辅助功能元素](https://developer.apple.com/documentation/applicationservices/1462077-axuielementcopyelementatposition)。系统提供可见字符范围时仅请求该范围内的文字。预览隐藏、被遮挡、叠放内容无法区分或无法识别的布局均可能跳过。系统界面标签会随版本改变，参考 [macOS 26 横幅复用观察](https://github.com/NotWadeGrimridge/PingPlace/issues/44) 和 [通知横幅文本标识记录](https://github.com/chessper53/NotificationNanny/blob/main/docs/ARCHITECTURE.md)。
 
 灵动岛只读取其当前屏幕上的可见标签，切换屏幕、退出会话或休眠时清空投影。[镜像显示](https://developer.apple.com/documentation/coregraphics/cgdisplayisinmirrorset(_:))时暂停。macOS 的[通知设置](https://support.apple.com/guide/mac-help/notifications-settings-mh40583/mac)还允许在共享屏幕时显示预览。Apple 将 [NSWindow.SharingType.none](https://developer.apple.com/documentation/appkit/nswindow/sharingtype-swift.enum/none) 列为已失效的旧值。启用提示明确说明录屏或共享时其他人仍可能看到私人消息。未在真实 macOS 27 设备验证所有布局。
 
@@ -176,7 +176,7 @@ Windows 的 `AgentConnectionsPanel`、`AppAgentHost`、`AgentAuthorizationStore`
 
 - `AgentContent` 负责 37 个内容、剪贴板、最近、引用窗口及产物命令。
 - `AgentWindows` 负责 12 个应用、主窗口、灵动岛和系统活动命令。`windows.navigate` 额外接受 Mac 的 `Recent` 页面。
-- `AgentPreferences` 负责 8 个设置、小组件和储存命令。拒绝未声明字段及修改高级玻璃授权、系统辅助功能授权、配对凭据和后台服务地址的请求。缺少目标 AI 模型时只打开 DLC 并返回待确认状态。
+- `AgentPreferences` 负责 8 个设置、小组件和储存命令。拒绝未声明字段及修改高级玻璃授权、系统辅助功能授权、配对凭据和后台服务地址的请求。设备接力与跨设备剪贴板按设置页规则联动。同一请求显式关闭接力又开启同步时整次拒绝。缺少目标 AI 模型时只打开 DLC 并返回待确认状态。
 - `AgentLyrics` 负责 10 个歌词、翻译及 QQ 音乐命令，`AgentMedia` 负责 18 个播放器、网易云音乐与音量命令。登录、辅助功能授权和实际可用的控制项依赖播放器。
 - `AgentPackages` 负责 29 个下载、组件、模块及更新命令。安装和卸载按对应原生流程确认。
 - `AgentTransfer` 负责 22 个配对设备、传输及链接分享命令。创建链接等动作仍受用户设置与原生确认约束。
@@ -186,6 +186,7 @@ Windows 的 `AgentConnectionsPanel`、`AppAgentHost`、`AgentAuthorizationStore`
 - 逐项对照 Windows 标签中的 121 个设置字段、Mac 端声明和 136 个命令的注册参数。确认每个命令都能在对应适配器找到处理路径。单项的接口对应关系不代表已执行全部 136 个操作。
 - 使用 Swift 6.2.3 严格并发模式做定向检查。验证独立计时、暂停后的亚秒精度、布局交换与紧凑槽位去重、全部 17 种组件的库布局、拖放统计分位数、重复 JSON 字段和受保护设置拒绝、快捷键冲突、存储统计跳过符号链接。
 - 本地临时目录验证配对一次性、到期、重启后授权、持久化撤销及写入中断后的恢复。Linux 检查将 POSIX 导入换为 Glibc，SHA-256 由 OpenSSL 提供。使用内存传输和密钥存储替身，验证实际主机与客户端的协议处理、命令目录、执行中撤销、停止监听以及 MCP 发现、初始化和错误返回。
-- 定向 AX 替身覆盖可见标签、被遮挡标签、其他屏幕、通知中心历史组、重复标签、错误进程、未授权以及长度上限。模拟同时发生可见横幅、音量和应用消息时，`NativeSystemActivities.agentVisible` 从未返回横幅内容。代理设置读写检查覆盖高级玻璃、原生岛轮廓、播放器辅助功能、本机预览和系统横幅。命令行配置测试使用带空格和中文的端点路径。连接指南中的 zsh 示例用本地替身确认了参数边界与输入格式。
-- macOS 构建的设置和小组件截图显示导航无截断、组件紧凑槽位与搜索按钮未重叠。复核后将选择器和授权开关对齐到右侧，修复大范围滑块刻度过密，补充剪贴板按钮含义，并在界面打开后尽早取得两次 CPU 计数。
+- 定向 AX 替身覆盖可见标签、被遮挡标签、其他屏幕、通知中心历史组、重复标签、错误进程、未授权以及长度上限。模拟同时发生可见横幅、音量和应用消息时，`NativeSystemActivities.agentVisible` 从未返回横幅内容。代理设置读写检查覆盖高级玻璃、原生岛轮廓、播放器辅助功能、本机预览和系统横幅。使用内存传输和替身窗口，通过实际 `AgentWindows` 路径核对 `Recent` 导航、同页清空旧查询、参数大小写及活动分流。命令行配置测试使用带空格和中文的端点路径。连接指南中的 zsh 示例用本地替身确认了参数边界与输入格式。
+- 在 macOS 构建 `6015a4d` 的应用窗口截图中复核常规、灵动岛、快捷键、Agent 连接、小组件、系统活动、关于和灵动岛小组件面板。已看到右侧对齐的开关与选择器、无密集刻度的滑块、剪贴板动作和 CPU 数值。紧凑槽位与搜索按钮未重叠。随后调整了顶部导航的自适应间距、绑定记录时间和组件末行与模块条之间的留白。用截图测得的中文宽度与模拟长标签检查 12 个目标的选中态、顺序和溢出。
+- 用辅助功能、显示器和工作区替身执行 `NativeBannerMirror` 生命周期。初始关闭和未授权时无自动请求。切换显示器、快速移动后取消、镜像状态暂停以及关闭后停止读取均符合预期。
 - 初次 Apple SDK 类型检查发现视图状态声明、提交回调标签和按键事件隔离错误，已修正。仍需在真实 Mac 上检查登录项、系统权限、可见横幅与叠放预览、钥匙串、跨应用拖放、多屏摄像头区域、全屏切换、快捷键冲突、语音辅助和实时材质性能。

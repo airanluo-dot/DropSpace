@@ -87,6 +87,7 @@ import DropSpacePlatform
             try await snapshot("island-compact")
             receipt += try await reviewWings(island, directory)
             guard model.lyrics?.document.lines.isEmpty == false else { throw Failure.lyrics }
+            receipt += "Music scripts compiled " + String(try model.media.compileReviewScripts()) + "\n"
             receipt = "OK " + receipt
         } catch {
             receipt += "Failed \(error)\n" + (model.error ?? "")
@@ -122,8 +123,8 @@ import DropSpacePlatform
             let record = "\(name) left=\(left.frame) gap=\(gap.reserved) right=\(right.frame) body=\(window.frame)\n"
             print(record)
             receipt += record
-            try await save(left, to: directory.appendingPathComponent(name + "-left.png"))
-            try await save(right, to: directory.appendingPathComponent(name + "-right.png"))
+            // A single-window capture of a child can include its entire window group.
+            try await save(window, to: directory.appendingPathComponent(name + ".png"))
             guard left.frame.maxX <= gap.reserved.minX + 0.5, right.frame.minX >= gap.reserved.maxX - 0.5,
                   abs((priorWidth ?? width) - width) < 1.1,
                   abs(window.frame.width - gap.reserved.width - width) < 1.1 else { throw Failure.overlap }
@@ -145,6 +146,7 @@ import DropSpacePlatform
             let options = SCStreamConfiguration()
             options.showsCursor = false
             options.ignoreShadowsSingleWindow = true
+            options.includeChildWindows = true
             options.width = Int(window.frame.width * window.backingScaleFactor)
             options.height = Int(window.frame.height * window.backingScaleFactor)
             if let frame = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: options) {

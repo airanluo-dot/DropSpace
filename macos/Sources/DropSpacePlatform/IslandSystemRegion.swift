@@ -28,6 +28,7 @@ import DropSpaceCore
         self.volume = volume
         contour.onChange = { [weak self] in self?.onChange?() }
     }
+    public func applicationActivated() { contour.applicationActivated() }
     public func outputDidChange() {
         guard housing?.pill == true else { return }
         let now = Date(), wasVisible = bannerUntil > now

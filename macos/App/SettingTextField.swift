@@ -51,7 +51,9 @@ struct SettingsNumber: View {
                 .onSubmit { commit() }
                 .onExitCommand { draft = String(current); focus = false }
                 .onChange(of: focus) { _, value in if !value { commit() } }
-            Stepper(title, value: controlBinding(get: { Int(draft) ?? current }, set: { draft = String($0); commit() }), in: range)
+            Stepper(title, value: controlBinding(get: {
+                min(range.upperBound, max(range.lowerBound, Int(draft) ?? current))
+            }, set: { draft = String($0); commit() }), in: range)
                 .labelsHidden()
         }
         .onAppear { draft = String(current) }

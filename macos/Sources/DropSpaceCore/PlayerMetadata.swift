@@ -32,9 +32,17 @@ public struct PlaybackTimeline: Equatable, Sendable {
         return Double(total)
     }
     public static func pair(_ text: String) -> Self? {
-        let values = text.split(whereSeparator: { $0 == "/" || $0 == "／" })
-        guard values.count == 2, let current = seconds(String(values[0])), let total = seconds(String(values[1])) else { return nil }
-        return Self(position: current, duration: total)
+        guard text.contains(":") else { return nil }
+        let values = text.lowercased().split(whereSeparator: { $0 == "/" || $0 == "／" })
+        if values.count == 2, let current = seconds(String(values[0])), let total = seconds(String(values[1])) {
+            return Self(position: current, duration: total)
+        }
+        // VoiceOver player descriptions can speak both values without a slash.
+        let lower = text.lowercased()
+        guard [" of ", " out of ", "共", "总时长", "總時長"].contains(where: lower.contains) else { return nil }
+        let stamps = text.split(whereSeparator: { !$0.isNumber && $0 != ":" }).compactMap { seconds(String($0)) }
+        guard stamps.count == 2 else { return nil }
+        return Self(position: stamps[0], duration: stamps[1])
     }
     /// A number from a volume slider cannot become a seek capability. Check
     /// both the labeled progress control and its correspondence to elapsed time.
@@ -51,7 +59,7 @@ public enum PlayerArtworkSource {
     /// Artwork URLs originate in a connected player, not in a general URL field.
     /// Never let a player direct an implicit request to a local address or custom host.
     public static func url(_ url: URL, player: String) -> URL? {
-        guard url.scheme == "https", url.port == nil || url.port == 443,
+        guard url.scheme == "https" || url.scheme == "http", url.port == nil || url.port == 443,
               url.user == nil, url.password == nil, let host = url.host?.lowercased(),
               !url.path.isEmpty, url.absoluteString.utf8.count <= 2048 else { return nil }
         let valid: Bool
@@ -66,7 +74,13 @@ public enum PlayerArtworkSource {
             valid = ["imgessl.kugou.com", "imge.kugou.com"].contains(host)
         default: valid = false
         }
-        return valid ? url : nil
+        guard valid else { return nil }
+        if url.scheme == "https" { return url }
+        // Older player views still publish http artwork links. Upgrade only
+        // the approved CDN host and never transmit a cleartext request.
+        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        components?.scheme = "https"
+        return components?.url
     }
 }
 
@@ -110,8 +124,11 @@ public struct PlayerControlField: Sendable {
         (identifier + label).lowercased().filter { $0.isLetter || $0.isNumber }
     }
     public var isProgress: Bool {
-        ["playbackposition", "seekslider", "seekbar", "trackposition", "playbackprogress", "songprogress", "progressbar",
-         "播放进度", "播放進度", "歌曲进度", "歌曲進度", "进度条", "進度列"].contains(where: normalized.contains)
+        let name = normalized
+        guard !["volume", "音量", "loudness"].contains(where: name.contains) else { return false }
+        return ["playbackposition", "seekslider", "seekbar", "trackposition", "playbackprogress", "playprogress",
+                "songprogress", "progressbar", "trackprogress", "progressslider", "playerprogress",
+                "播放进度", "播放進度", "歌曲进度", "歌曲進度", "进度条", "進度條", "進度列"].contains(where: name.contains)
     }
 }
 
@@ -119,30 +136,36 @@ public extension PlayerMetadata {
     static func read(_ fields: [PlayerControlField], player: String) -> Self {
         var titles = [String](), artists = [String](), albums = [String]()
         var times = [Double]()
+        var elapsed: Double?, duration: Double?
         var artwork: Set<URL> = []
         var result = Self()
         for field in fields {
-            let name = field.normalized
-            let text = field.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if let url = field.url, let trusted = PlayerArtworkSource.url(url, player: player) {
                 artwork.insert(trusted)
             }
-            guard !text.isEmpty, text.utf16.count <= 512 else { continue }
+            let raw = field.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !raw.isEmpty, raw.utf16.count <= 512 else { continue }
+            let (name, text) = field.labeledValue(raw)
+            guard !text.isEmpty else { continue }
             let path = field.url.map { ($0.path + "/" + ($0.fragment ?? "")).lowercased() } ?? ""
-            if let pair = PlaybackTimeline.pair(text) { result.timeline = pair; continue }
-            if let seconds = PlaybackTimeline.seconds(text) {
-                if times.last != seconds { times.append(seconds) }
-                continue
-            }
-            if ["songname", "tracktitle", "songtitle", "currenttitle", "nowplayingtitle",
-                "歌曲名", "歌曲标题", "曲名", "歌名", "正在播放"].contains(where: name.contains)
-                || path.contains("/song?") || path.contains("/song/") || path.contains("/songdetail/") {
+            if ["songname", "tracktitle", "trackname", "songtitle", "currenttitle", "nowplayingtitle", "playingtitle",
+                "歌曲名", "歌曲标题", "歌曲標題", "曲名", "歌名", "正在播放"].contains(where: name.contains)
+                || name == "title" || name == "nowplaying" || path.contains("/song?") || path.contains("/song/") || path.contains("/songdetail/") {
                 if !titles.contains(text) { titles.append(text) }
-            } else if ["artist", "singer", "performer", "歌手", "艺术家", "藝人"].contains(where: name.contains)
+            } else if ["artist", "singer", "performer", "歌手", "艺术家", "藝術家", "藝人"].contains(where: name.contains)
                 || path.contains("/artist") || path.contains("/singer") {
                 if !artists.contains(text) { artists.append(text) }
             } else if name.contains("album") || name.contains("专辑") || name.contains("專輯") || path.contains("/album") {
                 if !albums.contains(text) { albums.append(text) }
+            } else if let pair = PlaybackTimeline.pair(text) {
+                result.timeline = pair
+            } else if let seconds = PlaybackTimeline.seconds(text) {
+                if ["elapsed", "playedtime", "currenttime", "已播放", "已播", "当前时间", "目前時間"].contains(where: name.contains) {
+                    elapsed = seconds
+                } else if ["total", "duration", "时长", "時長", "总时间", "總時間"].contains(where: name.contains) {
+                    duration = seconds
+                }
+                if times.last != seconds { times.append(seconds) }
             }
         }
         // No content from ambiguous lists reaches the network lyric path.
@@ -151,9 +174,32 @@ public extension PlayerMetadata {
         if artists.count <= 12 { result.artist = artists.joined(separator: " / ") }
         if albums.count == 1 { result.album = albums[0] }
         if artwork.count == 1 { result.artworkURL = artwork.first }
-        if result.timeline == nil, times.count == 2 {
-            result.timeline = PlaybackTimeline(position: times[0], duration: times[1])
+        if result.timeline == nil {
+            if let elapsed, let duration {
+                result.timeline = PlaybackTimeline(position: elapsed, duration: duration)
+            } else if times.count == 2 {
+                // An explicit label wins over traversal order.
+                let firstIsTotal = times[0] == duration || times[1] == elapsed
+                result.timeline = PlaybackTimeline(position: times[firstIsTotal ? 1 : 0], duration: times[firstIsTotal ? 0 : 1])
+            }
         }
         return result
+    }
+}
+
+private extension PlayerControlField {
+    /// Some native and web players expose the label and value together in
+    /// AXDescription. Only consume known prefixes, preserving colons in titles.
+    func labeledValue(_ raw: String) -> (String, String) {
+        if let colon = raw.firstIndex(where: { $0 == ":" || $0 == "：" }) {
+            let key = raw[..<colon].lowercased().filter { !$0.isWhitespace }
+            if ["title", "tracktitle", "trackname", "songname", "songtitle", "nowplaying", "artist", "singer",
+                "performer", "album", "elapsed", "currenttime", "duration", "total", "歌曲名", "歌曲名称", "歌曲名稱",
+                "歌曲标题", "歌曲標題", "曲名", "歌名", "正在播放", "歌手", "艺术家", "藝術家", "藝人", "专辑",
+                "專輯", "已播放", "已播", "当前时间", "目前時間", "时长", "時長", "总时长", "總時長"].contains(key) {
+                return (key, raw[raw.index(after: colon)...].trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+        }
+        return (normalized, raw)
     }
 }

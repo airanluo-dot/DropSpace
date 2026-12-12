@@ -39,7 +39,7 @@ struct MusicWindowView: View {
             }
         }
         .background {
-            MusicWindowBackground(model: model, animated: animated, plain: opaque || contrast == .increased)
+            MusicWindowBackground(model: model, animated: animated, highContrast: contrast == .increased)
                 .ignoresSafeArea()
         }
         .accessibilityIdentifier("MusicWindowRoot")
@@ -151,24 +151,26 @@ private extension View {
 private struct MusicWindowBackground: View {
     let model: WorkspaceModel
     let animated: Bool
-    let plain: Bool
+    let highContrast: Bool
     @State private var anchor = ProcessInfo.processInfo.systemUptime
     @State private var offset = 0.0
 
     private var speed: Double { animated ? (model.media.snapshot.playing ? 0.45 : 0.09) : 0 }
     var body: some View {
         ZStack {
-            Color(.sRGB, red: 0.094, green: 0.098, blue: 0.118)
-            if !plain {
-                let palette = model.media.artworkPalette
+            let palette = model.media.artworkPalette
+            // A reduced-motion or opaque window still reflects the recording.
+            // These sRGB stops are fully opaque and need no animated render pass.
+            LinearGradient(colors: staticColors(palette), startPoint: .topLeading, endPoint: .bottomTrailing)
+            if animated {
                 let stops = palette?.mesh.map(\.color) ?? Self.defaultColors
                 let identity = model.media.snapshot.trackID + (palette == nil ? "0" : "1")
-                TimelineView(.animation(minimumInterval: speed > 0.1 ? 1.0 / 30 : 1.0 / 12, paused: !animated)) { _ in
+                TimelineView(.animation(minimumInterval: speed > 0.1 ? 1.0 / 30 : 1.0 / 12)) { _ in
                     let t = offset + (ProcessInfo.processInfo.systemUptime - anchor) * speed
-                    let pulse = animated ? model.spectrum.backgroundEnergy : 0
+                    let pulse = model.spectrum.backgroundEnergy
                     MeshGradient(width: 4, height: 4, points: Self.points(time: t, pulse: pulse), colors: stops)
                         .saturation(1.3).scaleEffect(1.16 + 0.12 * pulse)
-                        .overlay(.black.opacity(0.46))
+                        .overlay(.black.opacity(0.55))
                 }
                 .id(identity)
                 .transition(.opacity)
@@ -183,6 +185,17 @@ private struct MusicWindowBackground: View {
         .onChange(of: speed) { old, _ in
             let now = ProcessInfo.processInfo.systemUptime
             offset += (now - anchor) * old; anchor = now
+        }
+    }
+
+    private func staticColors(_ palette: MediaArtworkPalette?) -> [Color] {
+        let colors = palette.map { [$0.mesh[1], $0.mesh[6], $0.mesh[10], $0.mesh[15]] } ??
+            [ArtworkColor(120, 103, 188), ArtworkColor(78, 81, 152), ArtworkColor(44, 68, 122), ArtworkColor(14, 29, 66)]
+        let opacity = highContrast ? 0.19 : 0.36
+        return colors.map { color in
+            Color(.sRGB, red: 0.04 + opacity * Double(color.red) / 255,
+                  green: 0.04 + opacity * Double(color.green) / 255,
+                  blue: 0.06 + opacity * Double(color.blue) / 255)
         }
     }
 

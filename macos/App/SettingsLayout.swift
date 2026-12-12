@@ -14,13 +14,17 @@ struct SettingsNavigation: View {
         default: model.ui("SettingsPage" + category)
         }
     }
-    private func visible(in width: CGFloat) -> [String] {
-        let sizes = categories.map { category in
+    private func layout(in width: CGFloat) -> (pages: [String], inset: CGFloat) {
+        let labels = categories.map { category in
             let label = title(category) as NSString
-            return ceil(label.size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width) + 32
+            return ceil(label.size(withAttributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]).width)
         }
-        if sizes.reduce(0, +) <= width { return categories }
-        guard let active = categories.firstIndex(of: selection) else { return [] }
+        // Enabling Relay and Devices still leaves room for all twelve short
+        // titles at the default width. Use spare space before adding overflow.
+        let inset = floor((width - labels.reduce(0, +)) / CGFloat(2 * categories.count))
+        if inset >= 9 { return (categories, min(16, inset)) }
+        let sizes = labels.map { $0 + 24 }
+        guard let active = categories.firstIndex(of: selection) else { return ([], 12) }
         // Keep the current page visible when chosen from overflow, including
         // immediately after a language change, without reordering the tabs.
         var remaining = width - sizes[active] - 60
@@ -30,20 +34,20 @@ struct SettingsNavigation: View {
             remaining -= sizes[index]
             chosen.append(categories[index])
         }
-        return categories.filter(chosen.contains)
+        return (categories.filter(chosen.contains), 12)
     }
     var body: some View {
         GeometryReader { geometry in
-            let shown = visible(in: geometry.size.width)
-            let overflow = categories.filter { !shown.contains($0) }
+            let tabs = layout(in: geometry.size.width)
+            let overflow = categories.filter { !tabs.pages.contains($0) }
             HStack(spacing: 0) {
-                ForEach(shown, id: \.self) { category in
+                ForEach(tabs.pages, id: \.self) { category in
                     Button { selection = category } label: {
-                        Text(title(category)).lineLimit(1).padding(.horizontal, 16).frame(height: 44)
+                        Text(title(category)).lineLimit(1).padding(.horizontal, tabs.inset).frame(height: 44)
                             .contentShape(Rectangle())
                             .overlay(alignment: .bottom) {
                                 if selection == category {
-                                    Capsule().fill(.tint).frame(height: 3).padding(.horizontal, 16)
+                                    Capsule().fill(.tint).frame(height: 3).padding(.horizontal, tabs.inset)
                                 }
                             }
                     }

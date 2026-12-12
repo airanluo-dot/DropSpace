@@ -29,6 +29,9 @@ public struct MediaSnapshot: Equatable, Sendable {
     public var playing = false
     /// A player announcement can provide labels, never trusted media requests.
     public var isBroadcastOnly = false
+    /// Announcement labels are visible only in app UI, never in commands,
+    /// lyric queries, downloads or local automation responses.
+    public var connectedSession: MediaSnapshot { isBroadcastOnly ? MediaSnapshot() : self }
     public var canSeek = false
     public var positionEstimated = false
     public var canPlayPause = false

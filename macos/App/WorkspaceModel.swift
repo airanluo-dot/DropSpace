@@ -167,7 +167,7 @@ import DropSpacePlatform
             }
             #endif
             clipboard = ClipboardCapture(store: store,payloads: payloads,pasteboard: captureBoard,references: fileReferences)
-            clipboard?.onChange = { [weak self] in self?.refresh() }
+            clipboard?.onChange = { [weak self] in self?.refresh(affectedSource: .clipboard) }
             clipboard?.onError = { [weak self] message in self?.error = message }
             ready = true; section = settings.launchPage
             refresh()

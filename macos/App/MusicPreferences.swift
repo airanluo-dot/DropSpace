@@ -197,7 +197,7 @@ struct MusicPreferences: View {
             if let component = models.catalog.first(where: { $0.id == id }) {
                 Text(model.ui("AiLyricsModelDetails",
                     model.ui(id == "hy-mt2-7b-q8-plain-beta" ? "AiLyricsLargePlainBetaModel" : "AiLyricsPlainBetaModel"),
-                    byteCount(component.fullsize),
+                    byteCount(models.store.catalog.downloadBytes(component)),
                     "github.com/airanluo-dot/DropSpace")).font(.caption).foregroundStyle(.secondary)
                 Text(model.ui(id == "hy-mt2-7b-q8-plain-beta" ? "AiLyricsLargePlainBetaHelp" : "AiLyricsPlainBetaHelp"))
                     .font(.caption).foregroundStyle(.secondary)

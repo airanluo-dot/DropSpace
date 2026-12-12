@@ -74,10 +74,16 @@ private struct IslandWing: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(IslandPressFeedback(motion: model.settings.overlayMotion))
+                .clipShape(UnevenRoundedRectangle(
+                    topLeadingRadius: leading ? controller.motion.radius : 0,
+                    bottomLeadingRadius: leading ? controller.motion.radius : 0,
+                    bottomTrailingRadius: leading ? 0 : controller.motion.radius,
+                    topTrailingRadius: leading ? 0 : controller.motion.radius,
+                    style: .continuous))
                 .accessibilityLabel(model.ui("OverlayTitle"))
+                .accessibilityValue(model.islandAccessibleValue(controller.snapshot.content))
                 .accessibilityIdentifier(leading ? "island-compact-leading" : "island-compact-trailing")
-                .onHover(perform: controller.hover)
                 .environment(\.colorScheme, .dark)
                 .environment(\.locale, Locale(identifier: model.ui.language))
             }
@@ -102,7 +108,7 @@ private struct IslandWing: View {
         case .notification, .volume:
             if let activity = model.activities.current {
                 if leading {
-                    Label(activity.volume.map { model.ui($0.muted ? "ActivityMuted" : "ActivityVolume") } ?? activity.title,
+                    Label(model.islandActivityTitle(activity),
                           systemImage: activity.volume == nil ? "bell.fill" : activity.volume?.muted == true ? "speaker.slash.fill" : "speaker.wave.2.fill")
                         .font(.headline).lineLimit(1)
                 } else {

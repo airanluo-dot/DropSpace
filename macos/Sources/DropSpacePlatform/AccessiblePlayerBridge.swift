@@ -218,11 +218,37 @@ actor AccessiblePlayerBridge {
     }
 
     private func playback(_ app: AXUIElement, player: String, deadline: ContinuousClock.Instant) throws -> Region {
-        guard let raw = try value(app, kAXMainWindowAttribute, deadline: deadline),
-              CFGetTypeID(raw) == AXUIElementGetTypeID() else { return Region() }
+        let raw = try? value(app, kAXMainWindowAttribute, deadline: deadline)
+        let main = raw.flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? unsafeDowncast($0, to: AXUIElement.self) : nil }
+        var result = Region()
+        if let main {
+            result = try playbackRegion(in: main, player: player, deadline: deadline)
+            if !result.metadata.title.isEmpty { return result }
+        }
+        // A background player may not have a main window. A floating mini
+        // player can be a second window even when the main one is present.
+        // Use window identity only to locate playback controls, never as text.
+        guard let windows = try? value(app, kAXWindowsAttribute, deadline: deadline) as? [AXUIElement] else { return result }
+        for window in windows.prefix(4) {
+            if let main, CFEqual(window, main) { continue }
+            if main != nil || windows.count > 1 {
+                let names = [kAXIdentifierAttribute, kAXDescriptionAttribute, kAXTitleAttribute]
+                let mini = names.contains { key in
+                    guard let name = try? value(window, key, deadline: deadline) as? String else { return false }
+                    return ["miniplayer", "miniwindow", "迷你播放器", "迷你窗口", "迷你視窗"].contains(name.lowercased().filter(\.isLetter))
+                }
+                guard mini else { continue }
+            }
+            guard let region = try? playbackRegion(in: window, player: player, deadline: deadline) else { continue }
+            if !region.metadata.title.isEmpty { return region }
+            if region.controls.count > result.controls.count { result = region }
+        }
+        return result
+    }
+
+    private func playbackRegion(in root: AXUIElement, player: String, deadline: ContinuousClock.Instant) throws -> Region {
         let keys: [String] = [kAXRoleAttribute, kAXIdentifierAttribute, kAXTitleAttribute, kAXDescriptionAttribute,
                               kAXValueAttribute, kAXValueDescriptionAttribute, kAXURLAttribute]
-        let root = unsafeDowncast(raw, to: AXUIElement.self)
         var pending: [(AXUIElement, [Int])] = [(root, [])]
         var nodes: [Node] = []
         var index = 0
@@ -238,10 +264,14 @@ actor AccessiblePlayerBridge {
             let role = string(0)
             if ["AXList", "AXTable", "AXOutline", "AXMenu", "AXTextArea", "AXTextField", "AXRow"].contains(role) { continue }
             let title = string(2), label = string(3)
-            let text = [string(4), string(5), title, label].first(where: { !$0.isEmpty }) ?? ""
-            let caption = label.isEmpty && !string(4).isEmpty ? title : label
-            let field = PlayerControlField(identifier: string(1), label: caption, text: text, url: attributes[6] as? URL)
-            let command = role == kAXButtonRole ? Self.commands[(label.isEmpty ? title : label).lowercased()] : nil
+            let timed = role == kAXSliderRole || role == "AXProgressIndicator"
+            let values = timed ? [string(5), string(4), label, title] : [string(4), string(5), title, label]
+            let text = role == "AXImage" ? "" : values.first(where: { !$0.isEmpty }) ?? ""
+            let caption = label.isEmpty && (!string(4).isEmpty || timed) ? title : label
+            let link = attributes[6] as? URL ?? Self.url(string(6)) ??
+                (role == "AXImage" ? (attributes[4] as? URL ?? Self.url(string(4))) : nil)
+            let field = PlayerControlField(identifier: string(1), label: caption, text: text, url: link)
+            let command = role == kAXButtonRole ? Self.commands[label.lowercased()] ?? Self.commands[title.lowercased()] : nil
             let parent = nodes.count
             nodes.append(Node(element: element, ancestors: ancestors, role: role, field: field, command: command))
             if ancestors.count < 12 && !["AXStaticText", "AXImage", "AXSlider", "AXButton"].contains(role) {
@@ -254,8 +284,10 @@ actor AccessiblePlayerBridge {
         // can also expose metadata while the actual controls live in the menu.
         let buttons = nodes.filter { $0.command != nil }
         let roots = nodes.indices.filter { i in
+            guard ["AXGroup", "AXToolbar", "AXSplitGroup", "AXScrollArea", "AXSection"].contains(nodes[i].role) else { return false }
             let name = nodes[i].field.normalized
-            return ["nowplaying", "playbackbar", "playerbar", "playbar", "播放栏", "播放列"].contains(where: name.contains)
+            return ["nowplaying", "playbackbar", "playerbar", "playbar", "playerfooter", "playbackcontrols",
+                    "播放栏", "播放列", "播放控制", "迷你播放器"].contains(where: name.contains)
         }
         var groups = Set(roots)
         for button in buttons where button.command == .play || button.command == .pause {
@@ -292,6 +324,11 @@ actor AccessiblePlayerBridge {
             return region
         }
         return transport
+    }
+
+    private static func url(_ value: String) -> URL? {
+        guard value.utf8.count <= 2048, value.hasPrefix("https://") || value.hasPrefix("http://") else { return nil }
+        return URL(string: value)
     }
 
     private func progress(_ element: AXUIElement, timeline: PlaybackTimeline, deadline: ContinuousClock.Instant) throws -> Progress? {

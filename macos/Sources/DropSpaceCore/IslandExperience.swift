@@ -145,6 +145,7 @@ public struct IslandExperience: Sendable {
 }
 
 public struct IslandGeometry: Equatable, Sendable {
+    public static let placementEditor = IslandGeometry(width: 400, height: 96, radius: 22)
     public var width: Double, height: Double, radius: Double
     public init(width: Double, height: Double, radius: Double) { self.width = width; self.height = height; self.radius = radius }
     public static func files(_ state: IslandState) -> Self {

@@ -1,23 +1,42 @@
 import Foundation
 import DropSpaceCore
 
+extension FileReference {
+    // Beta 1 did not persist a volume's case rule. A folded index narrows
+    // candidates while retaining the original path for the final comparison.
+    var foldedPath: String { path.lowercased().precomposedStringWithCanonicalMapping }
+    var lookupKey: String { caseSensitive == true ? pathKey : foldedPath }
+
+    func matchesPath(_ candidate: FileReference) -> Bool {
+        if path == candidate.path { return true }
+        guard caseSensitive != true, candidate.caseSensitive != true,
+              caseSensitive == false || candidate.caseSensitive == false else { return false }
+        if let volumeID, let other = candidate.volumeID, volumeID != other { return false }
+        return foldedPath == candidate.foldedPath
+    }
+}
+
 extension ItemStore {
     /// A watched folder and an export can report the same file in either order.
     /// Prefer a manually kept reference; clipboard captures remain independent.
     public func recentFile(_ reference: FileReference) throws -> DropItem? {
-        // A deleted URL cannot tell us whether its volume folded case. Resolve
-        // that ambiguity against the originally stored volume, not the host.
-        let folded = reference.caseSensitive == true ? reference.pathKey : reference.path.lowercased()
+        try referenceMatch(reference, hidden: false)?.item
+    }
+
+    func referenceMatch(_ reference: FileReference, onlySpace: Bool = false,
+                        hidden: Bool?) throws -> (item: DropItem, hidden: Bool)? {
+        // Look up the path first. Walking the timeline in source/date order
+        // costs a full collection scan for a missing or old reference.
+        let visibility = hidden.map { $0 ? "AND i.hidden=1" : "AND i.hidden=0" } ?? ""
         let matches = try db.rows("""
-            SELECT i.body FROM item_lookup l JOIN items i ON i.id=l.id
-            WHERE l.path_key IN (?,?,?) AND i.hidden=0 AND i.source IN (?,?) AND l.payload IS NULL
-            ORDER BY i.source,i.created DESC,i.id
-            """, [.text(reference.pathKey), .text(reference.path), .text(folded),
-                  .integer(Int64(ItemSource.space.rawValue)), .integer(Int64(ItemSource.recent.rawValue))])
+            SELECT i.body,i.hidden FROM item_lookup l CROSS JOIN items i ON i.id=l.id
+            WHERE l.path_key IN (?,?) AND l.payload IS NULL AND i.source IN (?,?) \(visibility)
+            ORDER BY i.hidden,i.source,i.created DESC,i.id
+            """, [.text(reference.path.precomposedStringWithCanonicalMapping), .text(reference.foldedPath),
+                  .integer(Int64(ItemSource.space.rawValue)), .integer(Int64((onlySpace ? ItemSource.space : .recent).rawValue))])
         for row in matches {
             let item = try readItem(row)
-            guard let original = item.file else { continue }
-            if original.path == reference.path || original.caseSensitive == false && original.pathKey == folded { return item }
+            if let original = item.file, original.matchesPath(reference) { return (item, row["hidden"] == "1") }
         }
         return nil
     }
@@ -39,11 +58,7 @@ extension ItemStore {
                 guard candidate.status == .available || candidate.status == .processing else { return nil }
                 // An unseen delete followed by a stale event must not create a
                 // second row while the first is in the active Undo window.
-                if !metadata.isOutput, try !db.rows("""
-                    SELECT 1 FROM item_lookup l JOIN items i ON i.id=l.id
-                    WHERE l.path_key=? AND i.hidden=1 AND i.source IN (?,?) LIMIT 1
-                    """, [.text(reference.pathKey), .integer(Int64(ItemSource.recent.rawValue)),
-                          .integer(Int64(ItemSource.space.rawValue))]).isEmpty { return nil }
+                if !metadata.isOutput, try referenceMatch(reference, hidden: true) != nil { return nil }
                 var initial = candidate
                 initial.source = .recent
                 initial.createdAt = now

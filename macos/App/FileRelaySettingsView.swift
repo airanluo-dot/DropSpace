@@ -10,9 +10,8 @@ struct FileRelaySettingsView: View {
     private var folders: [RelayDirectory] { model.settings.recentFiles.directories }
 
     var body: some View {
-        Section {
-            Text(model.ui("RelayDescription")).foregroundStyle(.secondary)
-            if folders.isEmpty { Label(model.ui("RelayOff"), systemImage: "folder") }
+        SettingsGroup(model.ui("RelayTitle")) {
+            Text(model.ui("RelayDescription")).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ForEach(folders) { directory in
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
@@ -34,13 +33,32 @@ struct FileRelaySettingsView: View {
                     }.help(model.ui("RelayRemoveDirectory")).accessibilityLabel(model.ui("RelayRemoveDirectory"))
                 }.disabled(model.savingSettings)
             }
-            Button(model.ui("RelayChooseDirectory"), systemImage: "folder.badge.plus", action: choose)
-                .disabled(choosing || model.savingSettings || folders.count >= RecentFileSettings.directoryLimit)
-                .accessibilityIdentifier("relay-choose-folder")
+            HStack {
+                if folders.isEmpty { Label(model.ui("RelayOff"), systemImage: "folder") }
+                if model.settings.recentFiles.hasEnabledFolders || !model.islandRecent.isEmpty {
+                    Button(model.ui("ItemSourceRecent"), systemImage: "clock") { model.navigate(to: "recent") }
+                }
+                Spacer()
+                Button(model.ui("RelayChooseDirectory"), systemImage: "folder.badge.plus", action: choose)
+                    .disabled(choosing || model.savingSettings || folders.count >= RecentFileSettings.directoryLimit)
+                    .accessibilityIdentifier("relay-choose-folder")
+            }.padding(.vertical, 6)
             if let issue { Text(issue).foregroundStyle(.red).textSelection(.enabled) }
-            Text(model.ui("RelayRetentionDescription")).font(.caption).foregroundStyle(.secondary)
-        } header: {
-            Text(model.ui("RelayTitle"))
+        }
+        SettingsGroup(model.ui("RetentionSection.Text")) {
+            Text(model.ui("Mac.Workspace.RelayRetention")).font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            retention("RetentionDaysLabel.Text", \.retentionDays, 1...365)
+            retention("RetentionCountLabel.Text", \.countLimit, 10...5000)
+        }
+    }
+
+    private func retention(_ key: String, _ path: WritableKeyPath<RecentFileSettings, Int>,
+                           _ range: ClosedRange<Int>) -> some View {
+        SettingsRow(title: model.ui(key)) {
+            SettingsNumber(title: model.ui(key), current: model.settings.recentFiles[keyPath: path], range: range) { value in
+                try await model.updateChecked { $0.recentFiles[keyPath: path] = value }
+            }
         }
     }
 
@@ -69,14 +87,15 @@ struct FileRelaySettingsView: View {
                 issue = model.ui("RelayError", model.ui(key))
                 return
             }
-            await model.update { settings in
-                if let index = settings.recentFiles.directories.firstIndex(where: { $0.path == path }) {
-                    settings.recentFiles.directories[index].isPaused = false
-                } else {
-                    settings.recentFiles.directories.append(.init(path: path))
+            do {
+                try await model.updateChecked { settings in
+                    if let index = settings.recentFiles.directories.firstIndex(where: { $0.path == path }) {
+                        settings.recentFiles.directories[index].isPaused = false
+                    } else {
+                        settings.recentFiles.directories.append(.init(path: path))
+                    }
                 }
-            }.value
-            if let error = model.error { issue = model.ui("RelayError", error) }
+            } catch { issue = model.ui("RelayError", error.localizedDescription) }
         }
     }
 }

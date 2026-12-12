@@ -83,6 +83,9 @@ struct WidgetGrid: View {
                         .buttonStyle(.borderless)
                 } else {
                     grid(layout.expanded, date: context.date)
+                        // Leave room for the optional module strip plus a small
+                        // visual gap, including on a fully occupied fourth row.
+                        .padding(.bottom, model.modules?.contributions.isEmpty == false ? 12 : 0)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

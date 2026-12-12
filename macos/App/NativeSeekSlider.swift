@@ -12,11 +12,13 @@ struct NativeSeekSlider: NSViewRepresentable {
     var trackID = ""
     var label = "Playback position"
     var identifier = "playback-position"
+    var trackFillColor: NSColor? = nil
     @Environment(\.isEnabled) private var enabled
 
     func makeNSView(context: Context) -> SeekControl {
         let view = SeekControl()
         view.minValue = 0; view.isContinuous = true
+        if let trackFillColor { view.trackFillColor = trackFillColor }
         view.target = view; view.action = #selector(SeekControl.changed)
         view.identifier = NSUserInterfaceItemIdentifier(identifier)
         return view
@@ -43,10 +45,10 @@ struct NativeSeekSlider: NSViewRepresentable {
             if self.trackID != trackID || (isEnabled && !available) {
                 cancelPreview(); self.trackID = trackID
             }
-            isEnabled = available
+            if isEnabled != available { isEnabled = available }
             if maxValue != max(1, duration) { maxValue = max(1, duration) }
             playback = min(maxValue, max(0, value))
-            if !dragging && keyCommit == nil { doubleValue = playback }
+            if !dragging && keyCommit == nil && doubleValue != playback { doubleValue = playback }
         }
 
         override func mouseDown(with event: NSEvent) {

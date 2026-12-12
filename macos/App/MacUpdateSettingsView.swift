@@ -27,7 +27,7 @@ struct MacUpdateSettingsView: View {
                         Text(ui("UpdateChannelStable.Content")).tag(UpdateChannel.stable)
                         Text(ui("UpdateChannelBeta.Content")).tag(UpdateChannel.beta)
                     }.pickerStyle(.segmented).fixedSize().accessibilityIdentifier("UpdateChannel")
-                    Text(ui("UpdateChannelDescription.Text")).font(.callout).foregroundStyle(.secondary)
+                    Text(ui("Mac.UpdateChannels")).font(.callout).foregroundStyle(.secondary)
                 }
             }
             SettingsCard {
@@ -53,9 +53,11 @@ struct MacUpdateSettingsView: View {
     }
 
     @ViewBuilder private func status(_ updates: NativeUpdateService) -> some View {
-        HStack(alignment: .center, spacing: 8) {
-            if updates.isBusy && updates.phase != .downloading { ProgressView().controlSize(.small) }
-            Text(updates.statusTitle(ui)).textSelection(.enabled)
+        if updates.phase != .idle || updates.messageKey != nil {
+            HStack(alignment: .center, spacing: 8) {
+                if updates.isBusy && updates.phase != .downloading { ProgressView().controlSize(.small) }
+                Text(updates.statusTitle(ui)).textSelection(.enabled)
+            }
         }
         if updates.phase == .downloading {
             NativeDownloadProgress(metrics: updates.metrics, total: updates.total, ui: ui)

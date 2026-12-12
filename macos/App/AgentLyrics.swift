@@ -53,7 +53,7 @@ extension AgentCommandHandler {
     }
 
     private func lyricsSnapshot(_ service: NativeLyricsService) -> AgentJSON {
-        let snapshot = model.media.snapshot, settings = model.settings.lyrics
+        let snapshot = model.media.snapshot.connectedSession, settings = model.settings.lyrics
         let source = service.document
         let available = settings.enabled && source.match?.trackIdentity == snapshot.trackID
         let position = snapshot.interpolatedPosition()

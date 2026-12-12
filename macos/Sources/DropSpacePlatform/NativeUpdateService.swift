@@ -74,14 +74,9 @@ import DropSpaceInfrastructure
         guard !isBusy else { return }
         launch(.checking) { [self] in try await check(run: $0, allowInstallation: allowInstallation) }
     }
-    public func download(allowInstallation: Bool = true) {
+    public func download() {
         guard canDownload, let release else { return }
-        launch(.downloading) { [self] run in
-            try await fetch(release, run: run)
-            if allowInstallation && settings.autoInstallUpdates && !interrupted(release) {
-                try await installReady(release, run: run)
-            }
-        }
+        launch(.downloading) { [self] run in try await fetch(release, run: run) }
     }
     public func install() {
         guard canInstall, let release else { return }
@@ -154,12 +149,16 @@ import DropSpaceInfrastructure
             metrics = DownloadMetrics()
         }
         release = candidate
-        if archive == nil {
-            phase = .available
-            if settings.autoDownloadUpdates { try await fetch(candidate, run: run) }
+        // A recovered or manually downloaded package stays ready. Only a
+        // newly completed automatic download can request an automatic restart.
+        if archive != nil {
+            phase = .ready
+            if interrupted(candidate) { messageKey = "UpdateLastInstallIncomplete" }
+            return
         }
-        guard archive != nil else { return }
-        phase = .ready
+        phase = .available
+        guard settings.autoDownloadUpdates else { return }
+        try await fetch(candidate, run: run)
         if interrupted(candidate) { messageKey = "UpdateLastInstallIncomplete"; return }
         if allowInstallation && settings.autoInstallUpdates { try await installReady(candidate, run: run) }
     }
@@ -187,6 +186,7 @@ import DropSpaceInfrastructure
         else { invalid = error is DecodingError }
         switch phase {
         case .checking:
+            onChecked?(Date())
             if (error as? URLError)?.code == .timedOut { messageKey = "UpdateServiceTimedOut" }
             else { messageKey = invalid ? "UpdateServiceValidationFailed" : "UpdateServiceUnavailable" }
         case .downloading:

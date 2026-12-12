@@ -41,6 +41,16 @@ public enum AgentSettings {
             let merged = try merge(fields, into: base, path: "")
             var value = try JSONDecoder().decode(AppSettings.self, from: merged.encoded(maximumBytes: AgentProtocol.maximumResponseBytes))
             if fields["lyricsTranslationTarget"] != nil { value.lyricsTranslationTargetExplicit = true }
+            // Match the two switches in DeviceSettingsView while rejecting an
+            // explicitly contradictory request before changing either service.
+            if fields["enableCrossDeviceClipboard"] == .bool(true) {
+                guard fields["enableDeviceHandoff"] != .bool(false) else {
+                    throw AgentError.invalid("Cross-device clipboard requires device handoff.")
+                }
+                value.enableDeviceHandoff = true
+            } else if fields["enableDeviceHandoff"] == .bool(false) {
+                value.enableCrossDeviceClipboard = false
+            }
             guard ["space", "clipboard", "pinned", "music", "recent"].contains(value.launchPage),
                   !value.overlayMonitor.isEmpty, value.overlayMonitor.count <= 256 else {
                 throw AgentError.invalid("Invalid launch page or display.")

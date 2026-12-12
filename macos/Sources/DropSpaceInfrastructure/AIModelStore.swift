@@ -119,7 +119,8 @@ public actor AIModelStore {
     private func installOwned(_ model: AIModelDescriptor, progress: @escaping @Sendable (AIModelProgress) async -> Void) async throws {
         try Self.validateRoot(root)
         guard !state.pendingRemoval.contains(model.id) else { throw DropSpaceError.unavailable("Finish pending model cleanup before installation") }
-        await progress(.init(phase: .checking, received: 0, total: model.fullsize))
+        let total = catalog.downloadBytes(model)
+        await progress(.init(phase: .checking, received: 0, total: total))
         var valid = try await verify(final(model), bytes: model.fullsize, hash: model.fullsha)
         let output = assembly(model)
         let singleDigest = model.parts.count == 1 && model.parts[0].sha256 == model.fullsha
@@ -151,17 +152,12 @@ public actor AIModelStore {
                 let reusable = part == unfinished ? false : try await diskTask { try region.verify(hash: part.sha256) }
                 if !reusable {
                     try await downloader.downloadModelPart(part, staging: staging, into: region) { sample in
-                        var transfer = sample
-                        transfer.received += offset; transfer.total = model.fullsize
-                        let verifying = sample.stage == .verifying || sample.stage == .completed
-                        if verifying { transfer.stage = .verifying }
-                        await progress(.init(phase: verifying ? .verifying : .downloading,
-                                             received: transfer.received, total: model.fullsize, metrics: transfer))
+                        await progress(Self.packageProgress(sample, offset: offset, total: total))
                     }
                 }
                 completed += part.bytes
                 try DownloadStaging.clean(staging)
-                await progress(.init(phase: .verifying, received: completed, total: model.fullsize))
+                await progress(.init(phase: .verifying, received: completed, total: total))
             }
             // For a single part the verified region is the full model. A
             // multipart model additionally needs the digest of the assembly.
@@ -171,20 +167,37 @@ public actor AIModelStore {
                 throw DropSpaceError.invalid("Assembled model checksum mismatch")
             }
             try Task.checkCancellation()
-            await progress(.init(phase: .publishing, received: completed, total: model.fullsize))
+            await progress(.init(phase: .publishing, received: completed, total: total))
             try publish(output, to: final(model))
         }
+        var received = model.fullsize
         for asset in catalog.licenses(model) {
             if try await !verify(license(asset), bytes: asset.bytes, hash: asset.sha256) {
-                try await downloader.download(source: asset.url, staging: license(asset), expectedBytes: asset.bytes, sha256: asset.sha256, maximumBytes: asset.bytes, trusted: AIModelCatalog.trusted)
+                let offset = received
+                try await downloader.download(source: asset.url, staging: license(asset), expectedBytes: asset.bytes, sha256: asset.sha256,
+                    maximumBytes: asset.bytes, trusted: AIModelCatalog.trusted, metrics: { sample in
+                        await progress(Self.packageProgress(sample, offset: offset, total: total))
+                    })
             }
+            received += asset.bytes
+            await progress(.init(phase: .verifying, received: received, total: total))
         }
         try Task.checkCancellation()
         // Persist the cleanup responsibility before deleting retained fragments.
         // A valid model remains usable if cleanup fails or the app exits midway.
         var next = state; next.pendingFragments = (next.pendingFragments ?? []).union([model.id]); try save(next)
         try? clearFragments(model)
-        await progress(.init(phase: .completed, received: model.fullsize, total: model.fullsize))
+        await progress(.init(phase: .completed, received: received, total: total))
+    }
+    /// The package includes its licenses. Completion of one file is still a
+    /// verification step until every part has passed the manifest checks.
+    private static func packageProgress(_ sample: DownloadMetrics, offset: Int64, total: Int64) -> AIModelProgress {
+        var transfer = sample
+        transfer.received += offset
+        transfer.total = total
+        let verifying = sample.stage == .verifying || sample.stage == .completed
+        if verifying { transfer.stage = .verifying }
+        return .init(phase: verifying ? .verifying : .downloading, received: transfer.received, total: total, metrics: transfer)
     }
     public func remove(_ id: String) async throws {
         guard let gate = gates[id] else { throw DropSpaceError.invalid("Unknown model") }

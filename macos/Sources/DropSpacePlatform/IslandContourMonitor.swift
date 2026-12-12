@@ -59,8 +59,10 @@ import DropSpaceCore
             options.captureMicrophone = false
             options.queueDepth = 3
             options.minimumFrameInterval = CMTime(value: 1, timescale: 15)
-            let receiver = ContourReceiver(contour: contour) { [weak self] box in
-                guard let self, epoch == self.generation, self.frame != box else { return }
+            let receiver = ContourReceiver(contour: contour) { [weak self] box, ended in
+                guard let self, epoch == self.generation else { return }
+                if ended { self.stream = nil; self.receiver = nil }
+                guard self.frame != box else { return }
                 self.frame = box
                 self.onChange?()
             }
@@ -70,13 +72,20 @@ import DropSpaceCore
                 self.receiver = receiver
                 self.stream = session
                 try await session.startCapture()
-                if epoch != generation { session.stopCapture(completionHandler: nil) }
+                if epoch != generation { try? await session.stopCapture() }
             } catch {
                 guard epoch == generation else { return }
                 self.stream = nil
                 self.receiver = nil
             }
         }
+    }
+
+    /// Re-evaluate a denied permission or a lost system host only when the
+    /// user returns to the app. Layout ticks never retry a stopped stream.
+    func applicationActivated() {
+        guard target != nil else { return }
+        if stream == nil || !CGPreflightScreenCaptureAccess() { stop() }
     }
 
     func stop() {
@@ -95,22 +104,22 @@ import DropSpaceCore
 private final class ContourReceiver: NSObject, SCStreamOutput, SCStreamDelegate, Sendable {
     let queue = DispatchQueue(label: "DropSpace.Island.Contour", qos: .userInitiated)
     private let contour: IslandContour
-    private let receive: @MainActor @Sendable (CGRect?) -> Void
-    init(contour: IslandContour, receive: @escaping @MainActor @Sendable (CGRect?) -> Void) {
+    private let receive: @MainActor @Sendable (CGRect?, Bool) -> Void
+    init(contour: IslandContour, receive: @escaping @MainActor @Sendable (CGRect?, Bool) -> Void) {
         self.contour = contour
         self.receive = receive
     }
 
     func stream(_ stream: SCStream, didStopWithError error: any Error) {
-        Task { @MainActor in receive(nil) }
+        Task { @MainActor in receive(nil, true) }
     }
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen, sampleBuffer.isValid,
               let metadata = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
                 as? [[SCStreamFrameInfo: Any]], let code = metadata.first?[.status] as? Int,
               let status = SCFrameStatus(rawValue: code), status != .idle else { return }
-        let box = sampleBuffer.imageBuffer.flatMap { bounds($0) }
-        Task { @MainActor in receive(box) }
+        let box = status == .complete ? sampleBuffer.imageBuffer.flatMap { bounds($0) } : nil
+        Task { @MainActor in receive(box, false) }
     }
     private func bounds(_ image: CVPixelBuffer) -> CGRect? {
         guard CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_32BGRA,

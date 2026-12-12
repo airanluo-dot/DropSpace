@@ -5,6 +5,14 @@ import DropSpacePlatform
 struct MusicView: View {
     let model: WorkspaceModel
     private var media: NativeMediaService { model.media }
+    private var playbackHeight: CGFloat {
+        if media.snapshot.isBroadcastOnly { return 220 }
+        let lyrics = model.settings.lyrics
+        let controls: CGFloat = model.settings.islandActivity.showProgress ? 246 : 214
+        guard lyrics.enabled, !media.snapshot.title.isEmpty else { return controls }
+        let lines = lyrics.secondaryLyrics ? 3.8 : 2.4
+        return controls + CGFloat(min(112, max(40, lyrics.fontSize * lines + 6)))
+    }
 
     var body: some View {
         ScrollView {
@@ -13,7 +21,7 @@ struct MusicView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         toolbar
                         if media.snapshot.hasSession {
-                            IslandMusicView(model: model, isIsland: false).frame(height: 380)
+                            IslandMusicView(model: model, isIsland: false).frame(height: playbackHeight)
                         } else {
                             VStack(spacing: 12) {
                                 Image(systemName: "music.note.list").font(.system(size: 32)).foregroundStyle(.secondary)

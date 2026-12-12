@@ -12,7 +12,6 @@ import DropSpacePlatform
     private(set) var pages = [0.0, 0, 1, 0]
     private(set) var detail: Detail?
     private(set) var editingPosition = false
-    private(set) var hovered = false
     let runtime = WidgetRuntime()
     let retrieval: IslandRetrieval
     var snapshot: IslandExperienceSnapshot { experience.current }
@@ -71,6 +70,12 @@ import DropSpacePlatform
         panel.onEscape = { [weak self] in self?.escape() }
         panel.onClose = { [weak self] in self?.dismiss() }
         panel.onArrow = { [weak self] x, y in self?.arrow(x: x, y: y) ?? false }
+        panel.onPageSwipe = { [weak self] step in
+            guard let self, !editingPosition, expanded, detail == nil, !experience.expandedDropActive,
+                  let page = IslandPage(rawValue: self.page.rawValue + step) else { return false }
+            choosePage(page)
+            return true
+        }
         drag.onWake = { [weak self] point in
             guard let self, !editingPosition else { return }
             selectedScreen = NSScreen.screens.first { $0.frame.contains(point) }
@@ -95,7 +100,8 @@ import DropSpacePlatform
             observe(name, center: NSWorkspace.shared.notificationCenter)
         }
         mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .rightMouseUp, .rightMouseDragged]) { [weak self] event in
-            guard let self, event.window === self.panel || self.wings?.owns(event.window) == true else { return event }
+            guard let self, event.window === self.panel || self.wings?.owns(event.window) == true ||
+                    self.rightOrigin != nil && event.type != .rightMouseDown else { return event }
             return self.rightPointer(event) ? nil : event
         }
         refresh()
@@ -113,6 +119,7 @@ import DropSpacePlatform
         case NSWorkspace.screensDidWakeNotification: displaysAsleep = false
         case NSWorkspace.sessionDidResignActiveNotification: sessionInactive = true
         case NSWorkspace.sessionDidBecomeActiveNotification: sessionInactive = false
+        case NSApplication.didBecomeActiveNotification: systemRegion.applicationActivated()
         default: break
         }
         if hiddenForSleep {
@@ -192,15 +199,18 @@ import DropSpacePlatform
     func updateLayout() { apply() }
     func open() { openPage(nil) }
     func openPage(_ value: IslandPage?) {
+        guard !editingPosition else { return }
         detail = nil
         if NSApp.keyWindow !== panel { previousKeyWindow = NSApp.keyWindow }
         experience.open(value, now: Date()); apply(); panel?.makeKey()
     }
     func collapse() { detail = nil; experience.collapse(now: Date()); apply() }
-    func dismiss() { detail = nil; experience.dismiss(now: Date()); apply() }
+    func dismiss() {
+        if editingPosition { cancelPosition(); return }
+        detail = nil; experience.dismiss(now: Date()); apply()
+    }
     func choosePage(_ value: IslandPage) { detail = nil; experience.select(value, now: Date()); apply() }
     func activityChanged() { refresh() }
-    func hover(_ value: Bool) { hovered = value }
     private func escape() {
         if editingPosition { cancelPosition() }
         else if detail == .retrieval { retrieval.escape() }
@@ -229,7 +239,8 @@ import DropSpacePlatform
               let panel else { return }
         editingScreenID = Self.screenKey(screen)
         let oldFrame = panel.frame
-        let width = min(560, screen.visibleFrame.width), height = min(340, screen.visibleFrame.height)
+        let width = min(IslandGeometry.placementEditor.width, screen.visibleFrame.width)
+        let height = min(IslandGeometry.placementEditor.height, screen.visibleFrame.height)
         let saved = model?.settings.overlayPlacements[Self.screenKey(screen)]
         let useCurrent = screen.frame.intersects(oldFrame) && panel.isVisible
         let center = useCurrent ? oldFrame.midX : saved?.custom == true ? screen.frame.minX + (saved?.x ?? 0) : screen.visibleFrame.midX
@@ -261,12 +272,15 @@ import DropSpacePlatform
         model?.update { $0.overlayPlacements.removeValue(forKey: key) }
     }
     private func rightPointer(_ event: NSEvent) -> Bool {
-        if event.type == .rightMouseDown, snapshot.state == .compact,
+        let header = expanded && detail == nil && event.locationInWindow.y >= (panel?.frame.height ?? 0) - 34
+        if event.type == .rightMouseDown, snapshot.state == .compact || header,
            model?.settings.islandAppearance.rightClickHoldToMove == true, !editingPosition {
             rightOrigin = NSEvent.mouseLocation; rightHoldTask?.cancel()
             rightHoldTask = Task { [weak self] in
                 do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
-                guard let self, !Task.isCancelled, NSEvent.pressedMouseButtons & 2 != 0, rightOrigin != nil else { return }
+                guard let self, !Task.isCancelled, NSEvent.pressedMouseButtons & 2 != 0, rightOrigin != nil,
+                      !editingPosition, panel?.isVisible == true,
+                      snapshot.state == .compact || expanded && detail == nil else { return }
                 beginPositionEdit(); moveOrigin = panel?.frame; rightOrigin = NSEvent.mouseLocation
             }
             return true
@@ -347,10 +361,11 @@ import DropSpacePlatform
         }
         expandedScale = fit(detail == .history ? 1 : appearance.expandedScale, expandedGeometry)
         var geometry: IslandGeometry
-        if snapshot.state == .expanded { geometry = expandedGeometry }
+        if editingPosition { geometry = .placementEditor }
+        else if snapshot.state == .expanded { geometry = expandedGeometry }
         else if snapshot.state == .compact { geometry = compact }
         else { geometry = .files(snapshot.state) }
-        let scale = expanded ? expandedScale : snapshot.state == .compact ? compactScale : fit(1, geometry)
+        let scale = editingPosition ? 1 : expanded ? expandedScale : snapshot.state == .compact ? compactScale : fit(1, geometry)
         geometry.width *= scale; geometry.height *= scale; geometry.radius *= scale
         if snapshot.state == .compact, let exclusion, let attached = exclusion.compact(compact, scale: compactScale) {
             geometry = attached
@@ -365,11 +380,11 @@ import DropSpacePlatform
         if panel.level != level { panel.level = level }
         panel.ignoresMouseEvents = wrapsCamera || !visible
         panel.hasShadow = !wrapsCamera
-        motion.target(geometry, state: snapshot.state, reduced: reduced)
+        motion.target(geometry, state: snapshot.state, reduced: reduced || editingPosition)
         if reduced || !expanded || motion.expanded < 0.01 { pages = IslandPage.allCases.map { $0 == page ? 1 : 0 } }
         panel.collectionBehavior = appearance.forceShowOverFullscreen || experience.manuallyOpen
             ? [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary] : [.canJoinAllSpaces, .stationary]
-        panel.acceptsKeyboardFocus = expanded
+        panel.acceptsKeyboardFocus = expanded || editingPosition
         if !panel.acceptsKeyboardFocus, panel.isKeyWindow {
             panel.resignKey()
             if NSApp.isActive, let previousKeyWindow, previousKeyWindow.isVisible { previousKeyWindow.makeKey() }
@@ -507,6 +522,9 @@ final class IslandPanel: NSPanel {
     var onEscape: (() -> Void)?
     var onClose: (() -> Void)?
     var onArrow: ((Int, Int) -> Bool)?
+    var onPageSwipe: ((Int) -> Bool)?
+    private var scrollDelta = CGPoint.zero
+    private var acceptsPageSwipe = false
     var acceptsKeyboardFocus = false
     override var canBecomeKey: Bool { acceptsKeyboardFocus }
     override var canBecomeMain: Bool { false }
@@ -517,6 +535,37 @@ final class IslandPanel: NSPanel {
     }
     override func cancelOperation(_ sender: Any?) { onEscape?() }
     override func performClose(_ sender: Any?) { onClose?() }
+    // A single horizontal trackpad gesture changes one page. Native editors,
+    // sliders, horizontal scrollers and vertical lists retain their gestures.
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .scrollWheel, acceptsKeyboardFocus, event.hasPreciseScrollingDeltas,
+           event.momentumPhase.isEmpty, event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty {
+            if event.phase.contains(.began) {
+                scrollDelta = .zero
+                var view = contentView?.hitTest(event.locationInWindow)
+                acceptsPageSwipe = true
+                while let current = view {
+                    if current is NSSlider || current is NSTextView ||
+                        (current as? NSScrollView)?.hasHorizontalScroller == true {
+                        acceptsPageSwipe = false
+                        break
+                    }
+                    view = current.superview
+                }
+            }
+            if acceptsPageSwipe {
+                scrollDelta.x += event.scrollingDeltaX
+                scrollDelta.y += event.scrollingDeltaY
+                if abs(scrollDelta.y) > 12, abs(scrollDelta.y) > abs(scrollDelta.x) { acceptsPageSwipe = false }
+                else if abs(scrollDelta.x) > 48, abs(scrollDelta.x) > 2 * abs(scrollDelta.y) {
+                    acceptsPageSwipe = false
+                    if onPageSwipe?(scrollDelta.x < 0 ? 1 : -1) == true { return }
+                }
+                if event.phase.contains(.ended) || event.phase.contains(.cancelled) { acceptsPageSwipe = false }
+            }
+        }
+        super.sendEvent(event)
+    }
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command && event.charactersIgnoringModifiers == "w" {
             onClose?(); return true

@@ -7,14 +7,10 @@ struct AIModelComponents: View {
     let models: NativeAIModels
     let model: WorkspaceModel
     var body: some View {
-        Group {
-            Section {
-                Text(model.ui("DlcDescription")).foregroundStyle(.secondary)
-                Button(model.ui("DlcRefresh")) { Task { await models.refresh() } }
-            }
-            packages(installed: true)
-            packages(installed: false)
-        }.task { await models.refresh() }
+        Button(model.ui("DlcRefresh")) { Task { await models.refresh() } }
+            .task { await models.refresh() }
+        packages(installed: true)
+        packages(installed: false)
     }
     private func packages(installed: Bool) -> some View {
         let items = models.catalog.filter { (models.inventory[$0.id]?.installed == true) == installed }
@@ -23,7 +19,7 @@ struct AIModelComponents: View {
                 Text(model.ui(installed ? "DlcEmptyInstalled" : "DlcEmptyAvailable")).foregroundStyle(.secondary)
             }
             ForEach(items) { component in
-                ModelComponent(model: model, models: models, descriptor: component)
+                SettingsCard { ModelComponent(model: model, models: models, descriptor: component) }
             }
         }
     }
@@ -44,6 +40,7 @@ private struct ModelComponent: View {
     private var active: Bool { models.running.contains(id) || models.cancelling.contains(id) || models.removing.contains(id) }
     private var selected: Bool { model.settings.lyrics.aiModelID == id }
     private var bytes: Int64 { inventory?.artifactBytes ?? 0 }
+    private var downloadBytes: Int64 { models.store.catalog.downloadBytes(descriptor) }
     private var isInstalled: Bool { inventory?.installed == true }
     private func count(_ bytes: Int64) -> String {
         ByteCountFormatStyle(style: .file, spellsOutZero: false, locale: Locale(identifier: model.ui.language)).format(bytes)
@@ -62,7 +59,7 @@ private struct ModelComponent: View {
             }
             Text(model.ui(id == "hy-mt2-7b-q8-plain-beta" ? "DlcLargeModelPurpose" : "DlcModelPurpose"))
             HStack {
-                Text(model.ui("DlcDownloadSize", count(descriptor.fullsize)))
+                Text(model.ui("DlcDownloadSize", count(downloadBytes)))
                 if bytes > 0 { Text(model.ui("DlcInstalledSize", count(bytes))) }
             }.font(.caption).foregroundStyle(.secondary)
             AIModelStatus(model: model, models: models, descriptor: descriptor, removed: removed)
@@ -73,16 +70,16 @@ private struct ModelComponent: View {
                 }
             }
         }
-        .padding(.vertical, 8)
         .alert(item: $operation) { choice in
             switch choice {
             case .remove:
-                let message = model.ui("DlcDeleteConfirm", descriptor.name)
+                var message = model.ui("DlcDeleteConfirm", descriptor.name)
+                if selected && model.settings.lyrics.aiTranslationEnabled { message += "\n\n" + model.ui("DlcDeleteEnabledModel") }
                 return Alert(title: Text(model.ui("DlcDelete")), message: Text(message), primaryButton: .destructive(Text(model.ui("DlcDelete"))) {
                     Task { await models.remove(id); removed = models.failures[id] == nil }
                 }, secondaryButton: .cancel(Text(model.ui("CommonCancel"))))
             case .install, .repair:
-                let message = model.ui("DlcDownloadConfirm", descriptor.name, count(descriptor.fullsize)) +
+                let message = model.ui("DlcDownloadConfirm", descriptor.name, count(downloadBytes)) +
                     "\n" + model.ui("DlcSource", "github.com/airanluo-dot/DropSpace")
                 let action = model.ui(choice == .repair ? "Mac.LyricsVerifyRepair" : "DlcDownload")
                 return Alert(title: Text(model.ui("AiLyricsConfirmTitle")), message: Text(message), primaryButton: .default(Text(action)) {
@@ -137,7 +134,7 @@ struct AIModelStatus: View {
         } else if models.running.contains(id) {
             if let progress = models.progress[id] {
                 if let metrics = progress.metrics {
-                    NativeDownloadProgress(metrics: metrics, total: descriptor.fullsize, ui: model.ui)
+                    NativeDownloadProgress(metrics: metrics, total: progress.total, ui: model.ui)
                 } else {
                     ProgressView(value: Double(progress.received), total: Double(max(1, progress.total)))
                         .accessibilityLabel(model.ui("DlcPackageProgress", descriptor.name))

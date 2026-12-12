@@ -55,7 +55,7 @@ extension AgentCommandHandler {
     private func resourcePackage(_ command: String, _ args: AgentArguments) async throws -> AgentJSON {
         guard let models = model.aiModels else { throw AgentError.unavailable("The model store is unavailable.") }
         func bytes(_ item: AIModelDescriptor) -> Int64 {
-            item.fullsize + models.store.catalog.licenses(item).reduce(0) { $0 + $1.bytes }
+            models.store.catalog.downloadBytes(item)
         }
         func package(_ item: AIModelDescriptor) -> AgentJSON {
             PackageProjection.resource(item, models: models, downloadBytes: bytes(item))
@@ -172,7 +172,7 @@ extension AgentCommandHandler {
             await updates.waitForOperation()
         case "updates.download":
             guard updates.canDownload else { throw AgentError.unavailable("No update is available to download.") }
-            updates.download(allowInstallation: false)
+            updates.download()
             await updates.waitForOperation()
         case "updates.install":
             guard updates.canInstall, let release = updates.release else { throw AgentError.unavailable("No verified update is ready.") }

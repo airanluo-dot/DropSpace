@@ -540,7 +540,7 @@
       "ignored": false,
       "macMapping": "AppSettings.enableCrossDeviceClipboard",
       "status": "wired",
-      "difference": "跨设备剪贴板使用独立开关和逐设备同步策略。"
+      "difference": "开启跨设备剪贴板时同步开启设备接力。关闭接力时停止同步。逐设备策略单独保存。"
     },
     {
       "id": "AppSettings.EnableNearbySharing",

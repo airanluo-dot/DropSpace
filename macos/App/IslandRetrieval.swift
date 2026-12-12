@@ -300,6 +300,11 @@ struct IslandRetrievalView: View {
             .onKeyPress(.downArrow) { state.move(1); return .handled }
             .onKeyPress(.upArrow) { state.move(-1); return .handled }
             .onKeyPress(.return) { state.copy(); return .handled }
+            .onKeyPress(.space) {
+                guard state.canAct else { return .ignored }
+                state.showPreview()
+                return .handled
+            }
             .overlay {
                 if state.rows.isEmpty { Text(model.ui("RetrievalEmpty.Text")).foregroundStyle(.secondary) }
             }

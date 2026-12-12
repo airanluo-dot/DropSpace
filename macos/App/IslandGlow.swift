@@ -83,12 +83,12 @@ private struct GlowSurface: View {
         let lyrics = model.settings.lyrics
         let surface = (island.snapshot.state == .compact || island.snapshot.state == .expanded) && island.motion.opacity > 0.01
         let translation = markers.values.compactMap(\.value).first { $0.isCurrentVisible(in: island) }
-        eligible = LyricsGlowPolicy.eligible(mode: lyrics.glowMode, playing: media.playing && !media.title.isEmpty,
+        eligible = LyricsGlowPolicy.eligible(mode: lyrics.glowMode, playing: media.playing && !media.isBroadcastOnly && !media.title.isEmpty,
             islandVisible: surface, translationVisible: translation != nil,
             origin: translation?.origin ?? .none, translation: translation?.text)
         reduced = model.settings.overlayMotion == .reduced ||
             model.settings.overlayMotion == .system && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        model.spectrum.setGlow(audioOwner, eligible: eligible)
+        model.spectrum.setGlow(audioOwner, eligible: eligible && !reduced)
         geometry()
         if eligible || envelope.state.brightness > 0 { start() }
     }

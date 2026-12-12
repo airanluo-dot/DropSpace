@@ -69830,61 +69830,61 @@
         "en-US": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fixed speed (Windows Beta 7)"
+            "value": "Fixed speed"
           }
         },
         "zh-CN": {
           "stringUnit": {
             "state": "translated",
-            "value": "固定速度（Windows Beta 7）"
+            "value": "固定速度"
           }
         },
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "固定速度（Windows Beta 7）"
+            "value": "固定速度"
           }
         },
         "ja-JP": {
           "stringUnit": {
             "state": "translated",
-            "value": "固定速度（Windows Beta 7）"
+            "value": "固定速度"
           }
         },
         "ko-KR": {
           "stringUnit": {
             "state": "translated",
-            "value": "고정 속도 (Windows Beta 7)"
+            "value": "고정 속도"
           }
         },
         "de-DE": {
           "stringUnit": {
             "state": "translated",
-            "value": "Feste Geschwindigkeit (Windows Beta 7)"
+            "value": "Feste Geschwindigkeit"
           }
         },
         "fr-FR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vitesse fixe (Windows Beta 7)"
+            "value": "Vitesse fixe"
           }
         },
         "es-ES": {
           "stringUnit": {
             "state": "translated",
-            "value": "Velocidad fija (Windows Beta 7)"
+            "value": "Velocidad fija"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Velocidade fixa (Windows Beta 7)"
+            "value": "Velocidade fixa"
           }
         },
         "ru-RU": {
           "stringUnit": {
             "state": "translated",
-            "value": "Постоянная скорость (Windows Beta 7)"
+            "value": "Постоянная скорость"
           }
         }
       }
@@ -74429,6 +74429,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "Установка обновления отменена."
+          }
+        }
+      }
+    },
+    "Mac.UpdateChannels": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable offers final releases only. Beta also includes prereleases. DropSpace compares version numbers and never downgrades."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "稳定版只接收正式版，Beta 还会接收测试版。DropSpace 按版本号选择更新，不会降级。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "穩定版只接收正式版，Beta 也會接收測試版。DropSpace 依版本號選擇更新，不會降級。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安定版では正式版のみ、Beta ではテスト版も受け取ります。DropSpace はバージョン番号を比較し、以前のバージョンには戻しません。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정식 채널은 정식 버전만 제공하며 Beta 채널에는 테스트 버전도 포함됩니다. DropSpace는 버전 번호를 비교하여 이전 버전으로 되돌리지 않습니다."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stabil bietet nur finale Versionen an. Beta enthält auch Vorabversionen. DropSpace vergleicht die Versionsnummern und wechselt nie zu einer älteren Version."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le canal Stable propose uniquement les versions finales. Beta inclut aussi les préversions. DropSpace compare les numéros de version et ne revient jamais à une version antérieure."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estable ofrece solo versiones finales. Beta también incluye versiones preliminares. DropSpace compara los números de versión y nunca instala una versión anterior."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estável oferece apenas versões finais. Beta também inclui versões de teste. O DropSpace compara os números das versões e nunca volta para uma versão anterior."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Канал «Стабильный» предлагает только финальные версии. В Beta доступны и тестовые версии. DropSpace сравнивает номера версий и не устанавливает более старые."
           }
         }
       }
@@ -79357,6 +79421,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "macOS запретила доступ к этой папке."
+          }
+        }
+      }
+    },
+    "Mac.Workspace.RelayRetention": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving these limits removes older or excess recent records. Kept, pinned and currently referenced items are protected. Original files stay in place."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存后会清理超期或超量的最近记录。已保留、已固定及正在参照的项目会保留，原文件不受影响。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存後會清理過期或超出數量的最近記錄。已保留、已釘選及正在參照的項目會保留，原始檔案不受影響。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存すると期限または件数を超えた最近の記録が削除されます。保持、ピン留め、参照中の項目と元のファイルは残ります。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "저장하면 기간이나 개수 제한을 초과한 최근 기록이 정리됩니다. 보관하거나 고정한 항목, 참조 중인 항목 및 원본 파일은 유지됩니다."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beim Speichern werden ältere und überzählige Einträge entfernt. Behaltene, angeheftete und aktuell referenzierte Einträge sowie die Originaldateien bleiben erhalten."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’enregistrement supprime les entrées récentes expirées ou en excès. Les éléments conservés, épinglés ou consultés en référence et les fichiers d’origine restent intacts."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al guardar se eliminan los registros recientes que superen los límites de tiempo o cantidad. Se mantienen los elementos conservados, fijados o en uso como referencia y los archivos originales."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ao salvar, serão removidos os registros recentes vencidos ou em excesso. Itens mantidos, fixados ou em uso como referência e os arquivos originais serão preservados."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "После сохранения устаревшие и лишние записи удаляются. Сохранённые, закреплённые и открытые для справки элементы и исходные файлы остаются на месте."
           }
         }
       }

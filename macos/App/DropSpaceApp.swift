@@ -226,6 +226,10 @@ struct WorkspaceCommands: Commands {
         }
     }
     private func focusSearch() {
+        if NSApp.keyWindow is IslandPanel {
+            model.island?.showFromHotkey()
+            return
+        }
         if model.isItemSection { model.openMainWindow?() }
         else { model.navigate(to: "space") }
         model.searchFocusRequest = UUID()

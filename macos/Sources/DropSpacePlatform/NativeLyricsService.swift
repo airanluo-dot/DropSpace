@@ -99,7 +99,7 @@ import DropSpaceInfrastructure
         }
         // Distributed announcements are local display data. An explicit
         // refresh or reconnect must not turn them into a provider request.
-        let snapshot = snapshot.isBroadcastOnly ? MediaSnapshot() : snapshot
+        let snapshot = snapshot.connectedSession
         playback = snapshot
         var query = LyricsQuery(title: snapshot.title, artist: snapshot.artist, album: snapshot.album, duration: snapshot.duration, trackIdentity: snapshot.trackID, albumArtist: snapshot.albumArtist)
         query.preferredTranslationLanguage = target.rawValue

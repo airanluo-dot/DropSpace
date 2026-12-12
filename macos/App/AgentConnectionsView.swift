@@ -53,7 +53,6 @@ struct AgentConnectionsView: View {
                 }.fixedSize(horizontal: false, vertical: true)
             }
             Text(model.ui("AgentRevocationDescription")).font(.callout).foregroundStyle(.secondary)
-            if bindings.isEmpty { Text(model.ui("AgentNoBindings")).foregroundStyle(.secondary) }
             ForEach(bindings) { binding in row(binding) }
         }
         .onChange(of: bindings) { _, value in
@@ -71,15 +70,15 @@ struct AgentConnectionsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(binding.name).fontWeight(.medium).lineLimit(2).help(binding.name)
                     Text(model.ui(binding.paired ? "AgentPaired" : "AgentPending"))
-                    if let date = binding.lastUsedAt {
-                        Text(model.ui("AgentLastActivity", date.formatted(date: .abbreviated, time: .shortened)))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
+                    let date = binding.lastUsedAt ?? binding.pairedAt ?? binding.createdAt
+                    Text(model.ui("AgentLastActivity", date.formatted(date: .abbreviated, time: .shortened)))
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if binding.paired {
                     Button(model.ui("Mac.Agent.CopyMCP")) { copyConfiguration(binding.id) }
                         .disabled(working || state?.endpoint == nil)
+                        .accessibilityLabel(model.ui("Mac.Agent.CopyMCP") + " · " + binding.name)
                         .accessibilityIdentifier("agent-copy-mcp-" + binding.id.uuidString)
                 }
                 Button(model.ui("AgentRevoke"), role: .destructive) {
@@ -89,6 +88,8 @@ struct AgentConnectionsView: View {
                         message = model.ui("AgentRevoked")
                     }
                 }.disabled(working)
+                    .accessibilityLabel(model.ui("AgentRevoke") + " · " + binding.name)
+                    .accessibilityIdentifier("agent-revoke-" + binding.id.uuidString)
             }
         }
     }

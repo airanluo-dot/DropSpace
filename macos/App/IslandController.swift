@@ -3,6 +3,30 @@ import SwiftUI
 import DropSpaceCore
 import DropSpacePlatform
 
+extension WorkspaceModel {
+    func islandActivityTitle(_ activity: NativeActivity) -> String {
+        activity.volume.map { ui($0.muted ? "ActivityMuted" : "ActivityVolume") } ?? activity.title
+    }
+    func islandAccessibleValue(_ content: IslandContent) -> String {
+        switch content {
+        case .music:
+            let media = self.media.snapshot
+            guard settings.lyrics.enabled, settings.islandActivity.showLyricsInCompact,
+                  let document = lyrics?.document, document.match?.trackIdentity == media.trackID else { return media.displayTitle }
+            let display = LyricsDisplay.presentation(document, position: media.position, delay: settings.lyrics.delayMilliseconds)
+            guard !display.interlude, let index = display.lineIndex else { return media.displayTitle }
+            let line = document.lines[index]
+            return media.displayTitle + "\n" + line.text + (LyricsDisplay.secondary(line, target: settings.lyricsTranslationTarget.rawValue,
+                enabled: settings.lyrics.secondaryLyrics, showAI: settings.lyrics.showAiLyricsLabel).map { "\n" + $0 } ?? "")
+        case .notification, .volume:
+            return activities.current.map { self.islandActivityTitle($0) + "\n" + $0.body } ?? ""
+        default:
+            return islandSpaceCount == 1 ? islandSpace.first?.title ?? "" :
+                islandSpaceCount > 1 ? ui("OverlayItemCount", String(islandSpaceCount)) : ""
+        }
+    }
+}
+
 struct IslandView: View {
     let controller: IslandController
     let model: WorkspaceModel
@@ -15,7 +39,9 @@ struct IslandView: View {
     }
     var body: some View {
         Group {
-            if controller.wrapsCamera {
+            if controller.editingPosition {
+                placementEditor.environment(\.colorScheme, islandScheme)
+            } else if controller.wrapsCamera {
                 // Only the sibling panels have hit regions. The camera and its
                 // system controls remain above this non-activating backdrop.
                 RoundedRectangle(cornerRadius: controller.motion.radius, style: .continuous)
@@ -25,16 +51,34 @@ struct IslandView: View {
             }
         }
     }
+    private var placementEditor: some View {
+        VStack(spacing: 12) {
+            Label(model.ui("OverlayPlacementEditHint.Text"), systemImage: "arrow.up.and.down.and.arrow.left.and.right")
+                .font(.callout).lineLimit(2).multilineTextAlignment(.center)
+            HStack(spacing: 12) {
+                Button(model.ui("CommonCancel"), action: controller.cancelPosition).keyboardShortcut(.cancelAction)
+                Button(model.ui("ApplyIslandPlacementButton.Content"), action: controller.savePosition)
+                    .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+            }
+        }.padding(.horizontal, 18)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
+            .background {
+                Color.clear.contentShape(Rectangle()).gesture(WindowDragGesture())
+            }
+            .accessibilityIdentifier("island-placement-editor")
+    }
     private var surface: some View {
         DropContainer(onFiles: model.intake, onText: model.addText, onImage: model.addImage, onPromised: model.intakePromised, onFailure: { model.error = $0 },
                       onDragPresence: controller.dragPresence, onDropAccepted: controller.dropAccepted) {
             ZStack {
                 if controller.motion.compact > 0.001 {
                     Button(action: controller.open) { compact }
-                        .buttonStyle(.plain).frame(width: controller.compactGeometry.width, height: controller.compactGeometry.height)
+                        .buttonStyle(IslandPressFeedback(motion: model.settings.overlayMotion))
+                        .frame(width: controller.compactGeometry.width, height: controller.compactGeometry.height)
                         .scaleEffect(controller.compactScale).opacity(controller.motion.compact)
                         .allowsHitTesting(controller.snapshot.state == .compact)
-                        .accessibilityLabel(model.ui("OverlayTitle")).accessibilityValue(compactAccessibleValue)
+                        .accessibilityLabel(model.ui("OverlayTitle")).accessibilityValue(model.islandAccessibleValue(controller.snapshot.content))
                         .accessibilityIdentifier("island-compact")
                 }
                 if controller.motion.drag > 0.001 {
@@ -55,44 +99,15 @@ struct IslandView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 22)).overlay(RoundedRectangle(cornerRadius: 22).stroke(.tint, lineWidth: 2))
                         .padding(8).allowsHitTesting(false)
                 }
-                if controller.editingPosition {
-                    VStack(spacing: 6) {
-                        Text(model.ui("OverlayPlacementEditHint.Text")).font(.system(size: 12))
-                        HStack(spacing: 8) { Button(model.ui("Cancel"), action: controller.cancelPosition); Button(model.ui("ApplyIslandPlacementButton.Content"), action: controller.savePosition) }
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity).background(.regularMaterial)
-                }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background {
                     IslandMaterial(appearance: appearance, radius: controller.motion.radius,
                         opaque: reduceTransparency || contrast == .increased, visible: controller.isPresented,
                         expanded: controller.motion.expanded)
                 }
-                .overlay { if controller.hovered && controller.snapshot.state == .compact { Color.primary.opacity(0.035).allowsHitTesting(false) } }
                 .clipShape(RoundedRectangle(cornerRadius: controller.motion.radius))
                 .overlay { if contrast == .increased { RoundedRectangle(cornerRadius: controller.motion.radius).stroke(.primary, lineWidth: 1) } }
-                .onHover(perform: controller.hover)
         }.accessibilityIdentifier("island-surface").environment(\.locale, Locale(identifier: model.ui.language))
-    }
-    private func activityTitle(_ activity: NativeActivity) -> String {
-        activity.volume.map { model.ui($0.muted ? "ActivityMuted" : "ActivityVolume") } ?? activity.title
-    }
-    private var compactAccessibleValue: String {
-        switch controller.snapshot.content {
-        case .music:
-            let media = model.media.snapshot
-            guard model.settings.lyrics.enabled, model.settings.islandActivity.showLyricsInCompact,
-                  let document = model.lyrics?.document, document.match?.trackIdentity == media.trackID else { return media.displayTitle }
-            let display = LyricsDisplay.presentation(document, position: media.position, delay: model.settings.lyrics.delayMilliseconds)
-            guard !display.interlude, let index = display.lineIndex else { return media.displayTitle }
-            let line = document.lines[index]
-            return media.displayTitle + "\n" + line.text + (LyricsDisplay.secondary(line, target: model.settings.lyricsTranslationTarget.rawValue,
-                enabled: model.settings.lyrics.secondaryLyrics, showAI: model.settings.lyrics.showAiLyricsLabel).map { "\n" + $0 } ?? "")
-        case .notification, .volume:
-            return model.activities.current.map { activityTitle($0) + "\n" + $0.body } ?? ""
-        default:
-            return model.islandSpaceCount == 1 ? model.islandSpace.first?.title ?? "" :
-                model.islandSpaceCount > 1 ? model.ui("OverlayItemCount", String(model.islandSpaceCount)) : ""
-        }
     }
     @ViewBuilder private var compact: some View {
         if controller.isVertical { verticalCompact }
@@ -105,7 +120,7 @@ struct IslandView: View {
                 HStack(spacing: 12) {
                     Image(systemName: activity.volume == nil ? "bell.fill" : activity.volume!.muted ? "speaker.slash.fill" : "speaker.wave.2.fill").font(.system(size: 24))
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(activityTitle(activity)).fontWeight(.semibold).lineLimit(1)
+                        Text(model.islandActivityTitle(activity)).fontWeight(.semibold).lineLimit(1)
                         Text(activity.body).lineLimit(1).foregroundStyle(.secondary)
                         if let volume = activity.volume { ProgressView(value: Double(volume.percent), total: 100) }
                     }
@@ -165,12 +180,12 @@ struct IslandView: View {
                 if let activity = model.activities.current {
                     Image(systemName: activity.volume == nil ? "bell.fill" : activity.volume?.muted == true ? "speaker.slash.fill" : "speaker.wave.2.fill")
                         .font(.title2)
-                    IslandColumnLabel(text: [activityTitle(activity), activity.body].filter { !$0.isEmpty }.joined(separator: " · "))
+                    IslandColumnLabel(text: [model.islandActivityTitle(activity), activity.body].filter { !$0.isEmpty }.joined(separator: " · "))
                     if let volume = activity.volume { ProgressView(value: Double(volume.percent), total: 100).padding(.horizontal, 10) }
                 }
             case .files where model.islandSpaceCount > 0:
                 if let item = model.islandSpace.first { ItemThumbnail(item: item, model: model, side: 30) }
-                IslandColumnLabel(text: compactAccessibleValue)
+                IslandColumnLabel(text: model.islandAccessibleValue(controller.snapshot.content))
                 Image(systemName: "chevron.down").font(.caption)
             default:
                 if let module = model.modules?.contributions.first, let manifest = module.manifest, let content = module.island {
@@ -224,6 +239,22 @@ struct IslandView: View {
         label: { Capsule().fill(.secondary).frame(width: 4, height: 38).frame(width: 22, height: 100) }
             .buttonStyle(.plain).accessibilityLabel(model.ui((previous ? "IslandPreviousPage" : "IslandNextPage") + ".[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"))
             .accessibilityIdentifier(previous ? "island-previous-page" : "island-next-page")
+    }
+}
+struct IslandPressFeedback: ButtonStyle {
+    let motion: Motion
+    @Environment(\.accessibilityReduceMotion) private var systemReduced
+    @State private var hovered = false
+    func makeBody(configuration: Configuration) -> some View {
+        let reduced = motion == .reduced || motion == .system && systemReduced
+        let animation: Animation? = reduced ? nil : .easeOut(duration: 0.083)
+        return configuration.label
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .scaleEffect(configuration.isPressed && !reduced ? 0.985 : 1)
+            .background(Color.primary.opacity(configuration.isPressed ? 0.08 : hovered ? 0.035 : 0))
+            .animation(animation, value: hovered).animation(animation, value: configuration.isPressed)
+            .onHover { hovered = $0 }
     }
 }
 struct IslandLogo: View {

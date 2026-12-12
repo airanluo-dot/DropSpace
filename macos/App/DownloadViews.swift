@@ -18,7 +18,10 @@ struct DownloadHistoryView: View {
         VStack(spacing: 18) {
             DownloadCard {
                 Text(model.ui("DownloadCustom")).font(.system(size: 18, weight: .semibold))
-                DownloadField(title: model.ui("DownloadUrl")) { TextField(model.ui("DownloadUrl"), text: $source).labelsHidden().onSubmit(enqueue).accessibilityIdentifier("DownloadUrl") }
+                DownloadField(title: model.ui("DownloadUrl")) {
+                    TextField(model.ui("DownloadUrl"), text: $source, prompt: Text(verbatim: "https://…"))
+                        .labelsHidden().onSubmit(enqueue).accessibilityIdentifier("DownloadUrl")
+                }
                 DownloadField(title: model.ui("DownloadSaveTo")) { DownloadFolderField(title: model.ui("DownloadSaveTo"), id: "DownloadSaveTo", path: $directory) }
                 DownloadField(title: model.ui("DownloadFileName")) { TextField(model.ui("DownloadAutoName"), text: $name).onSubmit(enqueue).accessibilityIdentifier("DownloadFileName") }
                 ViewThatFits(in: .horizontal) {
@@ -139,12 +142,14 @@ private struct DownloadPreferencesView: View {
             Text(model.ui("DownloadSettings")).font(.system(size: 18, weight: .semibold))
             DownloadField(title: model.ui("DownloadConcurrentCount")) {
                 Picker(model.ui("DownloadConcurrentCount"), selection: controlBinding(get: { limits.concurrent }, set: { limits.queue(concurrent: $0) })) { ForEach(1...3, id: \.self) { Text(String($0)).tag($0) } }
-                    .labelsHidden().frame(width: 100).accessibilityIdentifier("DownloadConcurrentCount")
+                    .labelsHidden().frame(width: 100, alignment: .leading).accessibilityIdentifier("DownloadConcurrentCount")
             }
             HStack(spacing: 12) {
                 Text(model.ui("DownloadConnections")).frame(maxWidth: .infinity, alignment: .leading)
                 Toggle(model.ui("DownloadConnectionsAutomatic"), isOn: controlBinding(get: { limits.automatic }, set: limits.setAutomatic))
-                    .toggleStyle(.switch).accessibilityIdentifier("DownloadConnectionsAutomatic")
+                    .toggleStyle(.switch)
+                    .accessibilityLabel(model.ui("DownloadConnections") + " · " + model.ui("DownloadConnectionsAutomatic"))
+                    .accessibilityIdentifier("DownloadConnectionsAutomatic")
             }
             if !limits.automatic {
                 DownloadLimitRow(title: model.ui("DownloadConnections"), identifier: "DownloadConnections",
@@ -175,15 +180,32 @@ private struct DownloadLimitRow: View {
     var showTitle = true
     @State private var dragging = false
     @FocusState private var focused: Bool
+    private func update(_ proposed: Double) {
+        guard proposed.isFinite else { return }
+        let next = min(range.upperBound, max(range.lowerBound, Int(proposed.rounded(.toNearestOrEven))))
+        if value != next { value = next }
+    }
     var body: some View {
         DownloadField(title: showTitle ? title : "") {
             HStack(spacing: 12) {
-                Slider(value: controlBinding(get: { Double(value) }, set: { if $0.isFinite { value = min(range.upperBound, max(range.lowerBound, Int($0.rounded(.toNearestOrEven)))) } }),
-                       in: Double(range.lowerBound)...Double(range.upperBound), step: 1, onEditingChanged: { active in
+                // Keep one-unit keyboard steps without rendering up to
+                // 1,025 tick marks below a 600-point track.
+                Slider(value: controlBinding(get: { Double(value) }, set: update),
+                       in: Double(range.lowerBound)...Double(range.upperBound), onEditingChanged: { active in
                            guard dragging != active else { return }
                            dragging = active; editor.interaction(active)
                        })
+                    .onKeyPress(.leftArrow) { update(Double(value - 1)); return .handled }
+                    .onKeyPress(.rightArrow) { update(Double(value + 1)); return .handled }
                     .accessibilityLabel(title).accessibilityIdentifier(identifier + "Slider")
+                    .accessibilityValue(String(value))
+                    .accessibilityAdjustableAction { direction in
+                        switch direction {
+                        case .increment: update(Double(value + 1))
+                        case .decrement: update(Double(value - 1))
+                        @unknown default: break
+                        }
+                    }
                 TextField(title, value: $value, format: .number).labelsHidden().frame(width: 100).focused($focused).onSubmit(editor.commit).accessibilityIdentifier(identifier)
             }
         }.onChange(of: focused) { _, value in if !value { editor.commit() } }

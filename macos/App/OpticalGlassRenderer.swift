@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Metal
 import QuartzCore
 import CoreMedia
@@ -40,6 +41,9 @@ final class OpticalGlassRenderer: NSObject, SCStreamOutput, SCStreamDelegate, @u
     private var parameters: OpticalGlassUniforms
     private var pipeline: OpticalPipeline?
     private var latest: CVPixelBuffer?
+    // The frame queue can contain older notifications when the user turns
+    // off capture. Retire them immediately, ahead of serial GPU cleanup.
+    private let accepting = Atomic(true)
     private var stopped = false
 
     init(device: any MTLDevice, layer: CAMetalLayer, uniforms: OpticalGlassUniforms,
@@ -53,7 +57,7 @@ final class OpticalGlassRenderer: NSObject, SCStreamOutput, SCStreamDelegate, @u
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard !stopped, type == .screen, sampleBuffer.isValid,
+        guard accepting.load(ordering: .acquiring), type == .screen, sampleBuffer.isValid,
               let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
                 as? [[SCStreamFrameInfo: Any]], let value = attachments.first?[.status] as? Int,
               let status = SCFrameStatus(rawValue: value) else { return }
@@ -70,20 +74,26 @@ final class OpticalGlassRenderer: NSObject, SCStreamOutput, SCStreamDelegate, @u
 
     func update(_ value: OpticalGlassUniforms) {
         queue.async {
-            guard !self.stopped, self.parameters != value else { return }
+            guard self.accepting.load(ordering: .acquiring), self.parameters != value else { return }
             self.parameters = value
             if let image = self.latest { self.draw(image) }
         }
     }
-    func stop() { queue.async { self.finish(failed: false) } }
+    func stop() {
+        accepting.store(false, ordering: .releasing)
+        queue.async { self.finish(failed: false) }
+    }
     private func finish(failed wasFailure: Bool) {
         guard !stopped else { return }
-        stopped = true; latest = nil; pipeline = nil
+        accepting.store(false, ordering: .releasing)
+        stopped = true; latest = nil
+        pipeline?.retire(); pipeline = nil
         if wasFailure { Task { @MainActor [failed] in failed() } }
     }
     private func draw(_ image: CVPixelBuffer) {
         do {
             if pipeline == nil { pipeline = try OpticalPipeline(device: device) }
+            guard accepting.load(ordering: .acquiring) else { return }
             try pipeline?.draw(image, layer: layer, uniforms: parameters) { [weak self] in
                 self?.queue.async { [weak self] in self?.finish(failed: true) }
             }
@@ -132,6 +142,11 @@ private final class OpticalPipeline {
         guard CVMetalTextureCacheCreate(nil, nil, device, nil, &textureCache) == kCVReturnSuccess,
               let textureCache else { throw OpticalGlassError.texture }
         cache = textureCache
+    }
+
+    func retire() {
+        horizontal = nil; vertical = nil
+        CVMetalTextureCacheFlush(cache, 0)
     }
 
     func draw(_ image: CVPixelBuffer, layer: CAMetalLayer, uniforms: OpticalGlassUniforms,
