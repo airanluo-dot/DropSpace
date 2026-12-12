@@ -29,12 +29,15 @@ internal sealed class MusicLyricRow : Grid
     private readonly Grid _text = new();
     private readonly List<(TextBlock Text, RectangleGeometry Clip)> _completedLayers = [];
     private readonly TextBlock _original = Original();
-    private readonly TextBlock _partial = Original();
+    private TextBlock? _partial;
     private readonly TextBlock _translation = new() { TextWrapping = TextWrapping.Wrap, Opacity = .76, Foreground = White };
     private readonly Run _run = new();
-    private readonly RectangleGeometry _partialClip = new();
+    private RectangleGeometry? _partialClip;
+    private Rect? _partialBounds;
+    private int _measuredWord = -1, _firstGlyph, _pastGlyph;
+    private double _wordWidth;
     private LyricsLine? _line;
-    private (int Start, int End)[] _words = [];
+    private (int Start, int End)[]? _words;
     private readonly List<(int Start, int End, Rect Bounds, bool RightToLeft)> _glyphs = [];
     private int[][]? _visualRows;
     private List<Rect>? _completedClips;
@@ -57,11 +60,7 @@ internal sealed class MusicLyricRow : Grid
     internal MusicLyricRow()
     {
         _original.Inlines.Add(_run);
-        _partial.Visibility = Visibility.Collapsed;
-        _partial.Clip = _partialClip;
-        _partial.IsHitTestVisible = false;
-        AutomationProperties.SetAccessibilityView(_partial, AccessibilityView.Raw);
-        _text.Children.Add(_original); _text.Children.Add(_partial);
+        _text.Children.Add(_original);
         _content.Children.Add(_text); _content.Children.Add(_translation);
         _sourceHost.Children.Add(_content);
         Children.Add(_sourceHost); Children.Add(_output);
@@ -74,34 +73,55 @@ internal sealed class MusicLyricRow : Grid
 
     internal void Update(LyricsLine line, string? secondary, double originalSize, double translationSize)
     {
-        if (_line?.Text != line.Text || !ReferenceEquals(_line?.Words, line.Words))
-            _words = line.Words.Count == 0 ? [] : LyricsDisplayPolicy.WordTextRanges(line);
-        _line = line;
-        if (_run.Text != line.Text)
+        var textChanged = _line?.Text != line.Text;
+        if (textChanged || !ReferenceEquals(_line?.Words, line.Words))
         {
-            _run.Text = _partial.Text = line.Text;
-            _layoutDirty = true; _completedLength = -1;
+            _words = null;
+            _measuredWord = -1;
         }
-        if (_original.FontSize != originalSize)
+        _line = line;
+        var fontChanged = _original.FontSize != originalSize;
+        if (textChanged) _run.Text = line.Text;
+        if (fontChanged)
         {
-            _original.FontSize = _partial.FontSize = originalSize;
-            _original.LineHeight = _partial.LineHeight = originalSize * 1.3;
+            _original.FontSize = originalSize;
+            _original.LineHeight = originalSize * 1.3;
+        }
+        if (textChanged || fontChanged)
+        {
             _layoutDirty = true;
+            if (_partial is not null) UpdateCompletedLayer(_partial);
+            foreach (var layer in _completedLayers) UpdateCompletedLayer(layer.Text);
         }
         _translation.Text = secondary ?? string.Empty;
         _translation.FontSize = translationSize; _translation.LineHeight = translationSize * 1.35;
         _translation.Visibility = string.IsNullOrEmpty(secondary) ? Visibility.Collapsed : Visibility.Visible;
-        foreach (var layer in _completedLayers) UpdateCompletedLayer(layer.Text);
+    }
+
+    private void EnsurePartialLayer()
+    {
+        if (_partial is not null) return;
+        _partial = Original();
+        _partialClip = new RectangleGeometry();
+        _partial.Clip = _partialClip;
+        _partial.IsHitTestVisible = false;
+        AutomationProperties.SetAccessibilityView(_partial, AccessibilityView.Raw);
+        UpdateCompletedLayer(_partial);
+        _text.Children.Add(_partial);
     }
 
     internal void Highlight(LyricsHighlightFrame frame, bool active, bool wordHighlighting, bool beforeLine = false)
     {
-        var timed = active && wordHighlighting && _line is { Words.Count: > 0 } && _words.Length == _line.Words.Count;
+        // Only the active row needs word offsets or a clipped white layer.
+        // Keep the layer after first use for seeks and progressive translations.
+        var timed = active && wordHighlighting && _line is { Words.Count: > 0 } &&
+            (_words ??= LyricsDisplayPolicy.WordTextRanges(_line)).Length == _line.Words.Count;
         if (_timed != timed || _beforeLine != beforeLine)
         {
             _timed = timed; _beforeLine = beforeLine; _completedLength = -1;
             _original.Foreground = timed || beforeLine ? Waiting : White;
-            _partial.Visibility = timed ? Visibility.Visible : Visibility.Collapsed;
+            if (timed) EnsurePartialLayer();
+            if (_partial is not null) _partial.Visibility = timed ? Visibility.Visible : Visibility.Collapsed;
             if (!timed) foreach (var layer in _completedLayers) layer.Text.Visibility = Visibility.Collapsed;
         }
         if (!timed) { HighlightedCharacters = 0; return; }
@@ -109,20 +129,13 @@ internal sealed class MusicLyricRow : Grid
         var done = 0;
         var clip = new Rect();
         HighlightedCharacters = 0;
-        if (frame.WordIndex >= 0 && frame.WordIndex < _words.Length)
+        if (frame.WordIndex >= 0 && frame.WordIndex < _words!.Length)
         {
             var word = _words[frame.WordIndex];
             done = word.Start;
-            // Native glyphs are in logical text order. Keep the original
-            // accumulation order and direction, without a per-frame array.
-            var first = 0;
-            while (first < _glyphs.Count && _glyphs[first].Start < word.Start) first++;
-            var past = first;
-            var width = 0d;
-            while (past < _glyphs.Count && _glyphs[past].Start < word.End)
-                width += _glyphs[past++].Bounds.Width;
-            var remaining = width * Math.Clamp(frame.WordProgress, 0, 1);
-            for (var index = first; index < past; index++)
+            if (_measuredWord != frame.WordIndex) MeasureWord(frame.WordIndex, word.Start, word.End);
+            var remaining = _wordWidth * Math.Clamp(frame.WordProgress, 0, 1);
+            for (var index = _firstGlyph; index < _pastGlyph; index++)
             {
                 var glyph = _glyphs[index];
                 if (remaining >= glyph.Bounds.Width)
@@ -168,7 +181,31 @@ internal sealed class MusicLyricRow : Grid
             SetCompletedClips(clips);
             _completedLength = done;
         }
-        _partialClip.Rect = clip;
+        if (_partialBounds != clip)
+        {
+            _partialClip!.Rect = clip;
+            _partialBounds = clip;
+        }
+    }
+
+    private void MeasureWord(int index, int start, int end)
+    {
+        // Glyphs are stored in logical text order even on mixed RTL/LTR
+        // rows. Preserve the native advance accumulation order exactly.
+        var first = 0;
+        var past = _glyphs.Count;
+        while (first < past)
+        {
+            var middle = first + (past - first) / 2;
+            if (_glyphs[middle].Start < start) first = middle + 1; else past = middle;
+        }
+        var width = 0d;
+        while (past < _glyphs.Count && _glyphs[past].Start < end)
+            width += _glyphs[past++].Bounds.Width;
+        _measuredWord = index;
+        _firstGlyph = first;
+        _pastGlyph = past;
+        _wordWidth = width;
     }
 
     private void UpdateCompletedLayer(TextBlock text)
@@ -202,6 +239,7 @@ internal sealed class MusicLyricRow : Grid
     private void MeasureGlyphs()
     {
         _glyphs.Clear();
+        _measuredWord = -1;
         _visualRows = null;
         _completedLength = -1;
         if (_original.ActualWidth <= 0 || _original.ActualHeight <= 0) return;
