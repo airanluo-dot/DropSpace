@@ -9,24 +9,23 @@ internal static class LyricsNameAliases
 {
     private static readonly Lazy<Catalogue> Names = new(Load);
     private sealed record Song(string Title, bool CanConfirmRecording);
-    private sealed record Artist(string Name, FrozenDictionary<string, Song> Songs);
+    private sealed record Artist(string Name, string Key, FrozenDictionary<string, Song> Songs);
     private sealed record Catalogue(FrozenDictionary<string, Artist> Artists);
 
-    internal static string CanonicalArtist(string credit)
+    internal static string CanonicalNormalizedArtist(string normalized)
     {
-        var key = ArtistCreditOrthography.Fold(credit);
-        return Names.Value.Artists.TryGetValue(key, out var artist)
-            ? ArtistCreditOrthography.Fold(artist.Name) : key;
+        var key = ArtistCreditOrthography.FoldNormalized(normalized);
+        return Names.Value.Artists.TryGetValue(key, out var artist) ? artist.Key : key;
     }
 
-    internal static string? SearchTerm(string title, string completeArtist)
+    internal static string? SearchTerm(string searchTitle, string completeArtist)
     {
         if (!Names.Value.Artists.TryGetValue(ArtistCreditOrthography.Fold(completeArtist), out var artist)) return null;
-        var searchTitle = LyricsMatcher.SearchTitle(title);
+        var original = searchTitle;
         if (artist.Songs.TryGetValue(ArtistCreditOrthography.Fold(searchTitle), out var song))
             searchTitle = LyricsMatcher.SearchTitle(song.Title);
         var expanded = $"{searchTitle} {artist.Name}".Trim();
-        return string.Equals(expanded, $"{LyricsMatcher.SearchTitle(title)} {completeArtist}".Trim(),
+        return string.Equals(expanded, $"{original} {completeArtist}".Trim(),
             StringComparison.OrdinalIgnoreCase) ? null : expanded;
     }
 
@@ -74,9 +73,9 @@ internal static class LyricsNameAliases
                 }
             }
             foreach (var key in ambiguous) songs.Remove(key);
-            var artist = new Artist(name, songs.ToFrozenDictionary(StringComparer.Ordinal));
+            var artist = new Artist(name, ArtistCreditOrthography.Fold(name), songs.ToFrozenDictionary(StringComparer.Ordinal));
             artists.Add(ArtistCreditOrthography.Fold(entry.Name), artist);
-            artists.TryAdd(ArtistCreditOrthography.Fold(name), artist);
+            artists.TryAdd(artist.Key, artist);
         }
         return new(artists.ToFrozenDictionary(StringComparer.Ordinal));
     }

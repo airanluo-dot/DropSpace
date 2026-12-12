@@ -71,14 +71,21 @@ public static partial class LyricsMatcher
     public static string Normalize(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return string.Empty;
-        var input = Limit(value).Normalize(NormalizationForm.FormKC);
-        return string.Concat(PlayerSuffix.Replace(input, string.Empty).EnumerateRunes()
-            .Where(Rune.IsLetterOrDigit).Select(rune => Rune.ToLowerInvariant(rune).ToString()));
+        var input = WithoutPlayerSuffix(Limit(value).Normalize(NormalizationForm.FormKC));
+        // A lower-case scalar can occupy two UTF-16 code units.
+        Span<char> result = input.Length <= 256 ? stackalloc char[2 * input.Length] : new char[2 * input.Length];
+        var written = 0;
+        foreach (var rune in input.EnumerateRunes())
+            if (Rune.IsLetterOrDigit(rune))
+                written += Rune.ToLowerInvariant(rune).EncodeToUtf16(result[written..]);
+        return result[..written].SequenceEqual(input) ? input : new string(result[..written]);
     }
 
     public static string SearchTitle(string value)
     {
-        var title = FeaturedArtistCredit.Replace(PlayerSuffix.Replace(Limit(value), string.Empty), string.Empty);
+        var title = WithoutPlayerSuffix(Limit(value));
+        if (!title.AsSpan().ContainsAny("([（【-–—:|fFwW")) return title.Trim();
+        title = FeaturedArtistCredit.Replace(title, string.Empty);
         // Process stacked decorations, e.g. feat followed by [Chinese version].
         for (var pass = 0; pass < 4; pass++)
         {
@@ -98,29 +105,38 @@ public static partial class LyricsMatcher
     {
         ArgumentNullException.ThrowIfNull(query);
         var title = SearchTitle(query.Title);
-        var artists = SearchArtists(query).Take(2).ToArray();
+        var artists = SearchArtists(query).ToArray();
+        var first = artists.FirstOrDefault();
         if (DisplayDecoration.IsMatch(Limit(query.Title)))
-            return new[] { $"{title} {artists.FirstOrDefault()}".Trim(), $"{query.Title} {artists.FirstOrDefault()}".Trim(), title }
+            return new[] { $"{title} {first}".Trim(), $"{query.Title} {first}".Trim(), title }
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var mapped = artists.Select(artist => LyricsNameAliases.SearchTerm(query.Title, artist))
-            .FirstOrDefault(term => term is not null);
-        if (mapped is not null)
-            return new[] { mapped, $"{title} {artists.FirstOrDefault()}".Trim(), title }
-                .Where(value => !string.IsNullOrWhiteSpace(value)).Distinct(StringComparer.OrdinalIgnoreCase).Take(3).ToArray();
-        var aliases = query.ArtistCandidates.Any(artist => KnownRecordingAlias(query.Title, artist))
-            ? new[] { "怪獣 サカナクション", "Kaiju Sakanaction" } : [];
-        return SearchArtists(query)
-            .Take(1)
-            .Select(artist => $"{title} {artist}".Trim())
-            .Concat(aliases)
-            .Concat(SearchArtists(query).Where(artist => Normalize(artist) == "abeltesfaye")
-                .Take(1).Select(_ => $"{title} The Weeknd"))
-            .Concat(SearchArtists(query).Skip(1).Take(1).Select(artist => $"{title} {artist}".Trim()))
-            .Append(title)
-            .Where(value => !string.IsNullOrWhiteSpace(value))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Take(3)
-            .ToArray();
+
+        var terms = new List<string>(3);
+        void Add(string value)
+        {
+            if (terms.Count < 3 && !string.IsNullOrWhiteSpace(value) && !terms.Contains(value, StringComparer.OrdinalIgnoreCase))
+                terms.Add(value);
+        }
+
+        foreach (var artist in artists)
+        {
+            if (LyricsNameAliases.SearchTerm(title, artist) is not { } mapped) continue;
+            Add(mapped);
+            Add($"{title} {first}".Trim());
+            Add(title);
+            return terms;
+        }
+
+        if (first is not null) Add($"{title} {first}".Trim());
+        if (Normalize(title) is "kaiju" or "怪獣" && query.ArtistCandidates.Any(Sakanaction))
+        {
+            Add("怪獣 サカナクション");
+            Add("Kaiju Sakanaction");
+        }
+        if (artists.Any(artist => Normalize(artist) == "abeltesfaye")) Add($"{title} The Weeknd");
+        if (artists.Length > 1) Add($"{title} {artists[1]}".Trim());
+        Add(title);
+        return terms;
     }
 
     public static IEnumerable<string> SearchArtists(LyricsQuery query) => ExpandArtistCandidates(
@@ -145,29 +161,43 @@ public static partial class LyricsMatcher
             }
         }
 
-        return candidates.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        return values.Length <= 1 ? candidates : candidates.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
-    public static IReadOnlyList<string> ExpandRecordingArtistCandidates(string title, string artist) =>
-        ExpandArtistCandidates(artist).Select(value => WithFeaturedArtists(title, value))
-            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    public static IReadOnlyList<string> ExpandRecordingArtistCandidates(string title, string artist)
+    {
+        var candidates = ExpandArtistCandidates(artist);
+        if (candidates.Count == 0 || FeaturedArtistSuffix(title) is not { } suffix) return candidates;
+        return candidates.Select(value => value + suffix).ToArray();
+    }
 
-    public static bool HasFeaturedArtistCredit(string title) => FeaturedArtistCredit.IsMatch(Limit(title)) ||
-        FeaturedArtistDecoration.IsMatch(Limit(title));
+    public static bool HasFeaturedArtistCredit(string title)
+    {
+        title = Limit(title);
+        return FeaturedArtistCredit.IsMatch(title) || FeaturedArtistDecoration.IsMatch(title);
+    }
 
     public static string TitleWithoutFeaturedArtists(string title) => FeaturedArtistDecoration.Replace(
         FeaturedArtistCredit.Replace(Limit(title), string.Empty), string.Empty).Trim();
 
-    private static string WithFeaturedArtists(string title, string artist)
+    private static string? FeaturedArtistSuffix(string title)
     {
         // A featured performer can live only in the title. Removing that decoration
         // for search must not also remove it from the recording's required credits.
-        var credits = FeaturedArtistCredit.Matches(Limit(title)).Select(match => match.Groups[1].Value.Trim()).Take(16).ToArray();
-        if (credits.Length > 0) return artist + "; " + string.Join("; ", credits);
-        var decoration = FeaturedArtistDecoration.Match(LanguageDecoration.Replace(Limit(title), string.Empty));
-        if (!decoration.Success) return artist;
+        title = Limit(title);
+        if (!title.AsSpan().ContainsAny("fFwW")) return null;
+        var credit = FeaturedArtistCredit.Match(title);
+        if (credit.Success)
+        {
+            var suffix = new StringBuilder();
+            for (var count = 0; count < 16 && credit.Success; count++, credit = credit.NextMatch())
+                suffix.Append("; ").Append(credit.Groups[1].ValueSpan.Trim());
+            return suffix.ToString();
+        }
+        var decoration = FeaturedArtistDecoration.Match(LanguageDecoration.Replace(title, string.Empty));
+        if (!decoration.Success) return null;
         var names = FeaturedArtistNames.Match(decoration.Value);
-        return names.Success ? artist + "; " + names.Groups[1].Value.Trim() : artist;
+        return names.Success ? "; " + names.Groups[1].Value.Trim() : null;
     }
 
     // Bounded publisher evidence: https://sakanaction.jp/news/detail/2959 and ?lang=en.
@@ -225,29 +255,40 @@ public static partial class LyricsMatcher
     {
         var strict = Score(query, title, artist, album, durationSeconds, artistAliases, titleAliases);
         if (strict >= 4 || !query.CollectSelectionCandidates) return strict;
-        return IsSafeSelectionCandidate(query, title, artist, durationSeconds, album) ? 4 : 0;
+        // Alias projections may change the selected evidence. Without any
+        // projections the unaliased score has already been computed above.
+        var hasAliases = artistAliases?.Count > 0 || titleAliases?.Count > 0;
+        return (hasAliases && Score(query, title, artist, album, durationSeconds) >= 4 ||
+            HasSelectionEvidence(query, title, artist, durationSeconds, album)) ? 4 : 0;
     }
 
     public static bool IsSafeSelectionCandidate(LyricsQuery query, string title, string artist, double durationSeconds, string album = "") =>
-        Score(query, title, artist, album, durationSeconds) >= 4 ||
-        query.HasDisambiguatingMetadata && !string.IsNullOrWhiteSpace(artist) &&
-        !HasConflictingCredits(query, title, artist) &&
-        AreTitlesEquivalent(query.Title, title) && double.IsFinite(durationSeconds) && durationSeconds >= 0 &&
-        (query.Duration <= TimeSpan.Zero || durationSeconds <= 0 ||
-            Math.Abs(query.Duration.TotalSeconds - durationSeconds) <= DurationTolerance(query.Duration.TotalSeconds, durationSeconds)) &&
-        (query.ArtistCandidates.Any(value => AreArtistCreditsCompatible(value, WithFeaturedArtists(title, artist))) ||
-            query.Duration > TimeSpan.Zero && durationSeconds > 0 ||
-            Normalize(query.Album) is { Length: > 0 } requestedAlbum && requestedAlbum == Normalize(album));
+        Score(query, title, artist, album, durationSeconds) >= 4 || HasSelectionEvidence(query, title, artist, durationSeconds, album);
 
-    private static bool HasConflictingCredits(LyricsQuery query, string title, string artist)
+    private static bool HasSelectionEvidence(LyricsQuery query, string title, string artist, double durationSeconds, string album)
     {
-        artist = WithFeaturedArtists(title, artist);
-        var similarity = ArtistSimilarity(query.ArtistCandidates, artist);
-        if (similarity > 0 && similarity < 1) return true;
+        if (string.IsNullOrWhiteSpace(artist) || !double.IsFinite(durationSeconds) || durationSeconds < 0) return false;
+        var durationKnown = query.Duration > TimeSpan.Zero && durationSeconds > 0;
+        if (durationKnown && Math.Abs(query.Duration.TotalSeconds - durationSeconds) >
+            DurationTolerance(query.Duration.TotalSeconds, durationSeconds)) return false;
+
+        var requested = query.ArtistCandidates;
+        if (requested.Count == 0 && string.IsNullOrWhiteSpace(query.Album) && query.Duration <= TimeSpan.Zero) return false;
+        artist += FeaturedArtistSuffix(title);
+        var similarity = ArtistSimilarity(requested, artist);
+        if (similarity > 0 && similarity < 1) return false;
         // Unknown cross-script aliases can be reviewed using independent metadata.
         // Different known Latin credits or a partial collaboration cannot be rescued by a model.
-        bool Latin(string text) => text.EnumerateRunes().Where(Rune.IsLetter).All(r => r.Value < 0x0250);
-        return similarity < 1 && Latin(artist) && query.ArtistCandidates.Any(Latin);
+        static bool Latin(string text)
+        {
+            foreach (var rune in text.EnumerateRunes())
+                if (rune.Value >= 0x0250 && Rune.IsLetter(rune)) return false;
+            return true;
+        }
+        if (similarity < 1 && Latin(artist) && requested.Any(Latin)) return false;
+        return (similarity == 1 || durationKnown ||
+            Normalize(query.Album) is { Length: > 0 } requestedAlbum && requestedAlbum == Normalize(album)) &&
+            AreTitlesEquivalent(query.Title, title);
     }
 
     public static double Score(LyricsQuery query, LyricsMatchInfo match) => Score(query,
@@ -261,45 +302,59 @@ public static partial class LyricsMatcher
     public static double Score(LyricsQuery query, string title, string artist, string album, double durationSeconds,
         IReadOnlyList<string>? artistAliases, IReadOnlyList<string>? titleAliases)
     {
-        var titleScore = TitleSimilarity(query.Title, title);
-        if (query.ArtistCandidates.Any(value => KnownRecordingAlias(query.Title, value)) && KnownRecordingAlias(title, artist) &&
-            query.Duration > TimeSpan.Zero && double.IsFinite(durationSeconds) && durationSeconds > 0 &&
-            Math.Abs(query.Duration.TotalSeconds - durationSeconds) <= DurationTolerance(query.Duration.TotalSeconds, durationSeconds))
-            titleScore = 1;
-        // Some media publishers reverse title and artist fields.
-        if (titleScore < 0.4 && TitleSimilarity(query.Title, artist) > 0.8 && ArtistSimilarity(query.ArtistCandidates, title) > 0.8)
-        { (title, artist) = (artist, title); titleScore = TitleSimilarity(query.Title, title); }
-        // Catalogues can append the English title after the exact Chinese title.
-        // This recovery needs independent artist AND duration evidence; substring
-        // similarity alone must never authorize a different song or language.
-        var artistScore = ArtistSimilarity(query.ArtistCandidates, WithFeaturedArtists(title, artist));
-        if (artistAliases is not null)
-            foreach (var alias in artistAliases.Take(16))
-                artistScore = Math.Max(artistScore, ArtistSimilarity(query.ArtistCandidates, WithFeaturedArtists(title, alias)));
-        if (KnownFastXRecordingCredits(query, title, artist, album, durationSeconds)) artistScore = 1;
-        if (HasVersionConflict(query.Title, title)) return 0;
         var durationKnown = query.Duration > TimeSpan.Zero && double.IsFinite(durationSeconds) && durationSeconds > 0;
         var durationDelta = durationKnown ? Math.Abs(query.Duration.TotalSeconds - durationSeconds) : double.PositiveInfinity;
+        var durationMatches = durationKnown && durationDelta <= DurationTolerance(query.Duration.TotalSeconds, durationSeconds);
+        if (durationKnown && !durationMatches) return 0;
+
+        var requested = query.ArtistCandidates;
+        var titleScore = TitleSimilarity(query.Title, title);
+        if (titleScore < 1 && durationMatches && requested.Any(value => KnownRecordingAlias(query.Title, value)) &&
+            KnownRecordingAlias(title, artist)) titleScore = 1;
+        // Some media publishers reverse title and artist fields.
+        if (titleScore < 0.4)
+        {
+            var reversed = TitleSimilarity(query.Title, artist);
+            if (reversed > 0.8 && ArtistSimilarity(requested, title) > 0.8)
+            {
+                (title, artist) = (artist, title);
+                titleScore = reversed;
+            }
+        }
+        if (HasVersionConflict(query.Title, title)) return 0;
         var closeDuration = durationDelta <= 3;
+        if (!closeDuration)
+        {
+            var requestedEdition = Edition(query.Title, contentRating: false);
+            if (requestedEdition.Length > 0 && Edition(title, contentRating: false) != requestedEdition) return 0;
+            // A music video's runtime may include an introduction absent from the studio recording.
+            if (DisplayDecoration.Match(Limit(query.Title)).Groups["kind"].Value.EndsWith("video", StringComparison.OrdinalIgnoreCase) &&
+                Normalize(query.Title) != Normalize(title)) return 0;
+        }
+
+        var suffix = FeaturedArtistSuffix(title);
+        var artistScore = ArtistSimilarity(requested, artist + suffix);
+        if (artistAliases is not null)
+            for (var index = 0; index < Math.Min(16, artistAliases.Count) && artistScore < 1; index++)
+                artistScore = Math.Max(artistScore, ArtistSimilarity(requested, artistAliases[index] + suffix));
+        if (artistScore < 1 && KnownFastXRecordingCredits(query, title, artist + suffix, album, durationSeconds, requested))
+            artistScore = 1;
+        var artistKnown = requested.Count > 0 && !string.IsNullOrWhiteSpace(artist);
+        var artistMatches = artistKnown && artistScore == 1;
+        if (artistKnown && !artistMatches) return 0;
         var albumScore = Similarity(query.Album, album);
-        var requestedEdition = Edition(query.Title, contentRating: false);
-        var candidateEdition = Edition(title, contentRating: false);
-        if (requestedEdition.Length > 0 && candidateEdition != requestedEdition && !closeDuration) return 0;
-        // A music video's runtime may include an introduction absent from the studio recording.
-        if (DisplayDecoration.Match(Limit(query.Title)).Groups["kind"].Value.EndsWith("video", StringComparison.OrdinalIgnoreCase) &&
-            Normalize(query.Title) != Normalize(title) && !closeDuration) return 0;
         // A pinned translated name expands the catalogue lookup only for this artist.
         // It cannot erase recording/language labels or compensate for uncertain credits/time.
-        if (artistScore == 1 && !HasVersionConflict(title, query.Title) && durationKnown &&
-            durationDelta <= DurationTolerance(query.Duration.TotalSeconds, durationSeconds) &&
-            query.ArtistCandidates.Any(value => LyricsNameAliases.AreRecordingTitlesEquivalent(query.Title, title, value)))
+        if (titleScore < 1 && artistScore == 1 && durationMatches &&
+            requested.Any(value => LyricsNameAliases.AreRecordingTitlesEquivalent(query.Title, title, value)) &&
+            !HasVersionConflict(title, query.Title))
             titleScore = 1;
         if (titleScore < 1 && titleAliases is not null && artistScore == 1 && closeDuration &&
             QualifiedRecordingSuffix(query.Title) == QualifiedRecordingSuffix(title) &&
             !HasVersionConflict(title, query.Title) && titleAliases.Take(16).Any(alias => AreTitlesEquivalent(query.Title, alias)))
             titleScore = 1;
-        var bilingualMatch = artistScore == 1 && durationKnown &&
-            durationDelta <= DurationTolerance(query.Duration.TotalSeconds, durationSeconds) && BilingualBaseMatches(query.Title, title);
+        // An appended English title needs independent artist and duration evidence.
+        var bilingualMatch = titleScore < 1 && artistScore == 1 && durationMatches && BilingualBaseMatches(query.Title, title);
         if (bilingualMatch) titleScore = Math.Max(titleScore, 0.95);
         if (titleScore < 1 && !(bilingualMatch && titleScore >= 0.95))
         {
@@ -312,9 +367,6 @@ public static partial class LyricsMatcher
         // "acoustic" without describing this track's recording. Hard version
         // and language conflicts belong to the track title; album metadata
         // remains independent corroboration below rather than a version label.
-        var durationMatches = durationKnown && durationDelta <= DurationTolerance(query.Duration.TotalSeconds, durationSeconds);
-        var artistKnown = query.ArtistCandidates.Count > 0 && !string.IsNullOrWhiteSpace(artist);
-        var artistMatches = artistKnown && artistScore == 1;
         var albumMatches = !string.IsNullOrWhiteSpace(query.Album) && !string.IsNullOrWhiteSpace(album) && albumScore >= 0.6;
         if (!artistMatches && !albumMatches && !closeDuration) return 0;
 
@@ -322,26 +374,23 @@ public static partial class LyricsMatcher
         // round duration differently. Keep title mandatory, but let independent artist,
         // album and duration evidence corroborate one another instead of requiring every
         // optional field to be present and identical.
-        if (query.ArtistCandidates.Count > 0)
-        {
-            // A known conflicting artist remains a hard rejection. Cross-publisher performer
-            // metadata has priority over narrower album-artist credits. ArtistCandidates
-            // uses the album artist only when performer metadata is absent.
-            if (artistKnown && !artistMatches) return 0;
-            if (string.IsNullOrWhiteSpace(artist) && !albumMatches && !durationMatches) return 0;
-        }
+        if (requested.Count > 0 && !artistKnown && !albumMatches && !durationMatches) return 0;
         if (!string.IsNullOrWhiteSpace(query.Album) && !artistMatches)
         {
             if (!string.IsNullOrWhiteSpace(album) && !albumMatches) return 0;
             if (string.IsNullOrWhiteSpace(album) && !durationMatches) return 0;
         }
-        if (durationKnown && !durationMatches) return 0;
         return titleScore * 6 + artistScore * 4 + albumScore
             + (durationMatches ? 2 : 0);
     }
 
-    private static double ArtistSimilarity(IReadOnlyList<string> requested, string candidate) =>
-        requested.Count == 0 ? 0 : requested.Max(value => ArtistSimilarity(value, candidate));
+    private static double ArtistSimilarity(IReadOnlyList<string> requested, string candidate)
+    {
+        var best = 0d;
+        for (var i = 0; i < requested.Count && best < 1; i++)
+            best = Math.Max(best, ArtistSimilarity(requested[i], candidate));
+        return best;
+    }
 
     private static double ArtistSimilarity(string left, string right)
     {
@@ -382,17 +431,17 @@ public static partial class LyricsMatcher
         .Select(CanonicalArtistCredit).Where(item => item.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
 
     private static bool KnownFastXRecordingCredits(LyricsQuery query, string title, string artist, string album,
-        double durationSeconds)
+        double durationSeconds, IReadOnlyList<string> requested)
     {
         // Bounded catalogue equivalence, not a general permission to discard credits.
         // Apple Music lists the franchise entity beside the artists, with G Herbo
         // in the title: https://music.apple.com/us/song/1685731986.
         // The release owner's tracklist confirms all three performers:
         // https://www.universalmusic.com.br/2023/05/22/virgin-artist-partner-group-e-universal-pictures-em-parceria-com-universal-music-group-anunciam-o-lancamento-de-fast-x-original-motion-picture-soundtrack/
-        if (ComparableTitle(query.Title) != "mycity" || ComparableTitle(title) != "mycity" ||
-            HasVersionConflict(query.Title, title) || HasVersionConflict(title, query.Title) ||
-            query.Duration.TotalSeconds is < 148 or > 151 || !double.IsFinite(durationSeconds) || durationSeconds is < 148 or > 151 ||
-            !Normalize(album).StartsWith("fastxoriginalmotionpicturesoundtrack", StringComparison.Ordinal)) return false;
+        if (query.Duration.TotalSeconds is < 148 or > 151 || !double.IsFinite(durationSeconds) || durationSeconds is < 148 or > 151 ||
+            !Normalize(album).StartsWith("fastxoriginalmotionpicturesoundtrack", StringComparison.Ordinal) ||
+            ComparableTitle(query.Title) != "mycity" || ComparableTitle(title) != "mycity" ||
+            HasVersionConflict(title, query.Title)) return false;
         var publisherSeparator = PublisherMetadataSeparator.Match(query.Artist);
         var requestedAlbum = string.IsNullOrWhiteSpace(query.Album) && publisherSeparator.Success
             ? query.Artist[(publisherSeparator.Index + publisherSeparator.Length)..] : query.Album;
@@ -404,9 +453,9 @@ public static partial class LyricsMatcher
         }
         // Require the exact known entity as well as all actual vocal credits.
         // Neither a narrower AlbumArtist nor an unknown fourth artist is an alias.
-        return query.ArtistCandidates.Any(credit => FastSagaReleaseCredit.IsMatch(credit) &&
+        return requested.Any(credit => FastSagaReleaseCredit.IsMatch(credit) &&
             CompletePerformers(FastSagaReleaseCredit.Replace(credit, string.Empty))) &&
-            CompletePerformers(FastSagaReleaseCredit.Replace(WithFeaturedArtists(title, artist), string.Empty));
+            CompletePerformers(FastSagaReleaseCredit.Replace(artist, string.Empty));
     }
 
     // Exact whole-credit alias, corroborated by Apple Music's Starboy catalogue:
@@ -418,12 +467,13 @@ public static partial class LyricsMatcher
         // alias does not discard arbitrary Latin suffixes from Chinese names.
         // https://www.bilibili.com/video/BV18s411F7uC/ (official Gujian publisher).
         "孙晔" or "孙晔gary" => "孙晔",
-        _ => LyricsNameAliases.CanonicalArtist(value)
+        var normalized => LyricsNameAliases.CanonicalNormalizedArtist(normalized)
     };
 
     private static double TitleSimilarity(string left, string right)
     {
         var direct = Similarity(left, right);
+        if (direct == 1) return direct;
         var a = ComparableTitle(left);
         var b = ComparableTitle(right);
         if (a.Length == 0 || b.Length == 0) return direct;
@@ -466,21 +516,69 @@ public static partial class LyricsMatcher
 
     private static double EditSimilarity(string left, string right)
     {
-        var a = left.EnumerateRunes().ToArray();
-        var b = right.EnumerateRunes().ToArray();
-        if (a.Length < 5 || b.Length < 5 || a.Length > 256 || b.Length > 256) return 0;
-        if (a.Length > b.Length) (a, b) = (b, a);
-        var previous = Enumerable.Range(0, a.Length + 1).ToArray();
-        var current = new int[a.Length + 1];
+        const int maxRunes = 256;
+        if (left.Length is < 5 or > 2 * maxRunes || right.Length is < 5 or > 2 * maxRunes) return 0;
+
+        static int CopyRunes(string text, Span<Rune> output)
+        {
+            var count = 0;
+            foreach (var rune in text.EnumerateRunes())
+            {
+                if (count == output.Length) return 0;
+                output[count++] = rune;
+            }
+            return count;
+        }
+
+        Span<Rune> a = stackalloc Rune[maxRunes];
+        Span<Rune> b = stackalloc Rune[maxRunes];
+        a = a[..CopyRunes(left, a)];
+        b = b[..CopyRunes(right, b)];
+        if (a.Length < 5 || b.Length < 5) return 0;
+        if (a.Length > b.Length)
+        {
+            var temp = a;
+            a = b;
+            b = temp;
+        }
+
+        // A score of at least 0.78 permits at most 22% edits. Any path
+        // leaving this diagonal band already requires more than that.
+        var length = b.Length;
+        var maxEdits = length * 22 / 100;
+        if (b.Length - a.Length > maxEdits) return 0;
+        var prefix = a.CommonPrefixLength(b);
+        a = a[prefix..];
+        b = b[prefix..];
+        while (!a.IsEmpty && a[^1] == b[^1])
+        {
+            a = a[..^1];
+            b = b[..^1];
+        }
+        if (a.IsEmpty) return 1 - b.Length / (double)length;
+
+        Span<int> previous = stackalloc int[a.Length + 1];
+        Span<int> current = stackalloc int[a.Length + 1];
+        for (var column = 0; column <= a.Length; column++) previous[column] = column;
         for (var row = 1; row <= b.Length; row++)
         {
-            current[0] = row;
-            for (var column = 1; column <= a.Length; column++)
-                current[column] = Math.Min(Math.Min(current[column - 1] + 1, previous[column] + 1),
-                    previous[column - 1] + (a[column - 1] == b[row - 1] ? 0 : 1));
-            (previous, current) = (current, previous);
+            var first = Math.Max(1, row - maxEdits);
+            var last = Math.Min(a.Length, row + maxEdits);
+            var best = maxEdits + 1;
+            current[first - 1] = first == 1 ? row : best;
+            if (last < a.Length) current[last + 1] = best;
+            for (var column = first; column <= last; column++)
+            {
+                var edit = previous[column - 1] + (a[column - 1] == b[row - 1] ? 0 : 1);
+                current[column] = Math.Min(Math.Min(current[column - 1], previous[column]) + 1, edit);
+                best = Math.Min(best, current[column]);
+            }
+            if (best > maxEdits) return 0;
+            var temp = previous;
+            previous = current;
+            current = temp;
         }
-        var similarity = 1 - previous[a.Length] / (double)Math.Max(a.Length, b.Length);
+        var similarity = 1 - previous[a.Length] / (double)length;
         return similarity >= 0.78 ? similarity : 0;
     }
 
@@ -577,11 +675,12 @@ public static partial class LyricsMatcher
 
     private static string? LanguageVersion(string value)
     {
-        var title = DisplayDecoration.Replace(PlayerSuffix.Replace(Limit(value), string.Empty), string.Empty);
+        var title = DisplayDecoration.Replace(WithoutPlayerSuffix(Limit(value)), string.Empty);
         var match = LanguageDecoration.Match(title);
         if (!match.Success)
         {
             match = EnglishLanguageDecoration.Match(title);
+            if (!match.Success) return null;
             var language = match.Groups[1].Value + match.Groups[2].Value;
             return language.ToLowerInvariant() switch
             {
@@ -627,5 +726,34 @@ public static partial class LyricsMatcher
         _ => Normalize(value),
     };
 
-    private static string Limit(string value) => string.Concat(value.EnumerateRunes().Take(MaximumMetadataCharacters).Select(rune => rune.ToString()));
+    private static string WithoutPlayerSuffix(string value) => value.AsSpan().ContainsAny('-', '|', '–')
+        ? PlayerSuffix.Replace(value, string.Empty) : value;
+
+    private static string Limit(string value)
+    {
+        var head = value.AsSpan(0, Math.Min(value.Length, MaximumMetadataCharacters));
+        // In the BMP the scalar and UTF-16 limits agree. U+FFFE is rejected by
+        // String.Normalize, even though it is a valid scalar in publisher text.
+        if (!head.ContainsAnyInRange('\ud800', '\udfff'))
+            return value[..head.Length].Replace('\ufffe', '\ufffd');
+
+        var length = 0;
+        var remaining = MaximumMetadataCharacters;
+        var repair = false;
+        foreach (var rune in value.EnumerateRunes())
+        {
+            repair |= rune.Value == 0xfffe || rune == Rune.ReplacementChar && value[length] != '\ufffd';
+            length += rune.Utf16SequenceLength;
+            if (--remaining == 0) break;
+        }
+        if (!repair) return value[..length];
+        return string.Create(length, value, static (output, input) =>
+        {
+            foreach (var rune in input.AsSpan(0, output.Length).EnumerateRunes())
+            {
+                var safe = rune.Value == 0xfffe ? Rune.ReplacementChar : rune;
+                output = output[safe.EncodeToUtf16(output)..];
+            }
+        });
+    }
 }
