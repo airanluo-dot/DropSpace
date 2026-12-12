@@ -20,6 +20,7 @@ internal sealed class DownloadConcurrencyController(DownloadConnectionBudget con
     private int _busyWaitMs;
     private bool _recovering;
 
+    public int PlanLimit { get; private set; }
     public int Free { get; private set; }
     public bool Throttled { get; private set; }
     internal int Active { get; set; } // Only accessed under the connection budget lock.
@@ -38,6 +39,7 @@ internal sealed class DownloadConcurrencyController(DownloadConnectionBudget con
     {
         var capacity = connections.Capacity(this);
         var retries = Interlocked.Exchange(ref _retries, 0);
+        PlanLimit = Math.Min(capacity.Limit, maximumConnections);
         Free = capacity.Free;
         Throttled = bandwidth.RecentlyThrottled;
         var limit = capacity.Automatic

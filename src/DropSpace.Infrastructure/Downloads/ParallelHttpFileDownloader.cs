@@ -98,8 +98,9 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
         var capacity = _connections.Capacity();
         maximumConnections = Math.Clamp(maximumConnections, 1, DownloadConnectionBudget.Maximum);
         var minimum = userFile || capacity.Automatic ? HttpByteRangePlanner.AutomaticPartSize : HttpByteRangePlanner.MinimumPartSize;
+        var plannedLimit = Math.Min(maximumConnections, capacity.Limit);
         using var file = await RangeDownloadFile.OpenAsync(staging, source.Original, source.ETag, source.Length, source.Prefix,
-            Math.Min(maximumConnections, capacity.Limit), minimum, CheckSpace, token, Assembly).ConfigureAwait(false);
+            plannedLimit, minimum, CheckSpace, token, Assembly).ConfigureAwait(false);
         var meter = new DownloadTransferProgress(file.Retained, source.Length, progress);
         meter.Report();
         try
@@ -114,7 +115,7 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
                         concurrency.Retrying(error, delay);
                         meter.Report(DownloadStage.RetryWaiting, attempt, error.GetType().Name);
                     }),
-                meter, token).ConfigureAwait(false);
+                meter, plannedLimit, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
         }
         catch (RangeRejectedException)

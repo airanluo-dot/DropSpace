@@ -69,7 +69,7 @@ internal static class AdaptiveDownloadScheduler
 
     public static async Task RunAsync(RangeDownloadFile file, DownloadConcurrencyController concurrency,
         Func<DownloadSlice, CancellationToken, Task> download,
-        DownloadTransferProgress progress, CancellationToken token)
+        DownloadTransferProgress progress, int plannedLimit, CancellationToken token)
     {
         var slices = file.Slices;
         var target = concurrency.Update(0, progress.Bytes, false);
@@ -138,19 +138,27 @@ internal static class AdaptiveDownloadScheduler
                 var current = progress.Bytes;
                 var now = Stopwatch.GetTimestamp();
                 var elapsed = Stopwatch.GetElapsedTime(start, now);
-                var previousTarget = target;
                 target = concurrency.Update((long)elapsed.TotalMilliseconds, current, current > previous && pending.Count > 0,
                     running.Count);
                 if (current == previous) progress.ReportIdle();
                 previous = current;
-                // A plan created with a small manual limit can have fewer
-                // pieces than the new target. Repartition large unfinished
-                // ranges once when the user raises that limit or enables auto.
-                if (target > previousTarget && target >= originalCount * 2 && !concurrency.Throttled)
+                // Plan for the new ceiling, not just the first ramp-up step.
+                // Without queued work a transfer switched to auto could never
+                // grow past its first 32 requests. Admission still follows
+                // measured throughput and the shared connection budget.
+                if (concurrency.PlanLimit > plannedLimit && target >= running.Count && !concurrency.Throttled)
                 {
-                    var share = target / originalCount;
-                    int Slots(DownloadSlice item) =>
-                        (int)Math.Clamp((item.End - item.Next + 1) / (512 * 1024), 1, share);
+                    plannedLimit = concurrency.PlanLimit;
+                    var count = pending.Count + running.Count;
+                    if (count >= plannedLimit) continue;
+                    var share = Math.DivRem(plannedLimit, count, out var extra);
+                    int Slots(DownloadSlice item)
+                    {
+                        var slots = share + (extra > 0 ? 1 : 0);
+                        var usable = (int)Math.Clamp((item.End - item.Next + 1) / (512 * 1024), 1, slots);
+                        if (usable > share) extra--;
+                        return usable;
+                    }
                     for (var i = pending.Count; i > 0; i--)
                     {
                         var item = pending.Dequeue();
