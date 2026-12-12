@@ -995,7 +995,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     {
         // This list binds only title, preview and pin state. Copy resolves its
         // selected payload on demand, including current file availability.
-        var rows = await _projection.LoadClipboardIslandAsync(ItemCardViewModel.TextPreviewLength, token);
+        var rows = await _projection.LoadIslandPreviewsAsync(new ItemQuery(Source: ItemSource.Clipboard, Limit: 20),
+            ItemCardViewModel.TextPreviewLength, token);
         token.ThrowIfCancellationRequested();
         return rows.Select(row => new ItemCardViewModel(row, _strings)).ToArray();
     }
@@ -1018,16 +1019,30 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         var items = await Task.Run(() => _repository.QueryAsync(
             new ItemQuery(Source: source, Limit: limit) { IncludeInlineSearchText = false },
             cancellationToken), cancellationToken);
-        var cards = items.Select(item =>
+        return await PrepareIslandCardsAsync(items, includeActions: true, cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<ItemCardViewModel>> PrepareIslandCardsAsync(
+        IReadOnlyList<DropItem> items, bool includeActions, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var cards = new ItemCardViewModel[items.Count];
+        IFileAvailabilityChecker? checks = null;
+        List<Task>? loads = null;
+        for (var i = 0; i < cards.Length; i++)
         {
-            var card = new ItemCardViewModel(item, _strings);
-            RefreshPrimaryQuickActions(card);
-            return card;
-        }).ToArray();
-        var checks = _fileReferences.CreateAvailabilityBatch();
-        await Task.WhenAll(cards.Where(card => NeedsStorageAssets(card.Item))
-            .Select(card => LoadThumbnailSafelyAsync(card, cancellationToken, checks)));
-        return cards.Where(card => !card.IsPresentationRetired).ToArray();
+            var item = items[i];
+            var card = cards[i] = new ItemCardViewModel(item, _strings);
+            if (includeActions) RefreshPrimaryQuickActions(card);
+            if (!NeedsStorageAssets(item) || (!includeActions && item.Status == ItemStatus.Processing)) continue;
+            if (item.File is not null) checks ??= _fileReferences.CreateAvailabilityBatch();
+            (loads ??= []).Add(LoadThumbnailSafelyAsync(card, cancellationToken, checks));
+        }
+        if (loads is null) return cards;
+        await Task.WhenAll(loads);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Array.Exists(cards, static card => card.IsPresentationRetired)
+            ? Array.FindAll(cards, static card => !card.IsPresentationRetired) : cards;
     }
 
     public async Task<bool> OpenAsync(ItemCardViewModel card, CancellationToken cancellationToken = default)
@@ -1075,17 +1090,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     {
         if (_disposed || card.IsPresentationRetired || !ReferenceEquals(item, card.Item))
             throw new InvalidOperationException("The selected item is no longer available for copying.");
-        if (item is { Source: ItemSource.Clipboard, Text: { InlineText: { } prefix } text } &&
-            prefix.Length < text.CharacterCount)
+        if (card.HasTextPreviewOnly)
         {
             // Never copy a list preview. Pin and usage revisions may advance,
             // but a removed or replaced record cannot supply the user's copy.
             var generation = card.PresentationGeneration;
-            var full = await _repository.GetAsync(item.Id, cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            item = !_disposed && card.IsPresentationCurrent(generation) &&
-                full is { Source: ItemSource.Clipboard, Text.InlineText: not null } &&
-                full.Fingerprint == item.Fingerprint ? full : null;
+            var full = await _projection.ReadIslandTextAsync(card.Item, cancellationToken);
+            item = !_disposed && card.IsPresentationCurrent(generation) ? full : null;
         }
         if (item is null || item.Status != ItemStatus.Available)
             throw new InvalidOperationException("The selected item is no longer available for copying.");

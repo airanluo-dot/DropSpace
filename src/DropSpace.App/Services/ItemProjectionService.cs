@@ -22,21 +22,46 @@ public sealed class ItemProjectionService(IItemRepository repository)
         return Task.Run(() => repository.QueryPageAsync(query, cursor, cancellationToken), cancellationToken);
     }
 
-    internal Task<IReadOnlyList<DropItem>> LoadClipboardIslandAsync(int previewLength, CancellationToken token) =>
+    internal Task<IReadOnlyList<DropItem>> LoadIslandPreviewsAsync(
+        ItemQuery query, int previewLength, CancellationToken token) =>
         Task.Run(async () =>
         {
-            var query = new ItemQuery(Source: ItemSource.Clipboard, Limit: 20) { IncludeInlineSearchText = false };
-            var rows = await repository.QueryAsync(query with { InlineTextLimit = previewLength * 2 }, token).ConfigureAwait(false);
-            // Preview trims both ends before adding an ellipsis. A prefix consisting
-            // mostly of whitespace may not tell us where the visible text ends.
-            foreach (var row in rows)
+            var rows = await repository.QueryAsync(query with
             {
+                IncludeInlineSearchText = false,
+                InlineTextLimit = previewLength * 2,
+            }, token).ConfigureAwait(false);
+            // Trimming an indented or whitespace-heavy prefix may hide where the
+            // actual preview ends. Fetch only those bodies, keeping query order.
+            List<(int Index, Task<DropItem?> Read)>? pending = null;
+            for (var index = 0; index < rows.Count; index++)
+            {
+                var row = rows[index];
                 if (row.Url is null && row.Text is { InlineText: { } prefix } text &&
                     prefix.Length < text.CharacterCount && prefix.AsSpan().Trim().Length <= previewLength)
-                    return await repository.QueryAsync(query, token).ConfigureAwait(false);
+                    (pending ??= []).Add((index, ReadIslandTextAsync(row, token)));
             }
-            return rows;
+            if (pending is null) return rows;
+            var resolved = await Task.WhenAll(pending.Select(entry => entry.Read)).ConfigureAwait(false);
+            var result = rows.ToList();
+            for (var i = pending.Count - 1; i >= 0; i--)
+            {
+                var index = pending[i].Index;
+                if (resolved[i] is { } full) result[index] = rows[index] with { Text = full.Text };
+                else result.RemoveAt(index);
+            }
+            return result;
         }, token);
+
+    // A drag can outlive the selection. Match the immutable payload captured
+    // at the gesture, allowing pin and last-use revisions on that same item.
+    internal async Task<DropItem?> ReadIslandTextAsync(DropItem expected, CancellationToken token)
+    {
+        var full = await repository.GetAsync(expected.Id, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        return full is { Text.InlineText: not null } && full.Source == expected.Source &&
+            full.Fingerprint == expected.Fingerprint ? full : null;
+    }
 
     internal static ItemQuery BuildQuery(ItemProjectionRequest request)
     {

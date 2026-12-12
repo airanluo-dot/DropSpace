@@ -9,15 +9,14 @@ public sealed partial class MainViewModel
     internal async Task<IReadOnlyList<ItemCardViewModel>> QueryRetrievalItemsAsync(
         string query, ItemSource? source, bool pinnedOnly, CancellationToken cancellationToken)
     {
-        var items = await Task.Run(() => _repository.QueryAsync(
-            new ItemQuery(Source: source, PinnedOnly: pinnedOnly, Search: query, Limit: 100) { IncludeInlineSearchText = false },
-            cancellationToken), cancellationToken);
-        var cards = items.Select(item => new ItemCardViewModel(item, _strings)).ToArray();
-        var checks = _fileReferences.CreateAvailabilityBatch();
-        await Task.WhenAll(cards.Where(card => card.Item.Status != ItemStatus.Processing && NeedsStorageAssets(card.Item))
-            .Select(card => LoadThumbnailSafelyAsync(card, cancellationToken, checks)));
-        return cards.Where(card => !card.IsPresentationRetired).ToArray();
+        var items = await _projection.LoadIslandPreviewsAsync(
+            new ItemQuery(Source: source, PinnedOnly: pinnedOnly, Search: query, Limit: 100),
+            ItemCardViewModel.TextPreviewLength, cancellationToken);
+        return await PrepareIslandCardsAsync(items, includeActions: false, cancellationToken);
     }
+
+    internal Task<DropItem?> ReadRetrievalTextAsync(DropItem expected, CancellationToken token) =>
+        _projection.ReadIslandTextAsync(expected, token);
 
     internal Task<DropItem?> ValidateRetrievalItemAsync(ItemCardViewModel card, CancellationToken cancellationToken) =>
         RefreshFileAvailabilityAsync(card, cancellationToken);

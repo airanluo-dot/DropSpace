@@ -292,6 +292,23 @@ public sealed partial class QuickRetrievalView : UserControl
         if (card.Item.File is { } file && !CanDragCurrentFile(file, card.IsRelayItem))
         { _viewModel?.RequestRefresh(); return false; }
         if (card.DragStorageItem is { } storage) data.SetStorageItems([storage], readOnly: true);
+        else if (card.HasTextPreviewOnly)
+        {
+            if (_viewModel is not { } view) return false;
+            // Use the same native text format as a short drag. Only the target
+            // requesting data pays for the full read, even if selection moves.
+            var snapshot = card.Item;
+            data.SetDataProvider(StandardDataFormats.Text, async request =>
+            {
+                var deferral = request.GetDeferral();
+                try
+                {
+                    if (await view.ReadDragTextAsync(snapshot) is { } body) request.SetData(body);
+                }
+                catch (System.Runtime.InteropServices.COMException) { /* The target ended the drag. */ }
+                finally { deferral.Complete(); }
+            });
+        }
         else if (card.Item.Text?.InlineText is { } text) data.SetText(text);
         else return false;
         data.RequestedOperation = DataPackageOperation.Copy;

@@ -166,6 +166,9 @@ public sealed class ItemCardViewModel : ObservableObject
         }
     }
 
+    internal bool HasTextPreviewOnly =>
+        Item.Text is { InlineText: { } prefix } text && prefix.Length < text.CharacterCount;
+
     internal bool IsRelayItem => Item.Source == ItemSource.Recent || RecentMetadata is not null;
 
     internal RecentItemMetadata? RecentMetadata

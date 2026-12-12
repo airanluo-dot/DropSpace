@@ -1755,7 +1755,7 @@ public sealed partial class SqliteItemRepository(
 
     // SQLite substr(TEXT) counts scalars and stops at NUL. Read a byte prefix
     // large enough for every requested UTF-16 unit and the next scalar, then
-    // trim once in ReadItem. Interactive cards always request the full body.
+    // trim once in ReadItem. Island summaries fetch the full body on demand.
     private const string SelectPageColumns = $"""
         {ItemColumns}, CASE WHEN @include_search_text OR t.item_id IS NULL THEN i.search_text ELSE '' END, {FileColumns},
         CASE WHEN @inline_limit IS NULL OR t.character_count <= @inline_limit THEN t.inline_text
