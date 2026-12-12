@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Threading.Channels;
 using static DropSpace.Infrastructure.Downloads.HttpByteRangePlanner;
 
 namespace DropSpace.Infrastructure.Downloads;
@@ -73,15 +74,29 @@ internal static class AdaptiveDownloadScheduler
         var slices = file.Slices;
         var target = concurrency.Update(0, progress.Bytes, false);
         var pending = new Queue<DownloadSlice>(slices);
-        var running = new List<Worker>();
+        var running = new List<Worker>(Math.Min(target, slices.Count));
         var previous = progress.Bytes;
         var lastSaved = previous;
         var savedAt = Stopwatch.GetTimestamp();
         var start = savedAt;
         var initial = previous;
         var originalCount = slices.Count;
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(TickMilliseconds));
-        var tick = timer.WaitForNextTickAsync().AsTask();
+        // Register one completion per request. Waiting on all live tasks
+        // again after every completion is quadratic at high connection counts.
+        // Signals can coalesce: the loop drains every settled worker.
+        var wake = Channel.CreateBounded<bool>(new BoundedChannelOptions(1)
+        {
+            SingleReader = true,
+            AllowSynchronousContinuations = true,
+            FullMode = BoundedChannelFullMode.DropWrite,
+        });
+        Action notify = () => wake.Writer.TryWrite(true);
+        var tick = 0;
+        using var timer = new Timer(_ =>
+        {
+            Volatile.Write(ref tick, 1);
+            notify();
+        }, null, TickMilliseconds, TickMilliseconds);
         try
         {
             while (true)
@@ -89,35 +104,37 @@ internal static class AdaptiveDownloadScheduler
                 token.ThrowIfCancellationRequested();
                 if (BalancePending(slices, pending, target - running.Count))
                     originalCount = slices.Count;
+                var settled = false;
                 while (running.Count < target && pending.TryDequeue(out var slice))
                 {
                     var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
-                    running.Add(new Worker(slice, stop, download(slice, stop.Token)));
+                    Task task;
+                    try { task = download(slice, stop.Token); }
+                    catch { stop.Dispose(); throw; }
+                    running.Add(new Worker(slice, stop, task));
+                    if (task.IsCompleted) settled = true;
+                    else task.ConfigureAwait(false).GetAwaiter().UnsafeOnCompleted(notify);
                 }
                 if (running.Count == 0) return;
-                var done = await Task.WhenAny(running.Select(worker => worker.Task).Append(tick)).ConfigureAwait(false);
-                if (done != tick)
+                // Cancellation already reaches every worker. Their completion
+                // or the 50 ms timer will wake the loop without registering
+                // another cancellation callback on every read.
+                if (!settled) await wake.Reader.ReadAsync().ConfigureAwait(false);
+                for (var index = running.Count - 1; index >= 0; index--)
                 {
-                    // Drain a batch before registering another wait across all
-                    // active connections. Many small ranges finish together.
-                    for (var index = running.Count - 1; index >= 0; index--)
+                    var worker = running[index];
+                    if (!worker.Task.IsCompleted) continue;
+                    running.RemoveAt(index);
+                    using var stop = worker.Stop;
+                    try { await worker.Task.ConfigureAwait(false); }
+                    catch (OperationCanceledException) when (stop.IsCancellationRequested && !token.IsCancellationRequested)
                     {
-                        var worker = running[index];
-                        if (!worker.Task.IsCompleted) continue;
-                        running.RemoveAt(index);
-                        using var stop = worker.Stop;
-                        try { await worker.Task.ConfigureAwait(false); }
-                        catch (OperationCanceledException) when (stop.IsCancellationRequested && !token.IsCancellationRequested)
-                        {
-                            // The retired reader's last completed write is now final.
-                            Redistribute(slices, pending, worker.Slice, worker.ReplacementSlots, replacement: !worker.Expanding);
-                            if (worker.Expanding) originalCount = slices.Count;
-                        }
+                        // The retired reader's last completed write is now final.
+                        Redistribute(slices, pending, worker.Slice, worker.ReplacementSlots, replacement: !worker.Expanding);
+                        if (worker.Expanding) originalCount = slices.Count;
                     }
-                    continue;
                 }
-
-                tick = timer.WaitForNextTickAsync().AsTask();
+                if (running.Count == 0 || Interlocked.Exchange(ref tick, 0) == 0) continue;
                 var current = progress.Bytes;
                 var now = Stopwatch.GetTimestamp();
                 var elapsed = Stopwatch.GetElapsedTime(start, now);
@@ -192,10 +209,13 @@ internal static class AdaptiveDownloadScheduler
         }
         finally
         {
-            // Propagate the triggering error only after no other worker can write.
-            await Task.WhenAll(running.Select(worker => worker.Stop.CancelAsync())).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            await Task.WhenAll(running.Select(worker => worker.Task)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            foreach (var worker in running) worker.Stop.Dispose();
+            if (running.Count > 0)
+            {
+                // Propagate the triggering error only after no other worker can write.
+                await Task.WhenAll(running.Select(worker => worker.Stop.CancelAsync())).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                await Task.WhenAll(running.Select(worker => worker.Task)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                foreach (var worker in running) worker.Stop.Dispose();
+            }
         }
     }
 
