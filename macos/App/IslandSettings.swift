@@ -10,6 +10,16 @@ struct IslandSettings: View {
     var body: some View {
         appearance
         SettingsGroup(model.ui("Mac.Island.Avoidance")) {
+            SettingsRow(title: model.ui("Mac.Island.Layout")) {
+                Picker(model.ui("Mac.Island.Layout"), selection: model.preference(\.islandAppearance.cameraLayout)) {
+                    Text(model.ui("Mac.Island.SideBySide")).tag(IslandCameraLayout.sideBySide)
+                    Text(model.ui("Mac.Island.Layered")).tag(IslandCameraLayout.layered)
+                }.pickerStyle(.segmented).fixedSize()
+                    .accessibilityIdentifier("island-camera-layout")
+            }
+            Text(model.ui(model.settings.islandAppearance.cameraLayout == .layered
+                          ? "Mac.Island.LayeredHelp" : "Mac.Island.SideBySideHelp"))
+                .font(.callout).foregroundStyle(.secondary)
             Text(model.ui("Mac.Island.AvoidanceHelp")).font(.callout).foregroundStyle(.secondary)
             IslandCaptureSwitch(model: model, key: \.measureNativeIsland, title: "Mac.Island.Measure",
                                 detail: "Mac.Island.MeasureHelp", missing: "Mac.Island.MeasureDenied",

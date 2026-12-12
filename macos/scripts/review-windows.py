@@ -50,6 +50,7 @@ with tempfile.TemporaryDirectory(prefix='DropSpaceReview-') as isolated:
         'lyrics': {'enabled': True, 'localOnly': True, 'localLrcDirectory': isolated, 'aiTranslationEnabled': False},
     }))
     env = dict(os.environ, DROPSPACE_DATA_DIRECTORY=str(profile), DROPSPACE_WINDOW_OUTPUT=str(review),
+               DROPSPACE_REVIEW_AUDIO=str(root.parent / 'website/_source/src/assets/lyrics-demo.wav'),
                DROPSPACE_VALIDATION_PASTEBOARD='DropSpace.Validation.' + uuid.uuid4().hex)
     subprocess.run([contents / 'MacOS/DropSpace'], env=env, check=True, timeout=120)
     if not (review / 'result.txt').exists():

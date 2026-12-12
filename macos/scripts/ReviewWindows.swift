@@ -1,6 +1,7 @@
 // Compiled only by check-native.sh --review-windows. Inspects synthetic content
 // in the review process. Never captures the desktop or a third-party window.
 import AppKit
+import AVFoundation
 import SwiftUI
 import DropSpaceCore
 import DropSpacePlatform
@@ -133,6 +134,8 @@ import DropSpacePlatform
             island.openPage(.music)
             try await snapshot("island-playing")
             island.collapse()
+            try await Task.sleep(for: .milliseconds(300))
+            try reviewSpectrum(model)
             try await snapshot("island-compact")
             do { receipt += try await reviewWings(island, directory) }
             catch {
@@ -175,6 +178,26 @@ import DropSpacePlatform
         model.requestQuit?()
     }
 
+    private static func reviewSpectrum(_ model: WorkspaceModel) throws {
+        guard let path = ProcessInfo.processInfo.environment["DROPSPACE_REVIEW_AUDIO"] else { throw Failure.window("audio file") }
+        let audio = try AVAudioFile(forReading: URL(fileURLWithPath: path))
+        let format = audio.processingFormat
+        audio.framePosition = audio.length / 3
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(format.sampleRate / 2))
+            else { throw Failure.window("audio buffer") }
+        try audio.read(into: buffer)
+        guard let samples = buffer.floatChannelData?[0] else { throw Failure.window("audio samples") }
+        var analyzer = SpectrumAnalyzer(sampleRate: format.sampleRate)
+        var sample = SpectrumFrame()
+        for i in 0..<Int(buffer.frameLength) {
+            if let frame = analyzer.add(Double(samples[i])) { sample = frame }
+        }
+        model.spectrum.showReviewSpectrum(sample)
+        guard model.spectrum.hasPresentation, model.spectrum.barLevels.contains(where: { $0 > 0 }) else {
+            throw Failure.window("audio meter")
+        }
+    }
+
     // Synthetic geometry on a Mac without a camera cut-out. Inspect the actual
     // AppKit child panels and hit regions, not just the model calculation.
     private static func reviewWings(_ island: IslandController, _ directory: URL) async throws -> String {
@@ -183,6 +206,28 @@ import DropSpacePlatform
         let frame = screen.frame
         let viewport = screen.islandViewport(compactScale: model.settings.islandAppearance.compactScale)
         var receipt = ""
+        guard model.settings.islandAppearance.cameraLayout == .sideBySide else { throw Failure.window("default layout") }
+        defer { model.settings.islandAppearance.cameraLayout = .sideBySide }
+        @MainActor func reviewLayered(_ name: String, _ gap: IslandExclusion) async throws {
+            let previous = window.frame
+            guard window.childWindows?.contains(where: { $0.identifier?.rawValue == "dropspace-island-center" }) != true
+                else { throw Failure.window("unexpected center") }
+            model.settings.islandAppearance.cameraLayout = .layered
+            island.updateLayout()
+            try await Task.sleep(for: .milliseconds(240))
+            guard let left = window.childWindows?.first(where: { $0.identifier?.rawValue == "dropspace-island-left" }),
+                  let right = window.childWindows?.first(where: { $0.identifier?.rawValue == "dropspace-island-right" }),
+                  let center = window.childWindows?.first(where: { $0.identifier?.rawValue == "dropspace-island-center" }),
+                  window.ignoresMouseEvents, center.isVisible, !center.ignoresMouseEvents,
+                  window.frame.height > previous.height, window.frame.width < previous.width,
+                  abs(center.frame.midX - gap.reserved.midX) <= 1, center.frame.height > 0,
+                  abs(center.frame.maxY - gap.expandedTop) <= 0.5, abs(center.frame.minY - window.frame.minY) <= 1,
+                  left.frame.maxX <= gap.reserved.minX + 0.5, right.frame.minX >= gap.reserved.maxX - 0.5,
+                  abs(left.frame.midY - window.frame.midY) <= 0.5, abs(right.frame.midY - window.frame.midY) <= 0.5
+            else { throw Failure.window(name + " layered") }
+            receipt += "\(name) layered A=\(left.frame) B=\(center.frame) C=\(right.frame) body=\(window.frame)\n"
+            try await save(window, to: directory.appendingPathComponent(name + "-layered.png"))
+        }
         if screen.islandHousing == nil {
             let measured = viewport.workArea.maxY - window.frame.maxY
             guard abs(measured - viewport.gap) <= 1, measured > 0 else { throw Failure.window("floating gap") }
@@ -222,6 +267,9 @@ import DropSpacePlatform
                   abs((priorWidth ?? width) - width) < 1.1,
                   abs(window.frame.width - gap.reserved.width - width) < 1.1 else { throw Failure.overlap }
             priorWidth = width
+            try await reviewLayered(name, gap)
+            model.settings.islandAppearance.cameraLayout = .sideBySide
+            island.updateLayout()
         }
         island.model?.settings.islandAppearance.glassStyle = .glass
         try await Task.sleep(for: .milliseconds(480))
@@ -282,13 +330,15 @@ import DropSpacePlatform
         guard let notch = IslandHousing(screen: frame, topInset: 33,
             left: .init(x: frame.minX, y: cutout, width: shoulder, height: 33),
             right: .init(x: frame.midX + 100, y: cutout, width: shoulder, height: 33)) else { throw Failure.overlap }
-        island.reviewExclusion = notch.exclusion(systemFrames: [], playing: true, receivingInput: false, powerBanner: false, extra: 0)
+        let gap = notch.exclusion(systemFrames: [], playing: true, receivingInput: false, powerBanner: false, extra: 0)
+        island.reviewExclusion = gap
         island.updateLayout()
         guard island.wrapsCamera, !bar.isVisible, left.parent === window, right.parent === window,
               abs(window.frame.maxY - top) <= 1 else { throw Failure.window("notch") }
         receipt += "Notch window \(window.frame) against display top \(top)\n"
         try await Task.sleep(for: .milliseconds(240))
         try await save(window, to: directory.appendingPathComponent("island-notch.png"))
+        try await reviewLayered("island-notch", gap)
         // Exercise the real window display link, including ordering back in
         // at zero opacity. The other layout checks explicitly reduce motion.
         let savedMotion = model.settings.overlayMotion
@@ -305,11 +355,14 @@ import DropSpacePlatform
         }
         island.openPage(.files)
         try await finishMotion("expand")
-        guard bar.isVisible, abs(bar.frame.minY - window.frame.maxY) <= 1 else { throw Failure.window("notch join") }
+        guard bar.isVisible, abs(bar.frame.minY - window.frame.maxY) <= 1,
+              window.childWindows?.contains(where: { $0.identifier?.rawValue == "dropspace-island-center" }) != true
+            else { throw Failure.window("notch join") }
         try await save(window, to: directory.appendingPathComponent("island-notch-expanded.png"))
         island.collapse()
         try await finishMotion("collapse")
         guard island.wrapsCamera, !bar.isVisible, left.frame.maxX <= notch.camera.minX,
+              window.childWindows?.contains(where: { $0.identifier?.rawValue == "dropspace-island-center" && $0.isVisible }) == true,
               right.frame.minX >= notch.camera.maxX else { throw Failure.overlap }
         island.dismiss()
         try await finishMotion("dismiss")

@@ -75457,6 +75457,326 @@
         }
       }
     },
+    "Mac.Island.Layout": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Island layout"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "灵动岛布局"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "動態島佈局"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アイランドのレイアウト"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "아일랜드 레이아웃"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insel-Layout"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disposition de l’îlot"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diseño de la isla"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Layout da ilha"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Расположение на острове"
+          }
+        }
+      }
+    },
+    "Mac.Island.SideBySide": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Side by Side"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "并排"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "並排"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "横並び"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "나란히"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nebeneinander"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Côte à côte"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En paralelo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lado a lado"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В ряд"
+          }
+        }
+      }
+    },
+    "Mac.Island.Layered": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Layered"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分层"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分層"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上下分割"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "층별"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gestapelt"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sur deux niveaux"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En dos niveles"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em camadas"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В два яруса"
+          }
+        }
+      }
+    },
+    "Mac.Island.SideBySideHelp": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controls sit to the left of the camera and content to the right. During playback, the cover and audio meter appear together beside the lyrics."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "封面和音频计等内容并排显示在摄像头左侧，歌词或文件名等主要内容显示在右侧。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "封面和音訊計等項目並排顯示在相機左側，歌詞或檔名等主要內容顯示在右側。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カメラの左側にカバーやオーディオメーターを並べ、右側に歌詞やファイル名を表示します。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "카메라 왼쪽에는 앨범 표지와 오디오 미터를 나란히 표시하고 오른쪽에는 가사나 파일 이름을 표시합니다."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cover und Audiopegel stehen nebeneinander links von der Kamera. Rechts siehst du Liedtexte oder Dateinamen."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La pochette et le niveau audio s’affichent côte à côte à gauche de la caméra. Les paroles ou le nom du fichier apparaissent à droite."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La carátula y el medidor de audio se muestran juntos a la izquierda de la cámara. La letra o el nombre del archivo aparecen a la derecha."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A capa e o medidor de áudio aparecem juntos à esquerda da câmera. A letra ou o nome do arquivo aparece à direita."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обложка и индикатор уровня звука расположены рядом слева от камеры. Справа показан текст песни или имя файла."
+          }
+        }
+      }
+    },
+    "Mac.Island.LayeredHelp": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lyrics, filenames and other content sit below the camera. The cover and audio meter stay vertically centered on either side."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "歌词或文件名等主要内容移到摄像头下方，封面和音频计等内容分列两侧，按灵动岛的整体高度居中。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "歌詞或檔名等主要內容移至相機下方，封面和音訊計等項目分列兩側，依動態島的整體高度垂直置中。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "歌詞やファイル名をカメラの下に表示します。カバーとオーディオメーターは左右に分かれ、アイランドの高さの中央に揃います。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "가사나 파일 이름을 카메라 아래에 표시합니다. 앨범 표지와 오디오 미터는 양쪽에서 아일랜드 전체 높이의 중앙에 맞춥니다."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liedtexte und Dateinamen erscheinen unter der Kamera. Cover und Audiopegel stehen links und rechts auf halber Höhe der Insel."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les paroles ou le nom du fichier s’affichent sous la caméra. La pochette et le niveau audio sont centrés verticalement de chaque côté de l’îlot."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La letra o el nombre del archivo aparecen debajo de la cámara. La carátula y el medidor de audio se centran verticalmente a cada lado de la isla."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A letra ou o nome do arquivo aparece abaixo da câmera. A capa e o medidor de áudio ficam centralizados na vertical, um de cada lado da ilha."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текст песни или имя файла отображается под камерой. Обложка и индикатор звука расположены по бокам по центру высоты острова."
+          }
+        }
+      }
+    },
     "Mac.LyricsUseModel": {
       "localizations": {
         "en-US": {

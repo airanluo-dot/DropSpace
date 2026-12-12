@@ -41,6 +41,122 @@ extension WorkspaceModel {
     }
 }
 
+/// One set of A/B/C views for floating, vertical and both camera layouts.
+struct IslandCompactContent: View {
+    let controller: IslandController
+    let model: WorkspaceModel
+    let region: IslandCompactRegion
+    private var vertical: Bool { region == .column }
+    private var activity: IslandActivitySettings { model.settings.islandActivity }
+    private var files: Bool {
+        controller.snapshot.variant == .singleFile || controller.snapshot.variant == .multipleFiles
+    }
+
+    var body: some View {
+        if vertical {
+            VStack(spacing: 10) { pieces }.padding(.vertical, 14)
+        } else if region == .row {
+            HStack(spacing: 12) { pieces }
+                .padding(.horizontal, files || controller.snapshot.variant == .activity ? 18 : 14)
+        } else {
+            HStack(spacing: 8) { pieces }
+        }
+    }
+
+    @ViewBuilder private var pieces: some View {
+        let slots = controller.cameraLayout.slots(in: region)
+        if slots.contains(.leading) { leading }
+        if slots.contains(.primary) { primary }
+        if slots.contains(.trailing) { trailing }
+    }
+
+    @ViewBuilder private var leading: some View {
+        switch controller.snapshot.content {
+        case .music:
+            if activity.showArtwork { IslandArtwork(model: model, side: 24, radius: 6) }
+        case .notification, .volume:
+            if let event = model.activities.current {
+                Image(systemName: event.volume == nil ? "bell.fill" : event.volume?.muted == true ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                    .font(.system(size: 24))
+            }
+        default:
+            if files {
+                if let item = model.islandSpace.first { ItemThumbnail(item: item, model: model, side: 30) }
+                else { IslandLogo().frame(width: 24, height: 24) }
+            }
+        }
+    }
+
+    @ViewBuilder private var primary: some View {
+        switch controller.snapshot.content {
+        case .music:
+            CompactLyricsView(model: model, vertical: vertical)
+        case .notification, .volume:
+            if let event = model.activities.current {
+                let title = model.islandActivityTitle(event)
+                if vertical {
+                    IslandColumnLabel(text: [title, event.body].filter { !$0.isEmpty }.joined(separator: " · "))
+                    if let volume = event.volume { ProgressView(value: Double(volume.percent), total: 100).padding(.horizontal, 10) }
+                } else {
+                    VStack(alignment: region == .center ? .center : .leading, spacing: 3) {
+                        Text(title).fontWeight(.semibold).lineLimit(1)
+                        Text(event.body).lineLimit(1).foregroundStyle(.secondary)
+                        if let volume = event.volume { ProgressView(value: Double(volume.percent), total: 100) }
+                    }
+                }
+            }
+        default:
+            if files {
+                let text = model.islandAccessibleValue(.files)
+                if vertical { IslandColumnLabel(text: text) }
+                else {
+                    Text(text).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
+                        .frame(maxWidth: .infinity).help(text)
+                }
+            } else if let module = model.idleModuleLabel {
+                if vertical {
+                    idle
+                    IslandColumnLabel(text: module)
+                } else {
+                    HStack(spacing: 8) {
+                        idle.fixedSize().layoutPriority(1)
+                        Text(module).lineLimit(1).help(module)
+                    }
+                }
+            } else { idle }
+        }
+    }
+
+    @ViewBuilder private var trailing: some View {
+        if controller.snapshot.content == .music && activity.showSpectrum {
+            let attached = region == .left || region == .right
+            SpectrumView(model: model, active: controller.snapshot.state == .compact, height: 22,
+                         width: vertical ? 30 : region == .left ? 32 : 39, showPlaceholder: attached)
+        } else if files {
+            Image(systemName: "chevron.down").font(.system(size: 16)).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private var idle: some View {
+        switch model.settings.islandAppearance.idleContent {
+        case .empty: EmptyView()
+        case .logo: IslandLogo().frame(width: 24, height: 24)
+        case .clock:
+            TimelineView(.everyMinute) { context in
+                Group {
+                    if vertical {
+                        VStack(spacing: 2) {
+                            Text(context.date, format: .dateTime.hour(.twoDigits(amPM: .omitted)))
+                            Text(context.date, format: .dateTime.minute(.twoDigits))
+                        }
+                    } else { Text(context.date, style: .time) }
+                }
+                .font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+            }
+        }
+    }
+}
+
 struct IslandView: View {
     let controller: IslandController
     let model: WorkspaceModel
@@ -56,7 +172,7 @@ struct IslandView: View {
     private var material: some View {
         IslandMaterial(appearance: appearance, radius: controller.motion.radius,
                        opaque: reduceTransparency || contrast == .increased, visible: controller.isPresented,
-                       expanded: controller.motion.expanded, cameraGap: controller.cameraGap)
+                       expanded: controller.motion.expanded, cameraGap: controller.cameraGap, cameraDepth: controller.cameraDepth)
     }
     var body: some View {
         if controller.editingPosition {
@@ -131,90 +247,8 @@ struct IslandView: View {
                 }
         }.accessibilityIdentifier("island-surface").environment(\.locale, Locale(identifier: model.ui.language))
     }
-    @ViewBuilder private var compact: some View {
-        if controller.isVertical { verticalCompact }
-        else { horizontalCompact }
-    }
-    @ViewBuilder private var horizontalCompact: some View {
-        switch controller.snapshot.content {
-        case .notification, .volume:
-            if let activity = model.activities.current {
-                HStack(spacing: 12) {
-                    Image(systemName: activity.volume == nil ? "bell.fill" : activity.volume!.muted ? "speaker.slash.fill" : "speaker.wave.2.fill").font(.system(size: 24))
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(model.islandActivityTitle(activity)).fontWeight(.semibold).lineLimit(1)
-                        Text(activity.body).lineLimit(1).foregroundStyle(.secondary)
-                        if let volume = activity.volume { ProgressView(value: Double(volume.percent), total: 100) }
-                    }
-                }.padding(.horizontal, 18)
-            }
-        case .music:
-            HStack(spacing: 12) {
-                if model.settings.islandActivity.showArtwork { IslandArtwork(model: model, side: 24, radius: 6) }
-                CompactLyricsView(model: model)
-                SpectrumView(model: model, active: controller.snapshot.state == .compact, height: 22)
-            }.padding(.horizontal, 14)
-        default:
-            if controller.snapshot.variant == .singleFile || controller.snapshot.variant == .multipleFiles {
-                HStack(spacing: 12) {
-                    if let item = model.islandSpace.first { ItemThumbnail(item: item, model: model, side: 30) }
-                    else { IslandLogo().frame(width: 24, height: 24) }
-                    Text(model.islandSpaceCount == 1 ? model.islandSpace.first?.title ?? "" : model.ui("OverlayItemCount", String(model.islandSpaceCount))).fontWeight(.semibold).lineLimit(1).frame(maxWidth: .infinity)
-                    Image(systemName: "chevron.down").font(.system(size: 16)).foregroundStyle(.secondary)
-                }.padding(.horizontal, 18)
-            } else if controller.snapshot.variant == .idle, let module = model.idleModuleLabel {
-                HStack(spacing: 8) {
-                    if appearance.idleContent != .empty { idle.fixedSize().layoutPriority(1) }
-                    Text(module).lineLimit(1).help(module)
-                }.padding(.horizontal, 14)
-            } else { idle }
-        }
-    }
-    @ViewBuilder private var idle: some View {
-        switch appearance.idleContent {
-        case .empty: Color.clear
-        case .logo: IslandLogo().frame(width: 24, height: 24)
-        case .clock:
-            TimelineView(.everyMinute) { context in
-                Group {
-                    if controller.isVertical {
-                        VStack(spacing: 2) {
-                            Text(context.date, format: .dateTime.hour(.twoDigits(amPM: .omitted)))
-                            Text(context.date, format: .dateTime.minute(.twoDigits))
-                        }
-                    } else { Text(context.date, style: .time) }
-                }
-                .font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
-            }
-        }
-    }
-    private var verticalCompact: some View {
-        VStack(spacing: 10) {
-            switch controller.snapshot.content {
-            case .music:
-                if model.settings.islandActivity.showArtwork { IslandArtwork(model: model, side: 24, radius: 6) }
-                CompactLyricsView(model: model, vertical: true)
-                if model.settings.islandActivity.showSpectrum {
-                    SpectrumView(model: model, active: controller.snapshot.state == .compact, height: 22, width: 30)
-                }
-            case .notification, .volume:
-                if let activity = model.activities.current {
-                    Image(systemName: activity.volume == nil ? "bell.fill" : activity.volume?.muted == true ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                        .font(.title2)
-                    IslandColumnLabel(text: [model.islandActivityTitle(activity), activity.body].filter { !$0.isEmpty }.joined(separator: " · "))
-                    if let volume = activity.volume { ProgressView(value: Double(volume.percent), total: 100).padding(.horizontal, 10) }
-                }
-            case .files where model.islandSpaceCount > 0:
-                if let item = model.islandSpace.first { ItemThumbnail(item: item, model: model, side: 30) }
-                IslandColumnLabel(text: model.islandAccessibleValue(controller.snapshot.content))
-                Image(systemName: "chevron.down").font(.caption)
-            default:
-                if let module = model.idleModuleLabel {
-                    if appearance.idleContent != .empty { idle.fixedSize().layoutPriority(1) }
-                    IslandColumnLabel(text: module)
-                } else { idle }
-            }
-        }.padding(.vertical, 14)
+    private var compact: some View {
+        IslandCompactContent(controller: controller, model: model, region: controller.isVertical ? .column : .row)
     }
     @ViewBuilder private var expanded: some View {
         switch controller.detail {
@@ -421,6 +455,7 @@ struct IslandMaterial: View {
     let visible: Bool
     let expanded: CGFloat
     let cameraGap: CGFloat
+    var cameraDepth: CGFloat? = nil
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -445,6 +480,16 @@ struct IslandMaterial: View {
                         .init(color: .clear, location: 1)
                     ], startPoint: .leading, endPoint: .trailing)
                     .frame(width: width)
+                    .mask {
+                        if let cameraDepth {
+                            VStack(spacing: 0) {
+                                Color.black.frame(height: cameraDepth)
+                                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                                    .frame(height: min(softness, 10))
+                                Spacer(minLength: 0)
+                            }.frame(maxHeight: .infinity, alignment: .top)
+                        } else { Color.black }
+                    }
                 }
             }.clipShape(shape)
         }

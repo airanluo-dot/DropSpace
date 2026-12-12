@@ -1,5 +1,24 @@
 import Foundation
 
+/// Compact content is authored once in reading order. A and C are accessories,
+/// B is the primary content. The camera changes their placement, never their roles.
+public enum IslandContentSlot: CaseIterable, Sendable { case leading, primary, trailing }
+public enum IslandCompactRegion: Sendable { case row, column, left, center, right }
+
+extension IslandCameraLayout {
+    public func slots(in region: IslandCompactRegion) -> [IslandContentSlot] {
+        switch (self, region) {
+        case (_, .row), (_, .column): IslandContentSlot.allCases
+        case (.sideBySide, .left): [.leading, .trailing]
+        case (.sideBySide, .right): [.primary]
+        case (.sideBySide, .center): []
+        case (.layered, .left): [.leading]
+        case (.layered, .center): [.primary]
+        case (.layered, .right): [.trailing]
+        }
+    }
+}
+
 /// The same top anchor is used by compact, expanded and drag layouts. Using
 /// the resting radius keeps a lyric change or a file drop from shifting it.
 public struct IslandViewport: Equatable, Sendable {
@@ -114,26 +133,46 @@ public struct IslandExclusion: Equatable, Sendable {
         let side = min(availableSide, max(42, bandHeight * 1.5))
         return frames(contentWidth: side * 2, height: bandHeight)
     }
-    public func compact(_ content: IslandGeometry, scale: Double) -> IslandGeometry? {
+    /// The wider of the two accessories is the six-bar meter. Keep both
+    /// columns equal so that the text below the camera stays on its axis.
+    public static let accessoryWidth: CGFloat = 39 + 2 * 12
+    private func columnWidth(_ scale: CGFloat) -> CGFloat {
+        min(availableSide, max(42, ceil(Self.accessoryWidth * scale)))
+    }
+    public func compact(_ content: IslandGeometry, scale: Double, layout: IslandCameraLayout = .sideBySide) -> IslandGeometry? {
         // If macOS expands a card all the way across the usable area, move
         // below it. Never squeeze an actionable control into the camera gap.
         guard availableSide >= 42 else { return nil }
-        let side = min(availableSide, max(42, (content.width * scale / 2).rounded(.up)))
         // Trim the floating capsule's vertical padding to the camera band.
-        // A tall system card only changes the clearance for expanded content.
         let restingHeight = IslandGeometry.compact(.idle).height
         let trim = min(restingHeight / 5, max(0, restingHeight - bandHeight))
+        if layout == .layered {
+            let column = columnWidth(scale)
+            let width = min(reserved.width + 2 * availableSide,
+                            max(reserved.width + 2 * column, ceil(content.width * scale)))
+            let height = top - expandedTop + (content.height - restingHeight / 5) * scale
+            return IslandGeometry(width: width, height: height, radius: min(height / 2, column))
+        }
+        let side = min(availableSide, max(42, (content.width * scale / 2).rounded(.up)))
         let height = max(bandHeight, (content.height - trim) * scale)
         return IslandGeometry(width: reserved.width + 2 * side, height: height, radius: min(height / 2, side))
     }
     /// Only side content participates in the width spring. A newly enlarged
     /// reservation immediately moves both sides outward at their current width.
-    public func frames(contentWidth: CGFloat, height: CGFloat) -> IslandWingFrames {
-        let wing = min(availableSide, max(0, contentWidth * 0.5))
-        let body = CGRect(x: reserved.minX - wing, y: top - height, width: 2 * wing + reserved.width, height: height)
+    public func frames(contentWidth: CGFloat, height: CGFloat, layout: IslandCameraLayout = .sideBySide,
+                       scale: CGFloat = 1) -> IslandWingFrames {
+        let outside = min(availableSide, max(0, contentWidth * 0.5))
+        let body = CGRect(x: reserved.minX - outside, y: top - height, width: 2 * outside + reserved.width, height: height)
+        let wing = layout == .layered ? min(outside, columnWidth(scale)) : outside
+        // Clip to the live bottom edge even while the spring is catching up
+        // with a newly expanded system surface. The upper centre has no input view.
+        let center = layout == .layered && body.minY < expandedTop
+            ? CGRect(x: body.minX + wing, y: body.minY, width: body.width - 2 * wing, height: expandedTop - body.minY)
+            : nil
         return IslandWingFrames(body: body,
             left: CGRect(x: body.minX, y: body.minY, width: wing, height: height),
-            right: CGRect(x: reserved.maxX, y: body.minY, width: wing, height: height))
+            right: CGRect(x: body.maxX - wing, y: body.minY, width: wing, height: height),
+            center: center)
     }
 }
 
@@ -141,4 +180,5 @@ public struct IslandWingFrames: Equatable, Sendable {
     public let body: CGRect
     public let left: CGRect
     public let right: CGRect
+    public let center: CGRect?
 }

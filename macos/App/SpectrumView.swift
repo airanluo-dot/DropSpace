@@ -13,6 +13,7 @@ struct SpectrumView: View {
     var height: CGFloat = 24
     var island = true
     var width: CGFloat = 39
+    var showPlaceholder = false
     @Environment(\.colorScheme) private var theme
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -39,6 +40,12 @@ struct SpectrumView: View {
                         context.fill(Path(roundedRect: rect, cornerRadius: w / 2), with: .color(color))
                     }
                 }.frame(width: width, height: height).accessibilityHidden(true)
+            } else if showPlaceholder && model.settings.islandActivity.showSpectrum {
+                Image(systemName: model.media.snapshot.playing ? "waveform" : "pause.fill")
+                    .font(.system(size: height * 0.8, weight: .medium))
+                    .foregroundStyle(tint)
+                    .frame(width: width, height: height)
+                    .accessibilityHidden(true)
             } else {
                 Color.clear.frame(width: 1, height: 1)
             }

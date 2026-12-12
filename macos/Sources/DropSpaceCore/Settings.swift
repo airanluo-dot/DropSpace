@@ -70,6 +70,7 @@ public struct LyricsSettings: Codable, Equatable, Sendable {
 }
 public enum IslandIdleContent: String, Codable, CaseIterable, Sendable { case empty, logo, clock }
 public enum IslandOrientation: String, Codable, CaseIterable, Sendable { case horizontal, vertical }
+public enum IslandCameraLayout: String, Codable, CaseIterable, Sendable { case sideBySide, layered }
 public enum IslandGlassStyle: String, Codable, CaseIterable, Sendable { case solid, acrylic, glass, ink, invertedInk }
 public enum IslandGlassRefreshRate: Int, Codable, CaseIterable, Sendable { case standard, high, veryHigh, ultra }
 public struct IslandAppearanceSettings: Codable, Equatable, Sendable {
@@ -86,6 +87,7 @@ public struct IslandAppearanceSettings: Codable, Equatable, Sendable {
     public var liquidGlassDarkOverlay: Double = 0
     public var liquidGlassRefreshRate = IslandGlassRefreshRate.standard
     public var measureNativeIsland = false
+    public var cameraLayout = IslandCameraLayout.sideBySide
     public var nativeIslandPadding: Double = 0
     public var hideIslandWhenMusicWindowVisible = false
     public var forceShowOverFullscreen = false

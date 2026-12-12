@@ -1,7 +1,7 @@
 # DropSpace for macOS 0.1.0 Beta 2
 
 - Quick retrieval searches files, clipboard history and results from the Island.
-- On compatible Macs, Island content moves to either side of the camera area.
+- Choose Side by Side or Layered for Island content around the camera.
 - A separate music window shows synchronized lyrics and playback controls.
 
 ## More changes since Beta 1

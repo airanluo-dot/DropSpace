@@ -166,6 +166,11 @@ import DropSpacePlatform
         !hiddenForSleep && snapshot.state != .hidden && snapshot.state != .dismissing
     }
     var cameraGap: CGFloat { wrapsCamera ? exclusion?.reserved.width ?? 0 : 0 }
+    var cameraLayout: IslandCameraLayout { model?.settings.islandAppearance.cameraLayout ?? .sideBySide }
+    var cameraDepth: CGFloat? {
+        guard wrapsCamera, cameraLayout == .layered, let exclusion else { return nil }
+        return exclusion.top - exclusion.expandedTop
+    }
     func refresh(musicWindowActivated: Bool = false) {
         guard let model, panel != nil, !hiddenForSleep else { return }
         let now = Date(), appearance = model.settings.islandAppearance
@@ -413,6 +418,13 @@ import DropSpacePlatform
             compact = musicGeometry(model, screen: screen, availableSize: available)
         case .idle where model.modules?.contributions.first != nil:
             compact = .init(width: 180, height: 40, radius: 20)
+        case .singleFile, .multipleFiles:
+            compact = .compact(snapshot.variant)
+            // The file thumbnail uses the full height of a layered side column.
+            // Only the text row needs space below the camera.
+            if !isVertical, exclusion != nil, cameraLayout == .layered {
+                compact.height = IslandGeometry.compact(.idle).height
+            }
         default:
             compact = .compact(snapshot.variant)
         }
@@ -439,7 +451,8 @@ import DropSpacePlatform
         let scale = expanded && !editingPosition ? expandedScale : snapshot.state == .compact ? compactScale : fit(1, geometry)
         geometry.width *= scale; geometry.height *= scale; geometry.radius *= scale
         let wasWrapping = wrapsCamera
-        if snapshot.state == .compact, !isVertical, let exclusion, let attached = exclusion.compact(compact, scale: compactScale) {
+        if snapshot.state == .compact, !isVertical, let exclusion,
+           let attached = exclusion.compact(compact, scale: compactScale, layout: cameraLayout) {
             geometry = attached
             geometry.width -= exclusion.reserved.width
             wrapsCamera = true
@@ -524,7 +537,7 @@ import DropSpacePlatform
         } else if wrapsCamera, let exclusion {
             // Widen the gap *before* moving the sides during a change. No part
             // of a spring transition may move interactive content over macOS.
-            let layout = exclusion.frames(contentWidth: size.width, height: size.height)
+            let layout = exclusion.frames(contentWidth: size.width, height: size.height, layout: cameraLayout, scale: compactScale)
             frame = layout.body
             if panel.frame != frame { panel.setFrame(frame, display: true) }
             wings?.present(layout, owner: panel, alpha: motion.opacity * motion.compact, header: false)
@@ -569,7 +582,11 @@ import DropSpacePlatform
         let naturalWidth = min(available, presentation?.interlude == true ? 40 * 476.0 / 110 :
             max(180, 28 + ceil(textWidth * screen.backingScaleFactor) / screen.backingScaleFactor + artWidth + spectrumWidth))
         let height = presentation?.interlude == true ? 40 : max(40, min(340, max(28, primarySize.height) + (secondary.isEmpty ? 0 : secondarySize.height) + 12))
-        let lengthNeeded = isVertical || exclusion == nil ? naturalWidth : min(available, max(184, 2 * (textWidth + 20)))
+        let lengthNeeded: CGFloat
+        if isVertical || exclusion == nil { lengthNeeded = naturalWidth }
+        else if cameraLayout == .layered {
+            lengthNeeded = min(available, 2 * IslandExclusion.accessoryWidth + textWidth + 8)
+        } else { lengthNeeded = min(available, max(184, 2 * (textWidth + 20))) }
         let cross = isVertical && showBars ? max(48, height) : height
         return .init(width: lengthNeeded, height: cross, radius: min(lengthNeeded, cross) / 2)
     }

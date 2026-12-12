@@ -60,6 +60,17 @@ import DropSpaceCore
     public var hasPresentation: Bool {
         presentationTrack == media.trackID && media.hasSession
     }
+    #if DEBUG && DROPSPACE_WINDOW_REVIEW
+    /// The review process has no process tap. Use the same presentation path
+    /// with a frame analyzed from the repository's local audio sample.
+    public func showReviewSpectrum(_ sample: SpectrumFrame) {
+        guard media.sourceID == "com.dropspace.local-preview" else { return }
+        trackIdentity = media.trackID
+        present(sample)
+        presentationTrack = trackIdentity
+        onPresentationChange?()
+    }
+    #endif
     public func configure(snapshot: MediaSnapshot, settings: AppSettings) {
         guard !closed else { return }
         self.media = snapshot; self.settings = settings
