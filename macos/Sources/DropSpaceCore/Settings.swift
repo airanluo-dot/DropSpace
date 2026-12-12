@@ -123,7 +123,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var autoCheckForUpdates = true
     public var autoDownloadUpdates = true
     public var autoInstallUpdates = false
-    public var updateChannel: UpdateChannel = .stable
+    public var updateChannel: UpdateChannel = (try? MacVersion("macos-" + Baseline.version))?.beta == nil ? .stable : .beta
     public var lastUpdateCheck: Date?
     public var enableDeviceHandoff = false
     public var enableCrossDeviceClipboard = false
