@@ -1,0 +1,1216 @@
+{
+  "tag": "v1.4.0-beta.1",
+  "baseline": "5bc2a79ebeb024bd0ddedbd14368f20086b1395b",
+  "fields": [
+    {
+      "id": "AppSettings.Version",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 89,
+      "type": "int",
+      "ignored": false,
+      "macMapping": "AppSettings.version",
+      "status": "native-equivalent",
+      "difference": "版本策略分开维护。Windows 配置架构为 15，Mac 为 1。SettingsMerge 读取旧 Mac 配置并补齐新增值。"
+    },
+    {
+      "id": "AppSettings.IslandActivity",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 91,
+      "type": "IslandActivitySettings",
+      "ignored": false,
+      "macMapping": "AppSettings.islandActivity",
+      "status": "wired",
+      "difference": "音乐设置、播放器监听和紧凑态共用同一份活动设置。"
+    },
+    {
+      "id": "AppSettings.Lyrics",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 92,
+      "type": "LyricsSettings",
+      "ignored": false,
+      "macMapping": "AppSettings.lyrics",
+      "status": "wired",
+      "difference": "音乐设置控制歌词来源、翻译、缓存、滚动和样式。"
+    },
+    {
+      "id": "AppSettings.IslandAppearance",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 93,
+      "type": "IslandAppearanceSettings",
+      "ignored": false,
+      "macMapping": "AppSettings.islandAppearance",
+      "status": "wired",
+      "difference": "独立材质、主题、尺寸、方向和自动隐藏策略由 IslandController 应用。"
+    },
+    {
+      "id": "AppSettings.IslandContentPriority",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 94,
+      "type": "IslandContentPriority",
+      "ignored": false,
+      "macMapping": "AppSettings.islandContentPriority",
+      "status": "wired",
+      "difference": "音乐与临时空间同时存在时按所选优先级显示。"
+    },
+    {
+      "id": "AppSettings.SystemActivities",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 95,
+      "type": "SystemActivitySettings",
+      "ignored": false,
+      "macMapping": "AppSettings.systemActivities",
+      "status": "wired",
+      "difference": "活动页面控制 DropSpace 通知和系统输出音量。"
+    },
+    {
+      "id": "AppSettings.Widgets",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 96,
+      "type": "WidgetSettings",
+      "ignored": false,
+      "macMapping": "AppSettings.widgets",
+      "status": "wired",
+      "difference": "由编辑器与展开页面共同读取，计时状态归会话所有。"
+    },
+    {
+      "id": "AppSettings.AutomaticDownloadConnections",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 99,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "AppSettings.automaticDownloadConnections",
+      "status": "wired",
+      "difference": "全新安装自动分配连接。未保存此项的旧配置继续使用手动上限。"
+    },
+    {
+      "id": "AppSettings.MaxDownloadConnections",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 100,
+      "type": "int",
+      "ignored": false,
+      "macMapping": "AppSettings.maxDownloadConnections",
+      "status": "wired",
+      "difference": "每项下载设 1 至 256 个连接上限，下载计划和共享预算再按服务器能力分配。"
+    },
+    {
+      "id": "AppSettings.MaxConcurrentDownloads",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 101,
+      "type": "int",
+      "ignored": false,
+      "macMapping": "AppSettings.maxConcurrentDownloads",
+      "status": "wired",
+      "difference": "共享调度器允许同时执行 1 至 3 项下载。"
+    },
+    {
+      "id": "AppSettings.DownloadSpeedLimitBytesPerSecond",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 102,
+      "type": "long",
+      "ignored": false,
+      "macMapping": "AppSettings.downloadSpeedLimitBytesPerSecond",
+      "status": "wired",
+      "difference": "以字节每秒存储。界面按 MiB 每秒编辑，0 表示不限速。"
+    },
+    {
+      "id": "AppSettings.DefaultDownloadDirectory",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 104,
+      "type": "string",
+      "ignored": false,
+      "macMapping": "AppSettings.defaultDownloadDirectory",
+      "status": "native-equivalent",
+      "difference": "使用 Mac 绝对路径。留空回到系统下载目录。"
+    },
+    {
+      "id": "AppSettings.RecentFiles",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 105,
+      "type": "RecentFileSettings",
+      "ignored": false,
+      "macMapping": "AppSettings.recentFiles",
+      "status": "wired",
+      "difference": "新文件接力由 NativeFileRelay 启动和重新配置。默认不监视任何文件夹。"
+    },
+    {
+      "id": "AppSettings.PrivacyChoicesCompleted",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 107,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "AppSettings.privacyChoicesCompleted",
+      "status": "wired",
+      "difference": "首次启动提供明确选择和两项都关闭的入口。持久化成功后结束引导。"
+    },
+    {
+      "id": "AppSettings.ClipboardPaused",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 108,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "AppSettings.clipboardPaused",
+      "status": "wired",
+      "difference": "暂停状态随设置保存。未完成初次选择时也暂停读取。"
+    },
+    {
+      "id": "AppSettings.CaptureImages",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 110,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "AppSettings.captureImages",
+      "status": "wired",
+      "difference": "图像录入受格式、字节数和像素上限约束。"
+    },
+    {
+      "id": "AppSettings.CaptureFiles",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 112,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "AppSettings.captureFiles",
+      "status": "native-equivalent",
+      "difference": "Finder 复制的文件保留引用。外部原件不搬移。"
+    },
+    {
+      "id": "AppSettings.CaptureFolders",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 114,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "AppSettings.captureFolders",
+      "status": "wired",
+      "difference": "随文件录入选项控制目录引用。录入时不递归复制文件夹。"
+    },
+    {
+      "id": "AppSettings.StartWithWindows",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 116,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "AppSettings.startAtLogin",
+      "status": "native-equivalent",
+      "difference": "由 SMAppService 注册当前用户登录项。需系统批准时提供系统设置入口。"
+    },
+    {
+      "id": "AppSettings.RetentionDays",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 118,
+      "type": "int",
+      "ignored": false,
+      "macMapping": "AppSettings.retentionDays",
+      "status": "wired",
+      "difference": "保留 1 至 3650 天。启动、录入及调整设置后执行未固定记录过期策略。"
+    },
+    {
+      "id": "AppSettings.RetentionItemCount",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 120,
+      "type": "int",
+      "ignored": false,
+      "macMapping": "AppSettings.retentionItemCount",
+      "status": "wired",
+      "difference": "未固定记录上限为 10 至 100000 条。与时间阈值同时生效。"
+    },
+    {
+      "id": "AppSettings.MaxImageBytes",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 122,
+      "type": "long",
+      "ignored": false,
+      "macMapping": "AppSettings.maxImageBytes",
+      "status": "wired",
+      "difference": "图像上限 1 至 256 MiB，默认 25 MiB。"
+    },
+    {
+      "id": "AppSettings.MaxImagePixels",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 124,
+      "type": "long",
+      "ignored": false,
+      "macMapping": "AppSettings.maxImagePixels",
+      "status": "wired",
+      "difference": "图像上限 100 万至 2 亿像素，默认 5000 万。"
+    },
+    {
+      "id": "AppSettings.MaxClipboardFileBytes",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 126,
+      "type": "long",
+      "ignored": false,
+      "macMapping": "AppSettings.maxClipboardFileBytes",
+      "status": "wired",
+      "difference": "单个文件 1 MiB 至 1 TiB，按以 2 为底的对数调节，保存整数 MiB。"
+    },
+    {
+      "id": "AppSettings.MaxClipboardFileTotalBytes",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 128,
+      "type": "long",
+      "ignored": false,
+      "macMapping": "AppSettings.maxClipboardFileTotalBytes",
+      "status": "wired",
+      "difference": "一次录入 1 MiB 至 4 TiB。总量低于单文件上限时拒绝本次修改。"
+    },
+    {
+      "id": "AppSettings.MaxClipboardFileItems",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 130,
+      "type": "int",
+      "ignored": false,
+      "macMapping": "AppSettings.maxClipboardFileItems",
+      "status": "wired",
+      "difference": "每次录入最多 1 至 1000 项，默认 100。"
+    },
+    {
+      "id": "AppSettings.MaxTextCharacters",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 132,
+      "type": "int",
+      "ignored": false,
+      "macMapping": "AppSettings.maxTextCharacters",
+      "status": "wired",
+      "difference": "支持精确输入 1024 至 16777216 个字符。默认 2097152。"
+    },
+    {
+      "id": "AppSettings.Theme",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 134,
+      "type": "ThemePreference",
+      "ignored": false,
+      "macMapping": "AppSettings.theme",
+      "status": "native-equivalent",
+      "difference": "使用 NSAppearance 跟随系统、浅色或深色。悬浮岛可单独选主题。"
+    },
+    {
+      "id": "AppSettings.Language",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 136,
+      "type": "AppLanguagePreference",
+      "ignored": false,
+      "macMapping": "AppSettings.language",
+      "status": "wired",
+      "difference": "跟随系统或选择十种语言之一。界面文本与歌词翻译目标分别保存。"
+    },
+    {
+      "id": "AppSettings.LyricsTranslationTarget",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 138,
+      "type": "LyricsTranslationTarget",
+      "ignored": false,
+      "macMapping": "AppSettings.lyricsTranslationTarget",
+      "status": "wired",
+      "difference": "在音乐设置里选择中文或英文，翻译与缓存使用相同目标。"
+    },
+    {
+      "id": "AppSettings.LyricsTranslationTargetExplicit",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 140,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "AppSettings.lyricsTranslationTargetExplicit",
+      "status": "wired",
+      "difference": "显式选择优先。没有手动选择时，中文界面默认中文，其余默认英文。"
+    },
+    {
+      "id": "AppSettings.CloseBehavior",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 142,
+      "type": "CloseBehavior",
+      "ignored": false,
+      "macMapping": "AppSettings.closeBehavior",
+      "status": "native-equivalent",
+      "difference": "关闭窗口后留在菜单栏或退出。Dock 再打开命令回到主窗口。"
+    },
+    {
+      "id": "AppSettings.CloseExplanationShown",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 144,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "AppSettings.closeExplanationShown",
+      "status": "wired",
+      "difference": "首次关闭先说明后台行为，保存确认结果，避免反复提醒。"
+    },
+    {
+      "id": "AppSettings.LaunchPage",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 146,
+      "type": "string",
+      "ignored": false,
+      "macMapping": "AppSettings.launchPage",
+      "status": "wired",
+      "difference": "支持临时空间、剪贴板、固定项目、最近与音乐。"
+    },
+    {
+      "id": "AppSettings.OverlayMotion",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 148,
+      "type": "OverlayMotionPreference",
+      "ignored": false,
+      "macMapping": "AppSettings.overlayMotion",
+      "status": "native-equivalent",
+      "difference": "可选系统、完整或减少动态效果。系统档跟随 macOS 辅助功能偏好。"
+    },
+    {
+      "id": "AppSettings.OverlayMonitor",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 150,
+      "type": "OverlayMonitorPreference",
+      "ignored": false,
+      "macMapping": "AppSettings.overlayMonitor",
+      "status": "native-equivalent",
+      "difference": "自动模式跟随交互屏幕。支持主屏或指定已连接的持久显示器。"
+    },
+    {
+      "id": "AppSettings.FileDragWakeMode",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 152,
+      "type": "FileDragWakeMode",
+      "ignored": false,
+      "macMapping": "AppSettings.fileDragWakeMode",
+      "status": "native-equivalent",
+      "difference": "智能模式先确认本次手势的文件或文件承诺类型。经典模式要求拖至顶部 8 点。关闭时卸载监听。"
+    },
+    {
+      "id": "AppSettings.OverlayPlacementMode",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 156,
+      "type": "OverlayPlacementMode",
+      "ignored": false,
+      "macMapping": "AppSettings.overlayPlacements",
+      "status": "retired",
+      "difference": "只用于 Windows 架构 8 迁移。当前值由每屏位置决定。"
+    },
+    {
+      "id": "AppSettings.CustomOverlayPlacements",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 158,
+      "type": "Dictionary<string, OverlayCustomPlacement>",
+      "ignored": false,
+      "macMapping": "AppSettings.overlayPlacements",
+      "status": "retired",
+      "difference": "旧坐标字典已被每屏配置取代。"
+    },
+    {
+      "id": "AppSettings.OverlayPlacements",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 160,
+      "type": "Dictionary<string, OverlayMonitorPlacement>",
+      "ignored": false,
+      "macMapping": "AppSettings.overlayPlacements",
+      "status": "native-equivalent",
+      "difference": "以显示器 UUID 保存自动或自定义坐标。X 是距左边缘的中心位置，Y 是距上边缘的顶端位置，单位为点。"
+    },
+    {
+      "id": "AppSettings.QuickActionPreferences",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 162,
+      "type": "QuickActionPreferenceCollection",
+      "ignored": false,
+      "macMapping": "AppSettings.quickActionPreferences",
+      "status": "wired",
+      "difference": "文件、图片、文本和网址分别设置三个槽位。保留空位和已保存的历史动作。可单独或全部重置。"
+    },
+    {
+      "id": "AppSettings.QuickPanelHotkey",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 165,
+      "type": "string",
+      "ignored": false,
+      "macMapping": "AppSettings.quickPanelHotkey",
+      "status": "native-equivalent",
+      "difference": "默认 ⌘⇧空格。Carbon 注册全局按键，打开岛上的检索面板。"
+    },
+    {
+      "id": "AppSettings.MusicWindowHotkey",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 167,
+      "type": "string",
+      "ignored": false,
+      "macMapping": "AppSettings.musicWindowHotkey",
+      "status": "native-equivalent",
+      "difference": "初始未绑定。单独注册、清空并校验与其他全局及窗口快捷键的冲突。"
+    },
+    {
+      "id": "AppSettings.KeyboardShortcuts",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 169,
+      "type": "Dictionary<string, string>",
+      "ignored": false,
+      "macMapping": "AppSettings.keyboardShortcuts",
+      "status": "wired",
+      "difference": "八个可改主窗口命令。录制期间暂停全局组合，保存或取消后恢复。固定上下文按键单列。"
+    },
+    {
+      "id": "AppSettings.SmartDragExcludedProcesses",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 171,
+      "type": "string[]",
+      "ignored": false,
+      "macMapping": "AppSettings.smartDragExcludedProcesses",
+      "status": "native-equivalent",
+      "difference": "按应用名或 Bundle ID 排除。来源识别取决于按下时的前台应用，可能无法判断。"
+    },
+    {
+      "id": "AppSettings.AutoCheckForUpdates",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 173,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "AppSettings.autoCheckForUpdates",
+      "status": "wired",
+      "difference": "由 NativeUpdateService 负责定期检查 Mac 发布源。"
+    },
+    {
+      "id": "AppSettings.AutoDownloadUpdates",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 175,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "AppSettings.autoDownloadUpdates",
+      "status": "wired",
+      "difference": "按现有通道和可用版本自动下载更新。"
+    },
+    {
+      "id": "AppSettings.AutoInstallUpdates",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 177,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "AppSettings.autoInstallUpdates",
+      "status": "native-equivalent",
+      "difference": "Mac 更新助手按应用关闭和替换流程执行。智能体发起检查和下载时禁止自动安装。"
+    },
+    {
+      "id": "AppSettings.UpdateChannel",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 179,
+      "type": "UpdateChannel",
+      "ignored": false,
+      "macMapping": "AppSettings.updateChannel",
+      "status": "wired",
+      "difference": "正式版或 Beta。新装 Mac 测试版默认 Beta，旧通道选择沿用。"
+    },
+    {
+      "id": "AppSettings.LastUpdateCheckUtc",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 181,
+      "type": "DateTimeOffset?",
+      "ignored": false,
+      "macMapping": "AppSettings.lastUpdateCheck",
+      "status": "wired",
+      "difference": "保存检查日期，并在更新页按本地时区显示。"
+    },
+    {
+      "id": "AppSettings.ShowFileRelaySettingsPage",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 183,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "AppSettings.showFileRelaySettingsPage",
+      "status": "wired",
+      "difference": "初始隐藏。启用任一监视文件夹时保持显示。显式打开可临时访问。"
+    },
+    {
+      "id": "AppSettings.ShowDeviceSharingSettingsPage",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 185,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "AppSettings.showDeviceSharingSettingsPage",
+      "status": "wired",
+      "difference": "初始隐藏。接力、跨设备剪贴板、附近分享或网络分享启用时保持显示。"
+    },
+    {
+      "id": "AppSettings.EnableDeviceHandoff",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 190,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "AppSettings.enableDeviceHandoff",
+      "status": "wired",
+      "difference": "设备页统一开启接力，运行时由 NativeDevices 管理配对与会话。"
+    },
+    {
+      "id": "AppSettings.EnableCrossDeviceClipboard",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 192,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "AppSettings.enableCrossDeviceClipboard",
+      "status": "wired",
+      "difference": "跨设备剪贴板使用独立开关和逐设备同步策略。"
+    },
+    {
+      "id": "AppSettings.EnableNearbySharing",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 194,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "AppSettings.enableNearbySharing",
+      "status": "wired",
+      "difference": "NativeShares 管理本地链接、可用状态和撤销。"
+    },
+    {
+      "id": "AppSettings.EnableInternetSharing",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 196,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "AppSettings.enableInternetSharing",
+      "status": "native-equivalent",
+      "difference": "NativeInternetShares 使用部署方提供的 HTTPS 后端和加密对象。需要可用的服务地址。"
+    },
+    {
+      "id": "AppSettings.DefaultClipboardSyncMode",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 198,
+      "type": "ClipboardSyncMode",
+      "ignored": false,
+      "macMapping": "AppSettings.defaultClipboardSyncMode",
+      "status": "wired",
+      "difference": "缺省模式分为关闭、手动、文字与网址、文字网址和图片。"
+    },
+    {
+      "id": "AppSettings.ClipboardPeerModes",
+      "source": "src/DropSpace.Core/Models/AppSettings.cs",
+      "line": 200,
+      "type": "IReadOnlyDictionary<Guid, ClipboardSyncMode>",
+      "ignored": false,
+      "macMapping": "AppSettings.clipboardPeerModes",
+      "status": "wired",
+      "difference": "按已配对设备 UUID 保存单独的同步级别。"
+    },
+    {
+      "id": "IslandActivitySettings.EnableMediaActivity",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 10,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "IslandActivitySettings.enableMediaActivity",
+      "status": "wired",
+      "difference": "音乐活动可关闭。IslandController 把可用性、播放状态及开关交给显示策略。"
+    },
+    {
+      "id": "IslandActivitySettings.ShowArtwork",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 11,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "IslandActivitySettings.showArtwork",
+      "status": "wired",
+      "difference": "紧凑播放信息按所选项展示封面。"
+    },
+    {
+      "id": "IslandActivitySettings.ShowProgress",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 12,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "IslandActivitySettings.showProgress",
+      "status": "wired",
+      "difference": "播放进度与控制权由本机媒体快照决定。"
+    },
+    {
+      "id": "IslandActivitySettings.ShowSpectrum",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 13,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "IslandActivitySettings.showSpectrum",
+      "status": "native-equivalent",
+      "difference": "通过 Core Audio 进程音频采集生成频谱。依赖所选应用及系统授权。"
+    },
+    {
+      "id": "IslandActivitySettings.UseArtworkSpectrumColor",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 14,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "IslandActivitySettings.matchSpectrumToArtwork",
+      "status": "wired",
+      "difference": "依据当前封面配色绘制频谱。"
+    },
+    {
+      "id": "IslandActivitySettings.ShowLyricsInCompact",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 15,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "IslandActivitySettings.showLyricsInCompact",
+      "status": "wired",
+      "difference": "可关闭紧凑态歌词并保留其他播放信息。"
+    },
+    {
+      "id": "IslandActivitySettings.CompactDynamicWidth",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 16,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "IslandActivitySettings.compactDynamicWidth",
+      "status": "wired",
+      "difference": "根据内容、屏幕与遮挡区域计算紧凑态宽度。"
+    },
+    {
+      "id": "IslandActivitySettings.AllowedMediaSourceAppIds",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 17,
+      "type": "string[]",
+      "ignored": false,
+      "macMapping": "IslandActivitySettings.allowedMediaSourceAppIDs",
+      "status": "native-equivalent",
+      "difference": "以 Mac 应用 Bundle ID 代替 Windows 应用标识。"
+    },
+    {
+      "id": "IslandActivitySettings.UseMediaSourceAllowList",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 18,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "IslandActivitySettings.useMediaSourceAllowList",
+      "status": "wired",
+      "difference": "可切换允许列表，保留已选来源。"
+    },
+    {
+      "id": "LyricsSettings.CacheMaximumBytes",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 23,
+      "type": "long",
+      "ignored": false,
+      "macMapping": "LyricsSettings.cacheMaximumBytes",
+      "status": "wired",
+      "difference": "歌词缓存额度 0 至 10 GB。与清理和读取策略共用同一上限。"
+    },
+    {
+      "id": "LyricsSettings.AiTranslationEnabled",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 24,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "LyricsSettings.aiTranslationEnabled",
+      "status": "wired",
+      "difference": "本机翻译需要先安装所选模型。缺少组件时打开 DLC 管理页。"
+    },
+    {
+      "id": "LyricsSettings.AiLyricsGpuAccelerationEnabled",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 26,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "LyricsSettings.gpuAccelerationEnabled",
+      "status": "native-equivalent",
+      "difference": "按本机可用的 Metal 或 CPU 后端执行。"
+    },
+    {
+      "id": "LyricsSettings.AiLyricsGpuBackend",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 27,
+      "type": "LyricsGpuBackend",
+      "ignored": false,
+      "macMapping": "LyricsSettings.gpuBackend",
+      "status": "native-equivalent",
+      "difference": "自动、Metal 或 CPU。保留出错回退与重新尝试 GPU 的入口。"
+    },
+    {
+      "id": "LyricsSettings.AiModelId",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 28,
+      "type": "string",
+      "ignored": false,
+      "macMapping": "LyricsSettings.aiModelID",
+      "status": "wired",
+      "difference": "使用 1.8B 或 7B 本机翻译模型，安装状态由组件清单核验。"
+    },
+    {
+      "id": "LyricsSettings.AiSelectionModelId",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 31,
+      "type": "string",
+      "ignored": true,
+      "macMapping": null,
+      "status": "retired",
+      "difference": "Windows 标为 JsonIgnore 的历史诊断槽位，无独立选词模型。"
+    },
+    {
+      "id": "LyricsSettings.GlowMode",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 32,
+      "type": "Lyrics.LyricsGlowMode",
+      "ignored": false,
+      "macMapping": "LyricsSettings.glowMode",
+      "status": "wired",
+      "difference": "关闭、AI 歌词或音乐光晕，与播放和翻译策略联动。"
+    },
+    {
+      "id": "LyricsSettings.SimplifiedGlow",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 34,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "LyricsSettings.simplifiedGlow",
+      "status": "wired",
+      "difference": "可切换精简光晕样式。"
+    },
+    {
+      "id": "LyricsSettings.FontSize",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 35,
+      "type": "double",
+      "ignored": false,
+      "macMapping": "LyricsSettings.fontSize",
+      "status": "wired",
+      "difference": "原文字号 12 至 28 点。译文字号按比例派生。"
+    },
+    {
+      "id": "LyricsSettings.Enabled",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 40,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "LyricsSettings.enabled",
+      "status": "wired",
+      "difference": "总开关控制歌词查询与展示。"
+    },
+    {
+      "id": "LyricsSettings.Mode",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 41,
+      "type": "LyricsMode",
+      "ignored": false,
+      "macMapping": "LyricsSettings.localOnly",
+      "status": "wired",
+      "difference": "在在线提供方和本地 LRC 读取之间切换。"
+    },
+    {
+      "id": "LyricsSettings.Provider",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 42,
+      "type": "LyricsProviderKind",
+      "ignored": false,
+      "macMapping": "LyricsSettings.provider",
+      "status": "wired",
+      "difference": "在线首选支持网易云音乐、QQ 音乐、酷狗、LRCLIB 和 AMLL。"
+    },
+    {
+      "id": "LyricsSettings.BackupProvider",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 43,
+      "type": "LyricsProviderKind?",
+      "ignored": false,
+      "macMapping": "LyricsSettings.backupProvider",
+      "status": "wired",
+      "difference": "备用来源可留空。不会再次选择首选来源。"
+    },
+    {
+      "id": "LyricsSettings.SearchRemainingProviders",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 44,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "LyricsSettings.searchRemainingProviders",
+      "status": "wired",
+      "difference": "允许继续检索其他来源。关闭后保留已选择的首选与备用来源。"
+    },
+    {
+      "id": "LyricsSettings.SelectionMode",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 47,
+      "type": "LyricsSelectionMode",
+      "ignored": true,
+      "macMapping": null,
+      "status": "retired",
+      "difference": "Windows 已固定使用规则匹配。历史诊断开关不参与读写。"
+    },
+    {
+      "id": "LyricsSettings.ShowMusicWindowNextLyric",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 48,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "LyricsSettings.showMusicWindowNextLine",
+      "status": "wired",
+      "difference": "独立音乐窗口可选择显示下一句。"
+    },
+    {
+      "id": "LyricsSettings.SecondaryLyrics",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 49,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "LyricsSettings.secondaryLyrics",
+      "status": "wired",
+      "difference": "控制第二行歌词或翻译显示。"
+    },
+    {
+      "id": "LyricsSettings.ShowAiLyricsLabel",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 50,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "LyricsSettings.showAiLyricsLabel",
+      "status": "wired",
+      "difference": "控制本机翻译来源标记。"
+    },
+    {
+      "id": "LyricsSettings.WordSyncedHighlighting",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 51,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "LyricsSettings.wordSyncedHighlighting",
+      "status": "wired",
+      "difference": "有逐字时间信息时支持逐字高亮。"
+    },
+    {
+      "id": "LyricsSettings.DelayMilliseconds",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 52,
+      "type": "int",
+      "ignored": false,
+      "macMapping": "LyricsSettings.delayMilliseconds",
+      "status": "wired",
+      "difference": "提前或延后最多 30 秒，设置按 100 毫秒调整。"
+    },
+    {
+      "id": "LyricsSettings.Scrolling",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 53,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "LyricsSettings.scrolling",
+      "status": "wired",
+      "difference": "长行滚动开关作用于紧凑态歌词。"
+    },
+    {
+      "id": "LyricsSettings.ScrollingMaxWidth",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 54,
+      "type": "int",
+      "ignored": false,
+      "macMapping": "LyricsSettings.scrollingMaxWidth",
+      "status": "wired",
+      "difference": "受限滚动宽度范围 80 至 600 点，仍受屏幕可用宽度约束。"
+    },
+    {
+      "id": "LyricsSettings.UnlimitedScrollingWidth",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 55,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "LyricsSettings.unlimitedScrollingWidth",
+      "status": "wired",
+      "difference": "可放开用户设定的滚动宽度上限。"
+    },
+    {
+      "id": "LyricsSettings.LocalLrcDirectory",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 56,
+      "type": "string",
+      "ignored": false,
+      "macMapping": "LyricsSettings.localLrcDirectory",
+      "status": "native-equivalent",
+      "difference": "使用 Mac 文件夹选择器或直接输入本机路径。"
+    },
+    {
+      "id": "IslandAppearanceSettings.MaterialStyle",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 66,
+      "type": "IslandMaterialStyle",
+      "ignored": false,
+      "macMapping": "IslandAppearanceSettings.glassStyle",
+      "status": "native-equivalent",
+      "difference": "Mac 提供系统亚克力和 Liquid Glass。纯色可单独选择。系统减少透明度时使用实色表面。"
+    },
+    {
+      "id": "IslandAppearanceSettings.LiquidGlassBlur",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 67,
+      "type": "double",
+      "ignored": false,
+      "macMapping": "IslandAppearanceSettings.liquidGlassBlur",
+      "status": "native-equivalent",
+      "difference": "高级玻璃模式下调整取样模糊，0 至 30，默认 2。"
+    },
+    {
+      "id": "IslandAppearanceSettings.LiquidGlassRefraction",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 68,
+      "type": "double",
+      "ignored": false,
+      "macMapping": "IslandAppearanceSettings.liquidGlassRefraction",
+      "status": "native-equivalent",
+      "difference": "高级玻璃折射强度 0% 至 400%，默认 100%。"
+    },
+    {
+      "id": "IslandAppearanceSettings.LiquidGlassRefractionWidth",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 70,
+      "type": "double",
+      "ignored": false,
+      "macMapping": "IslandAppearanceSettings.liquidGlassRefractionWidth",
+      "status": "native-equivalent",
+      "difference": "展开态折射宽度界面为 25% 至 150%，持久化值沿用两倍单位。"
+    },
+    {
+      "id": "IslandAppearanceSettings.LiquidGlassDispersion",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 71,
+      "type": "double",
+      "ignored": false,
+      "macMapping": "IslandAppearanceSettings.liquidGlassDispersion",
+      "status": "native-equivalent",
+      "difference": "高级玻璃色散 0 至 100，默认 75。"
+    },
+    {
+      "id": "IslandAppearanceSettings.LiquidGlassDarkOverlay",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 72,
+      "type": "double",
+      "ignored": false,
+      "macMapping": "IslandAppearanceSettings.liquidGlassDarkOverlay",
+      "status": "native-equivalent",
+      "difference": "高级玻璃暗色叠层 0% 至 200%，默认 0%。"
+    },
+    {
+      "id": "IslandAppearanceSettings.GlassTint",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 73,
+      "type": "IslandGlassTint",
+      "ignored": false,
+      "macMapping": "IslandAppearanceSettings.glassStyle",
+      "status": "native-equivalent",
+      "difference": "墨色、反向墨色和清透玻璃映射到三种外观。原生着色强度另存。"
+    },
+    {
+      "id": "IslandAppearanceSettings.LiquidGlassRefreshRate",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 74,
+      "type": "IslandGlassRefreshRate",
+      "ignored": false,
+      "macMapping": "IslandAppearanceSettings.liquidGlassRefreshRate",
+      "status": "native-equivalent",
+      "difference": "高级模式可选 30、60、120 帧或跟随显示器。实际帧率取决于设备。"
+    },
+    {
+      "id": "IslandAppearanceSettings.Theme",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 76,
+      "type": "ThemePreference",
+      "ignored": false,
+      "macMapping": "IslandAppearanceSettings.theme",
+      "status": "native-equivalent",
+      "difference": "独立于主窗口的跟随系统、浅色或深色。"
+    },
+    {
+      "id": "IslandAppearanceSettings.Resident",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 79,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "IslandAppearanceSettings.resident",
+      "status": "wired",
+      "difference": "无播放和文件时也可常驻，默认关闭。"
+    },
+    {
+      "id": "IslandAppearanceSettings.IdleDisplay",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 80,
+      "type": "IslandIdleDisplay",
+      "ignored": false,
+      "macMapping": "IslandAppearanceSettings.idleContent",
+      "status": "wired",
+      "difference": "空闲显示留空、应用标志或时钟。"
+    },
+    {
+      "id": "IslandAppearanceSettings.ForceShowOverFullscreen",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 81,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "IslandAppearanceSettings.forceShowOverFullscreen",
+      "status": "native-equivalent",
+      "difference": "开启时允许覆盖全屏空间。关闭时按前台窗口和隐藏延时处理。"
+    },
+    {
+      "id": "IslandAppearanceSettings.HideWhileMusicWindowVisible",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 82,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "IslandAppearanceSettings.hideIslandWhenMusicWindowVisible",
+      "status": "wired",
+      "difference": "独立音乐窗口可见时抑制悬浮岛，窗口状态改变后重新计算。"
+    },
+    {
+      "id": "IslandAppearanceSettings.AutoHide",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 84,
+      "type": "bool",
+      "ignored": true,
+      "macMapping": "IslandAppearanceSettings.hideDelayMilliseconds",
+      "status": "retired",
+      "difference": "Windows 忽略旧自动隐藏开关，当前行为由常驻与隐藏延时共同决定。"
+    },
+    {
+      "id": "IslandAppearanceSettings.HideDelayMilliseconds",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 85,
+      "type": "int",
+      "ignored": false,
+      "macMapping": "IslandAppearanceSettings.hideDelayMilliseconds",
+      "status": "wired",
+      "difference": "以整秒选择 0 至 10 秒，保存为毫秒，默认 3 秒。"
+    },
+    {
+      "id": "IslandAppearanceSettings.CompactScale",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 86,
+      "type": "double",
+      "ignored": false,
+      "macMapping": "IslandAppearanceSettings.compactScale",
+      "status": "wired",
+      "difference": "紧凑尺寸支持 0.5 至 2 倍，按屏幕可用区域约束。"
+    },
+    {
+      "id": "IslandAppearanceSettings.ExpandedScale",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 87,
+      "type": "double",
+      "ignored": false,
+      "macMapping": "IslandAppearanceSettings.expandedScale",
+      "status": "wired",
+      "difference": "展开尺寸独立支持 0.5 至 2 倍。"
+    },
+    {
+      "id": "IslandAppearanceSettings.FloatingVertical",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 88,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "IslandAppearanceSettings.orientation",
+      "status": "wired",
+      "difference": "切换横向或竖向悬浮布局。与 Windows 任务栏停靠分开处理。"
+    },
+    {
+      "id": "IslandAppearanceSettings.ShowVerticalTaskbarLyrics",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 89,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": null,
+      "status": "windows-only",
+      "difference": "仅用于竖向 Windows 任务栏，未迁入。"
+    },
+    {
+      "id": "IslandAppearanceSettings.CenterOnLeftAlignedTaskbar",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 90,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": null,
+      "status": "windows-only",
+      "difference": "仅用于图标靠左的 Windows 任务栏，未迁入。"
+    },
+    {
+      "id": "IslandAppearanceSettings.TaskbarLeft",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 91,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": null,
+      "status": "windows-only",
+      "difference": "Windows 任务栏停靠按用户要求排除。"
+    },
+    {
+      "id": "IslandAppearanceSettings.RightClickHoldToMove",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 92,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "IslandAppearanceSettings.rightClickHoldToMove",
+      "status": "wired",
+      "difference": "长按鼠标右键进入位置编辑，确认后才保存。"
+    },
+    {
+      "id": "SystemActivitySettings.ShowWindowsNotifications",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 97,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "SystemActivitySettings.showApplicationNotifications",
+      "status": "platform-limited",
+      "difference": "使用 UserNotifications 管理 DropSpace 及其模块的通知。macOS 公共接口不提供其他应用的通知历史。"
+    },
+    {
+      "id": "SystemActivitySettings.ShowVolumeChanges",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 98,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "SystemActivitySettings.showVolumeChanges",
+      "status": "native-equivalent",
+      "difference": "Core Audio 监听默认输出设备、音量与静音变化。固定音量设备可能不提供读写接口。"
+    },
+    {
+      "id": "SystemActivitySettings.SuppressOverFullscreen",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 100,
+      "type": "bool",
+      "ignored": true,
+      "macMapping": "IslandAppearanceSettings.forceShowOverFullscreen",
+      "status": "retired",
+      "difference": "Windows 项已由架构 15 迁移为统一的全屏展示设置。"
+    },
+    {
+      "id": "WidgetSettings.Enabled",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 105,
+      "type": "bool",
+      "ignored": false,
+      "macMapping": "WidgetSettings.enabled",
+      "status": "wired",
+      "difference": "关闭后保持布局与本次计时会话，停止面板的系统指标采样。"
+    },
+    {
+      "id": "WidgetSettings.Layout",
+      "source": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "line": 106,
+      "type": "Widgets.WidgetLayout",
+      "ignored": false,
+      "macMapping": "WidgetSettings.layout",
+      "status": "wired",
+      "difference": "4 行 8 列展开布局和左、中、右三个紧凑槽位。17 种小组件支持点击添加、拖放、同尺寸交换和撤销。"
+    },
+    {
+      "id": "RecentFileSettings.Directories",
+      "source": "src/DropSpace.Core/Models/RecentItems.cs",
+      "line": 13,
+      "type": "IReadOnlyList<RelayDirectorySetting>",
+      "ignored": false,
+      "macMapping": "RecentFileSettings.directories",
+      "status": "native-equivalent",
+      "difference": "用户主动选择本机目录，每个目录独立暂停。最多 16 项，路径规范化时保留区分大小写的语义。"
+    },
+    {
+      "id": "RecentFileSettings.RetentionDays",
+      "source": "src/DropSpace.Core/Models/RecentItems.cs",
+      "line": 14,
+      "type": "int",
+      "ignored": false,
+      "macMapping": "RecentFileSettings.retentionDays",
+      "status": "wired",
+      "difference": "最近文件的保留期限为 1 至 365 天，默认 30 天。"
+    },
+    {
+      "id": "RecentFileSettings.CountLimit",
+      "source": "src/DropSpace.Core/Models/RecentItems.cs",
+      "line": 15,
+      "type": "int",
+      "ignored": false,
+      "macMapping": "RecentFileSettings.countLimit",
+      "status": "wired",
+      "difference": "最近条目上限为 10 至 5000 项，默认 500 项。过期策略保留受保护记录和外部原件。"
+    }
+  ]
+}

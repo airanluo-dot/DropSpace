@@ -144,7 +144,7 @@ private struct StoragePreferences: View {
                 summary = model.ui("StorageSummary", ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
             } catch is CancellationError {} catch { summary = model.ui("StorageUnavailable") }
         }
-        .alert(title, isPresented: Binding(get: { request != nil }, set: { if !$0 { request = nil } }), presenting: request) { result in
+        .alert(title, isPresented: controlBinding(get: { request != nil }, set: { if !$0 { request = nil } }), presenting: request) { result in
             if result.count > 0 {
                 Button(model.ui("ClearConfirmButton"), role: .destructive) { model.clearClipboard(result) }
                 Button(model.ui("CommonCancel"), role: .cancel) {}
@@ -177,7 +177,7 @@ private struct QuickActionEditor: View {
             HStack {
                 Text(title).fontWeight(.medium)
                 Spacer()
-                Toggle(model.ui("QuickActionAutomatic"), isOn: Binding(get: { preference.automatic }, set: { automatic in
+                Toggle(model.ui("QuickActionAutomatic"), isOn: controlBinding(get: { preference.automatic }, set: { automatic in
                     model.update {
                         if automatic { $0.quickActionPreferences[profile] = .init() }
                         else { $0.quickActionPreferences[profile, default: .init()].automatic = false }
@@ -200,7 +200,7 @@ private struct QuickActionEditor: View {
         let title = model.ui("QuickActionSlot", String(index + 1))
         return VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.callout).foregroundStyle(.secondary)
-            Picker(title, selection: Binding(get: { selected }, set: { value in
+            Picker(title, selection: controlBinding(get: { selected }, set: { value in
                 model.update { settings in
                     var current = settings.quickActionPreferences[profile, default: .init()]
                     while current.actions.count < 3 { current.actions.append(nil) }

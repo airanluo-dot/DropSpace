@@ -165,7 +165,7 @@ private struct MusicWindowVolume: View {
             }
             .disabled(!output.canMute).buttonStyle(.plain).opacity(0.8)
             .accessibilityLabel(model.ui(output.current?.muted == true ? "Mac.UnmuteOutput" : "Mac.MuteOutput"))
-            Slider(value: Binding(get: { Double(value) }, set: { queue(Int($0.rounded())) }), in: 0...100, step: 1)
+            Slider(value: controlBinding(get: { Double(value) }, set: { queue(Int($0.rounded())) }), in: 0...100, step: 1)
                 .disabled(!enabled).accessibilityIdentifier("MusicWindowVolume")
                 .accessibilityLabel(label).accessibilityValue("\(value)%").help(label)
             Image(systemName: "speaker.wave.3.fill").opacity(0.8).accessibilityHidden(true)

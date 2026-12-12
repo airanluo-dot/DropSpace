@@ -72,7 +72,7 @@ public struct QQMusicLyricsProvider: LyricsSource {
             if try Self.searchSongs(result).isEmpty { throw QQMusicResponseError(code: -2) }
         } catch let error as LyricsHTTPError where error.status == 403 {
             try Task.checkCancellation()
-            await session.verificationRefused(generation: previous.generation)
+            await session.verificationRefused(previous)
             throw error
         }
     }

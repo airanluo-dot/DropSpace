@@ -26,12 +26,10 @@ struct ModuleInventoryView: View {
             }
             ForEach(modules.snapshots, id: \.installation.id) { entry in card(entry) }
         }
-        .confirmationDialog(ui("ModuleClearData"), isPresented: Binding(get: { clear != nil }, set: { if !$0 { clear = nil } }),
+        .confirmationDialog(ui("ModuleClearData"), isPresented: controlBinding(get: { clear != nil }, set: { if !$0 { clear = nil } }),
                             presenting: clear) { selected in
             Button(ui("ModuleClearData"), role: .destructive) {
-                if modules.snapshots.contains(where: { $0.installation == selected.installation && $0.generation == selected.generation }) {
-                    modules.clearData(selected.installation.id)
-                }
+                modules.clearData(selected)
                 clear = nil
             }
             Button(ui("CommonCancel"), role: .cancel) { clear = nil }
@@ -195,11 +193,11 @@ struct NativeModulePage: View {
                 } else {
                     ForEach(manifest.ui.settings, id: \.id) { setting in
                         if setting.kind == "boolean" {
-                            Toggle(text(setting.label), isOn: Binding(get: { values[setting.id] == "true" },
+                            Toggle(text(setting.label), isOn: controlBinding(get: { values[setting.id] == "true" },
                                 set: { values[setting.id] = $0 ? "true" : "false" })).toggleStyle(.switch)
                                 .accessibilityIdentifier("ModuleSetting-" + manifest.id + "-" + setting.id)
                         } else {
-                            TextField(text(setting.label), text: Binding(get: { values[setting.id] ?? "" }, set: { values[setting.id] = $0 }))
+                            TextField(text(setting.label), text: controlBinding(get: { values[setting.id] ?? "" }, set: { values[setting.id] = $0 }))
                                 .accessibilityIdentifier("ModuleSetting-" + manifest.id + "-" + setting.id)
                             if let value = values[setting.id], value.utf16.count > 4096 {
                                 Text("\(value.utf16.count) / 4096").font(.caption).foregroundStyle(.red)

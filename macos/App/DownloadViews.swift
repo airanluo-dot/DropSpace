@@ -137,25 +137,25 @@ private struct DownloadPreferencesView: View {
         DownloadCard {
             Text(model.ui("DownloadSettings")).font(.system(size: 18, weight: .semibold))
             DownloadField(title: model.ui("DownloadConcurrentCount")) {
-                Picker(model.ui("DownloadConcurrentCount"), selection: Binding(get: { limits.concurrent }, set: { limits.queue(concurrent: $0) })) { ForEach(1...3, id: \.self) { Text(String($0)).tag($0) } }
+                Picker(model.ui("DownloadConcurrentCount"), selection: controlBinding(get: { limits.concurrent }, set: { limits.queue(concurrent: $0) })) { ForEach(1...3, id: \.self) { Text(String($0)).tag($0) } }
                     .labelsHidden().frame(width: 100).accessibilityIdentifier("DownloadConcurrentCount")
             }
             HStack(spacing: 12) {
                 Text(model.ui("DownloadConnections")).frame(maxWidth: .infinity, alignment: .leading)
-                Toggle(model.ui("DownloadConnectionsAutomatic"), isOn: Binding(get: { limits.automatic }, set: limits.setAutomatic))
+                Toggle(model.ui("DownloadConnectionsAutomatic"), isOn: controlBinding(get: { limits.automatic }, set: limits.setAutomatic))
                     .toggleStyle(.switch).accessibilityIdentifier("DownloadConnectionsAutomatic")
             }
             if !limits.automatic {
                 DownloadLimitRow(title: model.ui("DownloadConnections"), identifier: "DownloadConnections",
-                    value: Binding(get: { limits.connections }, set: { limits.queue(connections: $0) }), range: 1...256,
+                    value: controlBinding(get: { limits.connections }, set: { limits.queue(connections: $0) }), range: 1...256,
                     editor: limits, showTitle: false)
             }
             Text(model.ui(limits.automatic ? "DownloadConnectionsAutomaticHint" : "DownloadConnectionsHint")).font(.callout).foregroundStyle(.secondary)
-            DownloadLimitRow(title: model.ui("DownloadSpeed"), identifier: "DownloadSpeed", value: Binding(get: { limits.speed }, set: { limits.queue(speed: $0) }), range: 0...1024, editor: limits)
+            DownloadLimitRow(title: model.ui("DownloadSpeed"), identifier: "DownloadSpeed", value: controlBinding(get: { limits.speed }, set: { limits.queue(speed: $0) }), range: 0...1024, editor: limits)
             Text(limits.speed == 0 ? model.ui("DownloadUnlimited") : "\(limits.speed.formatted(.number.locale(Locale(identifier: model.ui.language)))) MiB/s").foregroundStyle(.secondary)
             DownloadField(title: model.ui("DownloadDefaultDirectory")) {
                 DownloadFolderField(title: model.ui("DownloadDefaultDirectory"), id: "DownloadDefaultDirectory",
-                    path: Binding(get: { directory }, set: { directory = $0; dirty = true; revision += 1 }), commit: saveDirectory)
+                    path: controlBinding(get: { directory }, set: { directory = $0; dirty = true; revision += 1 }), commit: saveDirectory)
             }
         }.onAppear { directory = downloadDirectory(model); limits.refresh() }
             .onChange(of: model.settings) { _, _ in limits.refresh(); if !dirty { directory = downloadDirectory(model) } }
@@ -172,16 +172,21 @@ private struct DownloadLimitRow: View {
     @Binding var value: Int
     let range: ClosedRange<Int>, editor: DownloadLimitEditor
     var showTitle = true
+    @State private var dragging = false
     @FocusState private var focused: Bool
     var body: some View {
         DownloadField(title: showTitle ? title : "") {
             HStack(spacing: 12) {
-                Slider(value: Binding(get: { Double(value) }, set: { if $0.isFinite { value = min(range.upperBound, max(range.lowerBound, Int($0.rounded(.toNearestOrEven)))) } }),
-                       in: Double(range.lowerBound)...Double(range.upperBound), step: 1, onEditingChanged: editor.interaction)
+                Slider(value: controlBinding(get: { Double(value) }, set: { if $0.isFinite { value = min(range.upperBound, max(range.lowerBound, Int($0.rounded(.toNearestOrEven)))) } }),
+                       in: Double(range.lowerBound)...Double(range.upperBound), step: 1, onEditingChanged: { active in
+                           guard dragging != active else { return }
+                           dragging = active; editor.interaction(active)
+                       })
                     .accessibilityLabel(title).accessibilityIdentifier(identifier + "Slider")
                 TextField(title, value: $value, format: .number).labelsHidden().frame(width: 100).focused($focused).onSubmit(editor.commit).accessibilityIdentifier(identifier)
             }
         }.onChange(of: focused) { _, value in if !value { editor.commit() } }
+            .onDisappear { if dragging { dragging = false; editor.interaction(false) } }
     }
 }
 private struct DownloadFolderField: View {
@@ -216,5 +221,8 @@ private struct DownloadCard<Content: View>: View {
     }
 }
 @MainActor func downloadDirectory(_ model: WorkspaceModel) -> String {
-    model.settings.defaultDownloadDirectory.isEmpty ? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0].path : model.settings.defaultDownloadDirectory
+    guard model.settings.defaultDownloadDirectory.isEmpty else { return model.settings.defaultDownloadDirectory }
+    let files = FileManager.default
+    return (files.urls(for: .downloadsDirectory, in: .userDomainMask).first ??
+            files.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")).path
 }

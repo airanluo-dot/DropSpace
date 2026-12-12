@@ -113,7 +113,7 @@ struct SettingsView: View {
 
 extension WorkspaceModel {
     func preference<T>(_ key: WritableKeyPath<AppSettings, T>) -> Binding<T> {
-        Binding(get: { self.settings[keyPath: key] }, set: { value in self.update { $0[keyPath: key] = value } })
+        controlBinding(get: { self.settings[keyPath: key] }, set: { value in self.update { $0[keyPath: key] = value } })
     }
 }
 

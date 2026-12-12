@@ -112,8 +112,9 @@ actor AccessiblePlayerBridge {
                         try check(deadline)
                         guard identity.current else { throw CancellationError() }
                         controls = try menu(app, deadline: deadline)
-                        if controls.isEmpty && includeMetadata {
-                            controls = try playback(app, player: identity.bundle, deadline: deadline).controls
+                        if controls[.play] == nil && controls[.pause] == nil && includeMetadata {
+                            let region = try playback(app, player: identity.bundle, deadline: deadline)
+                            controls.merge(region.controls) { menu, _ in menu }
                         }
                     } while controls[opposite] == nil || controls[command] != nil
                 }
@@ -238,7 +239,8 @@ actor AccessiblePlayerBridge {
             if ["AXList", "AXTable", "AXOutline", "AXMenu", "AXTextArea", "AXTextField", "AXRow"].contains(role) { continue }
             let title = string(2), label = string(3)
             let text = [string(4), string(5), title, label].first(where: { !$0.isEmpty }) ?? ""
-            let field = PlayerControlField(identifier: string(1), label: label, text: text, url: attributes[6] as? URL)
+            let caption = label.isEmpty && !string(4).isEmpty ? title : label
+            let field = PlayerControlField(identifier: string(1), label: caption, text: text, url: attributes[6] as? URL)
             let command = role == kAXButtonRole ? Self.commands[(label.isEmpty ? title : label).lowercased()] : nil
             let parent = nodes.count
             nodes.append(Node(element: element, ancestors: ancestors, role: role, field: field, command: command))
@@ -274,7 +276,13 @@ actor AccessiblePlayerBridge {
                 if matches.count == 1 { region.controls[command] = try usable(matches[0].element, deadline: deadline) }
             }
             if region.controls.count > transport.controls.count { transport.controls = region.controls }
-            let metadata = PlayerMetadata.read(fields.map(\.field), player: player)
+            // A whole window or browser document can contain unrelated song
+            // links. Preserve its unambiguous transport, never infer metadata.
+            guard !["AXWindow", "AXWebArea", "AXApplication"].contains(nodes[group].role) else { continue }
+            let metadataFields = fields.filter {
+                ["AXStaticText", "AXLink", "AXHeading", "AXImage", "AXSlider", "AXProgressIndicator"].contains($0.role)
+            }
+            let metadata = PlayerMetadata.read(metadataFields.map(\.field), player: player)
             guard !metadata.title.isEmpty else { continue }
             region.metadata = metadata
             let sliders = fields.filter { $0.role == kAXSliderRole && $0.field.isProgress }

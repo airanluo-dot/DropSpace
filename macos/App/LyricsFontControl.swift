@@ -24,7 +24,7 @@ struct LyricsFontControl: View {
         SettingsCard {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Slider(value: Binding(get: { draft }, set: { select(($0 * 10).rounded() / 10) }),
+                    Slider(value: controlBinding(get: { draft }, set: { select(($0 * 10).rounded() / 10) }),
                            in: 12...28, step: 0.1, onEditingChanged: { editing in
                         editingSlider = editing
                         if !editing { flush() }
@@ -35,7 +35,7 @@ struct LyricsFontControl: View {
                         select(min(28, max(12, draft + (press.key == .pageUp ? 1 : -1))))
                         return .handled
                     }
-                    TextField(model.ui("LyricsFontSizeNumber"), text: Binding(get: { text }, set: edit))
+                    TextField(model.ui("LyricsFontSizeNumber"), text: controlBinding(get: { text }, set: edit))
                         .frame(width: 76).focused($editingText)
                         .onSubmit { finishText() }
                         .onExitCommand { restored = false; invalid = false; text = formatted; editingText = false }

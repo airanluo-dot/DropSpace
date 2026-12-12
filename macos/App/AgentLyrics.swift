@@ -16,7 +16,7 @@ extension AgentCommandHandler {
         case "ai.status":
             return .object([
                 "translationState": .string(agentEnumeration(service.translationState.rawValue)), "translationPaused": .bool(service.translationPaused),
-                "actualBackend": service.executionStatus.current.map { .string($0.backend) } ?? .null,
+                "actualBackend": service.executionStatus.current.map { $0.phase == .executing ? .string($0.backend) : .null } ?? .null,
                 "cacheMigrationFailed": .bool(service.cacheMigrationFailed), "cacheBytes": .int(service.cacheBytes),
                 "cacheWarning": .bool(service.cacheWarning != nil), "execution": execution(service)
             ])
@@ -63,7 +63,7 @@ extension AgentCommandHandler {
         let secondary = line.flatMap { LyricsDisplay.secondary($0, target: model.settings.lyricsTranslationTarget.rawValue,
             enabled: settings.secondaryLyrics, showAI: settings.showAiLyricsLabel) }
         return .object([
-            "lyricsStatus": .string(agentEnumeration(service.status.rawValue)), "lyricsStatusText": .string(model.lyricsStatus(service)),
+            "lyricsStatus": .string(agentEnumeration(service.status.rawValue)), "lyricsStatusText": .string(settings.enabled && !snapshot.title.isEmpty ? model.lyricsStatus(service) : ""),
             "lyricsLines": .array(available ? source.lines.map(lyricRow) : []),
             "currentLyricIndex": .int(available ? frame.lineIndex ?? -1 : -1),
             "currentLyricText": .string(line?.text ?? snapshot.displayTitle),
@@ -96,19 +96,30 @@ extension AgentCommandHandler {
     private func agentEnumeration(_ value: String) -> String { value.prefix(1).uppercased() + value.dropFirst() }
 
     private func execution(_ service: NativeLyricsService) -> AgentJSON {
-        let runtime = service.executionStatus
+        let runtime = service.executionStatus, settings = model.settings.lyrics
+        func detail(_ modelID: String, _ fields: [String: AgentJSON]) -> AgentJSON {
+            let descriptor = model.aiModels?.catalog.first { $0.id == modelID }
+            var result = fields
+            result["modelId"] = .string(modelID)
+            result["modelSha256"] = descriptor.map { .string($0.fullsha) } ?? .null
+            result["gpuEnabled"] = .bool(settings.gpuAccelerationEnabled)
+            result["backendPreference"] = .string(agentEnumeration(settings.gpuBackend))
+            result["preferenceGeneration"] = .int(service.preferenceGeneration)
+            return .object(result)
+        }
         let current: AgentJSON = runtime.current.map { value in
-            .object(["backend": .string(value.backend), "modelId": .string(value.modelID),
-                     "phase": .string(value.phase == .starting ? "Starting" : "Executing")])
+            detail(value.modelID, ["backend": value.phase == .executing ? .string(value.backend) : .null,
+                "phase": .string(value.phase == .starting ? "Starting" : "Executing"), "operation": .string("translation")])
         } ?? .null
         let last: AgentJSON = runtime.last.map { value in
-            .object(["backend": .string(value.backend), "modelId": .string(value.modelID), "at": .string(value.at.ISO8601Format())])
+            detail(value.modelID, ["backend": .string(value.backend), "completedAt": .string(value.at.ISO8601Format()),
+                "usedCpuFallback": .bool(value.usedCPUFallback), "operation": .string("translation")])
         } ?? .null
         let failure: AgentJSON = runtime.failure.map { value in
-            .object(["requestedBackend": .string(value.requestedBackend), "attemptedBackend": .string(value.attemptedBackend),
-                     "modelId": .string(value.modelID), "at": .string(value.at.ISO8601Format()),
-                     "reason": value.reason.map { .string($0.rawValue) } ?? .null,
-                     "cpuFallbackAttempted": .bool(value.cpuFallbackAttempted)])
+            detail(value.modelID, ["requestedBackend": .string(value.requestedBackend), "attemptedBackend": .string(value.attemptedBackend),
+                "occurredAt": .string(value.at.ISO8601Format()), "reason": value.reason.map { .string($0.rawValue) } ?? .null,
+                "exitCode": value.exit.map { .int($0.status) } ?? .null,
+                "terminatedByHost": .bool(value.exit?.terminatedByHost == true), "cpuFallbackAttempted": .bool(value.cpuFallbackAttempted)])
         } ?? .null
         return .object(["current": current, "last": last, "failure": failure, "fromCache": .bool(service.translationFromCache)])
     }

@@ -229,7 +229,7 @@ private struct NearbySharesView: View {
             if shares.items.isEmpty {
                 if !shares.creating { Text(ui("NearbyLinksEmpty")).foregroundStyle(.secondary) }
             } else {
-                List(selection: Binding(get: { shares.selected }, set: shares.select)) {
+                List(selection: controlBinding(get: { shares.selected }, set: shares.select)) {
                     ForEach(shares.items) { item in
                         ShareRow(ui: ui, name: item.displayName, count: item.itemCount, bytes: item.totalBytes,
                                  expires: item.expiresAt).tag(item.id)
@@ -242,7 +242,7 @@ private struct NearbySharesView: View {
                     revoke: { revokeTarget = shares.items.first { $0.id == descriptor.id } })
             }
         }
-        .confirmationDialog(ui("RevokeNearbyLinkTitle"), isPresented: Binding(
+        .confirmationDialog(ui("RevokeNearbyLinkTitle"), isPresented: controlBinding(
             get: { revokeTarget != nil }, set: { if !$0 { revokeTarget = nil } }
         ), presenting: revokeTarget) { target in
             Button(ui("RevokeShareButton"), role: .destructive) { shares.revoke(target.id) }

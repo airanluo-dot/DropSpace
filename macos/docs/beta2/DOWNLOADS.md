@@ -1,0 +1,29 @@
+# 0.1.0 Beta 2 下载、可选组件和更新核对
+
+基线为 Windows `v1.4.0-beta.1` 的 `f0febba`。按设置页、普通下载、共享下载引擎、可选资源、模块运行时、整包更新与 Agent 调用核对。历史迁移以 macOS Beta 1 的日志格式为准。模型选择与歌词显示见[歌词核对](LYRICS.md)，播放器组件见[音乐核对](MEDIA.md)。
+
+| Windows 入口或实现 | macOS 实现 | 行为与边界 |
+|---|---|---|
+| `Views/Settings/DownloadPanel.cs`、`NativeSettingsEditor.cs` | `DownloadViews`、`DownloadLimitEditor`、`WorkspaceModel` | 自定义下载、目录选择、可选文件名、打开目录、进度与状态、暂停、恢复、取消、重试、定位、移除历史和更多记录。每次增加 50 条终态记录，保留使用中的任务。并发文件 1 至 3 个，手动连接 1 至 256 个，速度 0 至 1024 MiB/s，0 为不限速。拖动和键入共用 400 毫秒合并保存，松开、离开页面和退出时提交。新安装默认自动，旧版已有的手动上限会保留。 |
+| `Downloads/DownloadConnectionBudget.cs`、`DownloadConcurrencyController.cs`、`AdaptiveDownloadScheduler.cs`、`DownloadBandwidthLimiter.cs` | `DownloadBudget`、`DownloadConcurrency`、`DownloadRetry`、`DownloadObservation` | 普通文件、模型、模块和整包更新共用任务数、连接池和带宽。自动模式在 256 个连接内分配，参考实时吞吐、活跃任务、限速和服务端拒绝。降低上限时让已有连接完成，提高上限时可拆分尚未写入的区间。仅对暂时性失败重试，识别 HTTP 429、503 和 Retry-After。 |
+| `Downloads/RangeDownloadFile.cs`、`HttpRangeDownloader.cs`、`ParallelHttpFileDownloader.cs` | `HTTPDownloader`、`ParallelHTTPDownload`、`DownloadRanges`、`DownloadRangeFile`、`DownloadRangeLedger`、`DownloadStaging` | 通过 URLSession 验证强 ETag、范围与长度，支持的服务器直接写入同一临时文件，按未写区间恢复。慢读者交还已写位置后才重新分配余量，包括最后 1% 的尾段。服务器忽略范围请求时可复用完整响应。普通文件无需合并和整文件 SHA-256 复读，模型、模块和更新仍独立校验摘要。 |
+| `DownloadManager.cs`、`OutputReservationService.cs` | `DownloadManager`、`DownloadJournal`、`DownloadOutput`、`WorkspaceItems.finishedDownload` | 在目标卷隐藏目录按任务预留文件名，记录大小、设备、文件标识和修改时间后，以排他重命名发布。外部程序占用名称会换名，移除历史保留成品。分任务记录可单独恢复，迁移 Beta 1 的 `history.json`、连续前缀与旧分段。遇到损坏行保留原记录，回收失败可以重试。只向最近文件登记已发布的普通下载。 |
+| `DlcManagerService.cs`、`AiModelPackageService.cs` | `AIModelViews`、`NativeAIModels`、`AIModelStore`、`AIModelCatalog` | 显示模型用途、来源、体积、已安装状态、传输与清理进度，支持确认、取消、继续、修复和删除。分块写入一个临时模型文件，逐块和整文件都校验，许可证单独校验。按模型隔离安装，下载另一个模型不会独占当前模型的推理入口。稀疏文件按实际占用统计。 |
+| `FeatureModuleInventoryView.cs`、`OfficialModuleCatalog.cs`、`ModulePackageStore.cs` | `ModuleViews`、`NativeModules`、`OfficialModuleCatalog`、`ModulePackageStore`、`ModuleArchive` | 只在明确刷新时请求官方 Mac 目录。下载进度、取消、兼容性、安装、启停、升级、卸载、清理和确认清除数据各自保留。目录目前没有公开的 Mac 功能模块，界面说明空目录。旧演示模块只允许停用、卸载和清理，不进入启动、菜单和动作。 |
+| `FeatureModuleRuntime.cs`、`ModuleContracts.cs`、`ModuleWorkerClient.cs` | `FeatureModuleRuntime`、`ModuleLifecycle`、`ModuleContracts`、`ModuleWorkerClient`、`ModuleGuardian` | 启动先验证各安装包，再从依赖叶节点判定能否使用，循环依赖不会激活。运行中和正在启用的模块保留所需依赖，间接依赖也受保护。下载不阻塞其他模块设置，整页字段一次验证、一次提交，逐字段 Agent 编辑保留其余声明值。新进程握手、设置和状态落盘后才切换版本。清理失败可重试，主记录和备份都损坏时保留数据，等待本机明确清除。 |
+| `UpdateService.cs`、`ResilientUpdateSource.cs`、`GitHubReleaseUpdateSource.cs`、`App.xaml.cs` | `MacUpdateSettingsView`、`NativeUpdateService`、`MacUpdateStore`、`Updates` | 显示版本、检查时间、稳定或测试通道、发布说明、下载位置和安装历史。启动先异步恢复可用更新包，自动联网检查每次启动最多一次。官方 Pages 通道失败时从同仓库 GitHub Releases 筛选 Mac 标签。只允许同标签、同平台匹配资产。旧的 Windows 参考版本不再阻止后续合法 Mac 版本。切换通道让旧结果失效，失败安装不自动反复重试。 |
+| Windows 安装器交接与恢复 | `UpdateArchive`、`DropSpaceUpdateHelper/main.swift`、`NativeUpdateService.acknowledgeLaunch` | 对私有副本验证大小和摘要，检查 ZIP、App 标识、版本、arm64 可执行文件和本地签名完整性。辅助进程接管后主程序才退出，同卷交换完整 App，正常启动回执到达后保留旧包。新进程启动失败时确认进程已停再回滚。只读安装位置提供手动 DMG 路径。 |
+| `Services/Agent/PackagesAgentDomain.cs` | `AgentPackages`、`NativeAgentAccess` | 对应 7 个普通下载、5 个 DLC、11 个模块和 6 个更新命令，共 29 个。读取和操作均调用原服务。下载或删除模型、清除模块数据、安装更新进入本机确认。在 Agent 发起的检查或下载之后，安装须另行确认。 |
+
+## 本次定向检查
+
+以下使用 Linux 上的 Swift 6.2.3 和临时隔离目录。编译使用实际 Core、下载、模块和更新逻辑，为 Darwin 文件接口、URLSession 流、散列和 App 依赖提供临时适配，更新场景使用合成系统版本。SwiftUI 视图做过语法解析。未向产品添加后台测试或公开演示模块。
+
+- 本地 HTTP 服务器发送 16,777,219 字节，刻意减慢最后 128 KiB。后继请求从未写入位置继续。输出 SHA-256 为 `aa4b9bb6fe503123df159e5cef142033e8561b9361dd41f0ea241e15242dbfb6`。同名外部文件保留，下载改名，移除历史后文件仍在。另一个请求遇到 12 次 HTTP 429 后完成校验，连接和任务占用均归零，切回手动恢复上限 1。
+- 传输至 1,441,792 字节时暂停并关闭下载服务。新实例从同一偏移恢复，传输途中从手动单连接改为自动，多段完成后的摘要一致。旧记录中同时放入一个坏行和 4 个各 96 KiB 的旧分段，可读任务恢复成功。模拟发布后、写入完成状态前的中断，再次打开服务只登记一次完成。
+- 用合成模块验证合法依赖链、循环及其下游、缺失依赖、整页未知字段、非法布尔值和超过 4096 个 UTF-16 单元的输入。损坏的状态文件在明确清除前保持原样，旧示例可以退役。未启动实际 Mac 模块进程。
+- 用混合版本列表和本地 ZIP 验证稳定版与测试版筛选、错误版本的摘要拒绝、越界解压路径拒绝、离线恢复、切换通道和同长度文件被修改后的拒绝。未替换真实应用。
+
+## Mac 验收边界
+
+仍需在 Apple Silicon 上实测拖动和键盘交互、Finder 外部卷、真实模型和官方模块进程、网络中断，以及两个不同版本间的应用替换、回执、失败回滚与 Gatekeeper 行为。Mac 安装使用本地临时签名，没有 Developer ID 签名或 Apple 公证。该方式只验证本地文件完整性。自动安装为实验功能，默认关闭。手动安装路径见[分发说明](../DISTRIBUTION.md)。

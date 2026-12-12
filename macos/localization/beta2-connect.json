@@ -406,5 +406,17 @@
     "es-ES": "Compartir…",
     "pt-BR": "Compartilhar…",
     "ru-RU": "Поделиться…"
+  },
+  "Mac.SendToClipboard": {
+    "en-US": "Send to another device’s clipboard…",
+    "zh-CN": "发送到其他设备的剪贴板…",
+    "zh-TW": "傳送到其他裝置的剪貼簿…",
+    "ja-JP": "ほかのデバイスのクリップボードに送信…",
+    "ko-KR": "다른 기기의 클립보드로 보내기…",
+    "de-DE": "An die Zwischenablage eines anderen Geräts senden…",
+    "fr-FR": "Envoyer vers le presse-papiers d’un autre appareil…",
+    "es-ES": "Enviar al portapapeles de otro dispositivo…",
+    "pt-BR": "Enviar para a área de transferência de outro dispositivo…",
+    "ru-RU": "Отправить в буфер обмена другого устройства…"
   }
 }

@@ -128,6 +128,7 @@ public struct QQMusicSessionStatus: Sendable, Equatable {
     public let state: State
     public let hasSavedSession: Bool
     public let generation: UInt64
+    fileprivate let confirmation: UInt64
 }
 public struct QQMusicAccessError: Error, Sendable, LocalizedError {
     public let code: Int
@@ -143,10 +144,11 @@ public actor QQMusicSession {
     private var loaded = false
     private var state = QQMusicSessionStatus.State.signedOut
     private var generation: UInt64 = 0
+    private var confirmation: UInt64 = 0
     private var rateLimitUntil = Date.distantPast
     public init(storage: any QQMusicCredentialStorage = QQMusicKeychainStorage()) { self.storage = storage }
     public var status: QQMusicSessionStatus {
-        .init(state: state, hasSavedSession: !cookies.isEmpty || state == .storageError, generation: generation)
+        .init(state: state, hasSavedSession: !cookies.isEmpty || state == .storageError, generation: generation, confirmation: confirmation)
     }
     public func isCurrent(_ run: UInt64) -> Bool { generation == run }
     public func load(now: Date = Date()) async throws {
@@ -202,11 +204,14 @@ public actor QQMusicSession {
         guard generation == run else { return }
         if !accepted && code == 429 { rateLimitUntil = now.addingTimeInterval(30); return }
         guard QQMusicCookiePolicy.usable(cookies, now: now), state != .storageError else { return }
-        if accepted { state = .connected }
+        if accepted { state = .connected; confirmation &+= 1 }
         else if [1000, 2001, 101010, 401].contains(code ?? 0) { state = .expired }
     }
-    func verificationRefused(generation run: UInt64) {
-        guard generation == run, state == .saved || state == .connected else { return }
+    func verificationRefused(_ attempt: QQMusicSessionStatus) {
+        // A parallel successful lookup is stronger evidence than a forbidden
+        // verification request. Neither can change a replaced session.
+        guard generation == attempt.generation, confirmation == attempt.confirmation,
+              state == .saved || state == .connected else { return }
         state = .rejected
     }
     public func applyResponseCookies(_ headers: [String], from url: URL, generation run: UInt64, now: Date = Date()) async throws {

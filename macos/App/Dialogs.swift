@@ -92,7 +92,7 @@ struct ImageTransformView: View {
                     Text(model.ui("QuickActionFormatJpeg")).tag("jpeg")
                     Text(model.ui("QuickActionFormatBmp")).tag("bmp")
                 }.accessibilityIdentifier("image-export-format")
-                Picker(model.ui("ImageSizePreset"), selection: Binding(get: { owner.preset }, set: owner.selectPreset)) {
+                Picker(model.ui("ImageSizePreset"), selection: controlBinding(get: { owner.preset }, set: owner.selectPreset)) {
                     Text(model.ui("ImageSizeOriginal")).tag(100)
                     ForEach([75, 50, 25], id: \.self) { Text("\($0)%").tag($0) }
                     Text(model.ui("ImageSizeCustom")).tag(0)
@@ -152,7 +152,7 @@ struct WorkspaceDialogs: ViewModifier {
         content
             .sheet(isPresented: $model.showsTextIntake) { TextIntakeView(model: model) }
             .sheet(isPresented: $model.showsOnboarding) { OnboardingView(model: model).interactiveDismissDisabled() }
-            .sheet(item: Binding(get: { model.imageExport.request }, set: { if $0 == nil { model.imageExport.dismiss() } })) { request in
+            .sheet(item: controlBinding(get: { model.imageExport.request }, set: { if $0 == nil { model.imageExport.dismiss() } })) { request in
                 ImageTransformView(model: model, request: request)
             }
             .sheet(item: $model.textPreview) { item in
@@ -172,13 +172,13 @@ struct WorkspaceDialogs: ViewModifier {
                     }
                 }.padding(24).frame(idealWidth: 680, idealHeight: 480)
             }
-            .sheet(item: Binding(get: { model.previewURL.map(PreviewItem.init) }, set: { model.previewURL = $0?.url })) { item in
+            .sheet(item: controlBinding(get: { model.previewURL.map(PreviewItem.init) }, set: { model.previewURL = $0?.url })) { item in
                 VStack {
                     QuickLookPreview(url: item.url).frame(minWidth: 600, minHeight: 380)
                     Button(model.ui("CommonClose")) { model.previewURL = nil }.keyboardShortcut(.cancelAction).padding()
                 }.frame(idealWidth: 760, idealHeight: 540)
             }
-            .sheet(isPresented: Binding(get: { model.hashResult != nil }, set: { if !$0 { model.hashResult = nil } })) {
+            .sheet(isPresented: controlBinding(get: { model.hashResult != nil }, set: { if !$0 { model.hashResult = nil } })) {
                 if let digest = model.hashResult {
                     VStack(alignment: .leading, spacing: 16) {
                         Text("SHA-256").font(.title2.weight(.semibold))
@@ -198,7 +198,7 @@ struct WorkspaceDialogs: ViewModifier {
                     }.padding(24).frame(width: 600)
                 }
             }
-            .alert(model.ui("ActionCompleted"), isPresented: Binding(get: { model.lastOutput != nil },
+            .alert(model.ui("ActionCompleted"), isPresented: controlBinding(get: { model.lastOutput != nil },
                     set: { if !$0 { model.lastOutput = nil } }), presenting: model.lastOutput) { output in
                 Button(model.ui("OpenOutputFolder")) { NSWorkspace.shared.activateFileViewerSelecting([output]) }
                 Button(model.ui("CommonAcknowledge"), role: .cancel) { }

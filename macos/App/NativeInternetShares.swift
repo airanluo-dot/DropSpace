@@ -225,7 +225,7 @@ private struct InternetSharesView: View {
             if shares.records.isEmpty {
                 if !shares.creating { Text(ui("Mac.InternetEmpty")).foregroundStyle(.secondary) }
             } else {
-                List(selection: Binding(get: { shares.selected }, set: shares.select)) {
+                List(selection: controlBinding(get: { shares.selected }, set: shares.select)) {
                     ForEach(shares.records) { record in
                         VStack(alignment: .leading, spacing: 2) {
                             ShareRow(ui: ui, name: record.displayName, count: record.itemCount, bytes: record.totalBytes, expires: record.expiresAt)
@@ -253,7 +253,7 @@ private struct InternetSharesView: View {
                 }
             }
         }
-        .confirmationDialog(ui("RevokeShareTitle"), isPresented: Binding(
+        .confirmationDialog(ui("RevokeShareTitle"), isPresented: controlBinding(
             get: { revokeTarget != nil }, set: { if !$0 { revokeTarget = nil } }
         ), presenting: revokeTarget) { target in
             Button(ui("RevokeShareButton"), role: .destructive) { shares.revoke(target.id) }

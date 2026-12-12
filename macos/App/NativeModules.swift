@@ -57,7 +57,10 @@ import DropSpaceInfrastructure
     func disable(_ id: String) { perform(id, retire: true) { try await $0.disable(id) } }
     func uninstall(_ id: String) { perform(id, retire: true) { try await $0.uninstall(id) } }
     func cleanup(_ id: String) { perform(id) { try await $0.retryCleanup(id) } }
-    func clearData(_ id: String) { perform(id) { try await $0.clearData(id) } }
+    func clearData(_ selected: ModuleSnapshot) {
+        let id = selected.installation.id
+        perform(id) { try await $0.clearData(id, expected: selected) }
+    }
     private func perform(_ id: String, retire: Bool = false, install: Bool = false,
                          _ operation: @escaping @Sendable (FeatureModuleRuntime) async throws -> Void) {
         guard !retiring.contains(id), retire || !busy.contains(id) else { return }

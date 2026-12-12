@@ -28,6 +28,7 @@ import DropSpaceInfrastructure
     @ObservationIgnored private var coverTask: Task<Void, Never>?
     @ObservationIgnored private var retired: Task<Void, Never>?
     @ObservationIgnored private var nextCoverAttempt = ContinuousClock.now
+    @ObservationIgnored private var coverAttempts = 0
     @ObservationIgnored private var coverRevision = 0
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var suspended = false
@@ -49,11 +50,16 @@ import DropSpaceInfrastructure
     public func start(settings: AppSettings) {
         let old = self.settings.islandActivity, new = settings.islandActivity
         self.settings = settings
-        guard !suspended else { return }
         guard new.enableMediaActivity else { stop(); return }
         let changed = old.useMediaSourceAllowList != new.useMediaSourceAllowList ||
             old.allowedMediaSourceAppIDs != new.allowedMediaSourceAppIDs ||
             old.accessibilityPlayerIDs != new.accessibilityPlayerIDs
+        if suspended {
+            // Settings can change after reconnect has started a native read.
+            // Retire its old consent before it can publish or request artwork.
+            if changed || old.showArtwork != new.showArtwork { stop() }
+            return
+        }
         if changed { invalidateRead() }
         configurePlayers()
         let source = snapshot.sourceID
@@ -101,6 +107,7 @@ import DropSpaceInfrastructure
             coverTask = nil
         }
         coverImage = nil; artworkPalette = nil
+        coverAttempts = 0
         nextCoverAttempt = .now
     }
     private func clearSession() {
@@ -217,9 +224,12 @@ import DropSpaceInfrastructure
 
     private func requestArtwork(_ selected: MediaSnapshot, url: URL?) {
         guard settings.islandActivity.showArtwork, !selected.title.isEmpty, selected.artwork == nil,
-              coverTask == nil, .now >= nextCoverAttempt else { return }
+              coverTask == nil, coverAttempts < 3, .now >= nextCoverAttempt else { return }
         let local = selected.sourceID == "com.apple.Music"
         guard local || url != nil else { return }
+        // Artwork often arrives later than the track. Bound late-cover retries
+        // per selection so a missing image cannot cause permanent network work.
+        coverAttempts += 1
         let revision = coverRevision
         let scripts = scripts, downloads = downloads
         coverTask = Task { [weak self] in

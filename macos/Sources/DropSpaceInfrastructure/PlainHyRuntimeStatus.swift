@@ -13,6 +13,7 @@ public struct PlainHyRuntimeStatus: Sendable, Equatable {
         public var modelID: String
         public var at: Date
         public var processID: Int32
+        public var usedCPUFallback: Bool
     }
     public struct Failure: Sendable, Equatable {
         public var requestedBackend: String

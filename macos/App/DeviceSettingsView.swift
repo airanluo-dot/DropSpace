@@ -32,7 +32,7 @@ struct DeviceSettingsView: View {
                     HStack(spacing: 16) {
                         labels("DefaultClipboardSyncMode")
                         ClipboardModePicker(ui: model.ui, title: model.ui("DefaultClipboardSyncModeTitle.Text"),
-                            selection: Binding(get: { model.settings.defaultClipboardSyncMode },
+                            selection: controlBinding(get: { model.settings.defaultClipboardSyncMode },
                                                set: { value in model.update { $0.defaultClipboardSyncMode = value } }))
                     }
                     if let devices = model.devices { DevicePeerControls(model: model, devices: devices) }
@@ -79,7 +79,7 @@ struct DeviceSettingsView: View {
     private func toggle(_ prefix: String, _ value: Bool, change: @escaping @MainActor @Sendable (Bool) -> Void) -> some View {
         HStack(spacing: 24) {
             labels(prefix)
-            Toggle(model.ui(prefix + "Title.Text"), isOn: Binding(get: { value }, set: change))
+            Toggle(model.ui(prefix + "Title.Text"), isOn: controlBinding(get: { value }, set: change))
                 .labelsHidden().toggleStyle(.switch).accessibilityIdentifier(prefix + "Toggle")
         }
     }
@@ -184,7 +184,7 @@ private struct DevicePeerControls: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 if peer.trustState == .trusted {
                     ClipboardModePicker(ui: model.ui, title: peer.displayName + " · " + model.ui("CrossDeviceClipboardTitle.Text"),
-                        selection: Binding(get: { model.settings.clipboardMode(for: peer.id) },
+                        selection: controlBinding(get: { model.settings.clipboardMode(for: peer.id) },
                             set: { mode in model.update { $0.setClipboardMode(mode, for: peer.id) } }))
                         .accessibilityIdentifier("ClipboardPeerMode-" + peer.id.dropLinkN)
                 }
@@ -192,7 +192,7 @@ private struct DevicePeerControls: View {
             }
         }
         .confirmationDialog(model.ui("Mac.UnpairTitle", removing?.displayName ?? ""),
-            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+            isPresented: controlBinding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
             titleVisibility: .visible, presenting: removing) { peer in
                 Button(model.ui("Mac.UnpairDevice"), role: .destructive) { devices.unpair(peer) }
                 Button(model.ui("CommonCancel"), role: .cancel) {}

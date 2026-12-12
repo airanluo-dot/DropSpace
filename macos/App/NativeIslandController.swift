@@ -39,7 +39,7 @@ import DropSpacePlatform
     private(set) var expandedScale = 1.0
     private(set) var isVertical = false
     private(set) var wrapsCamera = false
-    private let systemRegion = IslandSystemRegion()
+    private let systemRegion: IslandSystemRegion
     private var exclusion: IslandExclusion?
     private var wings: IslandWings?
     private var hiddenForSleep = false
@@ -49,6 +49,7 @@ import DropSpacePlatform
 
     init(model: WorkspaceModel) {
         self.model = model
+        systemRegion = IslandSystemRegion(volume: model.activities.volume)
         retrieval = IslandRetrieval(model: model)
         let panel = IslandPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.title = "DropSpace Island"; panel.identifier = .init("dropspace-island")
@@ -60,6 +61,7 @@ import DropSpacePlatform
         panel.contentView = host; self.panel = panel
         glow = IslandGlow(island: self, owner: panel)
         systemRegion.onChange = { [weak self] in self?.apply() }
+        model.activities.onOutputChange = { [weak self] in self?.systemRegion.outputDidChange() }
         panel.onEscape = { [weak self] in self?.escape() }
         panel.onClose = { [weak self] in self?.dismiss() }
         panel.onArrow = { [weak self] x, y in self?.arrow(x: x, y: y) ?? false }
@@ -316,8 +318,9 @@ import DropSpacePlatform
         else { geometry = .files(snapshot.state) }
         let scale = expanded ? expandedScale : snapshot.state == .compact ? compactScale : fit(1, geometry)
         geometry.width *= scale; geometry.height *= scale; geometry.radius *= scale
-        if snapshot.state == .compact, let attached = exclusion?.compact(compact, scale: compactScale) {
+        if snapshot.state == .compact, let exclusion, let attached = exclusion.compact(compact, scale: compactScale) {
             geometry = attached
+            geometry.width -= exclusion.reserved.width
             if wings == nil { wings = IslandWings(controller: self, model: model) }
             wrapsCamera = true
         } else {
@@ -390,7 +393,7 @@ import DropSpacePlatform
         } else if wrapsCamera, let exclusion {
             // Widen the gap *before* moving the sides during a change. No part
             // of a spring transition may move interactive content over macOS.
-            let layout = exclusion.frames(width: size.width, height: size.height)
+            let layout = exclusion.frames(contentWidth: size.width, height: size.height)
             frame = layout.body
             if panel.frame != frame { panel.setFrame(frame, display: true) }
             wings?.present(layout, owner: panel, alpha: motion.opacity * motion.compact)
@@ -451,6 +454,7 @@ import DropSpacePlatform
     func stop() {
         deadlineTask?.cancel(); rightHoldTask?.cancel(); animationTimer?.invalidate(); animationTimer = nil
         retrieval.setActive(false)
+        model?.activities.onOutputChange = nil
         systemRegion.stop(); wings?.stop(); wings = nil
         glow?.stop(); glow = nil
         drag.stop(); runtime.stopTimers(); runtime.setVisible(false)

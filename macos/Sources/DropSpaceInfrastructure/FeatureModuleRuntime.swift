@@ -471,10 +471,15 @@ public actor FeatureModuleRuntime {
         }
     }
     private static func payload(_ values: [String: String]) -> ModuleJSON { .object(values.sorted { $0.key < $1.key }.map { .init($0.key, .string($0.value)) }) }
-    public func clearData(_ id: String) async throws {
+    public func clearData(_ id: String, expected: ModuleSnapshot? = nil) async throws {
         try await initialize()
-        try await run(id, clearingData: true) { owner in
+        try await run(id, clearingData: true, bindGeneration: true) { owner in
             let slot = try owner.slot(id)
+            if let expected {
+                guard expected.generation == slot.generation, expected.installation == slot.installation else {
+                    throw DropSpaceError.unavailable("ModuleResultExpired")
+                }
+            }
             guard !slot.installation.enabled, slot.worker == nil else { throw DropSpaceError.unavailable("ModuleDisableBeforeDataRemoval") }
             try await owner.store.clearData(id)
             var value = slot.installation; value.dataVersion = slot.manifest?.data.version ?? 0; value.errorCode = nil

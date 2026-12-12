@@ -68,7 +68,7 @@ struct WidgetEditor: View {
     }
     var body: some View {
         SettingsRow(title: model.ui("WidgetsEnabled")) {
-            Toggle(model.ui("WidgetsEnabled"), isOn: Binding(get: { model.settings.widgets.enabled }, set: { enabled in
+            Toggle(model.ui("WidgetsEnabled"), isOn: controlBinding(get: { model.settings.widgets.enabled }, set: { enabled in
                 model.update { $0.widgets.enabled = enabled }
             })).toggleStyle(.switch)
         }
@@ -94,7 +94,7 @@ struct WidgetEditor: View {
             HStack {
                 ForEach(0..<3, id: \.self) { index in
                     Picker(model.ui(["WidgetLeft", "WidgetCenter", "Mac.WidgetRight"][index]),
-                           selection: Binding(get: { layout.compact[index] }, set: { id in
+                           selection: controlBinding(get: { layout.compact[index] }, set: { id in
                         edits.enqueue(model) { $0.setCompact(id, at: index); return true }
                     })) {
                         Text(model.ui("WidgetNone")).tag(nil as WidgetID?)

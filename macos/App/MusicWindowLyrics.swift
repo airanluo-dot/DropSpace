@@ -83,7 +83,8 @@ struct LyricsFollowList: View {
                             .onChange(of: target(presentation, geometry.size), initial: true) { previous, next in
                                 guard next.following, let line = next.index else { return }
                                 let animation: Animation? = noMotion || previous == next || previous.track != next.track ? nil : .easeInOut(duration: 0.28)
-                                withAnimation(animation) { reader.scrollTo(line, anchor: .center) }
+                                let focus = next.interlude ? LyricRow.interlude : LyricRow.line(line)
+                                withAnimation(animation) { reader.scrollTo(focus, anchor: .center) }
                             }
                     }
                 }
@@ -110,6 +111,7 @@ struct LyricsFollowList: View {
         let track: String
         let index: Int?
         let following: Bool
+        let interlude: Bool
         let size: CGSize
         let fontSize: Double
         let secondary: Bool
@@ -117,21 +119,35 @@ struct LyricsFollowList: View {
     }
     private func target(_ display: LyricsDisplay.Presentation, _ size: CGSize) -> FollowTarget {
         let index = display.lineIndex
-        return .init(track: media.trackID, index: index, following: following, size: size,
+        return .init(track: media.trackID, index: index, following: following, interlude: window && display.interlude, size: size,
                      fontSize: settings.fontSize, secondary: settings.secondaryLyrics,
                      translation: index.flatMap { document.lines[$0].secondary })
     }
+    private enum LyricRow: Hashable { case line(Int), interlude }
+
+    /// Insert the dots as a scroll target in their own right. Computing the
+    /// visible row index lazily keeps all song lines stable across the gap.
+    private struct LyricRows: RandomAccessCollection {
+        let lineCount: Int
+        let gap: Int?
+        var startIndex: Int { 0 }
+        var endIndex: Int { lineCount + (gap == nil ? 0 : 1) }
+        subscript(index: Int) -> LyricRow {
+            guard let gap, index >= gap else { return .line(index) }
+            return index == gap ? .interlude : .line(index - 1)
+        }
+    }
+
     private func list(_ display: LyricsDisplay.Presentation, position: Double, size: CGSize) -> some View {
-        ScrollView {
+        let gap = window && display.interlude ? display.lineIndex.map { display.beforeLine ? $0 : $0 + 1 } : nil
+        let rows = LyricRows(lineCount: document.lines.count, gap: gap)
+        return ScrollView {
             LazyVStack(alignment: .leading, spacing: window ? 18 : 8) {
-                ForEach(document.lines.indices, id: \.self) { index in
-                    let focused = index == display.lineIndex
-                    let dots = window && focused && display.interlude
-                    VStack(alignment: .leading, spacing: 8) {
-                        if dots, display.beforeLine { interlude(position) }
-                        row(index, active: focused, display: display)
-                        if dots, !display.beforeLine { interlude(position) }
-                    }.id(index)
+                ForEach(rows, id: \.self) { item in
+                    switch item {
+                    case .interlude: interlude(position)
+                    case .line(let index): row(index, active: index == display.lineIndex, display: display)
+                    }
                 }
             }
             .padding(.horizontal, window ? 8 : 4)
@@ -202,7 +218,7 @@ struct LyricsFollowList: View {
             }.frame(maxWidth: .infinity, alignment: .leading)
                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(LyricRowButtonStyle())
             .disabled(!seekable)
             .accessibilityLabel(line.text + (secondary.map { "\n" + $0 } ?? ""))
             .accessibilityHint(seekable ? model.ui("MediaSeek.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name") : model.ui("MusicWindowSeekUnavailable"))
@@ -212,5 +228,12 @@ struct LyricsFollowList: View {
     }
     private func resumeFollow() {
         following = true; interacting = false; idle = false; lastInteraction += 1
+    }
+}
+
+/// Unseekable recordings still need the normal lyric contrast and word mask.
+private struct LyricRowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.78 : 1)
     }
 }

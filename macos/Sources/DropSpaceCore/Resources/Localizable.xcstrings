@@ -73537,6 +73537,70 @@
         }
       }
     },
+    "Mac.SendToClipboard": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send to another device’s clipboard…"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送到其他设备的剪贴板…"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "傳送到其他裝置的剪貼簿…"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ほかのデバイスのクリップボードに送信…"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 기기의 클립보드로 보내기…"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An die Zwischenablage eines anderen Geräts senden…"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyer vers le presse-papiers d’un autre appareil…"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar al portapapeles de otro dispositivo…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar para a área de transferência de outro dispositivo…"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отправить в буфер обмена другого устройства…"
+          }
+        }
+      }
+    },
     "Mac.UpdateSecurity": {
       "localizations": {
         "en-US": {

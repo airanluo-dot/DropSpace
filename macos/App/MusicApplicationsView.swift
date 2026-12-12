@@ -11,7 +11,7 @@ struct MusicApplicationsView: View {
     }
     var body: some View {
         SettingsGroup(model.ui("MusicApplications")) {
-            Toggle(model.ui("MusicAllApplications"), isOn: Binding(
+            Toggle(model.ui("MusicAllApplications"), isOn: controlBinding(
                 get: { !MediaSourcePolicy.restricted(model.settings.islandActivity) },
                 set: { all in
                     let available = sources
@@ -25,7 +25,7 @@ struct MusicApplicationsView: View {
                 let player = NativeMediaService.players.keys.first { $0.caseInsensitiveCompare(source) == .orderedSame } ?? source
                 SettingsCard {
                     VStack(alignment: .leading, spacing: 8) {
-                        Toggle(isOn: Binding(
+                        Toggle(isOn: controlBinding(
                             get: { MediaSourcePolicy.allows(source, settings: model.settings.islandActivity) },
                             set: { selected in
                                 model.update {

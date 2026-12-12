@@ -97,6 +97,7 @@ public struct IslandAppearanceSettings: Codable, Equatable, Sendable {
 }
 public struct SystemActivitySettings: Codable, Equatable, Sendable {
     public var showApplicationNotifications = false
+    public var mirrorVisibleBanners = false
     public var showVolumeChanges = false
     public init() {}
 }

@@ -115,11 +115,7 @@ extension AgentCommandHandler {
         case "modules.clear_data":
             guard try await confirm(command, id + "\n\n" + model.ui("ModuleClearDataConfirm")) else { return .cancelled }
             try Task.checkCancellation()
-            guard let current = await runtime.snapshots().first(where: { $0.installation.id == id }),
-                  current.installation == item.installation, current.generation == item.generation else {
-                throw AgentError.unavailable("The selected module changed.")
-            }
-            try await runtime.clearData(id)
+            try await runtime.clearData(id, expected: item)
         case "modules.settings_get": return try await .value(runtime.readSettings(id))
         case "modules.settings_set":
             try await runtime.writeSetting(id, key: args.string("key", max: 128), value: args.string("value", max: 8192))

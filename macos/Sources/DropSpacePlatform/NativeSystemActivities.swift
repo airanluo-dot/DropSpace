@@ -200,12 +200,15 @@ public struct NativeActivity: Identifiable, Sendable {
     public private(set) var notification: NativeActivity?
     public private(set) var volumeActivity: NativeActivity?
     public var onChange: (() -> Void)?
+    public var onOutputChange: (() -> Void)?
     private var settings = SystemActivitySettings()
     private var expiry: Task<Void, Never>?
     private var generation = 0
     public init() {
         volume.onChange = { [weak self] value in
-            guard let self, settings.showVolumeChanges else { return }
+            guard let self else { return }
+            onOutputChange?()
+            guard settings.showVolumeChanges else { return }
             volumeActivity = NativeActivity(kind: .volume, title: value.muted ? "Muted" : "Volume", body: "\(value.percent)%", volume: value,
                                             expiresAt: Date().addingTimeInterval(1.8))
             publish()

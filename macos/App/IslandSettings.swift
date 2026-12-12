@@ -251,7 +251,7 @@ private struct GlassSettings: View {
     var body: some View {
         SettingsCard {
             VStack(alignment: .leading, spacing: 8) {
-                Toggle(model.ui("Mac.Glass.Optical"), isOn: Binding(get: { optical }, set: enable))
+                Toggle(model.ui("Mac.Glass.Optical"), isOn: controlBinding(get: { optical }, set: enable))
                     .toggleStyle(.switch)
                     .accessibilityIdentifier("island-optical-glass")
                 Text(model.ui("Mac.Glass.CaptureHelp")).font(.callout).foregroundStyle(.secondary)

@@ -11,7 +11,7 @@ struct MusicPreferences: View {
     @State private var confirmsCacheClear = false
     @State private var clearResult: String?
     private func binding<T>(_ key: WritableKeyPath<AppSettings,T>) -> Binding<T> {
-        Binding(get: { model.settings[keyPath:key] }, set: { value in model.update { $0[keyPath:key] = value } })
+        controlBinding(get: { model.settings[keyPath:key] }, set: { value in model.update { $0[keyPath:key] = value } })
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -48,11 +48,11 @@ struct MusicPreferences: View {
     }
     private var aiSettings: some View {
         SettingsGroup(model.ui("AiLyricsTitle")) {
-            Toggle(model.ui("AiLyricsEnabled"),isOn: Binding(get: { model.settings.lyrics.aiTranslationEnabled }, set: { enabled in
+            Toggle(model.ui("AiLyricsEnabled"),isOn: controlBinding(get: { model.settings.lyrics.aiTranslationEnabled }, set: { enabled in
                 if enabled, !model.settings.lyrics.enabled, !model.settings.lyrics.localOnly { confirmsOnlineLyrics = true }
                 else { setAIEnabled(enabled) }
             })).accessibilityIdentifier("music-ai-enabled")
-            Picker(model.ui("AiLyricsModel"),selection: Binding(get: { model.settings.lyrics.aiModelID }, set: { id in
+            Picker(model.ui("AiLyricsModel"),selection: controlBinding(get: { model.settings.lyrics.aiModelID }, set: { id in
                 if model.settings.lyrics.aiTranslationEnabled, !installed(id) { model.openComponentSettings(); return }
                 model.update { $0.lyrics.aiModelID = id }
             })) {
@@ -169,7 +169,7 @@ struct MusicPreferences: View {
         model.ui(value == .zh ? "LanguageSimplifiedChinese.Content" : "LanguageEnglish.Content")
     }
     @ViewBuilder private var sourceControls: some View {
-        Picker(model.ui("LyricsProvider"), selection: Binding(get: { model.settings.lyrics.provider }, set: { provider in
+        Picker(model.ui("LyricsProvider"), selection: controlBinding(get: { model.settings.lyrics.provider }, set: { provider in
             model.update {
                 $0.lyrics.provider = provider
                 if $0.lyrics.backupProvider == provider { $0.lyrics.backupProvider = nil }

@@ -129,12 +129,12 @@ struct SettingsValueSlider: View {
                 HStack(spacing: 12) {
                     Group {
                         if logarithmic {
-                            Slider(value: Binding(get: { log2(max(1, draft)) }, set: { queue(exp2($0)) }),
+                            Slider(value: controlBinding(get: { log2(max(1, draft)) }, set: { queue(exp2($0)) }),
                                    in: log2(range.lowerBound)...log2(range.upperBound), onEditingChanged: edit)
                                 .onKeyPress(.leftArrow) { queue(draft - step); return .handled }
                                 .onKeyPress(.rightArrow) { queue(draft + step); return .handled }
                         } else {
-                            Slider(value: Binding(get: { draft }, set: queue), in: range, step: step, onEditingChanged: edit)
+                            Slider(value: controlBinding(get: { draft }, set: queue), in: range, step: step, onEditingChanged: edit)
                         }
                     }
                         .focused($focused)

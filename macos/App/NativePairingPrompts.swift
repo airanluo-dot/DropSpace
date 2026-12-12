@@ -36,9 +36,9 @@ import DropSpaceCore
         let prompt = DevicePrompt.handoff(sender: sender, isURL: message.kind == HandoffMessageKind.url.rawValue, preview: preview, bytes: message.byteLength)
         return try await enqueue(prompt, identifier: "DropLinkHandoffConfirmation") != nil
     }
-    func choose(_ peers: [DropLinkPeer]) async throws -> UUID? {
+    func choose(_ peers: [DropLinkPeer], clipboard: Bool) async throws -> UUID? {
         guard !peers.isEmpty else { return nil }
-        return try await enqueue(.choose(peers), identifier: "DropLinkHandoffDevice")
+        return try await enqueue(.choose(peers, clipboard: clipboard), identifier: "DropLinkHandoffDevice")
     }
     func receiveFiles(_ manifest: TransferManifest, sender: String, destination: URL) async throws -> Bool {
         try await enqueue(.files(sender: sender, manifest: manifest, directory: destination.path), identifier: "DropLinkFileConfirmation") != nil
@@ -115,14 +115,14 @@ private enum DevicePrompt {
     case pair(name: String, code: String, outgoing: Bool)
     case handoff(sender: String, isURL: Bool, preview: String, bytes: Int64)
     case files(sender: String, manifest: TransferManifest, directory: String)
-    case choose([DropLinkPeer])
+    case choose([DropLinkPeer], clipboard: Bool)
     case message(title: String, content: String)
     func title(_ ui: Localizer) -> String {
         switch self {
         case .pair(let name, _, _): ui("PairingSasTitleWithDevice", name)
         case .handoff: ui("IncomingHandoffTitle")
         case .files: ui("IncomingTransferTitle")
-        case .choose: ui("SelectDeviceTitle")
+        case .choose(_, let clipboard): ui(clipboard ? "Mac.SendToClipboard" : "SelectDeviceTitle")
         case .message(let title, _): title
         }
     }
@@ -172,7 +172,7 @@ private struct PairingConfirmationView: View {
                 if !waiting {
                     Button(ui(prompt.confirm)) {
                         waiting = prompt.isPairRequest
-                        if case .choose(let choices) = prompt { decide(selected ?? choices.first?.id) }
+                        if case .choose(let choices, _) = prompt { decide(selected ?? choices.first?.id) }
                         else { decide(acceptance) }
                     }
                     .buttonStyle(.borderedProminent)
@@ -208,8 +208,8 @@ private struct PairingConfirmationView: View {
                     }
                 }.frame(height: min(230, CGFloat(manifest.items.count) * 42 + 16))
             }
-        case .choose(let choices):
-            Picker(ui("SelectDeviceTitle"), selection: Binding(get: { selected ?? choices[0].id }, set: { selected = $0 })) {
+        case .choose(let choices, _):
+            Picker(ui("SelectDeviceTitle"), selection: controlBinding(get: { selected ?? choices[0].id }, set: { selected = $0 })) {
                 ForEach(choices) { peer in
                     Text(peer.displayName + " · " + peer.platform.deviceName).tag(peer.id)
                 }

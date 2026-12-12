@@ -55,7 +55,7 @@ private struct ModelComponent: View {
                 if selected { Label(model.ui("AiLyricsModel"), systemImage: "checkmark.circle.fill").foregroundStyle(.tint) }
                 Spacer()
                 if isInstalled, let inventory {
-                    Toggle(model.ui("ModuleEnabled"), isOn: Binding(get: { inventory.enabled }, set: { enabled in
+                    Toggle(model.ui("ModuleEnabled"), isOn: controlBinding(get: { inventory.enabled }, set: { enabled in
                         Task { await models.setEnabled(id, enabled) }
                     })).disabled(active)
                 }

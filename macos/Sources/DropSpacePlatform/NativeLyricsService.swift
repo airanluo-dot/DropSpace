@@ -37,6 +37,7 @@ import DropSpaceInfrastructure
     public private(set) var translationPaused = false
     public private(set) var canRetryGPU = false
     public private(set) var executionStatus = PlainHyRuntimeStatus()
+    public private(set) var preferenceGeneration: UInt64 = 0
     public private(set) var ambiguitySources: [LyricsProvider] = []
     public private(set) var usingCacheFallback = false
     public private(set) var clearingCache = false
@@ -87,7 +88,7 @@ import DropSpaceInfrastructure
             $0.gpuBackend != settings.gpuBackend
         }) == true {
             resetCircuitPending = true; resetBackendPending = true
-            executionStatus = .init()
+            preferenceGeneration &+= 1; executionStatus = .init(); canRetryGPU = false
         }
         playback = snapshot
         var query = LyricsQuery(title: snapshot.title, artist: snapshot.artist, album: snapshot.album, duration: snapshot.duration, trackIdentity: snapshot.trackID, albumArtist: snapshot.albumArtist)
@@ -272,7 +273,7 @@ import DropSpaceInfrastructure
         guard !suspended, let settings = lastSettings, let query = lastQuery,
               let target = LyricsTarget(rawValue: query.preferredTranslationLanguage) else { return }
         resetCircuitPending = true; translationPaused = false
-        if retryGPU { executionStatus = .init(); canRetryGPU = false }
+        if retryGPU { preferenceGeneration &+= 1; executionStatus = .init(); canRetryGPU = false }
         resetBackendPending = resetBackendPending || retryGPU
         // Resume the current song with both caches intact. A manual source
         // refresh is a separate action and may need an online lookup.

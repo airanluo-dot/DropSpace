@@ -319,11 +319,18 @@ import DropSpacePlatform
         guard let target = reachable.first(where: { $0.peer.id == peerID }) else { throw DropSpaceError.unavailable(ui("Mac.DeviceOffline")) }
         return target
     }
-    func send(_ item: DropItem, selection: [DropItem] = []) {
+    func canSendToClipboard(_ item: DropItem) -> Bool {
+        clipboardEnabled && item.status == .available && item.file == nil &&
+            (item.text != nil || item.kind == .image && item.payloadPath != nil)
+    }
+    func send(_ item: DropItem, selection: [DropItem] = [], clipboardOnly: Bool = false) {
         guard enabled else { error = ui(settings.enableDeviceHandoff ? "Mac.DeviceOffline" : "DevicesDisabledContent"); return }
         let selected = selection.isEmpty ? [item] : selection
         let required: PeerCapabilities
-        if selected.allSatisfy({ $0.file != nil }) {
+        if clipboardOnly {
+            guard canSendToClipboard(item) else { error = ui("NetworkActionSetupRequired"); return }
+            required = item.text == nil ? .clipboardImage : item.kind == .url ? .clipboardURL : .clipboardText
+        } else if selected.allSatisfy({ $0.file != nil }) {
             required = selected.contains(where: { $0.kind == .folder }) ? [.handoffFiles, .handoffFolders] : [.handoffFiles]
         } else if selected.count > 1 { error = ui("Mac.MixedHandoff"); return }
         else if item.text != nil { required = item.kind == .url ? .handoffURL : .handoffText }
@@ -344,14 +351,15 @@ import DropSpacePlatform
                     content: owner.ui(paired ? "Mac.DeviceOffline" : "Mac.PairInstructions"))
                 return
             }
-            guard let id = try await owner.prompts.choose(targets.map(\.peer)), let target = targets.first(where: { $0.peer.id == id }) else { return }
+            guard let id = try await owner.prompts.choose(targets.map(\.peer), clipboard: clipboardOnly),
+                  let target = targets.first(where: { $0.peer.id == id }) else { return }
             try Task.checkCancellation()
             if item.file != nil {
                 _ = try await owner.sendFiles(selected, to: target)
                 return
             }
             let accepted: Bool, category: String?
-            if let text = item.text {
+            if !clipboardOnly, let text = item.text {
                 let result = try await owner.sendText(text, kind: item.kind == .url ? .url : .text, label: item.title, to: target)
                 accepted = result.accepted; category = result.errorCategory
             } else {
@@ -402,6 +410,8 @@ import DropSpacePlatform
         _ = try beginSend(to: target, requires: capability)
         defer { sending -= 1 }
         guard clipboardEnabled else { throw DropSpaceError.unavailable(ui("NetworkActionSetupRequired")) }
+        if item.payloadPath != nil { _ = try await resolveReference(item) }
+        try Task.checkCancellation()
         return try await request { [clipboard] in
             try await clipboard.sendManual(peer: target.peer, endpoint: target.endpoint, item: item)
         }
@@ -529,6 +539,19 @@ import DropSpacePlatform
             defer { jobs[id] = nil; operations.remove(id) }
             do { try await action(self) }
             catch is CancellationError {}
+            catch { self.error = error.localizedDescription }
+        }
+    }
+}
+
+extension WorkspaceModel {
+    func sendToPeerClipboard(_ item: DropItem) {
+        Task {
+            do {
+                let value = try await fullItem(item)
+                guard !isQuitting, let devices else { return }
+                devices.send(value, clipboardOnly: true)
+            } catch is CancellationError {}
             catch { self.error = error.localizedDescription }
         }
     }

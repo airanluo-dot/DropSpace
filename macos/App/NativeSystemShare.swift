@@ -24,7 +24,7 @@ enum NativeServiceRequest {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             // A file URL must arrive through the file contract. A selected
             // sentence that mentions a path remains ordinary text.
-            if !trimmed.isEmpty, !trimmed.lowercased().hasPrefix("file:"),
+            if !trimmed.isEmpty, trimmed.prefix(5).lowercased() != "file:",
                !types.contains(.URL) || ContentRules.actionableURL(trimmed) != nil {
                 self = .text(text, acquisition: "macos-service-text")
                 return
@@ -70,14 +70,17 @@ extension WorkspaceModel {
     private var picker: NSSharingServicePicker?
 
     func show(_ items: [DropItem], in model: WorkspaceModel) {
-        guard let window = model.workspaceWindow, let view = window.contentView else { return }
-        let mouse = view.convert(window.mouseLocationOutsideOfEventStream, from: nil)
-        let anchor = view.bounds.contains(mouse) ? mouse : NSPoint(x: view.bounds.midX, y: view.bounds.midY)
+        if model.workspaceWindow?.isVisible != true { model.openMainWindow?() }
         self.model = model
         preparing?.cancel()
-        preparing = Task { [weak view, weak model] in
-            guard let view, let model else { return }
+        preparing = Task { [weak model] in
+            guard let model else { return }
             do {
+                guard let window = model.workspaceWindow, let view = window.contentView else {
+                    throw DropSpaceError.unavailable(model.ui("ShareProcessingFailed"))
+                }
+                let mouse = view.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+                let anchor = view.bounds.contains(mouse) ? mouse : NSPoint(x: view.bounds.midX, y: view.bounds.midY)
                 let complete = try await model.fullItems(items)
                 var values: [Any] = []
                 for item in complete {
@@ -111,7 +114,7 @@ extension WorkspaceModel {
         }
     }
     func sharingService(_ sharingService: NSSharingService, didFailToShareItems items: [Any], error: any Error) {
-        guard let model, !model.isQuitting, !((error as? CocoaError)?.code == .userCancelled) else { return }
+        guard let model, !model.isQuitting, (error as? CocoaError)?.code != .userCancelled else { return }
         model.error = model.ui("ShareProcessingFailed") + "\n" + error.localizedDescription
     }
 }

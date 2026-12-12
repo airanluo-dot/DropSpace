@@ -44,12 +44,14 @@ public struct IslandHousing: Equatable, Sendable {
             let unit = camera.height
             // These are minimum clearances, not hardware model IDs. Observed
             // rectangles always take precedence when they are larger.
-            let idle = unit * 0.2
+            let idle = unit * 0.65
             let compactActivity: CGFloat = playing ? unit * 1.2 : 0
             let sensorActivity: CGFloat = receivingInput ? unit * 1.45 : 0
-            let charge: CGFloat = powerBanner ? unit * 3 : 0
-            let margin = max(idle, compactActivity, sensorActivity, charge)
-            occupied = occupied.union(camera.insetBy(dx: -margin, dy: 0))
+            let banner: CGFloat = powerBanner ? unit * 3 : 0
+            let margin = max(idle, compactActivity, sensorActivity, banner)
+            var minimum = camera.insetBy(dx: -margin, dy: 0)
+            if powerBanner { minimum = minimum.union(minimum.offsetBy(dx: 0, dy: -unit * 1.5)) }
+            occupied = occupied.union(minimum)
         }
         let padding = 6 + max(0, extra)
         return IslandExclusion(screen: screen, top: top, reserved: occupied.insetBy(dx: -padding, dy: 0).intersection(screen))
@@ -73,8 +75,10 @@ public struct IslandExclusion: Equatable, Sendable {
         let height = max(min(48, top - reserved.minY), content.height * scale)
         return IslandGeometry(width: reserved.width + 2 * side, height: height, radius: min(height / 2, side))
     }
-    public func frames(width: CGFloat, height: CGFloat) -> IslandWingFrames {
-        let wing = min(availableSide, max(0, (width - reserved.width) * 0.5))
+    /// Only side content participates in the width spring. A newly enlarged
+    /// reservation immediately moves both sides outward at their current width.
+    public func frames(contentWidth: CGFloat, height: CGFloat) -> IslandWingFrames {
+        let wing = min(availableSide, max(0, contentWidth * 0.5))
         let body = CGRect(x: reserved.minX - wing, y: top - height, width: 2 * wing + reserved.width, height: height)
         return IslandWingFrames(body: body,
             left: CGRect(x: body.minX, y: body.minY, width: wing, height: height),

@@ -120,7 +120,7 @@ struct MacUpdateSettingsView: View {
     }
 
     private func binding<T>(_ path: WritableKeyPath<AppSettings, T>) -> Binding<T> {
-        Binding(get: { model.settings[keyPath: path] }, set: { value in model.update { $0[keyPath: path] = value } })
+        controlBinding(get: { model.settings[keyPath: path] }, set: { value in model.update { $0[keyPath: path] = value } })
     }
 
     private func preference(_ title: String, _ key: WritableKeyPath<AppSettings, Bool>, _ description: String? = nil) -> some View {

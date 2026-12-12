@@ -227,7 +227,7 @@ struct IslandRetrievalView: View {
                     .accessibilityLabel(model.ui("RetrievalBack.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"))
             }
             HStack {
-                Picker("", selection: Binding(get: { state.filter }, set: state.setFilter)) {
+                Picker("", selection: controlBinding(get: { state.filter }, set: state.setFilter)) {
                     Text(model.ui("RetrievalAll.Content")).tag(0)
                     Text(model.ui("RetrievalRecent.Content")).tag(1)
                     Text(model.ui("RetrievalPinned.Content")).tag(2)

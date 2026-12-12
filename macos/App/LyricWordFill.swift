@@ -12,7 +12,7 @@ struct LyricWordFill: NSViewRepresentable {
     var wordIndex: Int?
     var progress = 0.0
 
-    func makeNSView(context: Context) -> Canvas { Canvas() }
+    func makeNSView(context: Context) -> Canvas { Canvas(frame: .zero) }
     func updateNSView(_ view: Canvas, context: Context) { view.update(self) }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: Canvas, context: Context) -> CGSize? {
         guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
@@ -24,7 +24,7 @@ struct LyricWordFill: NSViewRepresentable {
             let rect: NSRect
             let rtl: Bool
         }
-        private let text = NSTextStorage()
+        private let text = NSTextStorage(string: "")
         private let layoutManager = NSLayoutManager()
         private let container = NSTextContainer(size: .zero)
         private var line: LyricLine?
@@ -99,7 +99,7 @@ struct LyricWordFill: NSViewRepresentable {
             for index in range.location..<NSMaxRange(range) {
                 let single = NSRange(location: index, length: 1)
                 var level: UInt8 = 0
-                layoutManager.getGlyphs(in: single, glyphs: nil, properties: nil, characterIndexes: nil, bidiLevels: &level)
+                _ = layoutManager.getGlyphs(in: single, glyphs: nil, properties: nil, characterIndexes: nil, bidiLevels: &level)
                 let bounds = layoutManager.boundingRect(forGlyphRange: single, in: container)
                 if bounds.width > 0 {
                     wordWidth += bounds.width

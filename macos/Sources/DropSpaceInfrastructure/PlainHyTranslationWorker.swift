@@ -74,7 +74,7 @@ public actor PlainHyTranslationWorker {
             guard revision == run else { throw CancellationError() }
             active = nil; lastExecution = value
             runtimeStatus.current = nil
-            runtimeStatus.last = .init(backend: value.backend, modelID: modelID, at: Date(), processID: value.processID)
+            runtimeStatus.last = .init(backend: value.backend, modelID: modelID, at: Date(), processID: value.processID, usedCPUFallback: value.usedCPUFallback)
             await publishStatus()
             idle = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(60)); await self?.stopIfIdle(run) } catch { }

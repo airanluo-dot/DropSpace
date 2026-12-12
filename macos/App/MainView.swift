@@ -48,7 +48,7 @@ struct MainView: View {
             if value != model.previousQuery { model.resetQuery() }
         }
         .modifier(WorkspaceDialogs(model: model))
-        .alert(clearTitle, isPresented: Binding(get: { model.clearRequest != nil }, set: { if !$0 { model.clearRequest = nil } }),
+        .alert(clearTitle, isPresented: controlBinding(get: { model.clearRequest != nil }, set: { if !$0 { model.clearRequest = nil } }),
                presenting: model.clearRequest) { request in
             if request.count > 0 {
                 Button(model.ui("ClearConfirmButton"), role: .destructive) { model.clearClipboard(request) }
