@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Logging;
 // File-only adaptation of NovaClip Beta8 HttpRangeDownloader. No media/authentication dependencies.
-using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -231,10 +230,13 @@ public sealed partial class HttpRangeDownloader(ILogger<HttpRangeDownloader>? lo
         await using var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
         using var body = _deadline.OpenBody(input, token);
         var downloaded = offset;
-        var started = Stopwatch.GetTimestamp();
-        var meter = userFile ? new DownloadTransferProgress(offset, total, progress!) : null;
-        if (meter is null) progress?.Report(new(TrackType.File, offset, total, 0, 1));
-        else { meter.Connected(); meter.Report(); }
+        var meter = new DownloadTransferProgress(offset, total, progress);
+        meter.Connected();
+        meter.Report();
+        // Sequential downloads have no range scheduler to observe an idle
+        // stream. Use one ticker for the response, never one per read.
+        var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(250));
+        var idle = meter.ReportIdleAsync(timer);
         try
         {
             int count;
@@ -245,18 +247,18 @@ public sealed partial class HttpRangeDownloader(ILogger<HttpRangeDownloader>? lo
                 if (Bandwidth.IsLimited) await Bandwidth.ConsumeAsync(count, token).ConfigureAwait(false);
                 await output.WriteAsync(body.Buffer[..count], token).ConfigureAwait(false);
                 downloaded += count;
-                if (meter is not null) meter.Advance(count);
-                else progress?.Report(new(TrackType.File, downloaded, total,
-                    (downloaded - offset) / Math.Max(.001, Stopwatch.GetElapsedTime(started).TotalSeconds), 1, LastByteAt: DateTimeOffset.UtcNow));
+                meter.Advance(count);
             }
             await output.FlushAsync(token).ConfigureAwait(false);
             if (total is { } final && final != downloaded) throw new EndOfStreamException("Download ended prematurely.");
         }
         finally
         {
-            if (meter is not null) { meter.Disconnected(); meter.Report(); }
+            timer.Dispose();
+            await idle.ConfigureAwait(false);
+            meter.Disconnected();
+            meter.Report();
         }
-        if (meter is null) progress?.Report(new(TrackType.File, downloaded, total, 0, 0));
         return downloaded;
     }
 

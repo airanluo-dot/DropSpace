@@ -8,11 +8,11 @@ namespace DropSpace.Infrastructure.Downloads;
 internal static class AdaptiveDownloadScheduler
 {
     public static async Task RunAsync(int count, int maximum, DownloadConcurrencyController concurrency,
-        Func<int, Task> download, Func<long> completedBytes, CancellationToken token)
+        Func<int, Task> download, DownloadTransferProgress progress, CancellationToken token)
     {
         if (count <= 0) return;
         maximum = Math.Clamp(maximum, 1, count);
-        var previous = completedBytes();
+        var previous = progress.Bytes;
         var target = Math.Min(maximum, concurrency.Update(0, previous, false));
         var next = 0;
         var running = new List<Task>();
@@ -31,10 +31,11 @@ internal static class AdaptiveDownloadScheduler
                     continue;
                 }
                 tick = timer.WaitForNextTickAsync().AsTask();
-                var current = completedBytes();
+                var current = progress.Bytes;
                 var elapsed = (long)Stopwatch.GetElapsedTime(start).TotalMilliseconds;
                 target = Math.Min(maximum, concurrency.Update(elapsed, current, current > previous && next < count,
                     running.Count));
+                if (current == previous) progress.ReportIdle();
                 previous = current;
             }
         }

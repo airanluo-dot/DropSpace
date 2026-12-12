@@ -30,21 +30,29 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
         ArgumentNullException.ThrowIfNull(uri);
         if (uri.Scheme is not ("http" or "https")) throw new ArgumentException("HTTP(S) is required.", nameof(uri));
         if (!Path.IsPathRooted(stagingPath)) throw new ArgumentException("An absolute staging path is required.", nameof(stagingPath));
-        progress?.Report(new(TrackType.File, 0, expectedBytes, Stage: DownloadStage.WaitingConnection));
-        using var probeLease = await _connections.AcquireAsync(cancellationToken).ConfigureAwait(false);
-        progress?.Report(new TrackProgress(TrackType.File, 0, expectedBytes, 0, 1, DownloadStage.Probing));
-        using var head = await _retry.ExecuteAsync(async token =>
+        var probe = await _retry.ExecuteAsync(async token =>
         {
-            progress?.Report(new(TrackType.File, 0, expectedBytes, ActiveConnections: 1, Stage: DownloadStage.Probing));
-            var response = await _deadline.RunAsync(ct => policy.SendAsync(uri, 0, 0, null, ct), token).ConfigureAwait(false);
+            progress?.Report(new(TrackType.File, 0, expectedBytes, Stage: DownloadStage.WaitingConnection));
+            var lease = await _connections.AcquireAsync(token).ConfigureAwait(false);
+            HttpResponseMessage? response = null;
             try
             {
+                progress?.Report(new(TrackType.File, 0, expectedBytes, ActiveConnections: 1, Stage: DownloadStage.Probing));
+                response = await _deadline.RunAsync(ct => policy.SendAsync(uri, 0, 0, null, ct), token).ConfigureAwait(false);
                 if (response.StatusCode != HttpStatusCode.RequestedRangeNotSatisfiable) RetryExecutor.EnsureSuccess(response);
-                return response;
+                return (response, lease);
             }
-            catch { response.Dispose(); throw; }
+            catch
+            {
+                // Backoff must not hold a slot needed by another transfer.
+                response?.Dispose();
+                lease.Dispose();
+                throw;
+            }
         }, retryPolicy, IsTransient, cancellationToken, (attempt, error, delay) =>
             progress?.Report(new(TrackType.File, 0, expectedBytes, Stage: DownloadStage.RetryWaiting, Attempt: attempt, ErrorCode: error.GetType().Name))).ConfigureAwait(false);
+        using var probeLease = probe.lease;
+        using var head = probe.response;
         if (ReceiveWholeFileAsync is not null && DownloadRequestPolicy.CanReuseFullResponse(head, expectedBytes) &&
             !File.Exists(stagingPath))
         {
@@ -99,7 +107,6 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
                 cancellationToken).ConfigureAwait(false);
         }
         var completed = new long[ranges.Count];
-        var gate = new object();
         if (sameIdentity)
         {
             for (var index = 0; index < ranges.Count; index++)
@@ -111,19 +118,16 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
             }
         }
         var resumedBytes = completed.Sum();
-        var transferred = resumedBytes;
         // Remaining fragments and the full assembly may coexist. Existing assembly bytes
         // can be reclaimed, but do not assume unrelated files can be deleted for space.
         // Reclaim only our own previous assembly, before measuring free space. Parts
         // are retained; the merge is rebuilt from their validator-bound plan.
         File.Delete(DownloadStorage.Safe(Path.GetDirectoryName(stagingPath)!, stagingPath));
         CheckSpace(stagingPath, checked(length + (length - resumedBytes)));
-        var transferClock = System.Diagnostics.Stopwatch.StartNew();
-        var active = 0;
-        progress?.Report(new TrackProgress(TrackType.File, resumedBytes, length));
+        var meter = new DownloadTransferProgress(resumedBytes, length, progress);
+        meter.Report();
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var rejected = 0;
-        long CompletedBytes() { lock (gate) return transferred; }
         var concurrency = new DownloadConcurrencyController(_connections, Transfers, _bandwidth, length, manualStart: 4);
         try
         {
@@ -132,7 +136,7 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
                 await AdaptiveDownloadScheduler.RunAsync(ranges.Count, connections, concurrency,
                     index => completed[index] == ranges[index].Length
                         ? Task.CompletedTask : DownloadPartWithRetryAsync(ranges[index], index),
-                    CompletedBytes, stop.Token).ConfigureAwait(false);
+                    meter, stop.Token).ConfigureAwait(false);
             }
         }
         catch when (Volatile.Read(ref rejected) != 0 && !cancellationToken.IsCancellationRequested)
@@ -140,6 +144,7 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
             File.Delete(metadataPath);
             return null;
         }
+        finally { meter.Report(); }
         cancellationToken.ThrowIfCancellationRequested();
         // A continuous sidecar must never describe a partially assembled range output.
         File.Delete(DownloadStorage.Safe(Path.GetDirectoryName(stagingPath)!, stagingPath + ".resume.json"));
@@ -165,63 +170,47 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
                 {
                     var file = PartPath(cache, index);
                     var existing = new FileInfo(file) is { Exists: true } partial ? partial.Length : 0;
+                    if (existing > part.Length) throw new RangeRejectedException();
+                    meter.Reconcile(existing - completed[index]);
+                    completed[index] = existing;
                     if (existing == part.Length) return existing;
                     using var lease = await concurrency.AcquireAsync(token).ConfigureAwait(false);
-                    Interlocked.Increment(ref active);
+                    meter.Connected();
                     try
                     {
-                    using var response = await _deadline.RunAsync(readToken => policy.SendAsync(uri, part.From + existing, part.To, validator, readToken), token).ConfigureAwait(false);
-                    if (response.StatusCode is HttpStatusCode.OK or HttpStatusCode.RequestedRangeNotSatisfiable)
-                        throw new RangeRejectedException();
-                    RetryExecutor.EnsureSuccess(response);
-                    var receivedRange = response.Content.Headers.ContentRange;
-                    if (response.StatusCode != HttpStatusCode.PartialContent || DownloadRequestPolicy.HasEncoding(response) ||
-                        receivedRange?.Unit != "bytes" || receivedRange.From != part.From + existing ||
-                        receivedRange.To != part.To || receivedRange.Length != length ||
-                        response.Headers.ETag?.ToString() != validator ||
-                        response.Content.Headers.ContentLength is { } declared && declared != part.Length - existing)
-                        throw new RangeRejectedException();
-                    await using var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-                    await using var output = new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.Read, BufferSize, FileOptions.Asynchronous);
-                    using var body = _deadline.OpenBody(input, token, part.Length - existing);
-                    int count;
-                    while ((count = await body.ReadAsync().ConfigureAwait(false)) > 0)
-                    {
-                        if (count > part.Length - existing) throw new RangeRejectedException();
-                        if (_bandwidth.IsLimited) await _bandwidth.ConsumeAsync(count, token).ConfigureAwait(false);
-                        await output.WriteAsync(body.Buffer[..count], token).ConfigureAwait(false);
-                        existing += count;
-                        lock (gate)
+                        using var response = await _deadline.RunAsync(readToken => policy.SendAsync(uri, part.From + existing, part.To, validator, readToken), token).ConfigureAwait(false);
+                        if (response.StatusCode is HttpStatusCode.OK or HttpStatusCode.RequestedRangeNotSatisfiable)
+                            throw new RangeRejectedException();
+                        RetryExecutor.EnsureSuccess(response);
+                        var receivedRange = response.Content.Headers.ContentRange;
+                        if (response.StatusCode != HttpStatusCode.PartialContent || DownloadRequestPolicy.HasEncoding(response) ||
+                            receivedRange?.Unit != "bytes" || receivedRange.From != part.From + existing ||
+                            receivedRange.To != part.To || receivedRange.Length != length ||
+                            response.Headers.ETag?.ToString() != validator ||
+                            response.Content.Headers.ContentLength is { } declared && declared != part.Length - existing)
+                            throw new RangeRejectedException();
+                        await using var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+                        await using var output = new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.Read, BufferSize, FileOptions.Asynchronous);
+                        using var body = _deadline.OpenBody(input, token, part.Length - existing);
+                        int count;
+                        while ((count = await body.ReadAsync().ConfigureAwait(false)) > 0)
                         {
-                            // Reconcile the absolute offset on retries. A failed
-                            // flush can leave fewer bytes on disk than reported.
-                            transferred += existing - completed[index];
+                            if (count > part.Length - existing) throw new RangeRejectedException();
+                            if (_bandwidth.IsLimited) await _bandwidth.ConsumeAsync(count, token).ConfigureAwait(false);
+                            await output.WriteAsync(body.Buffer[..count], token).ConfigureAwait(false);
+                            existing += count;
                             completed[index] = existing;
-                            var total = transferred;
-                            var speed = transferClock.Elapsed.TotalSeconds > 0
-                                ? (total - resumedBytes) / transferClock.Elapsed.TotalSeconds : 0;
-                            progress?.Report(new TrackProgress(TrackType.File, total, length, speed, Volatile.Read(ref active), LastByteAt: DateTimeOffset.UtcNow));
+                            meter.Advance(count);
                         }
+                        await output.FlushAsync(token).ConfigureAwait(false);
+                        if (existing != part.Length) throw new IOException("File part ended prematurely.");
+                        return existing;
                     }
-                    await output.FlushAsync(token).ConfigureAwait(false);
-                    if (existing != part.Length) throw new IOException("File part ended prematurely.");
-                    return existing;
-                    }
-                    finally
-                    {
-                        Interlocked.Decrement(ref active);
-                        lock (gate)
-                        {
-                            var total = transferred;
-                            progress?.Report(new TrackProgress(TrackType.File, total, length,
-                                (total - resumedBytes) / Math.Max(.001, transferClock.Elapsed.TotalSeconds), Volatile.Read(ref active)));
-                        }
-                    }
+                    finally { meter.Disconnected(); }
                 }, retryPolicy, IsTransient, stop.Token, (attempt, error, delay) =>
                 {
                     concurrency.Retrying(error, delay);
-                    progress?.Report(new(TrackType.File, CompletedBytes(), length, ActiveConnections: Volatile.Read(ref active),
-                        Stage: DownloadStage.RetryWaiting, Attempt: attempt, ErrorCode: error.GetType().Name));
+                    meter.Report(DownloadStage.RetryWaiting, attempt, error.GetType().Name);
                 }).ConfigureAwait(false);
             }
             catch (RangeRejectedException)
