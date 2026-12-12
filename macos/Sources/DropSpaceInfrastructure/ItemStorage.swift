@@ -8,13 +8,14 @@ struct ItemStorage {
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
 
-    func prepare(_ db: SQLiteConnection, in directory: URL) throws -> Bool {
+    func prepare(_ db: SQLiteConnection, in directory: URL, onUpgrade: (@Sendable () -> Void)?) throws -> Bool {
         let version = Int(try db.rows("PRAGMA user_version").first?["user_version"] ?? "0") ?? 0
         guard version <= 2 else { throw DropSpaceError.storage("Database belongs to a newer version; original data was preserved.") }
         if version == 2 {
             return try !db.rows("SELECT 1 FROM sqlite_master WHERE name='item_fts'").isEmpty
         }
         if version == 1 {
+            onUpgrade?()
             // Include committed WAL pages. Never overwrite a previous upgrade backup.
             let backup = directory.appendingPathComponent("workspace-v1-\(UUID().uuidString).sqlite")
             try db.execute("VACUUM INTO ?", [.text(backup.path)])

@@ -89,7 +89,7 @@ public struct MacUpdateManifest: Codable, Equatable, Sendable {
 }
 
 public enum MacUpdateOrigin {
-    public static let downloads = URL(string: "https://airanluo-dot.github.io/DropSpace/macos/")!
+    public static let downloads = URL(string: "https://github.com/airanluo-dot/DropSpace/releases/download/macos-\(Baseline.version)/DropSpace-macOS-arm64.dmg")!
     public static let releases = URL(string: "https://api.github.com/repos/airanluo-dot/DropSpace/releases?per_page=100")!
     public static func feed(_ channel: UpdateChannel) -> URL {
         URL(string: "https://airanluo-dot.github.io/DropSpace/api/macos/v1/\(channel.rawValue).json")!

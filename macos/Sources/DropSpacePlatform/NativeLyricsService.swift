@@ -64,7 +64,7 @@ import DropSpaceInfrastructure
     private var suspended = false
     private var resetCircuitPending = false
     private var resetBackendPending = false
-    public init(budget: DownloadBudget, dataDirectory: URL, models: AIModelStore) {
+    public init(budget: DownloadBudget, dataDirectory: URL, models: AIModelStore?) {
         let namespace = ProcessInfo.processInfo.environment["DROPSPACE_DATA_DIRECTORY"].map {
             ".validation." + Digests.sha256(Data($0.utf8)).prefix(16)
         } ?? ""

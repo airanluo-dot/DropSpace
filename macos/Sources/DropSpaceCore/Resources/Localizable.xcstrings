@@ -80512,6 +80512,198 @@
           }
         }
       }
+    },
+    "Mac.Workspace.Opening": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opening your workspace…"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在打开工作区…"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在開啟工作區…"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペースを開いています…"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "작업 공간 여는 중…"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arbeitsbereich wird geöffnet…"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouverture de votre espace de travail…"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abriendo tu espacio de trabajo…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrindo seu espaço de trabalho…"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открываем рабочую область…"
+          }
+        }
+      }
+    },
+    "Mac.Workspace.Upgrading": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backing up and upgrading your workspace…"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在备份并升级工作区…"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在備份並升級工作區…"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークスペースをバックアップして更新しています…"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "작업 공간 백업 및 업그레이드 중…"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arbeitsbereich wird gesichert und aktualisiert…"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sauvegarde et mise à niveau de votre espace de travail…"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardando una copia de seguridad y actualizando el espacio de trabajo…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazendo backup e atualizando seu espaço de trabalho…"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Создаём резервную копию и обновляем рабочую область…"
+          }
+        }
+      }
+    },
+    "Mac.Workspace.Recovery": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After fixing the problem, try again. To restore a backup, quit DropSpace first and restore the entire data folder."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解决问题后可以重试。如果要从备份恢复，请先退出 DropSpace，再还原整个数据文件夹。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解決問題後可以重試。若要從備份還原，請先結束 DropSpace，再還原整個資料夾。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "問題を解決してから、もう一度お試しください。バックアップを使う場合は、先に DropSpace を終了してデータフォルダ全体を復元してください。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "문제를 해결한 후 다시 시도하세요. 백업을 복원하려면 먼저 DropSpace를 종료한 후 데이터 폴더 전체를 복원하세요."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behebe das Problem und versuche es erneut. Für eine Wiederherstellung beende zuerst DropSpace und stelle den gesamten Datenordner aus der Sicherung wieder her."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corrigez le problème, puis réessayez. Pour restaurer une sauvegarde, quittez d’abord DropSpace et restaurez tout le dossier de données."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Soluciona el problema e inténtalo de nuevo. Para restaurar una copia de seguridad, cierra primero DropSpace y restaura toda la carpeta de datos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resolva o problema e tente de novo. Para restaurar um backup, encerre o DropSpace primeiro e restaure toda a pasta de dados."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Устраните проблему и повторите попытку. Чтобы восстановить данные из резервной копии, сначала закройте DropSpace, затем восстановите всю папку данных."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

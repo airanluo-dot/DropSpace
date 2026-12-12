@@ -1,8 +1,7 @@
 # macOS Beta distribution policy
 
-The current candidate is `macos-v0.1.0-beta.2`. Its Windows reference is
+The Mac release tag is `macos-v0.1.0-beta.2`. Its Windows reference is
 `v1.4.0-beta.1`. It requires an Apple Silicon Mac running macOS 26 or later.
-This development branch produces downloadable artifacts without updating public feeds.
 Windows and Mac packages have separate version numbers and application formats.
 
 The application and every embedded executable use local **ad-hoc code signing**.
@@ -14,7 +13,7 @@ notarization. All public Mac download and release surfaces must say:
 
 Chinese disclosure: **未获 Apple 公证、无 Developer ID 签名；使用本地 ad-hoc 签名。**
 
-## Installation instructions to validate against the final download
+## Install the Mac beta
 
 1. Obtain the Mac DMG and the matching checksum file from the same build.
    Compare its SHA-256 with that release's `SHA256SUMS-macos.txt` when checking
@@ -60,4 +59,4 @@ Mac releases use `macos-v…` tags and `/api/macos/v1/` feeds. Windows packages 
 
 Quit DropSpace and back up the whole `~/Library/Application Support/DropSpace/macOS` folder. Replace the application in Applications and reopen it. Renew per-app permissions if requested. Beta 2 creates a pre-migration SQLite backup before upgrading a Beta 1 database. Older versions cannot open the new schema. To downgrade, quit the app and restore the complete previous profile, including payloads and preferences. The SQLite backup alone covers database records.
 
-Beta 1 can reject a manifest with a later Windows reference, so use the DMG for this upgrade. Posting a development branch never changes the public update feed.
+Beta 1 can reject a manifest with a later Windows reference, so use the DMG for this upgrade.

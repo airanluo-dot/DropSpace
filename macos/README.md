@@ -1,6 +1,6 @@
 # DropSpace for macOS 0.1.0 Beta 2
 
-The Apple Silicon candidate targets macOS 26 or newer. Its Windows reference is
+The Apple Silicon beta targets macOS 26 or newer. Its Windows reference is
 [1.4.0 Beta 1](https://github.com/airanluo-dot/DropSpace/releases/tag/v1.4.0-beta.1)
 at `5bc2a79`. The working branch started from `f0febba`, which has the same Windows
 `src` tree. The Mac product has independent versions and update feeds.
@@ -9,9 +9,9 @@ at `5bc2a79`. The working branch started from `f0febba`, which has the same Wind
 - [设置对照](docs/beta2/SETTINGS.md) · [本机 Agent 使用说明](docs/beta2/AGENT.md)
 - [Build evidence and limits](docs/beta2/VERIFICATION.md) · [Install and upgrade notes](docs/RELEASE-NOTES.md)
 - [Candidate builds](https://github.com/airanluo-dot/DropSpace/actions/workflows/macos-beta.yml)
-  · [Published Beta 1](https://github.com/airanluo-dot/DropSpace/releases/tag/macos-v0.1.0-beta.1)
+  · [Download Beta 2](https://github.com/airanluo-dot/DropSpace/releases/tag/macos-v0.1.0-beta.2)
 
-## Install the development build
+## Install the Mac beta
 
 Download the DMG and matching `SHA256SUMS-macos.txt` from the same build.
 Quit DropSpace. If upgrading, back up **the entire** `~/Library/Application Support/DropSpace/macOS`
@@ -22,10 +22,10 @@ Beta 2 migrates the workspace database and retains a pre-migration SQLite snapsh
 External payloads and settings require the complete backup to roll back. The Beta 1
 updater can reject manifests naming a newer Windows reference, so use the DMG.
 
-**Locally ad-hoc signed. No Developer ID signature or Apple notarization.**
+**Not notarized by Apple. No Developer ID signature. Locally ad-hoc signed.**
 If macOS blocks a trusted copy on first launch, see [Apple's per-app instructions](https://support.apple.com/en-us/102445)
 and the [distribution notes](docs/DISTRIBUTION.md). Previously granted per-app permissions
-can require renewal. This branch does not publish a release or modify public feeds.
+can require renewal.
 
 ## Source map
 

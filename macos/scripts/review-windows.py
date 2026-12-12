@@ -39,7 +39,8 @@ with tempfile.TemporaryDirectory(prefix='DropSpaceReview-') as isolated:
         '[01:03.00]六月的海风穿过窗台\n[01:13.00]我们把星光收进口袋\n'
         '[01:21.00]翻开落着沙粒的信\n[01:31.00]写下下一次的归期\n'
         '[02:11.00]南方的港湾依然明亮\n[03:36.00]风声低下来\n', encoding='utf-8')
-    (profile / 'settings.json').write_text(json.dumps({
+    (profile / 'settings.json').write_text('{"incomplete":')
+    (profile / 'restored.json').write_text(json.dumps({
         'privacyChoicesCompleted': True, 'clipboardPaused': True, 'language': 'zh-CN',
         'startAtLogin': False, 'autoCheckForUpdates': False, 'showFileRelaySettingsPage': True,
         'theme': 'light',

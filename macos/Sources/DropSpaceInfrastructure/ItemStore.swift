@@ -8,10 +8,10 @@ public actor ItemStore: ItemRepository {
     private let decoder = JSONDecoder()
     let storage = ItemStorage()
     let hasFTS: Bool
-    public init(directory: URL) throws {
+    public init(directory: URL, onUpgrade: (@Sendable () -> Void)? = nil) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         db = try SQLiteConnection(url: directory.appendingPathComponent("workspace.sqlite"))
-        hasFTS = try storage.prepare(db, in: directory)
+        hasFTS = try storage.prepare(db, in: directory, onUpgrade: onUpgrade)
     }
     public func refreshFileStatus(expected: DropItem, availability: FileAvailability) throws -> FileStatusRefresh {
         try Task.checkCancellation()

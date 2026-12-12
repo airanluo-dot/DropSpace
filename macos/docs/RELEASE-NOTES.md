@@ -4,17 +4,24 @@
 - On compatible Macs, Island content moves to either side of the camera area.
 - A separate music window shows synchronized lyrics and playback controls.
 
+## More changes since Beta 1
+
+- Search large histories, expand file batches and see pinned items in the Island and the main window. Retry opening the workspace after fixing a storage or settings error.
+- Adjust the Island for each display, switch to Liquid Glass and use the native settings toolbar to customize shortcuts, file handling, clipboard capture and playback.
+- Resume interrupted downloads, adjust connections automatically and transfer files and clipboard items between paired devices.
+- Use local lyrics or find timed lyrics from supported providers. Local translation can resume unfinished lines after a resource interruption.
+
 ## Installation
 
 This build requires an Apple Silicon Mac running macOS 26 or later. Compare the DMG or ZIP with `SHA256SUMS-macos.txt` before use. Copy DropSpace to Applications, eject the DMG, then open the copied application.
 
-**Locally ad-hoc signed. No Developer ID signature or Apple notarization.** If macOS blocks a copy you trust, follow [Apple's per-app instructions](https://support.apple.com/en-us/102445). Leave system-wide protections enabled. Stop if macOS reports malware or damage.
+**Not notarized by Apple. No Developer ID signature. Locally ad-hoc signed.** If macOS blocks a copy you trust, follow [Apple's per-app instructions](https://support.apple.com/en-us/102445). Leave system-wide protections enabled. Stop if macOS reports malware or damage.
 
 ## Upgrading from Beta 1
 
 Quit DropSpace and back up the entire `~/Library/Application Support/DropSpace/macOS` folder before replacing the app. On first launch Beta 2 upgrades the workspace database. It saves a pre-upgrade SQLite snapshot beside the database. The snapshot excludes separate payload files. To return to Beta 1, restore the entire earlier profile while both applications are closed. Beta 1 cannot read the upgraded database.
 
-Use the Mac DMG for this upgrade. Older installations can reject metadata that names a newer Windows reference version. Development builds are separate from the public update feed.
+Use the Mac DMG for this upgrade. The Beta 1 updater can reject the new release metadata because the Windows reference version has changed.
 
 ## System features
 

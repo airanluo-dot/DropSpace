@@ -24,7 +24,7 @@ public actor PlainHyTranslationWorker {
     private static let logger = Logger(subsystem: "io.github.airanluo-dot.DropSpace.macOS", category: "lyrics-runtime")
     public static let engineCommit = "7fe450e19305b828c199d602c23a8337aaa1f03b"
     private static let gate = PlainHyInferenceGate()
-    private let models: AIModelStore
+    private let models: AIModelStore?
     private let queue = DispatchQueue(label: "app.dropspace.lyrics.translation", qos: .utility)
     private let engine: PlainHyEngine
     private var lease: AIModelLease?
@@ -49,10 +49,11 @@ public actor PlainHyTranslationWorker {
         Self.logger.warning("Local inference failed: model=\(failure.modelID, privacy: .public) requested=\(failure.requestedBackend, privacy: .public) attempted=\(failure.attemptedBackend, privacy: .public) reason=\(failure.reason?.rawValue ?? "external", privacy: .public) exit=\(failure.exit?.status ?? -1) signal=\(failure.exit?.wasSignal ?? false) hostStopped=\(failure.exit?.terminatedByHost ?? false). Detail=\(failure.detail, privacy: .private)")
     }
 
-    public init(executable: URL, models: AIModelStore) {
+    public init(executable: URL, models: AIModelStore?) {
         self.models = models; engine = PlainHyEngine(executable: executable)
     }
     public func inferenceIdentity(modelID: String) async throws -> String {
+        guard let models else { throw PlainHyWorkerFailure.modelNotReady }
         let model = try models.catalog.model(modelID)
         let binary = try await perform { try $0.fingerprint() }
         let value = [model.fullsha, binary, Self.engineCommit, model.workerProfile, PlainHyLyrics.version,
@@ -96,6 +97,7 @@ public actor PlainHyTranslationWorker {
         }
     }
     private func execute(prompt: String, modelID: String, preferMetal: Bool, cancellation: PlainHyCancellation, revision run: Int) async throws -> PlainHyExecution {
+        guard let models else { throw PlainHyWorkerFailure.modelNotReady }
         let preference = modelID + (preferMetal ? ":metal" : ":cpu")
         if configuration != preference {
             await closeSession(); retryMetalAfter.removeAll(); configuration = preference
@@ -197,7 +199,7 @@ public actor PlainHyTranslationWorker {
     }
     @discardableResult private func closeSession() async -> PlainHyProcessExit? {
         let exit = await withCheckedContinuation { continuation in queue.async { [engine] in continuation.resume(returning: engine.stop()) } }
-        if let owned = lease { lease = nil; await models.release(owned) }
+        if let owned = lease { lease = nil; await models?.release(owned) }
         return exit
     }
     private func perform<T: Sendable>(_ body: @escaping @Sendable (PlainHyEngine) throws -> T) async throws -> T {

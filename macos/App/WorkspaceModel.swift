@@ -33,7 +33,10 @@ import DropSpacePlatform
     var queryFailed = false
     var error: String?
     var status: String?
-    var ready = false
+    private(set) var ready = false
+    private(set) var upgradingWorkspace = false
+    private(set) var startupFailure: String?
+    @ObservationIgnored private var startupTask: Task<Void, Never>?
     var savingSettings = false
     private var settingsTask: Task<Void,Never>?
     var undoReceipt: UndoReceipt?
@@ -134,31 +137,56 @@ import DropSpacePlatform
         imageExport.onOutput = { [weak self] in self?.lastOutput = $0 }
     }
     func start() async {
-        guard !ready else { return }
+        guard !ready, !isQuitting else { return }
+        if let startupTask { await startupTask.value; return }
+        startupFailure = nil
+        upgradingWorkspace = false
+        let task = Task {
+            defer { startupTask = nil }
+            await openWorkspace()
+        }
+        startupTask = task
+        await task.value
+    }
+
+    private func openWorkspace() async {
         do {
             settings = try await preferences.load()
             applyAppearance(settings.theme)
             let directory = paths.root
-            store = try await Task.detached(priority: .userInitiated) { try ItemStore(directory: directory) }.value
+            let onUpgrade: @Sendable () -> Void = { [weak self] in
+                Task { @MainActor in self?.upgradingWorkspace = true }
+            }
+            try Task.checkCancellation()
+            let store = try await Task.detached(priority: .userInitiated) {
+                try ItemStore(directory: directory, onUpgrade: onUpgrade)
+            }.value
+            try Task.checkCancellation()
             try await downloadBudget.configure(settings)
-            downloads = try DownloadManager(directory: paths.root.appendingPathComponent("Downloads"),budget: downloadBudget)
-            guard let store else { return }
+            let manager = try DownloadManager(directory: directory.appendingPathComponent("Downloads"), budget: downloadBudget)
             try await store.recoverAfterLaunch()
             try await store.applyRetention(days: settings.retentionDays, count: settings.retentionItemCount)
             try await payloads.reconcile(store)
+            let pendingUndo = try await store.pendingUndo()
+            try Task.checkCancellation()
             let relay = NativeFileRelay(store: store, dataRoot: directory)
-            recentFiles = relay
             relay.onChange = { [weak self] in self?.refresh() }
             relay.onFailure = { [weak self] key in self?.error = self?.ui(key) }
-            try await relay.start(settings.recentFiles)
-            await downloads?.setCompletionHandler { [weak self] output in
+            do { try await relay.start(settings.recentFiles) }
+            catch { await relay.shutdown(); throw error }
+            // Publish the workspace only after all retryable storage operations have succeeded.
+            self.store = store
+            recentFiles = relay
+            downloads = manager
+            await manager.setCompletionHandler { [weak self] output in
                 await self?.finishedDownload(output)
             }
-            await downloads?.activate()
+            await manager.activate()
             promisedFiles = NativePromisedFiles(importer: PromisedFileImporter(store: store, payloads: payloads, references: fileReferences))
             promisedFiles?.onChange = { [weak self] in self?.refresh() }
             await promisedFiles?.activate()
-            undoReceipt = try await store.pendingUndo(); scheduleUndo()
+            undoReceipt = pendingUndo; scheduleUndo()
+            guard !isQuitting else { return }
             let captureBoard: NSPasteboard
             #if DEBUG
             if ProcessInfo.processInfo.environment["DROPSPACE_DATA_DIRECTORY"] != nil,
@@ -168,9 +196,10 @@ import DropSpacePlatform
             #else
             captureBoard = .general
             #endif
-            clipboard = ClipboardCapture(store: store,payloads: payloads,pasteboard: captureBoard,references: fileReferences)
-            clipboard?.onChange = { [weak self] in self?.refresh(affectedSource: .clipboard) }
-            clipboard?.onError = { [weak self] message in self?.error = message }
+            let clipboard = ClipboardCapture(store: store, payloads: payloads, pasteboard: captureBoard, references: fileReferences)
+            self.clipboard = clipboard
+            clipboard.onChange = { [weak self] in self?.refresh(affectedSource: .clipboard) }
+            clipboard.onError = { [weak self] message in self?.error = message }
             ready = true; section = settings.launchPage
             refresh()
             let pending = pendingIntake; pendingIntake.removeAll()
@@ -180,7 +209,7 @@ import DropSpacePlatform
             let images = pendingImages; pendingImages.removeAll()
             for request in images { addImage(request.data, acquisition: request.acquisition) }
             showsOnboarding = !settings.privacyChoicesCompleted
-            try await clipboard?.configure(settings)
+            try await clipboard.configure(settings)
             island = IslandController(model: self)
             musicWindow.onVisibilityChanged = { [weak self] active in self?.island?.refresh(musicWindowActivated: active) }
             activities.onChange = { [weak self] in self?.island?.activityChanged() }
@@ -191,9 +220,8 @@ import DropSpacePlatform
                 musicWindow.show(self)
             }
             do { try registerShortcuts(settings) } catch { self.error = error.localizedDescription }
-            let models = try NativeAIModels(directory: paths.root.appendingPathComponent("Models"), budget: downloadBudget)
-            aiModels = models
-            lyrics = NativeLyricsService(budget: downloadBudget, dataDirectory: paths.root, models: models.store)
+            aiModels = optionalService { try NativeAIModels(directory: directory.appendingPathComponent("Models"), budget: downloadBudget) }
+            lyrics = NativeLyricsService(budget: downloadBudget, dataDirectory: directory, models: aiModels?.store)
             aiModels?.beforeChange = { [weak self] in await self?.lyrics?.stop() }
             aiModels?.afterChange = { [weak self] in
                 guard let self, !musicSuspended, !isQuitting else { return }; lyrics?.configure(snapshot: media.snapshot, settings: settings.lyrics, target: settings.lyricsTranslationTarget, refresh: true, resetExecution: true)
@@ -209,18 +237,21 @@ import DropSpacePlatform
             updates = NativeUpdateService(dataDirectory: paths.root, budget: downloadBudget)
             updates?.onChecked = { [weak self] date in self?.update { $0.lastUpdateCheck = date } }
             updates?.onInstall = { [weak self] in self?.requestQuit?() }
-            modules = try NativeModules(directory: paths.root.appendingPathComponent("Modules"), budget: downloadBudget)
+            modules = optionalService { try NativeModules(directory: directory.appendingPathComponent("Modules"), budget: downloadBudget) }
             modules?.onChange = { [weak self] in
                 guard let self else { return }
                 if section.hasPrefix("module:"), selectedModule == nil { closeModule() }
                 island?.refresh()
             }
             await modules?.start()
-            guard let clipboard else { throw DropSpaceError.unavailable("Clipboard capture unavailable") }
-            devices = try NativeDevices(directory: paths.root.appendingPathComponent("DropLink"), validationNamespace: ProcessInfo.processInfo.environment["DROPSPACE_DATA_DIRECTORY"], capture: clipboard, payloads: payloads, resolveReference: { [weak self] item in
-                guard let self else { throw CancellationError() }
-                return try await checkedContentURL(item)
-            })
+            devices = optionalService {
+                try NativeDevices(directory: directory.appendingPathComponent("DropLink"),
+                                  validationNamespace: ProcessInfo.processInfo.environment["DROPSPACE_DATA_DIRECTORY"],
+                                  capture: clipboard, payloads: payloads, resolveReference: { [weak self] item in
+                    guard let self else { throw CancellationError() }
+                    return try await checkedContentURL(item)
+                })
+            }
             devices?.onPaired = { [weak self] peer in
                 self?.update { value in value.setClipboardMode(value.defaultClipboardSyncMode, for: peer.id) }
             }
@@ -232,14 +263,23 @@ import DropSpacePlatform
                 try Task.checkCancellation(); try await store.insert([item]); refresh()
             }
             do { try await devices?.configure(settings) } catch { self.error = error.localizedDescription }
-            shares = try NativeShares(model: self)
-            internetShares = try NativeInternetShares(model: self)
+            shares = optionalService { try NativeShares(model: self) }
+            internetShares = optionalService { try NativeInternetShares(model: self) }
             await agentAccess.start(model: self)
             guard !isQuitting else { return }
             try NativeUpdateService.acknowledgeLaunch(dataDirectory: paths.root)
             updates?.configure(settings)
             refresh()
-        } catch { self.error = error.localizedDescription }
+        } catch {
+            guard !isQuitting else { return }
+            if ready { self.error = error.localizedDescription }
+            else { startupFailure = error.localizedDescription }
+        }
+    }
+
+    private func optionalService<T>(_ create: () throws -> T) -> T? {
+        do { return try create() }
+        catch { self.error = error.localizedDescription; return nil }
     }
     private func applyAppearance(_ theme: Theme) {
         NSApp.appearance = theme == .system ? nil : NSAppearance(named: theme == .dark ? .darkAqua : .aqua)
@@ -434,6 +474,8 @@ import DropSpacePlatform
     }
     func shutdown() async {
         isQuitting = true
+        startupTask?.cancel()
+        await startupTask?.value
         referenceWindow.close()
         previewTask?.cancel()
         islandItemsTask?.cancel()

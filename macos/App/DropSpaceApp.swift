@@ -25,26 +25,29 @@ import DropSpacePlatform
         Window(model.ui("NavSettings.Content") + " — DropSpace", id: "settings") {
             SettingsView(model: model).frame(minWidth: 720, minHeight: 560)
         }.defaultSize(width: 820, height: 660)
+            .restorationBehavior(.disabled)
         MenuBarExtra {
             Button(model.ui("TrayOpen"), systemImage: "macwindow") { model.openMainWindow?() }
-            Button(model.ui("Mac.OpenIsland"), systemImage: "capsule.fill") { model.island?.open() }
-            Button(model.ui("RetrievalOpen.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"), systemImage: "magnifyingglass") {
-                model.island?.showFromHotkey()
+            if model.ready {
+                Button(model.ui("Mac.OpenIsland"), systemImage: "capsule.fill") { model.island?.open() }
+                Button(model.ui("RetrievalOpen.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"), systemImage: "magnifyingglass") {
+                    model.island?.showFromHotkey()
+                }
+                Button(model.ui("MusicWindowOpen"), systemImage: "music.note.list") { model.musicWindow.show(model) }
+                Divider()
+                Button(model.ui(model.settings.clipboardPaused ? "TrayResumeClipboard" : "TrayPauseClipboard"), systemImage: model.settings.clipboardPaused ? "play" : "pause") {
+                    model.update { $0.clipboardPaused.toggle() }
+                }.disabled(!model.settings.privacyChoicesCompleted)
+                Button(model.ui("TrayClearClipboard"), systemImage: "trash") {
+                    model.navigate(to: "clipboard")
+                    model.requestClipboardClear(.all)
+                }
+                Divider()
+                Button(model.ui("NavSettings.Content") + "…", systemImage: "gearshape") { model.openSettings?() }
             }
-            Button(model.ui("MusicWindowOpen"), systemImage: "music.note.list") { model.musicWindow.show(model) }
-            Divider()
-            Button(model.ui(model.settings.clipboardPaused ? "TrayResumeClipboard" : "TrayPauseClipboard"), systemImage: model.settings.clipboardPaused ? "play" : "pause") {
-                model.update { $0.clipboardPaused.toggle() }
-            }.disabled(!model.ready || !model.settings.privacyChoicesCompleted)
-            Button(model.ui("TrayClearClipboard"), systemImage: "trash") {
-                model.navigate(to: "clipboard")
-                model.requestClipboardClear(.all)
-            }.disabled(!model.ready)
-            Divider()
-            Button(model.ui("NavSettings.Content") + "…", systemImage: "gearshape") { model.openSettings?() }
             Button(model.ui("Mac.Quit"), systemImage: "power") { model.requestQuit?() }.keyboardShortcut("q")
         } label: {
-            Label(model.ui(model.settings.clipboardPaused ? "TrayTipPaused" : "TrayTipRecording"),
+            Label(model.ready ? model.ui(model.settings.clipboardPaused ? "TrayTipPaused" : "TrayTipRecording") : "DropSpace",
                   systemImage: model.settings.clipboardPaused ? "tray" : "tray.and.arrow.down")
         }
     }
@@ -187,41 +190,43 @@ struct WorkspaceCommands: Commands {
         CommandGroup(replacing: .appTermination) {
             Button(model.ui("Mac.Quit"), systemImage: "power") { model.requestQuit?() }.keyboardShortcut("q")
         }
-        CommandGroup(replacing: .newItem) {
-            Button(model.ui("AddFilesMenuItem.Text"), systemImage: "doc.badge.plus") { model.chooseFiles() }.keyboardShortcut("o")
-            Button(model.ui("AddFolderMenuItem.Text"), systemImage: "folder.badge.plus") { model.chooseFiles(foldersOnly: true) }
-            Button(model.ui("AddTextUrlMenuItem.Text"), systemImage: "square.and.pencil") {
-                model.openMainWindow?()
-                model.showsTextIntake = true
-            }.keyboardShortcut("n")
-        }
-        CommandGroup(replacing: .undoRedo) {
-            Button(model.ui("UndoButton.Content"), systemImage: "arrow.uturn.backward") {
-                if let editor = editing { editor.undoManager?.undo() }
-                else { model.undo() }
-            }.configuredShortcut("Undo", model: model)
-            Button(model.ui("Mac.Redo"), systemImage: "arrow.uturn.forward") { editing?.undoManager?.redo() }
-                .keyboardShortcut("z", modifiers: [.command, .shift])
-        }
-        CommandGroup(replacing: .appSettings) {
-            Button(model.ui("ShortcutSettings") + "…", systemImage: "gearshape") { model.openSettings?() }.configuredShortcut("Settings", model: model)
-            Button(model.ui("ShortcutSettingsAlternate") + "…", systemImage: "gearshape") { model.openSettings?() }.configuredShortcut("SettingsAlternate", model: model)
-        }
-        CommandGroup(after: .textEditing) {
-            Button(model.ui("ShortcutSearch"), systemImage: "magnifyingglass", action: focusSearch).configuredShortcut("Search", model: model)
-            Button(model.ui("ShortcutSearchAlternate"), systemImage: "magnifyingglass", action: focusSearch).configuredShortcut("SearchAlternate", model: model)
-        }
-        CommandMenu(model.ui("Mac.Navigate")) {
-            Button(model.ui("NavSpace.Content"), systemImage: "tray") { model.navigate(to: "space") }.configuredShortcut("Space", model: model)
-            Button(model.ui("NavClipboard.Content"), systemImage: "clipboard") { model.navigate(to: "clipboard") }.configuredShortcut("Clipboard", model: model)
-            Button(model.ui("RetrievalRecent.Content"), systemImage: "clock") { model.navigate(to: "recent") }
-            Button(model.ui("NavPinned.Content"), systemImage: "pin") { model.navigate(to: "pinned") }.configuredShortcut("Pinned", model: model)
-            Button(model.ui("NavMusic.Content"), systemImage: "music.note") { model.navigate(to: "music") }
-            Divider()
-            Button(model.ui("MusicWindowOpen"), systemImage: "music.note.list") { model.musicWindow.show(model) }
-            Button(model.ui("Mac.OpenIsland"), systemImage: "capsule.fill") { model.island?.open() }
-            Button(model.ui("RetrievalOpen.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"), systemImage: "magnifyingglass") {
-                model.island?.showFromHotkey()
+        if model.ready {
+            CommandGroup(replacing: .newItem) {
+                Button(model.ui("AddFilesMenuItem.Text"), systemImage: "doc.badge.plus") { model.chooseFiles() }.keyboardShortcut("o")
+                Button(model.ui("AddFolderMenuItem.Text"), systemImage: "folder.badge.plus") { model.chooseFiles(foldersOnly: true) }
+                Button(model.ui("AddTextUrlMenuItem.Text"), systemImage: "square.and.pencil") {
+                    model.openMainWindow?()
+                    model.showsTextIntake = true
+                }.keyboardShortcut("n")
+            }
+            CommandGroup(replacing: .undoRedo) {
+                Button(model.ui("UndoButton.Content"), systemImage: "arrow.uturn.backward") {
+                    if let editor = editing { editor.undoManager?.undo() }
+                    else { model.undo() }
+                }.configuredShortcut("Undo", model: model)
+                Button(model.ui("Mac.Redo"), systemImage: "arrow.uturn.forward") { editing?.undoManager?.redo() }
+                    .keyboardShortcut("z", modifiers: [.command, .shift])
+            }
+            CommandGroup(replacing: .appSettings) {
+                Button(model.ui("ShortcutSettings") + "…", systemImage: "gearshape") { model.openSettings?() }.configuredShortcut("Settings", model: model)
+                Button(model.ui("ShortcutSettingsAlternate") + "…", systemImage: "gearshape") { model.openSettings?() }.configuredShortcut("SettingsAlternate", model: model)
+            }
+            CommandGroup(after: .textEditing) {
+                Button(model.ui("ShortcutSearch"), systemImage: "magnifyingglass", action: focusSearch).configuredShortcut("Search", model: model)
+                Button(model.ui("ShortcutSearchAlternate"), systemImage: "magnifyingglass", action: focusSearch).configuredShortcut("SearchAlternate", model: model)
+            }
+            CommandMenu(model.ui("Mac.Navigate")) {
+                Button(model.ui("NavSpace.Content"), systemImage: "tray") { model.navigate(to: "space") }.configuredShortcut("Space", model: model)
+                Button(model.ui("NavClipboard.Content"), systemImage: "clipboard") { model.navigate(to: "clipboard") }.configuredShortcut("Clipboard", model: model)
+                Button(model.ui("RetrievalRecent.Content"), systemImage: "clock") { model.navigate(to: "recent") }
+                Button(model.ui("NavPinned.Content"), systemImage: "pin") { model.navigate(to: "pinned") }.configuredShortcut("Pinned", model: model)
+                Button(model.ui("NavMusic.Content"), systemImage: "music.note") { model.navigate(to: "music") }
+                Divider()
+                Button(model.ui("MusicWindowOpen"), systemImage: "music.note.list") { model.musicWindow.show(model) }
+                Button(model.ui("Mac.OpenIsland"), systemImage: "capsule.fill") { model.island?.open() }
+                Button(model.ui("RetrievalOpen.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"), systemImage: "magnifyingglass") {
+                    model.island?.showFromHotkey()
+                }
             }
         }
     }

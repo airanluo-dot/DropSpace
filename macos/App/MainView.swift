@@ -9,6 +9,36 @@ struct MainView: View {
     @State private var requestSearchFocus = false
 
     var body: some View {
+        Group {
+            if model.ready { workspace }
+            else if let failure = model.startupFailure {
+                ContentUnavailableView {
+                    Label(model.ui("StartupRecoveryTitle"), systemImage: "exclamationmark.triangle")
+                } description: {
+                    VStack(spacing: 10) {
+                        Text(failure).textSelection(.enabled)
+                        Text(model.ui("Mac.Workspace.Recovery"))
+                    }.frame(maxWidth: 520)
+                } actions: {
+                    Button(model.ui("Mac.Workspace.Retry"), systemImage: "arrow.clockwise") {
+                        Task { await model.start() }
+                    }.keyboardShortcut(.defaultAction)
+                    Button(model.ui("Mac.OpenData"), systemImage: "folder") { NSWorkspace.shared.open(model.paths.root) }
+                    Button(model.ui("Mac.Quit"), systemImage: "power") { model.requestQuit?() }
+                }
+            } else {
+                ProgressView(model.ui(model.upgradingWorkspace ? "Mac.Workspace.Upgrading" : "Mac.Workspace.Opening"))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(minWidth: 780, minHeight: 480)
+        .onAppear {
+            model.openMainWindow = { openWindow(id: "workspace"); NSApp.activate() }
+            model.openSettings = { openWindow(id: "settings"); NSApp.activate() }
+        }
+    }
+
+    private var workspace: some View {
         HStack(spacing: 0) {
             WorkspaceNavigation(model: model)
             Divider()
@@ -29,13 +59,7 @@ struct MainView: View {
                 }
             }
         }
-        .frame(minWidth: 780, minHeight: 480)
-        .environment(\.locale, Locale(identifier: model.ui.language))
         .overlay(alignment: .bottom) { WorkspaceMessage(model: model) }
-        .onAppear {
-            model.openMainWindow = { openWindow(id: "workspace"); NSApp.activate() }
-            model.openSettings = { openWindow(id: "settings"); NSApp.activate() }
-        }
         .onChange(of: model.searchFocusRequest) {
             if !model.isItemSection { model.section = "space" }
             requestSearchFocus = true

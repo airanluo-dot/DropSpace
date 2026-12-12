@@ -16,10 +16,18 @@ import DropSpacePlatform
         let directory = URL(fileURLWithPath: path, isDirectory: true)
         var receipt = ""
         do {
+            guard model.paths.root.lastPathComponent.hasPrefix("DropSpaceReview-"),
+                  !model.ready, model.startupFailure != nil, model.store == nil, model.clipboard == nil,
+                  model.island == nil, try String(contentsOf: model.paths.settings, encoding: .utf8) == "{\"incomplete\":"
+            else { throw Failure.startup }
+            let restored = try Data(contentsOf: model.paths.root.appendingPathComponent("restored.json"))
+            try restored.write(to: model.paths.settings, options: .atomic)
+            await model.start()
             guard model.ready, let island = model.island, model.settings.clipboardPaused, model.settings.language == "zh-CN",
                   model.settings.theme == .light, model.settings.islandAppearance.glassStyle == .solid,
-                  model.ui("TrayOpen") != "TrayOpen", model.paths.root.lastPathComponent.hasPrefix("DropSpaceReview-")
+                  model.ui("TrayOpen") != "TrayOpen", model.startupFailure == nil, model.updates != nil
             else { throw Failure.startup }
+            receipt += "Incomplete settings preserved, startup recovered in the same application process\n"
             let sample = model.paths.root.appendingPathComponent("研究手记.txt")
             try "DropSpace · A local file for the window review".write(to: sample, atomically: true, encoding: .utf8)
             model.intake([sample])
