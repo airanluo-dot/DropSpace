@@ -186,7 +186,7 @@
   "nav.close": "Fechar menu",
   "nav.back": "Voltar ao menu principal",
   "nav.explore": "Explorar recursos",
-  "mac.island": "A ilha acompanha o recorte da câmera e flutua nas demais telas. Você pode manter o fundo preto ou escolher Liquid Glass e ajustar a posição em cada tela.",
+  "mac.island": "Com “Lado a lado”, a letra aparece à direita da câmera. Com “Em camadas”, fica logo abaixo. A ilha flutua nas outras telas. Você pode escolher o fundo preto ou Liquid Glass e ajustar a posição em cada tela.",
   "mac.preview": "A janela de música do DropSpace mostra a letra sincronizada. A ilha ocupa os dois lados de um recorte de câmera simulado.",
   "mac.upgrade": "Atualização da versão beta 1"
 }

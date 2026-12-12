@@ -1019,7 +1019,7 @@ html:lang(zh) .section-index { letter-spacing: .08em; }
 html:lang(zh) .native-tabs { grid-auto-flow: column; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 /* Preserve the two lines and the original space between the first two phrases. */
 html:lang(zh) .hero { padding-top: 154px; }
-html:lang(zh) .hero-copy { width: 100%; max-width: 960px; text-align: center; margin-inline: auto; }
+html:lang(zh) .hero .hero-copy { width: 100%; max-width: 960px; text-align: center; margin-inline: auto; }
 html:lang(zh-CN) .hero-copy { font-family: "Microsoft YaHei UI", "PingFang SC", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; }
 html:lang(zh-TW) .hero-copy { font-family: "Microsoft JhengHei UI", "PingFang TC", "Segoe UI", system-ui, sans-serif; }
 html:lang(zh) .hero-copy::before { width: 92px; margin-bottom: 28px; }

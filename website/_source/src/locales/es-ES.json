@@ -186,7 +186,7 @@
   "nav.close": "Cerrar menú",
   "nav.back": "Volver al menú principal",
   "nav.explore": "Explorar funciones",
-  "mac.island": "La isla se ajusta a la muesca de la cámara y flota en otras pantallas. Puedes mantener el fondo negro, elegir Liquid Glass y ajustar la posición en cada pantalla.",
+  "mac.island": "Elige «En paralelo» para ver la letra a la derecha de la cámara o «En dos niveles» para verla debajo. La isla flota en otras pantallas. Puedes elegir entre el fondo negro y Liquid Glass y ajustar la posición en cada pantalla.",
   "mac.preview": "La ventana de música de DropSpace muestra la letra sincronizada. La isla se extiende a ambos lados de la muesca simulada de la cámara.",
   "mac.upgrade": "Actualizar desde la beta 1"
 }

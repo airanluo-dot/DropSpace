@@ -186,7 +186,7 @@
   "nav.close": "Fermer le menu",
   "nav.back": "Revenir au menu principal",
   "nav.explore": "Découvrir les fonctionnalités",
-  "mac.island": "L’îlot épouse l’encoche de la caméra et flotte sur les autres écrans. Gardez le fond noir ou choisissez Liquid Glass. Sa position se règle pour chaque écran.",
+  "mac.island": "En mode « Côte à côte », les paroles s’affichent à droite de la caméra. En mode « Sur deux niveaux », elles passent en dessous. L’îlot flotte sur les autres écrans. Choisissez un fond noir ou Liquid Glass et ajustez sa position sur chaque écran.",
   "mac.preview": "La fenêtre de musique de DropSpace affiche les paroles synchronisées. L’îlot s’étend de part et d’autre d’une encoche de caméra simulée.",
   "mac.upgrade": "Mise à jour depuis la bêta 1"
 }

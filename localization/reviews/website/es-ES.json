@@ -752,8 +752,8 @@
       "a093cdc824a67ea0ef596c48acbce69c88261c747f6fb0b85f15d6aa66728d95"
     ],
     "mac.island": [
-      "be111246ccf6c6355bf33dade01c08a4ce1831d8a3aa1804c2438c6b6be328af",
-      "59fa8fb35e4833d1c93a1f940de079825d6be45b639b28b7f45aea034eb29f60"
+      "5ff44e7b2367261fc8200ce1328f78cccaa2b303597696f64da400b75984149d",
+      "3bba6577cb6a58c3e02c613d760c45f12e4bfcae9d192999a5204c96f84fdf9f"
     ],
     "mac.preview": [
       "5fdcf90a47c4a466fc7f590597ae85b0a8d3651e2850b0112e4a4501de54ceba",
@@ -764,23 +764,14 @@
       "621b9d807caa4cea3ade00e15fbe1ebccd83343a6e87af67eb319268e0707f97"
     ]
   },
-  "reviewedBy": "Codex · Mac platform choice, native features, Beta 1 upgrade, DMG and simulated display description",
-  "reviewedAt": "2026-12-12T16:26:37.135Z",
+  "reviewedBy": "Codex · Mac Island layouts and adaptive positions",
+  "reviewedAt": "2026-12-12T16:51:28.734Z",
   "initialReviewMethod": "app_language: individually translated/reviewed 249 website UI IDs",
   "latestReviewScope": {
     "ids": [
-      "meta.mac.description",
-      "mac.nav",
-      "mac.intro",
-      "mac.baseline",
-      "mac.features.body",
-      "mac.island",
-      "mac.preview",
-      "mac.download",
-      "mac.upgrade",
-      "mac.warning"
+      "mac.island"
     ],
-    "reviewedBy": "Codex · Mac platform choice, native features, Beta 1 upgrade, DMG and simulated display description",
-    "reviewedAt": "2026-12-12T16:26:37.135Z"
+    "reviewedBy": "Codex · Mac Island layouts and adaptive positions",
+    "reviewedAt": "2026-12-12T16:51:28.734Z"
   }
 }

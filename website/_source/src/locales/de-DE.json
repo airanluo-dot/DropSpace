@@ -186,7 +186,7 @@
   "nav.close": "Menü schließen",
   "nav.back": "Zurück zum Hauptmenü",
   "nav.explore": "Funktionen entdecken",
-  "mac.island": "Die Insel schließt an die Kameraaussparung an. Auf anderen Displays schwebt sie am oberen Rand. Wähle Schwarz oder Liquid Glass und passe die Position für jedes Display an.",
+  "mac.island": "Mit „Nebeneinander“ erscheint der Liedtext rechts neben der Kamera, mit „Gestapelt“ darunter. Auf anderen Displays schwebt die Insel am oberen Rand. Wähle Schwarz oder Liquid Glass und passe die Position für jedes Display an.",
   "mac.preview": "Das Musikfenster von DropSpace zeigt synchronisierte Liedtexte. Die Insel nutzt den Platz links und rechts einer simulierten Kameraaussparung.",
   "mac.upgrade": "Update von Beta 1"
 }
