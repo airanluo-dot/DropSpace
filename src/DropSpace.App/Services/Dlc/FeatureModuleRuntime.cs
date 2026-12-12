@@ -157,6 +157,9 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
         // journal alone cannot prove that a dependency's package is still available.
         foreach (var slot in slots)
         {
+            // A damaged journal with no readable backup carries no reliable
+            // data version. Do not overwrite it with a staging-cleanup receipt.
+            if (HasUnknownDataFormat(slot.Installation)) continue;
             try { await RunAsync(slot, async () =>
             {
                 var entry = slot.Installation;
@@ -244,6 +247,9 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
         }
         Notify();
     }
+
+    internal static bool HasUnknownDataFormat(ModuleInstallation installation) =>
+        installation is { Version: null, Enabled: false, DataVersion: 0, ErrorCode: "ModuleStateInvalid" };
 
     internal static bool IsPendingUninstall(ModuleInstallation installation) =>
         installation.Transaction is ModuleTransactionState.Cleaning or ModuleTransactionState.PendingCleanup &&
@@ -612,7 +618,7 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
         }
         Notify();
     }
-    private async Task RunAsync(Slot slot, Func<Task> operation)
+    private async Task RunAsync(Slot slot, Func<Task> operation, bool clearingData = false)
     {
         // Join the per-module queue before dispatching work. A later disable
         // must not overtake a queued activation and allow it to revive a worker.
@@ -620,6 +626,7 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!clearingData && HasUnknownDataFormat(slot.Installation)) throw new InvalidDataException("ModuleStateInvalid");
             await Task.Run(operation, _lifetime.Token).ConfigureAwait(false);
         }
         catch (Exception error) when (error is not OutOfMemoryException)
@@ -629,13 +636,14 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
             {
                 if (slot.State == ModuleRunState.Starting || slot.State == ModuleRunState.Stopped && slot.Installation.Enabled)
                     slot.State = ModuleRunState.Faulted;
-                // The Cleaning receipt is already durable. Expose its retry
-                // immediately even if writing the final receipt failed.
-                var transaction = slot.Installation.Transaction;
-                slot.Installation = slot.Installation with
+                // The last durable receipt still identifies the committed
+                // version and cleanup target if the rollback/final write fails.
+                var current = slot.Installation;
+                if (!HasUnknownDataFormat(current)) slot.Installation = current with
                 {
                     ErrorCode = OperationErrorCode(error),
-                    Transaction = transaction == ModuleTransactionState.Cleaning ? ModuleTransactionState.PendingCleanup : transaction,
+                    Transaction = current.Transaction == ModuleTransactionState.None
+                        ? ModuleTransactionState.None : ModuleTransactionState.PendingCleanup,
                 };
             }
             Notify(); throw;
@@ -797,7 +805,7 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
             if (slot.Installation.Enabled || slot.Worker is not null) throw new IOException("ModuleDisableBeforeDataRemoval");
             await store.ClearDataAsync(id).ConfigureAwait(false);
             await PublishInstallationAsync(slot, slot.Installation with { DataVersion = slot.Manifest?.Data.Version ?? 0, ErrorCode = null }).ConfigureAwait(false);
-        }).ConfigureAwait(false);
+        }, clearingData: true).ConfigureAwait(false);
     }
     public async Task RetryCleanupAsync(string id)
     {

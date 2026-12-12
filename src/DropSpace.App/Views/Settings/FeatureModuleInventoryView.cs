@@ -99,7 +99,8 @@ public sealed class FeatureModuleInventoryView : UserControl
             // Retirement cancels the runtime generation synchronously before waiting for its
             // transaction gate. A cleanup receipt must never trap a running or failed worker.
             var canRetire = !_retiring.Contains(installation.Id);
-            if (package is not null && (installation.Version is null || Version.Parse(package.Version) > Version.Parse(installation.Version)))
+            if (package is not null && !FeatureModuleRuntime.HasUnknownDataFormat(installation) &&
+                (installation.Version is null || Version.Parse(package.Version) > Version.Parse(installation.Version)))
                 AddButton(buttons, "DlcDownload", installation.Id, canAct, () => _runtime.InstallAsync(installation.Id));
             if (!retirementOnly && installation.Version is not null)
             {
