@@ -32,9 +32,11 @@
 
 ## 按需验证本机双端交接
 
+2026 年 12 月 12 日，提交 7f428fc 的[本机双端验收](https://github.com/airanluo-dot/DropSpace/actions/runs/48985488024)在 macOS 26.7.3 arm64、Xcode 26.6、Swift 6.3.3 上通过。两套原生服务在 127.0.0.1 上用各自的真实 TLS 证书通信，错误指纹被拒绝，两端配对码与派生的 256 位密钥一致。长文本与带片段的网址双向交接并经 SQLite 重开核对，最后双方信任记录和测试密钥均已移除。
+
 在 Apple Silicon Mac 上用 macOS 26 SDK 运行过同一版本的 `macos/scripts/check-native.sh` 后，可从仓库根目录运行 `python3 macos/scripts/review-droplink.py`。该命令复用刚构建的原生库，在独立临时目录内创建两个身份和两个工作区。两个 HTTPS 服务只监听 127.0.0.1 的动态端口，不执行 Bonjour 发现。
 
-这个场景验证两端能否用实际设备证书建立 TLS 连接、拒绝错误指纹、比对双方配对码与共享密钥，再双向发送超过 64 KiB 的文本和带片段的网址。接收端经 FileIntake 保存，由新打开的 ItemStore 从卡片读取全文。最后移除双方信任记录。审批由脚本作出，密钥保存在各自的进程内存储中，临时资料在退出时删除。结果仅覆盖同一进程内的两套 Mac 协议服务，不覆盖真实钥匙串提示、系统剪贴板、Bonjour、独立设备或 Windows 互通。
+文本超过 64 KiB。接收端经 FileIntake 保存，由新打开的 ItemStore 从卡片读取全文。审批由脚本作出，密钥保存在各自的进程内存储中，临时资料在退出时删除。结果仅覆盖同一进程内的两套 Mac 协议服务，不覆盖真实钥匙串提示、系统剪贴板、Bonjour、独立设备或 Windows 互通。
 
 ## 本轮检查
 

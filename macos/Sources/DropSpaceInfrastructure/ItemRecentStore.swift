@@ -8,10 +8,10 @@ extension FileReference {
     var lookupKey: String { caseSensitive == true ? pathKey : foldedPath }
 
     func matchesPath(_ candidate: FileReference) -> Bool {
+        if let volumeID, let other = candidate.volumeID, volumeID != other { return false }
         if path == candidate.path { return true }
         guard caseSensitive != true, candidate.caseSensitive != true,
               caseSensitive == false || candidate.caseSensitive == false else { return false }
-        if let volumeID, let other = candidate.volumeID, volumeID != other { return false }
         return foldedPath == candidate.foldedPath
     }
 }
@@ -34,11 +34,17 @@ extension ItemStore {
             ORDER BY i.hidden,i.source,i.created DESC,i.id
             """, [.text(reference.path.precomposedStringWithCanonicalMapping), .text(reference.foldedPath),
                   .integer(Int64(ItemSource.space.rawValue)), .integer(Int64((onlySpace ? ItemSource.space : .recent).rawValue))])
+        var displaced: (item: DropItem, hidden: Bool)?
         for row in matches {
             let item = try readItem(row)
-            if let original = item.file, original.matchesPath(reference) { return (item, row["hidden"] == "1") }
+            guard let original = item.file else { continue }
+            let match = (item, row["hidden"] == "1")
+            if original.matchesPath(reference) { return match }
+            // The relay must mark a displaced mount unavailable. An explicit
+            // Finder import on a new volume must get its own reference.
+            if !onlySpace, displaced == nil, original.path == reference.path { displaced = match }
         }
-        return nil
+        return displaced
     }
 
     /// The ID check and merge are one write. Delayed stability samples cannot

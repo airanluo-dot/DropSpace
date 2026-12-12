@@ -53,6 +53,7 @@ jobs:
           fi
           xcrun metal -v
       - name: Build and verify Apple Silicon package
+        id: package
         if: contains(github.event.head_commit.message, '[package]') || github.event_name == 'workflow_dispatch'
         run: |
           python3 macos/scripts/package.py --output macos/dist/candidate
@@ -68,8 +69,15 @@ jobs:
           compression-level: 0
           retention-days: 14
       - name: Review a Beta 1 profile with the installed candidate
-        if: contains(github.event.head_commit.message, '[upgrade]') && contains(github.event.head_commit.message, '[package]')
+        if: ${{ !cancelled() && steps.package.outcome == 'success' && contains(github.event.head_commit.message, '[upgrade]') }}
         run: python3 macos/scripts/review-upgrade.py
+      - name: Check the Beta 1 update boundary, installation and rollback
+        if: ${{ !cancelled() && steps.package.outcome == 'success' && contains(github.event.head_commit.message, '[swap]') }}
+        run: |
+          curl --fail --location --proto '=https' --proto-redir '=https' --silent --show-error \
+            -o "$RUNNER_TEMP/DropSpace-macOS-beta1.zip" \
+            https://github.com/airanluo-dot/DropSpace/releases/download/macos-v0.1.0-beta.1/DropSpace-macOS-arm64.zip
+          python3 macos/scripts/review-swap.py --beta1-zip "$RUNNER_TEMP/DropSpace-macOS-beta1.zip"
       - name: Review the packaged language workers and optional 1.8B translation
-        if: contains(github.event.head_commit.message, '[language]') && contains(github.event.head_commit.message, '[package]')
+        if: ${{ !cancelled() && steps.package.outcome == 'success' && contains(github.event.head_commit.message, '[language]') }}
         run: python3 macos/scripts/review-language.py --fetch-18b

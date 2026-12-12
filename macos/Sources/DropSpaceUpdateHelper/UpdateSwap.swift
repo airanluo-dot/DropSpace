@@ -37,14 +37,18 @@ import DropSpaceInfrastructure
             let app = try await launch(loaded.application, environment: environment.update)
             let launchDeadline = ContinuousClock.now.advanced(by: .seconds(45))
             var acknowledged = false
+            // After launch even cancellation must pass through the termination
+            // check. Throwing straight into rollback could move a running app.
             while ContinuousClock.now < launchDeadline && !app.isTerminated {
                 if let bytes = try? Data(contentsOf: loaded.receipt), bytes == Data(loaded.id.uuidString.utf8) { acknowledged = true; break }
-                try await Task.sleep(for: .milliseconds(100))
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { break }
             }
             if !acknowledged {
                 _ = app.terminate()
                 let stopDeadline = ContinuousClock.now.advanced(by: .seconds(10))
-                while !app.isTerminated && ContinuousClock.now < stopDeadline { try await Task.sleep(for: .milliseconds(100)) }
+                while !app.isTerminated && ContinuousClock.now < stopDeadline {
+                    do { try await Task.sleep(for: .milliseconds(100)) } catch { break }
+                }
                 guard app.isTerminated else {
                     loaded.phase = "recoveryRequired"
                     loaded.message = "The new app did not confirm startup and is still running. Previous app retained at \(loaded.candidate.path). Quit it before recovery."

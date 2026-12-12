@@ -67,7 +67,7 @@ public actor FileReferenceService {
             guard !stopped else { throw CancellationError() }
             if batch.stopped { break }
             let range = start..<min(start + 8, urls.count)
-            let results = try await withThrowingTaskGroup(of: (Int, Result<FileIntake.Candidate, any Error>).self) { group in
+            let results = try await withThrowingTaskGroup(of: (Int, Result<DropItem, any Error>).self) { group in
                 for index in range {
                     let url = urls[index], remote = remotePath(url.path)
                     group.addTask {
@@ -78,7 +78,7 @@ public actor FileReferenceService {
                         catch { return (index, .failure(error)) }
                     }
                 }
-                var page: [(Int, Result<FileIntake.Candidate, any Error>)] = []
+                var page: [(Int, Result<DropItem, any Error>)] = []
                 for try await result in group { page.append(result) }
                 return page.sorted { $0.0 < $1.0 }
             }

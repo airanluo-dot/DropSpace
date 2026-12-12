@@ -14,10 +14,13 @@ struct OpticalGlass: NSViewRepresentable {
     let radius: CGFloat
     let visible: Bool
     var expandedProgress: CGFloat = 0
+    /// Full width of the system reservation, centered in the parent panel.
+    var cameraGap: CGFloat = 0
 
     func makeNSView(context: Context) -> OpticalGlassView { OpticalGlassView(frame: .zero) }
     func updateNSView(_ view: OpticalGlassView, context: Context) {
-        view.configure(appearance, radius: radius, expanded: expandedProgress, visible: visible)
+        view.configure(appearance, radius: radius, expanded: expandedProgress,
+                       visible: visible, cameraGap: cameraGap)
     }
     static func dismantleNSView(_ view: OpticalGlassView, coordinator: ()) { view.retire() }
 }
@@ -33,12 +36,18 @@ struct OpticalGlassCrop: Equatable, Sendable {
     let origin: CGPoint
     let scale: CGFloat
     let fps: Int32
+    let reservedHalfWidth: CGFloat
 
-    init?(displayID: CGDirectDisplayID, screen: CGRect, view: CGRect, scale: CGFloat, blur: CGFloat, fps: Int32) {
+    init?(displayID: CGDirectDisplayID, screen: CGRect, view: CGRect, scale: CGFloat, blur: CGFloat,
+          fps: Int32, cameraGap: CGFloat = 0) {
         guard view.width > 1, view.height > 1, screen.contains(view), scale > 0 else { return nil }
         let x = (view.minX - screen.minX) * scale
         let y = (screen.maxY - view.maxY) * scale
         let target = CGRect(x: x, y: y, width: view.width * scale, height: view.height * scale)
+        // Also exclude the subpixel join at either edge when the panel moves
+        // by a fractional point or its drawable is rounded to whole pixels.
+        reservedHalfWidth = cameraGap > 0 ? ceil(cameraGap * scale / 2) + 1 : 0
+        guard reservedHalfWidth == 0 || target.width >= 2 * reservedHalfWidth + 4 else { return nil }
         let padding = blur > 0 ? ceil(max(3, 3 * blur * scale)) + 2 : 1
         let display = CGRect(x: 0, y: 0, width: screen.width * scale, height: screen.height * scale)
         let pixels = target.insetBy(dx: -padding, dy: -padding).integral.intersection(display)
@@ -57,6 +66,7 @@ struct OpticalGlassCrop: Equatable, Sendable {
     private var material = IslandAppearanceSettings()
     private var radius: CGFloat = 0
     private var expanded: CGFloat = 0
+    private var cameraGap: CGFloat = 0
     private var requested = false
     private var awake = true
     private var screensAwake = true
@@ -68,10 +78,11 @@ struct OpticalGlassCrop: Equatable, Sendable {
     private var revision = 0
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    func configure(_ appearance: IslandAppearanceSettings, radius: CGFloat, expanded: CGFloat, visible: Bool) {
+    func configure(_ appearance: IslandAppearanceSettings, radius: CGFloat, expanded: CGFloat, visible: Bool, cameraGap: CGFloat) {
         material = appearance
         self.radius = radius
         self.expanded = expanded
+        self.cameraGap = cameraGap
         requested = visible && appearance.opticalGlassEnabled &&
             [.glass, .ink, .invertedInk].contains(appearance.glassStyle)
         synchronize()
@@ -104,6 +115,7 @@ struct OpticalGlassCrop: Equatable, Sendable {
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification,
                      NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification,
                      NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification,
+                     NSWorkspace.didDeactivateApplicationNotification,
                      NSWorkspace.accessibilityDisplayOptionsDidChangeNotification] {
             workspace.addObserver(self, selector: #selector(workspaceChanged), name: name, object: nil)
         }
@@ -129,6 +141,12 @@ struct OpticalGlassCrop: Equatable, Sendable {
         case NSWorkspace.screensDidWakeNotification: screensAwake = true
         case NSWorkspace.sessionDidResignActiveNotification: sessionActive = false
         case NSWorkspace.sessionDidBecomeActiveNotification: sessionActive = true
+        case NSWorkspace.didDeactivateApplicationNotification:
+            // A non-activating island can remain on screen when leaving
+            // Privacy & Security for Finder without reactivating DropSpace.
+            let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            if app?.bundleIdentifier == "com.apple.systempreferences" { accessChanged(notification) }
+            return
         default: break
         }
         synchronize()
@@ -166,7 +184,8 @@ struct OpticalGlassCrop: Equatable, Sendable {
         case .ultra: rate = max(1, screen.maximumFramesPerSecond)
         }
         return OpticalGlassCrop(displayID: id.uint32Value, screen: screen.frame, view: rect,
-                                scale: window.backingScaleFactor, blur: material.liquidGlassBlur, fps: Int32(rate))
+                                scale: window.backingScaleFactor, blur: material.liquidGlassBlur,
+                                fps: Int32(rate), cameraGap: cameraGap)
     }
 
     private func synchronize() {
@@ -197,8 +216,15 @@ struct OpticalGlassCrop: Equatable, Sendable {
                     failed(run)
                     return
                 }
+                // The camera and any activity near it belong to macOS. Remove
+                // the system hosts as well as the menu bar from the source.
+                let systemHosts = content.applications.filter {
+                    ["com.apple.menubaragent", "com.apple.systemuiserver", "com.apple.controlcenter",
+                     "com.apple.notificationcenterui"].contains($0.bundleIdentifier.lowercased()) ||
+                    $0.applicationName == "MenuBarAgent"
+                }
                 let current = OpticalGlassUniforms(crop: next, appearance: material, radius: radius, expanded: expanded)
-                let session = try OpticalGlassSession(display: display, application: own, crop: next, bounds: bounds,
+                let session = try OpticalGlassSession(display: display, excluding: [own] + systemHosts, crop: next, bounds: bounds,
                     layer: layer, uniforms: current) { [weak self] in self?.failed(run) }
                 capture = session
                 pending = nil
@@ -226,7 +252,7 @@ struct OpticalGlassCrop: Equatable, Sendable {
     private var stopped = false
     private let failure: @MainActor @Sendable () -> Void
 
-    init(display: SCDisplay, application: SCRunningApplication, crop: OpticalGlassCrop,
+    init(display: SCDisplay, excluding applications: [SCRunningApplication], crop: OpticalGlassCrop,
          bounds: CGRect, layer: CALayer, uniforms: OpticalGlassUniforms,
          failed: @escaping @MainActor @Sendable () -> Void) throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw OpticalGlassError.noDevice }
@@ -245,8 +271,8 @@ struct OpticalGlassCrop: Equatable, Sendable {
         self.failure = failed
         renderer = OpticalGlassRenderer(device: device, layer: surface, uniforms: uniforms, failed: failed)
 
-        let filter = SCContentFilter(display: display, excludingApplications: [application], exceptingWindows: [])
-        filter.includeMenuBar = true
+        let filter = SCContentFilter(display: display, excludingApplications: applications, exceptingWindows: [])
+        filter.includeMenuBar = false
         let config = SCStreamConfiguration()
         config.width = Int(crop.sourceSize.width)
         config.height = Int(crop.sourceSize.height)

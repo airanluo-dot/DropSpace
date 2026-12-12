@@ -407,7 +407,9 @@ private struct IslandMaterial: View {
         return Color.clear
             .glassEffect(lens.tint(.black.opacity(appearance.glassTint)), in: shape)
             .overlay {
-                if !clear {
+                if clear {
+                    shape.fill(.black.opacity(0.36))
+                } else {
                     shape.fill(LinearGradient(colors: [.black.opacity(0.38), .black.opacity(0.07), .white.opacity(0.08)],
                                               startPoint: reversed ? .bottomTrailing : .topLeading,
                                               endPoint: reversed ? .topLeading : .bottomTrailing))
@@ -416,7 +418,7 @@ private struct IslandMaterial: View {
             .overlay {
                 if appearance.opticalGlassEnabled {
                     OpticalGlass(appearance: appearance, radius: radius, visible: visible,
-                                 expandedProgress: expanded).allowsHitTesting(false).accessibilityHidden(true)
+                                 expandedProgress: expanded, cameraGap: cameraGap).allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
             .overlay { shape.strokeBorder(.white.opacity(0.13), lineWidth: 0.7) }

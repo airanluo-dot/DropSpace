@@ -107,6 +107,17 @@ private struct WorkspaceCollection: View {
     }
 
     private var list: some View {
+        ScrollViewReader { reader in
+            rows.onChange(of: projection.visible.first?.id) { _, first in
+                // AppKit can retain the previous first row's offset when a
+                // capture arrives, even if both rows fit in the viewport.
+                guard atTop, let first else { return }
+                reader.scrollTo(first, anchor: .top)
+            }
+        }
+    }
+
+    private var rows: some View {
         List(selection: $model.selection) {
             ForEach(projection.visible) { item in
                 WorkspaceItemRow(item: item, model: model, isHeader: projection.headers.contains(item.id))
@@ -120,11 +131,6 @@ private struct WorkspaceCollection: View {
         }
         .listStyle(.inset).scrollContentBackground(.hidden)
         .defaultScrollAnchor(.top, for: .alignment)
-        .transaction(value: projection.visible.first?.id) { transaction in
-            // At the top, reveal new captures instead of preserving the old
-            // first row's offset. Keep native anchoring while browsing history.
-            if atTop { transaction.scrollContentOffsetAdjustmentBehavior = .disabled }
-        }
         .onScrollGeometryChange(for: ListPosition.self) { geometry in
             let scrollable = geometry.contentSize.height > geometry.containerSize.height
             return ListPosition(atTop: !scrollable || geometry.visibleRect.minY <= 1,

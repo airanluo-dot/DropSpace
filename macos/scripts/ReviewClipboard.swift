@@ -5,7 +5,7 @@ import DropSpaceCore
 import DropSpacePlatform
 
 @MainActor enum ReviewClipboard {
-    private enum Failure: Error { case isolation, write, capture, deduplication, preview, copy }
+    private enum Failure: Error { case isolation, preferences, write, capture, deduplication, preview, copy }
 
     static func run(_ model: WorkspaceModel,
                     snapshot: @MainActor (String, String) async throws -> Void) async throws {
@@ -40,7 +40,15 @@ import DropSpacePlatform
 
         model.island?.dismiss()
         model.navigate(to: "clipboard")
-        try await model.updateChecked { $0.clipboardPaused = false }
+        let original = model.settings.recentFiles
+        try await model.updateChecked {
+            $0.clipboardPaused = false
+            $0.recentFiles.retentionDays = 17
+            $0.recentFiles.countLimit = 123
+        }
+        let saved = try await model.preferences.load()
+        guard !saved.clipboardPaused, saved.recentFiles.retentionDays == 17,
+              saved.recentFiles.countLimit == 123 else { throw Failure.preferences }
         let note = """
         旅行手记 · 海边的清晨
 
@@ -64,6 +72,13 @@ import DropSpacePlatform
         }
         model.selection = [card.id]
         try await snapshot("workspace-clipboard", "workspace")
+        func recordViewport(_ view: NSView) {
+            if let scroll = view as? NSScrollView, scroll.frame.height > 200, let document = scroll.documentView {
+                print("Clipboard viewport", scroll.documentVisibleRect, "document", document.frame)
+            }
+            for child in view.subviews { recordViewport(child) }
+        }
+        if let content = model.workspaceWindow?.contentView { recordViewport(content) }
         model.preview(card)
         try await wait(for: .preview) {
             model.textPreview?.text == note && model.workspaceWindow?.attachedSheet?.isVisible == true
@@ -80,7 +95,13 @@ import DropSpacePlatform
         try await Task.sleep(for: .milliseconds(700))
         guard capture.recordedCount == 2, try await store.visibleCount(source: .clipboard) == 2,
               model.islandClipboard.count == 2 else { throw Failure.deduplication }
-        try await model.updateChecked { $0.clipboardPaused = true }
+        try await model.updateChecked {
+            $0.clipboardPaused = true
+            $0.recentFiles = original
+        }
+        let restored = try await model.preferences.load()
+        guard restored.clipboardPaused, restored.recentFiles == original else { throw Failure.preferences }
+        print("OK clipboard and file relay preferences saved, reloaded and restored")
         model.navigate(to: "space")
         print("OK isolated named pasteboard, two records, duplicate suppression, text preview and self-copy")
     }

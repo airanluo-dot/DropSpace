@@ -26,7 +26,7 @@ struct OpticalGlassUniforms: Equatable, Sendable {
                       1 + (width - 1) * Float(min(1, max(0, expanded))))
         optics = .init(Float(appearance.liquidGlassRefraction / 100), Float(appearance.liquidGlassDispersion / 100),
                        Float(appearance.liquidGlassDarkOverlay / 100), ink)
-        self.crop = .init(Float(crop.origin.x), Float(crop.origin.y), 0, 0)
+        self.crop = .init(Float(crop.origin.x), Float(crop.origin.y), 0, Float(crop.reservedHalfWidth))
     }
 }
 
@@ -185,9 +185,9 @@ private final class OpticalPipeline {
                 vertical = device.makeTexture(descriptor: descriptor)
             }
             guard let horizontal, let vertical else { throw OpticalGlassError.texture }
-            values.crop.z = 1; values.crop.w = 0
+            values.crop.z = 1
             try render(blur, to: horizontal)
-            values.crop.z = 0; values.crop.w = 1
+            values.crop.z = 0
             try render(blur, to: vertical)
         }
         try render(lens, to: drawable.texture)

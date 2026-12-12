@@ -161,7 +161,7 @@ import DropSpacePlatform
     }
     var cameraGap: CGFloat { wrapsCamera ? exclusion?.reserved.width ?? 0 : 0 }
     func refresh(musicWindowActivated: Bool = false) {
-        guard let model, let panel, !hiddenForSleep else { return }
+        guard let model, panel != nil, !hiddenForSleep else { return }
         let now = Date(), appearance = model.settings.islandAppearance
         if drag.settings != model.settings { drag.settings = model.settings }
         let foreground = NSWorkspace.shared.frontmostApplication?.processIdentifier
