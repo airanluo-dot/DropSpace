@@ -22,6 +22,8 @@ public sealed class ItemCardViewModel : ObservableObject
     private long _presentationGeneration;
     private bool _presentationRetired;
     private ObservableCollection<QuickActionButtonViewModel>? _primaryQuickActions;
+    private Action<ItemCardViewModel, ObservableCollection<QuickActionButtonViewModel>>? _populateActions;
+    private string? _textPreview;
     private string? _batchJson, _recentJson;
     private DropBatchMetadata? _batchMetadata;
     private RecentItemMetadata? _recentMetadata;
@@ -32,17 +34,38 @@ public sealed class ItemCardViewModel : ObservableObject
         _strings = strings;
     }
 
-    public ObservableCollection<QuickActionButtonViewModel> PrimaryQuickActions => _primaryQuickActions ??= [];
+    // Virtualized and collapsed cards may never bind a button strip. On first
+    // access use the current item, language and preferences. Once bound, keep
+    // the same observable collection and update its changed slots immediately.
+    public ObservableCollection<QuickActionButtonViewModel> PrimaryQuickActions
+    {
+        get
+        {
+            if (_primaryQuickActions is not null) return _primaryQuickActions;
+            _primaryQuickActions = [];
+            _populateActions?.Invoke(this, _primaryQuickActions);
+            _populateActions = null;
+            return _primaryQuickActions;
+        }
+    }
+
+    internal void RefreshPrimaryActions(Action<ItemCardViewModel, ObservableCollection<QuickActionButtonViewModel>> populate)
+    {
+        if (_primaryQuickActions is null) _populateActions = populate;
+        else populate(this, _primaryQuickActions);
+    }
 
     public DropItem Item
     {
         get => _item;
         private set
         {
-            if (SetProperty(ref _item, value))
-            {
-                OnPropertyChanged(string.Empty);
-            }
+            if (_item == value) return;
+            OnPropertyChanging();
+            if (!ReferenceEquals(_item.Text?.InlineText, value.Text?.InlineText)) _textPreview = null;
+            _item = value;
+            OnPropertyChanged();
+            OnPropertyChanged(string.Empty);
         }
     }
 
@@ -54,7 +77,7 @@ public sealed class ItemCardViewModel : ObservableObject
 
     public string Preview => Item.File?.OriginalPath
         ?? Item.Url?.DisplayUrl
-        ?? CreateTextPreview(Item.Text?.InlineText)
+        ?? (Item.Text?.InlineText is { } text ? _textPreview ??= CreateTextPreview(text) : null)
         ?? (Item.Image is null
             ? string.Empty
             : _strings.Format("ImagePreview", Item.Image.PixelWidth, Item.Image.PixelHeight, FormatBytes(Item.Image.EncodedBytes)));
@@ -288,22 +311,22 @@ public sealed class ItemCardViewModel : ObservableObject
         }
     }
 
-    private static string? CreateTextPreview(string? value)
+    private static string CreateTextPreview(string value)
     {
-        if (value is null)
-        {
-            return null;
-        }
-
-        // Trim and bound the retained span before copying/replacing clipboard text.
-        // CR/LF replacement preserves length, so the existing 220-character limit
-        // does not require materializing the rest of a potentially large body.
+        // Only the retained prefix needs replacing. A short line with no
+        // surrounding whitespace can use the original immutable text.
         var retained = value.AsSpan().Trim();
         var truncated = retained.Length > 220;
+        if (!truncated && retained.Length == value.Length && retained.IndexOfAny('\r', '\n') < 0) return value;
         var length = truncated ? 219 : retained.Length;
         if (truncated && char.IsHighSurrogate(retained[length - 1]) && char.IsLowSurrogate(retained[length])) length--;
-        var singleLine = retained[..length].ToString().Replace('\r', ' ').Replace('\n', ' ');
-        return truncated ? string.Concat(singleLine, "…") : singleLine;
+        return string.Create(length + (truncated ? 1 : 0), retained[..length], static (output, prefix) =>
+        {
+            prefix.CopyTo(output);
+            if (output.Length > prefix.Length) output[^1] = '…';
+            output.Replace('\r', ' ');
+            output.Replace('\n', ' ');
+        });
     }
 
     private string FormatBytes(long bytes)

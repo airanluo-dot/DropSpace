@@ -25,6 +25,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     private readonly ItemProjectionService _projection;
     private readonly StagedFileImportService _stagedFiles;
     private readonly IItemActionRegistry _actions;
+    private readonly Action<ItemCardViewModel, ObservableCollection<QuickActionButtonViewModel>> _populateCardActions;
     private readonly UndoCoordinator _undo;
     private readonly WorkspaceMutationUseCase _workspaceMutations;
     private readonly PinItemsUseCase _pinItems;
@@ -110,6 +111,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         _projection = projection;
         _stagedFiles = stagedFiles;
         _actions = actions;
+        _populateCardActions = PopulateCardActions;
         _undo = undo;
         _workspaceMutations = workspaceMutations;
         _pinItems = pinItems;
@@ -1803,8 +1805,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     public void RefreshPrimaryQuickActions(ItemCardViewModel card)
     {
         ArgumentNullException.ThrowIfNull(card);
+        card.RefreshPrimaryActions(_populateCardActions);
+    }
+
+    private void PopulateCardActions(ItemCardViewModel card, ObservableCollection<QuickActionButtonViewModel> buttons)
+    {
         var primary = EvaluateQuickActions(card).Primary;
-        var buttons = card.PrimaryQuickActions;
         while (buttons.Count > primary.Count) buttons.RemoveAt(buttons.Count - 1);
         for (var index = 0; index < primary.Count; index++)
         {
