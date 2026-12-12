@@ -19,12 +19,7 @@ public sealed class GitHubReleaseUpdateSource(HttpClient client, ReleaseVersion 
     public async Task<IReadOnlyList<UpdateRelease>> GetReleasesAsync(CancellationToken cancellationToken = default)
     {
         using var request = CreateRequest(ReleasesUri, "application/vnd.github+json");
-        using var response = await client.SendAsync(
-            request,
-            HttpCompletionOption.ResponseHeadersRead,
-            cancellationToken).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        var bytes = await UpdateMetadataReader.ReadBoundedAsync(response.Content, MaximumReleaseMetadataBytes, cancellationToken)
+        var bytes = await UpdateMetadataReader.SendBoundedAsync(client, request, MaximumReleaseMetadataBytes, cancellationToken)
             .ConfigureAwait(false);
         ReleaseDto?[] releases;
         try
@@ -53,12 +48,7 @@ public sealed class GitHubReleaseUpdateSource(HttpClient client, ReleaseVersion 
         }
 
         using var request = CreateRequest(matches[0].DownloadUri, "application/octet-stream");
-        using var response = await client.SendAsync(
-            request,
-            HttpCompletionOption.ResponseHeadersRead,
-            cancellationToken).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        return await UpdateMetadataReader.ReadBoundedAsync(response.Content, UpdateManifestParser.MaximumManifestBytes, cancellationToken)
+        return await UpdateMetadataReader.SendBoundedAsync(client, request, UpdateManifestParser.MaximumManifestBytes, cancellationToken)
             .ConfigureAwait(false);
     }
 
