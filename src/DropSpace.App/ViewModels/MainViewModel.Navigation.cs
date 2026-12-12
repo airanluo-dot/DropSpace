@@ -25,10 +25,10 @@ public sealed partial class MainViewModel
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (!IsNavigationCurrent(navigationRevision)) return;
+        cancellationToken.ThrowIfCancellationRequested();
         section = section is "Clipboard" or "Pinned" or "Settings" or "Music" ? section : "Space";
         var destinationChanged = !string.Equals(section, CurrentSection, StringComparison.Ordinal);
-        Interlocked.Increment(ref _reloadRevision);
-        _clipboardReloadCaptures = null;
+        SupersedeProjection();
         if (destinationChanged)
         {
             // The previous collection cannot supply rows or a paging boundary for this destination.
@@ -87,7 +87,8 @@ public sealed partial class MainViewModel
     {
         if (!IsCollectionVisible) return;
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var revision = Interlocked.Increment(ref _reloadRevision);
+        cancellationToken.ThrowIfCancellationRequested();
+        var revision = SupersedeProjection();
         var request = new ItemProjectionRequest(CurrentSection, SearchText);
         // Captures arriving after the query snapshot must survive replacement of the first page.
         // This journal belongs only to this reload and is bounded by the live projection cap.
@@ -98,9 +99,8 @@ public sealed partial class MainViewModel
         IsBusy = true;
         try
         {
-            var page = await _projection.LoadPageAsync(request, null, cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (_disposed || revision != Volatile.Read(ref _reloadRevision) || IsSettingsVisible ||
+            var page = await ReadProjectionPageAsync(request, null, cancellationToken);
+            if (page is null || _disposed || revision != Volatile.Read(ref _reloadRevision) || IsSettingsVisible ||
                 !ProjectionRequestStillCurrent(request))
             {
                 return;
@@ -188,9 +188,8 @@ public sealed partial class MainViewModel
             var cursor = _projectionCursor;
             if (cursor is null) return;
 
-            var page = await _projection.LoadPageAsync(request, cursor, cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (_disposed || revision != Volatile.Read(ref _reloadRevision) || IsSettingsVisible ||
+            var page = await ReadProjectionPageAsync(request, cursor, cancellationToken);
+            if (page is null || _disposed || revision != Volatile.Read(ref _reloadRevision) || IsSettingsVisible ||
                 !ProjectionRequestStillCurrent(request))
             {
                 return;
@@ -207,6 +206,45 @@ public sealed partial class MainViewModel
         {
             _projectionLoads.Remove(journal);
             _projectionLoadGate.Release();
+        }
+    }
+
+    private long SupersedeProjection()
+    {
+        // Invalidate before cancellation, which can run continuations inline.
+        // An immediate refresh also owns any still-debouncing search text.
+        var revision = Interlocked.Increment(ref _reloadRevision);
+        _clipboardReloadCaptures = null;
+        var pending = _pendingSearch;
+        var read = _projectionRead;
+        _pendingSearch = null;
+        _projectionRead = null;
+        pending?.Cancel();
+        read?.Cancel();
+        return revision;
+    }
+
+    private async Task<ItemQueryPage?> ReadProjectionPageAsync(
+        ItemProjectionRequest request, ItemQueryCursor? cursor, CancellationToken cancellationToken)
+    {
+        using var read = new ItemReadLifetime(_lifetimeCancellation.Token, cancellationToken);
+        _projectionRead = read;
+        try
+        {
+            var page = await _projection.LoadPageAsync(request, cursor, read.Token);
+            cancellationToken.ThrowIfCancellationRequested();
+            return read.Token.IsCancellationRequested ? null : page;
+        }
+        catch (OperationCanceledException) when (read.Token.IsCancellationRequested)
+        {
+            // Retiring a view must not cancel the mutation that asked for a
+            // refresh. Propagate cancellation requested by that caller only.
+            cancellationToken.ThrowIfCancellationRequested();
+            return null;
+        }
+        finally
+        {
+            if (ReferenceEquals(_projectionRead, read)) _projectionRead = null;
         }
     }
 
@@ -248,14 +286,15 @@ public sealed partial class MainViewModel
 
     private async Task DebouncedReloadAsync()
     {
-        _queryCancellation?.Cancel();
-        _queryCancellation?.Dispose();
-        _queryCancellation = new CancellationTokenSource();
-        var token = _queryCancellation.Token;
+        using var pending = new ItemReadLifetime(_lifetimeCancellation.Token);
+        _pendingSearch = pending;
+        var token = pending.Token;
         try
         {
             await Task.Delay(220, token);
-            if (!IsSettingsVisible)
+            token.ThrowIfCancellationRequested();
+            _pendingSearch = null;
+            if (IsCollectionVisible)
             {
                 await ReloadProjectionAsync(reportNavigationFailure: false, token, reportSearchFailure: true);
             }
@@ -267,6 +306,10 @@ public sealed partial class MainViewModel
         catch (Exception exception)
         {
             _logger.LogWarning(exception, "Search refresh failed.");
+        }
+        finally
+        {
+            if (ReferenceEquals(_pendingSearch, pending)) _pendingSearch = null;
         }
     }
 }

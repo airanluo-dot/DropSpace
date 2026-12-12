@@ -46,14 +46,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     private readonly IAppStringLocalizer _strings;
     private readonly AppLanguageService _language;
     private readonly ILogger<MainViewModel> _logger;
-    private CancellationTokenSource? _queryCancellation;
+    private ItemReadLifetime? _pendingSearch;
+    private ItemReadLifetime? _projectionRead;
     private readonly SemaphoreSlim _projectionLoadGate = new(1, 1);
     private readonly SemaphoreSlim _settingsPublicationGate = new(1, 1);
     private ItemQueryCursor? _projectionCursor;
     private readonly CancellationTokenSource _lifetimeCancellation = new();
     private readonly object _backgroundTaskGate = new();
     private readonly HashSet<Task> _backgroundTasks = [];
-    private readonly Dictionary<ItemCardViewModel, ItemAssetWorkLifetime> _mainCardAssetWork = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<ItemCardViewModel, ItemReadLifetime> _mainCardAssetWork = new(ReferenceEqualityComparer.Instance);
     private int _asyncResourcesDisposed;
     private string _currentSection = "Space";
     private string _searchText = string.Empty;
@@ -173,11 +174,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         get => _searchText;
         set
         {
-            if (SetProperty(ref _searchText, value))
+            if (!_disposed && SetProperty(ref _searchText, value))
             {
-                // Invalidate an in-flight old query immediately, including the debounce interval.
-                Interlocked.Increment(ref _reloadRevision);
-                _clipboardReloadCaptures = null;
+                SupersedeProjection();
                 TrackBackgroundTask(DebouncedReloadAsync(), "search refresh");
             }
         }
@@ -1288,7 +1287,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         _recentItems.DirectorySettingsChanged -= OnRelayDirectorySettingsChanged;
         _updates.StatusChanged -= OnUpdateStatusChanged;
         _undo.StateChanged -= OnUndoStateChanged;
-        _queryCancellation?.Cancel();
         CancelAllMainCardAssets();
         _lifetimeCancellation.Cancel();
         _clipboardReloadCaptures = null;
@@ -1327,7 +1325,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
 
         if (Interlocked.Exchange(ref _asyncResourcesDisposed, 1) == 0)
         {
-            _queryCancellation?.Dispose();
             _lifetimeCancellation.Dispose();
         }
     }
@@ -1475,13 +1472,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         // Text, links, code and colors do not need an asset worker, native
         // semaphore, cancellation owner or tracked background task.
         if (!NeedsStorageAssets(card.Item)) return Task.CompletedTask;
-        ItemAssetWorkLifetime owner;
-        ItemAssetWorkLifetime? previous;
+        ItemReadLifetime owner;
+        ItemReadLifetime? previous;
         Task work;
         lock (_backgroundTaskGate)
         {
             if (_disposed) return Task.CompletedTask;
-            owner = new ItemAssetWorkLifetime(_lifetimeCancellation.Token, cancellationToken);
+            owner = new ItemReadLifetime(_lifetimeCancellation.Token, cancellationToken);
             _mainCardAssetWork.TryGetValue(card, out previous);
             _mainCardAssetWork[card] = owner;
             work = LoadOwnedMainCardAssetsAsync(card, owner, checks);
@@ -1491,7 +1488,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         return work;
     }
 
-    private async Task LoadOwnedMainCardAssetsAsync(ItemCardViewModel card, ItemAssetWorkLifetime owner,
+    private async Task LoadOwnedMainCardAssetsAsync(ItemCardViewModel card, ItemReadLifetime owner,
         IFileAvailabilityChecker? checks)
     {
         try
@@ -1513,14 +1510,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
 
     private void CancelMainCardAssets(ItemCardViewModel card)
     {
-        ItemAssetWorkLifetime? owner;
+        ItemReadLifetime? owner;
         lock (_backgroundTaskGate) _mainCardAssetWork.Remove(card, out owner);
         owner?.Cancel();
     }
 
     private void CancelAllMainCardAssets()
     {
-        ItemAssetWorkLifetime[] owners;
+        ItemReadLifetime[] owners;
         lock (_backgroundTaskGate)
         {
             owners = _mainCardAssetWork.Values.ToArray();
@@ -1631,7 +1628,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         HasMoreItems = true;
         // A pending first-page reload merges its capture journal and computes its own tail.
         // Keep that reload alive so initial history and its loading completion are not lost.
-        if (_clipboardReloadCaptures is null) Interlocked.Increment(ref _reloadRevision);
+        if (_clipboardReloadCaptures is null)
+        {
+            Interlocked.Increment(ref _reloadRevision);
+            _projectionRead?.Cancel();
+        }
     }
 
     private void OnClipboardStatusChanged(object? sender, ClipboardCaptureStatus status)
