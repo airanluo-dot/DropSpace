@@ -19,7 +19,10 @@ public sealed class HashActionService(AppStoragePaths paths, IItemContentResolve
         return new ItemActionCapability(available, available ? null : "A readable single file is required.", Descriptor);
     }
 
-    public async Task<ItemActionResult> ExecuteAsync(ItemActionContext context, CancellationToken cancellationToken = default)
+    public Task<ItemActionResult> ExecuteAsync(ItemActionContext context, CancellationToken cancellationToken = default) =>
+        Task.Run(() => HashFileAsync(context, cancellationToken), cancellationToken);
+
+    private async Task<ItemActionResult> HashFileAsync(ItemActionContext context, CancellationToken cancellationToken)
     {
         var capability = Evaluate(context.Selection);
         if (!capability.IsAvailable) return ItemActionResult.Failure("not-available", "ActionUnavailable");
@@ -31,7 +34,6 @@ public sealed class HashActionService(AppStoragePaths paths, IItemContentResolve
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
         var hash = await FileFingerprint.ComputeAsync(stream, stream.Length, cancellationToken).ConfigureAwait(false);
         var outputDirectory = ActionOutputPolicy.ResolveDirectory(paths, context.DestinationDirectory);
-        Directory.CreateDirectory(outputDirectory);
         var outputPath = string.Empty;
         try
         {
@@ -39,15 +41,15 @@ public sealed class HashActionService(AppStoragePaths paths, IItemContentResolve
                 outputDirectory,
                 string.Concat(Path.GetFileName(path), ".sha256"),
                 ".txt",
-                out outputPath);
+                out outputPath,
+                bufferSize: 1);
             var contents = string.Concat(
                 hash,
                 "  ",
                 Path.GetFileName(path),
                 Environment.NewLine);
-            await using var writer = new StreamWriter(output, new System.Text.UTF8Encoding(false), 1_024, leaveOpen: true);
-            await writer.WriteAsync(contents.AsMemory(), cancellationToken).ConfigureAwait(false);
-            await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+            await output.WriteAsync(System.Text.Encoding.UTF8.GetBytes(contents), cancellationToken).ConfigureAwait(false);
+            await output.FlushAsync(cancellationToken).ConfigureAwait(false);
         }
         catch
         {

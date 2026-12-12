@@ -1248,14 +1248,14 @@ public sealed partial class MainPage : Page
                 await SendToDeviceAsync(card.Item);
                 return;
             }
-            if (action == ItemActionId.CreateNearbyLink)
+            if (action is ItemActionId.CreateNearbyLink or ItemActionId.CreateSecureInternetLink)
             {
-                await ShowShareDescriptorAsync(await _sharing.CreateNearbyAsync([card.Item], _viewModel.Settings));
-                return;
-            }
-            if (action == ItemActionId.CreateSecureInternetLink)
-            {
-                await ShowShareDescriptorAsync(await _sharing.CreateInternetAsync([card.Item], _viewModel.Settings));
+                var pageToken = _dialogLifetime.Token;
+                var descriptor = action == ItemActionId.CreateNearbyLink
+                    ? await _sharing.CreateNearbyAsync([card.Item], _viewModel.Settings, pageToken)
+                    : await _sharing.CreateInternetAsync([card.Item], _viewModel.Settings, cancellationToken: pageToken);
+                pageToken.ThrowIfCancellationRequested();
+                await ShowShareDescriptorAsync(descriptor, pageToken);
                 return;
             }
             if (XamlRoot is not { } xamlRoot)
@@ -1283,6 +1283,22 @@ public sealed partial class MainPage : Page
     private void OnMoreItemFlyoutOpened(object sender, object args)
     {
         if (sender is not MenuFlyout flyout) return;
+        ItemCardViewModel? owner = null;
+        IReadOnlyList<ItemActionCapability> more = [];
+        bool IsOffered(ItemCardViewModel card, ItemActionId action)
+        {
+            // All local commands in a flyout normally target one card. Resolve
+            // the full selection once per open and re-evaluate on execution.
+            if (!ReferenceEquals(card, owner))
+            {
+                owner = card;
+                more = _viewModel.EvaluateQuickActions(card, ResolveActionSelection(card)).More;
+            }
+            for (var index = 0; index < more.Count; index++)
+                if (more[index].Descriptor.Id == action) return true;
+            return false;
+        }
+
         foreach (var menu in flyout.Items.OfType<MenuFlyoutItem>())
         {
             if (menu.CommandParameter is not string actionText || menu.Tag is not ItemCardViewModel card ||
@@ -1293,8 +1309,7 @@ public sealed partial class MainPage : Page
                 ItemActionId.SendToDevice => _viewModel.EnableDeviceHandoff,
                 ItemActionId.CreateNearbyLink => _viewModel.EnableNearbySharing,
                 ItemActionId.CreateSecureInternetLink => _viewModel.EnableInternetSharing && _sharing.IsInternetConfigured,
-                _ => _viewModel.EvaluateQuickActions(card, ResolveActionSelection(card)).More.Any(
-                    capability => capability.Descriptor.Id == action),
+                _ => IsOffered(card, action),
             };
             var networkAction = action is ItemActionId.SendToDevice or ItemActionId.CreateNearbyLink or ItemActionId.CreateSecureInternetLink;
             menu.Visibility = available || networkAction ? Visibility.Visible : Visibility.Collapsed;
