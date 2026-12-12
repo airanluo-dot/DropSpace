@@ -369,22 +369,29 @@ public static class LyricsParser
             document.Root?.Attributes().Any(attribute => attribute.IsNamespaceDeclaration &&
                 (attribute.Value.Contains("itunes.apple.com", StringComparison.OrdinalIgnoreCase) ||
                  attribute.Value == "http://music.apple.com/lyric-ttml-internal")) == true));
-        var paragraphs = document.Descendants().Where(element => element.Name.LocalName == "p").Take(MaximumLines).Select(paragraph =>
+        var paragraphs = new List<(XElement Element, TimeSpan ParentStart, TimeSpan Start)>();
+        foreach (var paragraph in document.Descendants())
         {
-            var parentStart = absolute ? TimeSpan.Zero : paragraph.Ancestors()
-                .Aggregate(TimeSpan.Zero, (time, element) => time + Timestamp(element.Attribute("begin")?.Value ?? "0s"));
-            var start = parentStart + Timestamp(paragraph.Attribute("begin")?.Value ?? "0s");
-            return (paragraph, parentStart, start);
-        }).ToArray();
-        var starts = paragraphs.Select(row => row.start).Distinct().Order().ToArray();
-        var output = new List<LyricsLine>();
+            if (paragraph.Name.LocalName != "p") continue;
+            var parentStart = TimeSpan.Zero;
+            if (!absolute)
+                for (var parent = paragraph.Parent; parent is not null; parent = parent.Parent)
+                    if (parent.Attribute("begin") is { } begin) parentStart += Timestamp(begin.Value);
+            var start = paragraph.Attribute("begin") is { } stamp ? parentStart + Timestamp(stamp.Value) : parentStart;
+            paragraphs.Add((paragraph, parentStart, start));
+            if (paragraphs.Count == MaximumLines) break;
+        }
+        TimeSpan[]? starts = null;
+        var output = new List<LyricsLine>(paragraphs.Count);
         foreach (var (paragraph, parentStart, start) in paragraphs)
         {
+            if (output.Count >= MaximumLines) break;
             // Only an unspecified, inferred end yields to the next paragraph. A declared
             // parallel interval remains active when a shorter answering voice ends.
             TimeSpan? inferredEnd = null;
             if (paragraph.Attribute("end") is null && paragraph.Attribute("dur") is null)
             {
+                starts ??= paragraphs.Select(row => row.Start).Distinct().Order().ToArray();
                 var next = Array.BinarySearch(starts, start) + 1;
                 inferredEnd = start + TimeSpan.FromSeconds(5);
                 if (next < starts.Length && starts[next] < inferredEnd) inferredEnd = starts[next];
@@ -396,20 +403,56 @@ public static class LyricsParser
         return output;
     }
 
-    private static bool HasBackgroundRole(XElement element) => element.Attributes()
-        .Any(attribute => attribute.Name.LocalName == "role" &&
-            attribute.Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Contains("x-bg", StringComparer.OrdinalIgnoreCase));
+    private static bool HasBackgroundRole(XElement element)
+    {
+        for (var attribute = element.FirstAttribute; attribute is not null; attribute = attribute.NextAttribute)
+            if (attribute.Name.LocalName == "role" && attribute.Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                .Contains("x-bg", StringComparer.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    private static (string? Role, bool RubyText) TtmlAttributes(XElement element)
+    {
+        string? role = null;
+        string? ruby = null;
+        for (var attribute = element.FirstAttribute; attribute is not null; attribute = attribute.NextAttribute)
+        {
+            var key = attribute.Name.LocalName;
+            if (key.Equals("role", StringComparison.OrdinalIgnoreCase)) role ??= attribute.Value;
+            if (key.Equals("ruby", StringComparison.OrdinalIgnoreCase)) ruby ??= attribute.Value;
+        }
+        return (role, string.Equals(ruby, "text", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(ruby, "textContainer", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private sealed class TtmlContent
+    {
+        internal readonly StringBuilder Primary = new();
+        internal readonly List<LyricsWord> Words = [];
+        internal StringBuilder? Romanization;
+        internal StringBuilder? Translation;
+        internal string? Language;
+
+        internal void AddTranslation(XElement element)
+        {
+            var value = element.Value;
+            if (string.IsNullOrWhiteSpace(value)) return;
+            var language = ExplicitTranslationLanguage(element);
+            // A mixture of declarations, including unlabelled spans, is unknown.
+            if (Translation is null) Language = language;
+            else if (Language != language) Language = null;
+            (Translation ??= new StringBuilder()).Append(value);
+        }
+    }
 
     private static void ReadTtmlLine(XElement element, TimeSpan start, TimeSpan end, bool absolute,
         bool background, List<LyricsLine> output, TimeSpan? inferredEnd = null)
     {
-        var words = new List<LyricsWord>();
-        var primary = new StringBuilder();
-        var translations = new List<(string Text, string? Language)>();
-        var romanization = new StringBuilder();
+        var content = new TtmlContent();
         foreach (var node in element.Nodes())
-            ReadTtmlNode(node, start, end, primary, translations, romanization, words, absolute, output);
-        var text = primary.ToString().Trim();
+            ReadTtmlNode(node, start, end, content, absolute, output);
+        var words = content.Words;
+        var text = content.Primary.ToString().Trim();
         if (text.Length == 0 || output.Count >= MaximumLines) return;
         if (end == TimeSpan.MaxValue)
         {
@@ -425,23 +468,21 @@ public static class LyricsParser
                 if (word.End > end) end = word.End;
             }
         }
-        var translation = string.Concat(translations.Select(value => value.Text)).Trim();
-        var secondary = translation.Length > 0 ? translation : romanization.ToString().Trim();
-        var languages = translations.Select(value => value.Language).Distinct(StringComparer.Ordinal).ToArray();
-        output.Add(new(start, end, text, secondary.Length == 0 ? null : secondary, words)
+        var secondary = (content.Translation ?? content.Romanization)?.ToString().Trim();
+        output.Add(new(start, end, text, string.IsNullOrEmpty(secondary) ? null : secondary, words)
         {
             IsBackground = background,
             SourceLanguage = ExplicitSourceLanguage(element),
-            TranslationOrigin = translation.Length > 0 ? LyricsTranslationOrigin.Provider : LyricsTranslationOrigin.None,
-            TranslationLanguage = translation.Length > 0 && languages.Length == 1 ? languages[0] : null,
-            TranslationLanguageIsExplicit = translation.Length > 0 && languages.Length == 1 && !string.IsNullOrWhiteSpace(languages[0]),
+            TranslationOrigin = content.Translation is null ? LyricsTranslationOrigin.None : LyricsTranslationOrigin.Provider,
+            TranslationLanguage = content.Language,
+            TranslationLanguageIsExplicit = !string.IsNullOrWhiteSpace(content.Language),
         });
     }
 
-    private static void ReadTtmlNode(XNode node, TimeSpan parentStart, TimeSpan parentEnd, StringBuilder primary,
-        List<(string Text, string? Language)> translations, StringBuilder romanization, List<LyricsWord> words, bool absolute,
-        List<LyricsLine> output)
+    private static void ReadTtmlNode(XNode node, TimeSpan parentStart, TimeSpan parentEnd, TtmlContent content,
+        bool absolute, List<LyricsLine> output)
     {
+        var primary = content.Primary;
         if (node is XText literal) { primary.Append(literal.Value); return; }
         if (node is not XElement element) return;
         if (element.Name.LocalName.Equals("br", StringComparison.OrdinalIgnoreCase))
@@ -449,31 +490,38 @@ public static class LyricsParser
             primary.AppendLine();
             return;
         }
-        var role = element.Attributes().FirstOrDefault(attribute => attribute.Name.LocalName.Equals("role", StringComparison.OrdinalIgnoreCase))?.Value ?? string.Empty;
-        var ruby = element.Attributes().FirstOrDefault(attribute => attribute.Name.LocalName.Equals("ruby", StringComparison.OrdinalIgnoreCase))?.Value;
-        if (ruby is not null &&
-            (ruby.Equals("text", StringComparison.OrdinalIgnoreCase) ||
-             ruby.Equals("textContainer", StringComparison.OrdinalIgnoreCase))) return;
-        var roles = role.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        if (roles.Any(IsRomanizationRole)) { romanization.Append(element.Value); return; }
-        if (roles.Any(IsTranslationRole))
+        var (role, rubyText) = TtmlAttributes(element);
+        if (rubyText) return;
+        var background = false;
+        if (!string.IsNullOrEmpty(role))
         {
-            if (!string.IsNullOrWhiteSpace(element.Value))
-                translations.Add((element.Value, ExplicitTranslationLanguage(element)));
-            return;
+            var roles = role.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (roles.Any(IsRomanizationRole))
+            {
+                (content.Romanization ??= new StringBuilder()).Append(element.Value);
+                return;
+            }
+            if (roles.Any(IsTranslationRole))
+            {
+                content.AddTranslation(element);
+                return;
+            }
+            background = roles.Contains("x-bg", StringComparer.OrdinalIgnoreCase);
         }
+
         var start = ResolveNestedTime(element.Attribute("begin")?.Value, parentStart, absolute);
         var end = ResolveNestedEnd(element, start, parentStart, parentEnd, absolute);
-        if (roles.Contains("x-bg", StringComparer.OrdinalIgnoreCase))
+        if (background)
         {
             if (end > start) ReadTtmlLine(element, start, end, absolute, true, output);
             return;
         }
         if (start < parentStart) start = parentStart;
         if (end > parentEnd) end = parentEnd;
+        var words = content.Words;
         var previousWordCount = words.Count;
         var textStart = primary.Length;
-        foreach (var child in element.Nodes()) ReadTtmlNode(child, start, end, primary, translations, romanization, words, absolute, output);
+        foreach (var child in element.Nodes()) ReadTtmlNode(child, start, end, content, absolute, output);
         // A timed span may contain ruby or translation markup. Use its visible text
         // if it has no finer timed children, retaining the original text positions.
         if (element.Attribute("begin") is not null && end > start && previousWordCount == words.Count && primary.Length > textStart)
@@ -502,30 +550,53 @@ public static class LyricsParser
 
     private static string? ExplicitSourceLanguage(XElement paragraph)
     {
-        var languages = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var text in paragraph.DescendantNodes().OfType<XText>().Where(t => t.Value.Any(char.IsLetter)))
+        string? source = null;
+        // Walk parents only until the paragraph and nearest declaration have
+        // both been reached. Never infer a source language from a secondary voice.
+        foreach (var node in paragraph.DescendantNodes())
         {
-            var ancestors = text.Ancestors().ToArray();
-            if (ancestors.TakeWhile(e => e != paragraph).Any(e =>
+            if (node is not XText text || !ContainsLetter(text.Value)) continue;
+            var within = true;
+            var secondary = false;
+            string? declaration = null;
+            for (var parent = text.Parent; parent is not null; parent = parent.Parent)
             {
-                var roles = e.Attributes().FirstOrDefault(a => a.Name.LocalName.Equals("role", StringComparison.OrdinalIgnoreCase))?.Value ?? string.Empty;
-                var ruby = e.Attributes().FirstOrDefault(a => a.Name.LocalName.Equals("ruby", StringComparison.OrdinalIgnoreCase))?.Value;
-                return HasBackgroundRole(e) || roles.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Any(r => IsTranslationRole(r) || IsRomanizationRole(r)) ||
-                    ruby is not null && (ruby.Equals("text", StringComparison.OrdinalIgnoreCase) || ruby.Equals("textContainer", StringComparison.OrdinalIgnoreCase));
-            })) continue;
-            var declaration = ancestors.Select(e => e.Attribute(XNamespace.Xml + "lang")?.Value).FirstOrDefault(v => v is not null);
+                if (parent == paragraph) within = false;
+                if (within)
+                {
+                    var (role, rubyText) = TtmlAttributes(parent);
+                    if (rubyText || HasBackgroundRole(parent) || role is not null &&
+                        role.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+                            .Any(value => IsTranslationRole(value) || IsRomanizationRole(value)))
+                    {
+                        secondary = true;
+                        break;
+                    }
+                }
+                declaration ??= parent.Attribute(XNamespace.Xml + "lang")?.Value;
+                if (!within && declaration is not null) break;
+            }
+            if (secondary) continue;
             var language = LyricsTranslationPolicy.NormalizeLanguage(declaration);
             if (language.Length == 0) return null;
-            languages.Add(language);
+            source = source is null || source == language ? language : "mul";
         }
-        return languages.Count == 1 ? languages.Single() : languages.Count > 1 ? "mul" : null;
+        return source;
+
+        static bool ContainsLetter(string value)
+        {
+            foreach (var character in value)
+                if (char.IsLetter(character)) return true;
+            return false;
+        }
     }
 
     private static string? ExplicitTranslationLanguage(XElement translation)
     {
         string? language = null;
-        foreach (var text in translation.DescendantNodes().OfType<XText>().Where(text => !string.IsNullOrWhiteSpace(text.Value)))
+        foreach (var node in translation.DescendantNodes())
         {
+            if (node is not XText text || string.IsNullOrWhiteSpace(text.Value)) continue;
             string? declared = null;
             for (var current = text.Parent; current is not null; current = current.Parent)
             {
