@@ -759,15 +759,27 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
         return current == 0 || current == signal.ClipboardSequenceNumber;
     }
 
-    private void QueueCurrentClipboardSignal(CaptureSignal signal)
+    private bool DiscardSupersededSignal(CaptureSignal signal, bool checkUnknown = false)
     {
+        if (signal.ClipboardSequenceNumber == 0 && !checkUnknown) return false;
         var current = GetClipboardSequenceNumber();
-        if (current == 0 || current == signal.ClipboardSequenceNumber) return;
-        TryQueueSignal(new CaptureSignal(
-            current,
-            Interlocked.Read(ref _observedEvents),
-            Volatile.Read(ref _pauseGeneration),
-            DateTimeOffset.UtcNow));
+        if (current == 0 || current == signal.ClipboardSequenceNumber) return false;
+
+        // This channel has one reader. The next numbered signal will make
+        // the same comparison before any dispatcher work. Only the last stale
+        // notification needs to enqueue an otherwise unannounced replacement.
+        if (current != _lastProcessedClipboardSequence &&
+            (!_signals.Reader.TryPeek(out var next) || next.ClipboardSequenceNumber == 0 ||
+             next.PauseGeneration != signal.PauseGeneration))
+        {
+            QueueTextSequence(current);
+        }
+
+        // Do not replace the identity of a newer, already-consumed write with
+        // an old retry. Doing so can capture a suppressed self-write a second time.
+        RecordDiagnostic(ClipboardDiagnosticDecision.StaleSequence, signal);
+        RecordDiagnostic(ClipboardDiagnosticDecision.SequenceConsumed, signal);
+        return true;
     }
 
     private void OnNotificationStatusChanged(object? sender, ClipboardNotificationStatus status)
@@ -793,6 +805,7 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
                     continue;
                 }
 
+                if (DiscardSupersededSignal(signal)) continue;
                 if (signal.ClipboardSequenceNumber != 0 &&
                     signal.ClipboardSequenceNumber == _lastProcessedClipboardSequence)
                 {
@@ -812,7 +825,7 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
                         // A retry can discover that a newer clipboard sequence replaced the
                         // signal while the read was in flight. Do not consume the old signal
                         // without giving the newer sequence a chance to be processed.
-                        QueueCurrentClipboardSignal(signal);
+                        if (DiscardSupersededSignal(signal, checkUnknown: true)) continue;
                         _lastProcessedClipboardSequence = signal.ClipboardSequenceNumber;
                         RecordDiagnostic(ClipboardDiagnosticDecision.SequenceConsumed, signal);
                         continue;
@@ -826,14 +839,7 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
                     // A queued signal may be older than the clipboard contents that are now
                     // being read. Never commit the newer contents under the old sequence; the
                     // latest sequence is queued again below and will be read as its own event.
-                    if (!IsSignalStillCurrent(signal))
-                    {
-                        RecordDiagnostic(ClipboardDiagnosticDecision.StaleSequence, signal);
-                        QueueCurrentClipboardSignal(signal);
-                        _lastProcessedClipboardSequence = signal.ClipboardSequenceNumber;
-                        RecordDiagnostic(ClipboardDiagnosticDecision.SequenceConsumed, signal);
-                        continue;
-                    }
+                    if (DiscardSupersededSignal(signal)) continue;
 
                     if (snapshot.IsSelfWrite || ConsumeSelfWrite(signal.ClipboardSequenceNumber, snapshot.Fingerprint))
                     {
@@ -857,14 +863,7 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
                             continue;
                         }
 
-                        if (!IsSignalStillCurrent(signal))
-                        {
-                            RecordDiagnostic(ClipboardDiagnosticDecision.StaleSequence, signal);
-                            QueueCurrentClipboardSignal(signal);
-                            _lastProcessedClipboardSequence = signal.ClipboardSequenceNumber;
-                            RecordDiagnostic(ClipboardDiagnosticDecision.SequenceConsumed, signal);
-                            continue;
-                        }
+                        if (DiscardSupersededSignal(signal)) continue;
 
                         var capture = await _consecutiveCaptures.ExecuteAsync(
                                 snapshot.Fingerprint,
@@ -1073,8 +1072,8 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
         {
             // A broker-owned clipboard may not expose our window. Match the
             // original file bytes before PNG encoding changes their identity.
+            if (!IsSignalStillCurrent(signal)) return null;
             if (HasUnconfirmedWrite(signal.ClipboardSequenceNumber) &&
-                IsSignalStillCurrent(signal) &&
                 ConsumeSelfWrite(signal.ClipboardSequenceNumber, FingerprintService.ForBytes(imageBytes)))
             {
                 return SelfWriteSnapshot;
