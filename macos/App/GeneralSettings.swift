@@ -164,36 +164,60 @@ private struct StoragePreferences: View {
         }
     }
 }
-struct QuickActionEditor: View {
-    let model: WorkspaceModel; let profile: String
-    var preference: QuickActionPreference { model.settings.quickActionPreferences[profile] ?? .init() }
+private struct QuickActionEditor: View {
+    let model: WorkspaceModel
+    let profile: String
+    private var preference: QuickActionPreference { model.settings.quickActionPreferences[profile] ?? .init() }
+    private var title: String {
+        let keys = ["file": "QuickActionFiles", "image": "QuickActionImages", "text": "QuickActionText", "url": "QuickActionUrls"]
+        return model.ui(keys[profile] ?? "QuickActionsSection")
+    }
     var body: some View {
-        DisclosureGroup(model.ui(["file": "QuickActionFiles", "image": "QuickActionImages", "text": "QuickActionText", "url": "QuickActionUrls"][profile] ?? "QuickActionsSection")) {
-            Toggle(model.ui("QuickActionAutomatic"),isOn: Binding(get: { preference.automatic },set: { value in model.update {
-                if value { $0.quickActionPreferences[profile] = .init() }
-                else { $0.quickActionPreferences[profile,default: .init()].automatic = false }
-            } })).accessibilityIdentifier("quick-actions-automatic-" + profile)
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
-                ForEach(0..<3,id: \.self) { index in
-                    Picker(model.ui("QuickActionSlot", String(index + 1)),selection: Binding(get: { preference.actions.indices.contains(index) ? preference.actions[index]?.rawValue ?? "" : "" },set: { value in
-                        model.update { settings in
-                            var current = settings.quickActionPreferences[profile,default: .init()]
-                            while current.actions.count < 3 { current.actions.append(nil) }
-                            let selected = QuickAction(rawValue: value)
-                            current.actions[index] = current.actions.enumerated().contains { $0.offset != index && selected != nil && $0.element == selected } ? nil : selected
-                            settings.quickActionPreferences[profile] = current
-                        }
-                    })) {
-                        Text(model.ui("QuickActionNone")).tag("")
-                        ForEach(QuickActionRules.registeredLocalActions, id: \.self) { Text(model.ui($0.labelResource)).tag($0.rawValue) }
-                        // Keep older defined-but-unregistered saved IDs readable.
-                        if let saved = preference.actions.indices.contains(index) ? preference.actions[index] : nil,
-                           !QuickActionRules.registeredLocalActions.contains(saved) { Text(model.ui(saved.labelResource)).tag(saved.rawValue) }
-                    }.disabled(preference.automatic).accessibilityIdentifier("quick-actions-\(profile)-\(index)")
-                }
+                Text(title).fontWeight(.medium)
+                Spacer()
+                Toggle(model.ui("QuickActionAutomatic"), isOn: Binding(get: { preference.automatic }, set: { automatic in
+                    model.update {
+                        if automatic { $0.quickActionPreferences[profile] = .init() }
+                        else { $0.quickActionPreferences[profile, default: .init()].automatic = false }
+                    }
+                })).toggleStyle(.switch).accessibilityIdentifier("quick-actions-automatic-" + profile)
             }
-            Button(model.ui("ResetQuickActions")) { model.update { $0.quickActionPreferences[profile] = .init() } }
-                .accessibilityIdentifier("quick-actions-reset-" + profile)
+            if !preference.automatic {
+                HStack(alignment: .top, spacing: 8) {
+                    ForEach(0..<3, id: \.self) { index in
+                        slot(index)
+                    }
+                }
+                Button(model.ui("ResetQuickActions")) { model.update { $0.quickActionPreferences[profile] = .init() } }
+                    .accessibilityIdentifier("quick-actions-reset-" + profile)
+            }
         }
+    }
+    private func slot(_ index: Int) -> some View {
+        let selected = preference.actions.indices.contains(index) ? preference.actions[index] : nil
+        let title = model.ui("QuickActionSlot", String(index + 1))
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.callout).foregroundStyle(.secondary)
+            Picker(title, selection: Binding(get: { selected }, set: { value in
+                model.update { settings in
+                    var current = settings.quickActionPreferences[profile, default: .init()]
+                    while current.actions.count < 3 { current.actions.append(nil) }
+                    current.actions[index] = value
+                    settings.quickActionPreferences[profile] = current
+                }
+            })) {
+                Text(model.ui("QuickActionNone")).tag(nil as QuickAction?)
+                ForEach(QuickActionRules.registeredLocalActions, id: \.self) { action in
+                    Text(model.ui(action.labelResource)).tag(Optional(action))
+                        .disabled(action != selected && preference.actions.contains(action))
+                }
+                if let selected, !QuickActionRules.registeredLocalActions.contains(selected) {
+                    Text(model.ui(selected.labelResource)).tag(Optional(selected))
+                }
+            }.labelsHidden()
+                .accessibilityIdentifier("quick-actions-\(profile)-\(index)")
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }

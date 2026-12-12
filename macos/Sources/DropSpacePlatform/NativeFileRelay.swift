@@ -43,16 +43,15 @@ import DropSpaceInfrastructure
         try await resumeWaiting()
         await connectFolders()
         try await collect()
-        beginChecks()
         maintenance = Task { [weak self] in
-            var interval = 0
+            var lastCleanup = ContinuousClock.now
             while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(10)) } catch { return }
+                let delay: Duration = self?.settings.hasEnabledFolders == true ? .seconds(10) : .seconds(60)
+                do { try await Task.sleep(for: delay) } catch { return }
                 guard let self, !stopped else { return }
                 if self.settings.hasEnabledFolders { await connectFolders() }
-                interval += 1
-                if interval == 6 {
-                    interval = 0
+                if lastCleanup.duration(to: .now) >= .seconds(60) {
+                    lastCleanup = .now
                     do { try await collect() } catch { if !Task.isCancelled { onFailure?("OperationIncompleteContent") } }
                 }
             }
@@ -178,7 +177,8 @@ import DropSpaceInfrastructure
             pending[path] = nil
             return false
         }
-        let sample = entry.sample ?? (previous?.recent?.isOutput == true ? previous?.file : nil)
+        let knownOutput = previous?.recent?.isOutput == true && previous?.status == .available
+        let sample = entry.sample ?? (knownOutput ? previous?.file : nil)
         let stable = sample?.modifiedAt == reference.modifiedAt && sample?.size == reference.size && sample != nil
         if candidate.status == .available, !stable { candidate.status = .processing }
         let result = try await store.upsertRecent(candidate, metadata: .init(watchDirectory: entry.folder),
@@ -214,23 +214,33 @@ import DropSpaceInfrastructure
     /// UI validation cannot promote a file before two matching samples. If an
     /// output changed outside a watched folder, start that same stability check.
     public func resolve(_ expected: DropItem) async throws -> URL {
-        guard let file = expected.file else { throw FileAvailabilityReason.missing }
+        guard let file = expected.file, !stopped else { throw FileAvailabilityReason.missing }
         let url = URL(fileURLWithPath: file.path, isDirectory: false)
-        guard pending[file.path] == nil, let candidate = await probe.inspect(url, selectedFolder: nil),
+        let pendingToken = pending[file.path]?.token
+        if pendingToken != nil, expected.recent?.isOutput != true { throw FileAvailabilityReason.storageUnavailable }
+        guard var candidate = await probe.inspect(url, selectedFolder: nil), let observed = candidate.file,
               let current = try await store.card(expected.id), let reference = current.file,
-              reference.hasSameIdentity(as: file), current.kind == .file, current.status != .processing else {
+              reference.hasSameIdentity(as: file), current.kind == .file, !stopped else {
             throw FileAvailabilityReason.storageUnavailable
         }
-        if candidate.status == .available, let candidateFile = candidate.file,
-           candidateFile.volumeID == file.volumeID, candidateFile.size == file.size,
-           candidateFile.modifiedAt == file.modifiedAt, current.status == .available {
+        try Task.checkCancellation()
+        guard pending[file.path]?.token == pendingToken else { throw FileAvailabilityReason.storageUnavailable }
+        if candidate.status == .available, observed.volumeID == file.volumeID, observed.size == file.size,
+           observed.modifiedAt == file.modifiedAt, current.status == .available {
             return url
         }
-        var entry = Pending(url: url, mayDiscover: false, expectedID: current.id)
-        entry.sample = nil
-        pending[file.path] = entry
-        beginChecks()
-        throw candidate.file?.availabilityReason ?? FileAvailabilityReason.storageUnavailable
+        if pendingToken != nil { throw observed.availabilityReason ?? FileAvailabilityReason.storageUnavailable }
+        if candidate.status == .available { candidate.status = .processing }
+        if candidate.status == .processing {
+            var entry = Pending(url: url, mayDiscover: false, expectedID: current.id)
+            entry.sample = observed
+            entry.due = .now.advanced(by: RecentFilePolicy.stabilityInterval)
+            pending[file.path] = entry
+            beginChecks()
+        }
+        let fresh = try await store.upsertRecent(candidate, metadata: .init(), expectedID: current.id)
+        if let fresh, current.revision != fresh.revision { onChange?() }
+        throw observed.availabilityReason ?? FileAvailabilityReason.storageUnavailable
     }
 
     public func forget(_ items: [DropItem]) {

@@ -214,6 +214,13 @@ private struct InternetSharesView: View {
                     .accessibilityIdentifier("InternetBackendUnavailable")
             }
             if !model.settings.enableInternetSharing { Text(ui("Mac.InternetDisabled")).foregroundStyle(.secondary) }
+            if !model.settings.enableInternetSharing || !shares.isConfigured {
+                Button(ui("DevicesSharingSection.Text") + "…") {
+                    shares.showsPanel = false
+                    model.settingsSection = "Devices"
+                    model.openSettings?()
+                }
+            }
             if shares.creating || shares.revoking { activity }
             if shares.records.isEmpty {
                 if !shares.creating { Text(ui("Mac.InternetEmpty")).foregroundStyle(.secondary) }

@@ -24,7 +24,7 @@ struct MusicView: View {
                                 ForEach(media.needsConnection.sorted(), id: \.self) { source in
                                     PlayerConnectionButton(model: model, source: source)
                                 }
-                            }.frame(maxWidth: .infinity).padding(.horizontal, 20).padding(.vertical, 26)
+                            }.frame(maxWidth: .infinity, minHeight: 228).padding(.horizontal, 20).padding(.vertical, 26)
                         }
                         SpectrumStatus(model: model).padding(.horizontal, 28)
                     }
@@ -42,7 +42,9 @@ struct MusicView: View {
                             Spacer()
                             Image(systemName: "chevron.forward").foregroundStyle(.tertiary)
                         }.contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityIdentifier("music-netease-settings")
+                    }.buttonStyle(.plain)
+                    .accessibilityLabel(model.ui("NeteaseEnhancementTitle") + " · " + model.ui("DlcManage"))
+                    .accessibilityIdentifier("NeteaseEnhancementOpenDlc")
                 }
             }.frame(maxWidth: 780, alignment: .leading).padding(24).frame(maxWidth: .infinity, alignment: .leading)
         }.accessibilityIdentifier("music-page-scroll")
@@ -50,18 +52,18 @@ struct MusicView: View {
 
     private var toolbar: some View {
         HStack {
-            Button { model.musicWindow.show(model) } label: {
-                Label(model.ui("MusicWindowOpen"), systemImage: "macwindow")
-            }
-            .accessibilityIdentifier("MusicWindowOpen")
-            .help(model.settings.musicWindowHotkey.isEmpty ? model.ui("MusicWindowOpen") : model.settings.musicWindowHotkey)
-            Spacer()
             if model.musicRestart.state != .idle {
                 Text(model.ui(model.musicRestart.state == .reconnecting ? "MusicReconnecting" :
                     model.musicRestart.state == .succeeded ? "MusicReconnected" : "MusicReconnectFailed"))
                     .font(.caption).foregroundStyle(model.musicRestart.state == .failed ? .red : .secondary)
                     .accessibilityIdentifier("music-reconnect-status")
             }
+            Spacer()
+            Button { model.musicWindow.show(model) } label: {
+                Label(model.ui("MusicWindowOpen"), systemImage: "macwindow")
+            }
+            .accessibilityIdentifier("MusicWindowOpen")
+            .help(model.settings.musicWindowHotkey.isEmpty ? model.ui("MusicWindowOpen") : model.settings.musicWindowHotkey)
             Button { model.reconnectMusic() } label: { Label(model.ui("MusicRefresh"), systemImage: "arrow.clockwise") }
                 .help(model.ui("MusicRefreshHelp")).disabled(model.musicRestart.isRetiring)
                 .accessibilityIdentifier("music-reconnect")

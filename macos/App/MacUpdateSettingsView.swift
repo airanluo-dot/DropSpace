@@ -12,7 +12,7 @@ struct MacUpdateSettingsView: View {
         SettingsGroup(ui("UpdatesSection.Text")) {
             SettingsCard {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(ui("CurrentVersion", Baseline.version)).font(.headline)
+                    Text(ui("CurrentVersion", Baseline.display)).font(.headline)
                     Text(ui("LastUpdateCheck", lastCheck)).foregroundStyle(.secondary)
                     if let updates = model.updates { status(updates) }
                     else { Text(ui("UpdateServiceUnavailable")).foregroundStyle(.secondary) }
@@ -55,12 +55,12 @@ struct MacUpdateSettingsView: View {
     @ViewBuilder private func status(_ updates: NativeUpdateService) -> some View {
         HStack(alignment: .center, spacing: 8) {
             if updates.isBusy && updates.phase != .downloading { ProgressView().controlSize(.small) }
-            Text(statusTitle(updates)).textSelection(.enabled)
+            Text(updates.statusTitle(ui)).textSelection(.enabled)
         }
         if updates.phase == .downloading {
             NativeDownloadProgress(metrics: updates.metrics, total: updates.total, ui: ui)
         }
-        if let key = updates.messageKey, ui(key) != statusTitle(updates) {
+        if let key = updates.messageKey, ui(key) != updates.statusTitle(ui) {
             Text(ui(key)).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
         }
         if let release = updates.release {
@@ -80,20 +80,6 @@ struct MacUpdateSettingsView: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) { actions(updates) }
             VStack(alignment: .leading, spacing: 8) { actions(updates) }
-        }
-    }
-
-    private func statusTitle(_ updates: NativeUpdateService) -> String {
-        switch updates.phase {
-        case .idle: ui(updates.messageKey ?? "UpdateNotChecked")
-        case .recovering, .preparing: ui("DownloadStageVerifying")
-        case .checking: ui("UpdateChecking")
-        case .available: ui("UpdateFound", String(updates.release?.tag.dropFirst("macos-".count) ?? ""))
-        case .downloading: ui("UpdateDownloading")
-        case .ready: ui("UpdateDownloadedReadyToInstall")
-        case .installing: ui("UpdateInstalling")
-        case .current: ui(updates.messageKey ?? "UpdateUpToDate")
-        case .cancelled, .failed: ui(updates.messageKey ?? "UpdateServiceUnavailable")
         }
     }
 

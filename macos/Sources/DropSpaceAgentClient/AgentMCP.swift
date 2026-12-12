@@ -14,15 +14,17 @@ actor AgentMCP {
     func run() async throws {
         defer { for request in active.values { request.cancel() } }
         var line = Data()
+        var discarding = false
         for try await byte in FileHandle.standardInput.bytes {
             if byte == 10 {
-                if !line.isEmpty { receive(line); line.removeAll(keepingCapacity: true) }
-            } else {
-                guard line.count < AgentProtocol.maximumBodyBytes else {
+                if !discarding && line.contains(where: { $0 > 32 }) { receive(line) }
+                line.removeAll(keepingCapacity: true)
+                discarding = false
+            } else if !discarding {
+                if line.count == AgentProtocol.maximumBodyBytes {
                     fail(nil, -32600, "Request exceeds the 1 MiB limit.")
-                    return
-                }
-                line.append(byte)
+                    discarding = true
+                } else { line.append(byte) }
             }
         }
     }
@@ -33,7 +35,9 @@ actor AgentMCP {
     }
     private func identifier(_ value: AgentJSON?) -> String? {
         if let string = value?.string { return "s:" + string }
-        if let number = value?.integer { return "i:" + String(number) }
+        if let number = value?.integer, (-9_007_199_254_740_991...9_007_199_254_740_991).contains(number) {
+            return "i:" + String(number)
+        }
         return nil
     }
     private func receive(_ data: Data) {
@@ -48,10 +52,12 @@ actor AgentMCP {
             return
         }
         guard let key = identifier(id), active[key] == nil else { fail(id, -32600, "Invalid or duplicate request ID."); return }
+        guard active.count < 4 else { fail(id, -32603, "The bridge is busy."); return }
         let meta = fields["_meta"]
         let version = meta?["io.modelcontextprotocol/protocolVersion"]
         let modern = version != nil
         if modern {
+            guard method != "initialize" else { fail(id, -32602, "Use server/discover with modern metadata."); return }
             guard version?.string == Self.version else { fail(id, -32022, "Unsupported protocol version."); return }
             guard case .object = meta?["io.modelcontextprotocol/clientCapabilities"] else {
                 fail(id, -32602, "Expected client capabilities."); return
@@ -65,7 +71,6 @@ actor AgentMCP {
         } else if !(initialized || (initializing && method == "ping")) {
             fail(id, -32602, "Initialize the client or include protocol metadata."); return
         }
-        guard active.count < 4 else { fail(id, -32603, "The bridge is busy."); return }
         active[key] = Task {
             defer { active.removeValue(forKey: key) }
             do {
@@ -78,11 +83,7 @@ actor AgentMCP {
                 if error.code == "unknown_command" { fail(id, -32602, "Unknown tool. Refresh tools/list.") }
                 else if error.code == "method_not_found" { fail(id, -32601, "Method not found.") }
                 else if error.code == "invalid_arguments" { fail(id, -32602, "Invalid arguments.") }
-                else if method == "tools/call" {
-                    let result: AgentJSON = .object(["content": .array([.object(["type": .string("text"), "text": .string(error.code)])]),
-                                                      "isError": .bool(true)])
-                    try? AgentClientMain.write(.object(["jsonrpc": .string("2.0"), "id": id, "result": result]))
-                } else { fail(id, -32603, "DropSpace is unavailable.") }
+                else { fail(id, -32603, "DropSpace is unavailable.") }
             } catch { fail(id, -32603, "Local request failed. Check app state before retrying a change.") }
         }
     }
@@ -109,13 +110,24 @@ actor AgentMCP {
             }
             return ["tools": .array(tools)]
         case "tools/call":
-            guard let name = params["name"]?.string else { throw AgentError.invalid("Missing name.") }
+            guard let name = params["name"]?.string, !name.isEmpty else { throw AgentError.invalid("Missing name.") }
             let arguments = params["arguments"] ?? .object([:])
             guard case .object = arguments else { throw AgentError.invalid("Expected an arguments object.") }
-            let response = try await client.execute(.object(["command": .string(name), "arguments": arguments]))
-            guard let value = response["result"] else { throw AgentError.unavailable("Invalid response.") }
+            let value: AgentJSON
+            let isError: Bool
+            do {
+                let response = try await client.execute(.object(["command": .string(name), "arguments": arguments]))
+                guard let data = response["result"] else { throw AgentError.unavailable("Invalid response.") }
+                value = data
+                isError = false
+            } catch let error as AgentError where error.code != "unknown_command" {
+                try Task.checkCancellation()
+                value = .object(["error": .object(["code": .string(error.code)])])
+                isError = true
+            }
             let json = String(decoding: try value.encoded(maximumBytes: AgentProtocol.maximumResponseBytes), as: UTF8.self)
-            var output: [String: AgentJSON] = ["content": .array([.object(["type": .string("text"), "text": .string(json)])]), "isError": .bool(false)]
+            var output: [String: AgentJSON] = ["content": .array([.object(["type": .string("text"), "text": .string(json)])]),
+                                                "isError": .bool(isError)]
             if case .object = value { output["structuredContent"] = value }
             return output
         default: throw AgentError("method_not_found", "Method not found.")

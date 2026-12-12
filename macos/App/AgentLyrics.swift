@@ -15,23 +15,25 @@ extension AgentCommandHandler {
             return .done
         case "ai.status":
             return .object([
-                "translationState": .string(translationState(service)), "translationPaused": .bool(service.translationPaused),
+                "translationState": .string(agentEnumeration(service.translationState.rawValue)), "translationPaused": .bool(service.translationPaused),
                 "actualBackend": service.executionStatus.current.map { .string($0.backend) } ?? .null,
-                "cacheMigrationFailed": .bool(false), "cacheBytes": .int(service.cacheBytes),
+                "cacheMigrationFailed": .bool(service.cacheMigrationFailed), "cacheBytes": .int(service.cacheBytes),
                 "cacheWarning": .bool(service.cacheWarning != nil), "execution": execution(service)
             ])
         case "ai.resume", "ai.retry_gpu":
             guard !model.musicRestart.isRetiring, !service.clearingCache else { throw AgentError.unavailable("Music is restarting.") }
             service.resumeTranslation(retryGPU: command == "ai.retry_gpu")
             if command == "ai.retry_gpu" { return execution(service) }
-            return .object(["translationState": .string(translationState(service)), "translationPaused": .bool(service.translationPaused)])
+            return .object(["translationState": .string(agentEnumeration(service.translationState.rawValue)), "translationPaused": .bool(service.translationPaused)])
         case "ai.model_inspect":
             let id = try args.string("id", max: 128)
             guard let models = model.aiModels, models.catalog.contains(where: { $0.id == id }) else { throw AgentError.invalid("Unknown model ID.") }
             let value = try await models.store.inspect(id)
             return .object(["isInstalled": .bool(value.installed), "hasArtifacts": .bool(value.artifactBytes > 0),
-                            "installedBytes": .int(value.artifactBytes), "canDownload": .bool(!models.running.contains(id)),
-                            "unavailableReasonResourceKey": .null, "canDelete": .bool(value.artifactBytes > 0 || value.pendingCleanup),
+                            "installedBytes": .int(value.artifactBytes),
+                            "canDownload": .bool(!models.running.contains(id) && !models.removing.contains(id) && !models.cancelling.contains(id) && !value.pendingCleanup),
+                            "unavailableReasonResourceKey": value.pendingCleanup ? .string("DlcDeleteFailed") : .null,
+                            "canDelete": .bool(!models.removing.contains(id) && (value.artifactBytes > 0 || value.pendingCleanup)),
                             "enabled": .bool(value.enabled), "pendingCleanup": .bool(value.pendingCleanup)])
         case "music.qq_login":
             model.qqMusicLogin.open(model)
@@ -93,14 +95,6 @@ extension AgentCommandHandler {
     }
     private func agentEnumeration(_ value: String) -> String { value.prefix(1).uppercased() + value.dropFirst() }
 
-    private func translationState(_ service: NativeLyricsService) -> String {
-        if service.translating { return "Translating" }
-        if let reason = service.executionStatus.failure?.reason, service.translationFailure != nil,
-           [.memoryPressure, .unavailableMemory, .residentLimit].contains(reason) { return "ResourcesUnavailable" }
-        if service.translationFailure != nil || service.translationPaused { return "Unavailable" }
-        if service.document.lines.contains(where: { $0.translationOrigin == .localAI }) { return "Completed" }
-        return "Ready"
-    }
     private func execution(_ service: NativeLyricsService) -> AgentJSON {
         let runtime = service.executionStatus
         let current: AgentJSON = runtime.current.map { value in

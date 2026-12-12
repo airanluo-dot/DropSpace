@@ -77,6 +77,8 @@ struct WorkspaceItemMenu: View {
         let nearby = model.settings.enableNearbySharing && model.shares != nil
         let secure = model.settings.enableInternetSharing && model.internetShares?.isConfigured == true
         Divider()
+        Button(model.ui("Mac.SystemShare")) { model.shareUsingSystem(values) }
+            .disabled(!model.canShareUsingSystem(values))
         networkAction(.sendToDevice, values, enabled: devices && available && (values.count == 1 || values.allSatisfy { $0.file != nil }))
         networkAction(.nearbyLink, values, enabled: nearby && available)
         networkAction(.internetLink, values, enabled: secure && available)
@@ -138,7 +140,7 @@ struct WorkspaceItemRow: View {
             .help(model.ui(expanded ? "CollapseBatch" : "ExpandBatch"))
             .accessibilityIdentifier("batch-toggle-" + id.uuidString)
             Spacer(minLength: 0)
-            Button(model.ui("PinBatchButton.Content")) { model.pinBatch(id) }
+            Button(model.ui(model.fullyPinnedBatches.contains(id) ? "Mac.Workspace.UnpinGroup" : "PinBatchButton.Content")) { model.pinBatch(id) }
                 .accessibilityIdentifier("batch-pin-" + id.uuidString)
             Button(model.ui("RemoveBatchButton.Content")) { model.removeBatch(id) }
                 .accessibilityIdentifier("batch-remove-" + id.uuidString)

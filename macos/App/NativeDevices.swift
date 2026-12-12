@@ -55,6 +55,11 @@ import DropSpacePlatform
     private let resolveReference: @MainActor (DropItem) async throws -> URL
     private var jobs: [UUID: Task<Void, Never>] = [:]
     private var pairingTask: Task<DropLinkPeer, any Error>?
+    private struct OutgoingRequest {
+        let cancel: @MainActor () -> Void
+        let finish: @MainActor () async -> Void
+    }
+    private var requests: [UUID: OutgoingRequest] = [:]
     private var operations = Set<UUID>()
     private var reconnect: Task<Void, Never>?
     private var listenerID = UUID()
@@ -97,14 +102,15 @@ import DropSpacePlatform
             guard !stopped else { throw CancellationError() }
             let firstStart = observation == nil
             let wasRequested = settings.enableDeviceHandoff
-            if value.enableCrossDeviceClipboard != settings.enableCrossDeviceClipboard ||
-                value.clipboardPeerModes != settings.clipboardPeerModes { clipboardStatus = nil }
+            let clipboardChanged = value.enableCrossDeviceClipboard != settings.enableCrossDeviceClipboard ||
+                value.clipboardPeerModes != settings.clipboardPeerModes || value.language != settings.language
+            if clipboardChanged { clipboardStatus = nil }
             settings = value
             prompts.language = value.language
             if firstStart {
                 await startObservingTransfers()
                 await clipboard.setFailureHandler { [weak self] message in await self?.clipboardFailed(message) }
-                try await refreshPeers()
+                try await refreshPeers(reconcile: true)
             }
             if !value.enableDeviceHandoff {
                 networkChanges.stop()
@@ -112,7 +118,7 @@ import DropSpacePlatform
                 if enabled || wasRequested { await disable() }
                 unavailableReason = nil
             } else if enabled {
-                try await clipboard.configure(value, identity: identity)
+                if clipboardChanged { try await clipboard.configure(value, identity: identity) }
             } else if firstStart || !wasRequested {
                 if !loopbackValidation { networkChanges.start { [weak self] in self?.networkChanged() } }
                 await connect()
@@ -326,6 +332,10 @@ import DropSpacePlatform
             required = .clipboardImage
         } else { error = ui("ActionUnavailable"); return }
         run(operation: true) { owner in
+            guard owner.peers.contains(where: { $0.trustState == .trusted }) else {
+                try await owner.prompts.inform(title: owner.ui("NoPairedDevicesTitle"), content: owner.ui("Mac.PairInstructions"))
+                return
+            }
             try await owner.discover(seconds: 3)
             let targets = owner.reachable.filter { $0.peer.capabilities.isSuperset(of: required) }
             guard !targets.isEmpty else {
@@ -381,15 +391,29 @@ import DropSpacePlatform
     func sendText(_ text: String, kind: HandoffMessageKind, label: String?, to target: Target) async throws -> HandoffMessageResponse {
         let identity = try beginSend(to: target, requires: kind == .url ? .handoffURL : .handoffText)
         defer { sending -= 1 }
-        return try await DropLinkHandoffClient(identity: identity, peers: peerStore).send(peer: target.peer, endpoint: target.endpoint,
-            kind: kind, payload: kind == .url ? text.trimmingCharacters(in: .whitespacesAndNewlines) : text, label: label)
+        let client = DropLinkHandoffClient(identity: identity, peers: peerStore)
+        return try await request {
+            try await client.send(peer: target.peer, endpoint: target.endpoint, kind: kind,
+                                  payload: kind == .url ? text.trimmingCharacters(in: .whitespacesAndNewlines) : text, label: label)
+        }
     }
     func sendClipboard(_ item: DropItem, to target: Target) async throws -> ClipboardSyncResponse {
         let capability: PeerCapabilities = item.text != nil ? (item.kind == .url ? .clipboardURL : .clipboardText) : .clipboardImage
         _ = try beginSend(to: target, requires: capability)
         defer { sending -= 1 }
         guard clipboardEnabled else { throw DropSpaceError.unavailable(ui("NetworkActionSetupRequired")) }
-        return try await clipboard.sendManual(peer: target.peer, endpoint: target.endpoint, item: item)
+        return try await request { [clipboard] in
+            try await clipboard.sendManual(peer: target.peer, endpoint: target.endpoint, item: item)
+        }
+    }
+    /// Agent calls and menu actions share the listener lifetime. Turning it
+    /// off cancels both, including an outstanding send to a remote prompt.
+    private func request<T: Sendable>(_ operation: @escaping @Sendable () async throws -> T) async throws -> T {
+        let id = UUID()
+        let task = Task { try await operation() }
+        requests[id] = .init(cancel: { task.cancel() }, finish: { _ = await task.result })
+        defer { requests[id] = nil }
+        return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
     }
     func resumeTransfer(_ id: UUID) {
         guard let peerID = fileTransfers.resumablePeer(id) else { return }
@@ -400,13 +424,16 @@ import DropSpacePlatform
         }
     }
     func reloadPeers() { run { try await $0.refreshPeers() } }
-    func refreshPeers() async throws {
-        try await peerStore.recover()
+    func refreshPeers(reconcile: Bool = false) async throws {
+        // Recovery reads every protected secret. Discovery uses persisted
+        // metadata, with current Keychain trust checked at authentication.
+        if reconcile { try await peerStore.recover() }
         peers = try await peerStore.peers()
     }
     func cancelOperations() {
         for id in operations { jobs[id]?.cancel() }
         pairingTask?.cancel()
+        for request in requests.values { request.cancel() }
         browser.stop()
     }
     private func startObservingTransfers() async {
@@ -477,6 +504,8 @@ import DropSpacePlatform
         listenerID = UUID()
         enabled = false
         pairingTask?.cancel()
+        let activeRequests = Array(requests.values)
+        for request in activeRequests { request.cancel() }
         registration.stop(); browser.stop(); clipboardBrowser.stop(); prompts.stop()
         for job in jobs.values { job.cancel() }
         await fileTransfers.shutdown()
@@ -484,6 +513,7 @@ import DropSpacePlatform
         await server?.stop()
         await host?.shutdown()
         _ = await pairingTask?.result
+        for request in activeRequests { await request.finish() }
         try? await clipboard.configure(AppSettings(), identity: nil)
         let owned = Array(jobs.values)
         for job in owned { await job.value }

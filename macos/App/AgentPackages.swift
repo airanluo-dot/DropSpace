@@ -23,7 +23,8 @@ extension AgentCommandHandler {
         }
         if command == "downloads.list" {
             let rows = await manager.history(limit: try args.int("historyLimit", default: 100, range: 0...500))
-            return .object(["recoveryError": .bool(await manager.recoveryError), "tasks": try .value(rows)])
+            return .object(["recoveryError": await manager.recoveryError ? .string("DownloadRecoveryWarning") : .null,
+                            "tasks": .array(rows.map { PackageProjection.download($0) })])
         }
         if command == "downloads.enqueue" {
             let directory = try args.optionalString("directory") ?? downloadDirectory(model)
@@ -33,12 +34,12 @@ extension AgentCommandHandler {
             }
             let id = try await manager.add(source: url, directory: URL(fileURLWithPath: directory),
                                            name: args.optionalString("fileName", max: 255))
-            return .object(["status": .string("queued"), "tasks": try await .value([task(id)])])
+            return .object(["status": .string("queued"), "tasks": .array([try await PackageProjection.download(task(id))])])
         }
         let row = try await task(args.id())
         try Task.checkCancellation()
         switch command {
-        case "downloads.get": return try .value(row)
+        case "downloads.get": return PackageProjection.download(row)
         case "downloads.pause": try await manager.pause(row.id)
         case "downloads.resume": try await manager.resume(row.id)
         case "downloads.cancel": try await manager.cancel(row.id)
@@ -48,7 +49,7 @@ extension AgentCommandHandler {
             return .done
         default: throw AgentError.unknown
         }
-        return try await .value(task(row.id))
+        return try await PackageProjection.download(task(row.id))
     }
 
     private func resourcePackage(_ command: String, _ args: AgentArguments) async throws -> AgentJSON {
@@ -57,24 +58,11 @@ extension AgentCommandHandler {
             item.fullsize + models.store.catalog.licenses(item).reduce(0) { $0 + $1.bytes }
         }
         func package(_ item: AIModelDescriptor) -> AgentJSON {
-            let info = models.inventory[item.id], progress = models.progress[item.id]
-            let state: String
-            if models.running.contains(item.id) { state = progress?.phase.rawValue ?? "checking" }
-            else if models.failures[item.id] != nil { state = "failed" }
-            else if info?.installed == true { state = "installed" }
-            else if info == nil { state = "checking" }
-            else { state = (info?.artifactBytes ?? 0) > 0 ? "incomplete" : "notInstalled" }
-            return .object([
-                "package": .object(["id": .string(item.id), "name": .string(item.name), "source": .string(AIModelCatalog.releaseBase),
-                                    "downloadBytes": .int(bytes(item))]),
-                "state": .string(state), "installed": .bool(info?.installed == true), "enabled": .bool(info?.enabled == true),
-                "installedBytes": .int(info?.artifactBytes ?? 0), "pendingCleanup": .bool(info?.pendingCleanup == true),
-                "received": .int(progress?.received ?? 0), "total": .int(progress?.total ?? bytes(item))
-            ])
+            PackageProjection.resource(item, models: models, downloadBytes: bytes(item))
         }
         if command == "dlc.refresh" { await models.refresh(); return .array(models.catalog.map { package($0) }) }
         if command == "dlc.list" {
-            return .object(["isBusy": .bool(!models.running.isEmpty), "packages": .array(models.catalog.map { package($0) })])
+            return .object(["isBusy": .bool(!models.running.isEmpty || !models.removing.isEmpty), "packages": .array(models.catalog.map { package($0) })])
         }
         let id = try args.string("id", max: 128)
         guard let item = models.catalog.first(where: { $0.id == id }) else { throw AgentError("not_found", "DLC package not found.") }
@@ -107,14 +95,11 @@ extension AgentCommandHandler {
         guard let modules = model.modules else { throw AgentError.unavailable("The official module runtime is unavailable.") }
         let runtime = modules.runtime
         try await runtime.initialize()
-        func project(_ item: ModuleSnapshot) throws -> AgentJSON {
-            try .object(["installation": .value(item.installation), "state": .string(item.state.rawValue),
-                         "manifest": .value(item.manifest), "island": .value(item.island), "retirementOnly": .bool(item.retirementOnly)])
-        }
         if command == "modules.list" || command == "modules.refresh" {
             if command == "modules.refresh" { try await modules.refreshCatalog() }
             let catalog = await runtime.availablePackages(), snapshots = await runtime.snapshots()
-            return .object(["catalog": try .value(catalog), "snapshots": .array(try snapshots.map(project))])
+            return .object(["catalog": try PackageProjection.moduleValue(catalog),
+                            "snapshots": .array(try snapshots.map { try PackageProjection.module($0) })])
         }
         let id = try args.string("id", max: 128)
         guard let item = await runtime.snapshots().first(where: { $0.installation.id == id }) else {
@@ -142,11 +127,11 @@ extension AgentCommandHandler {
         case "modules.invoke":
             guard let input = args["input"], case .object = input else { throw AgentError.invalid("Expected an input object.") }
             let reply = try await runtime.invoke(id, action: args.string("action", max: 128), input: input, expectedGeneration: item.generation)
-            return .object(["result": reply.result, "island": try .value(reply.island)])
+            return .object(["result": reply.result, "island": try PackageProjection.moduleValue(reply.island)])
         default: throw AgentError.unknown
         }
         guard let result = await runtime.snapshots().first(where: { $0.installation.id == id }) else { return .null }
-        return try project(result)
+        return try PackageProjection.module(result)
     }
 
     private func appUpdate(_ command: String) async throws -> AgentJSON {
@@ -178,9 +163,159 @@ extension AgentCommandHandler {
             return .object(["opened": .bool(opened)])
         default: throw AgentError.unknown
         }
-        return .object(["phase": .string(updates.phase.rawValue), "candidate": try .value(updates.release),
-                        "message": updates.messageKey.map { .string(model.ui($0)) } ?? .null,
-                        "verified": .bool(updates.archive != nil), "canInstall": .bool(updates.canInstall),
-                        "received": .int(updates.received), "total": updates.total.map { .int($0) } ?? .null])
+        return try PackageProjection.update(updates, model: model)
+    }
+}
+
+/// Keep application journals and filesystem identity fields private. Agent
+/// property names and enum spellings follow the Windows web JSON contract.
+private enum PackageProjection {
+    private static func title(_ value: String) -> String { value.prefix(1).uppercased() + value.dropFirst() }
+    static func download(_ item: DownloadRecord) -> AgentJSON {
+        let state = switch item.phase {
+        case .queued: "Queued"
+        case .connecting: "Resolving"
+        case .downloading: "DownloadingFile"
+        case .verifying: "Finalizing"
+        case .paused: "Paused"
+        case .completed: "Completed"
+        case .failed: "Failed"
+        case .cancelled: "Cancelled"
+        }
+        let operation = item.phase == .completed ? "Committed" : item.received > 0 ? "Transferring" : "Preparing"
+        let request = AgentJSON.object([
+            "taskId": .uuid(item.id), "url": .string(item.source.absoluteString),
+            "outputDirectory": .string(item.destination.deletingLastPathComponent().path),
+            "outputFileName": .string(item.destination.lastPathComponent)
+        ])
+        var fields: [String: AgentJSON] = [
+            "id": .uuid(item.id), "request": request, "state": .string(state),
+            "operationState": .string(operation), "stage": .string(title((item.stage ?? .queued).rawValue)),
+            "runId": .int(item.runID ?? 0), "createdAt": .string(item.created.ISO8601Format()),
+            "updatedAt": .string((item.updated ?? item.created).ISO8601Format()), "outputPath": .string(item.destination.path),
+            "downloadedBytes": .int(item.received), "activeConnections": .int(item.activeConnections ?? 0)
+        ]
+        fields["totalBytes"] = item.total.map(AgentJSON.int) ?? .null
+        fields["bytesPerSecond"] = .double(item.bytesPerSecond ?? 0)
+        fields["errorCode"] = item.error.map(AgentJSON.string) ?? .null
+        fields["cleanupPending"] = .bool(item.cleanupPending == true)
+        fields["cleanupErrorCode"] = item.cleanupError.map(AgentJSON.string) ?? .null
+        fields["historyRemovalPending"] = .bool(item.historyRemovalPending == true)
+        return .object(fields)
+    }
+
+    @MainActor static func resource(_ item: AIModelDescriptor, models: NativeAIModels, downloadBytes: Int64) -> AgentJSON {
+        let id = item.id, info = models.inventory[id], status = models.progress[id]
+        let state: String
+        if models.removing.contains(id) { state = "Removing" }
+        else if models.cancelling.contains(id) { state = "Canceling" }
+        else if models.running.contains(id) { state = "Downloading" }
+        else if models.failures[id] != nil { state = "Failed" }
+        else if info?.installed == true { state = "Installed" }
+        else { state = info == nil ? "Checking" : "Available" }
+        let purpose = id == "hy-mt2-7b-q8-plain-beta" ? "DlcLargeModelPurpose" : "DlcModelPurpose"
+        let descriptor = AgentJSON.object([
+            "id": .string(id), "name": .string(item.name), "source": .string(AIModelCatalog.releaseBase),
+            "purposeResourceKey": .string(purpose), "downloadBytes": .int(downloadBytes), "canDownload": .bool(true)
+        ])
+        let inspection: AgentJSON = info.map { value in
+            .object(["isInstalled": .bool(value.installed), "hasArtifacts": .bool(value.artifactBytes > 0),
+                     "installedBytes": .int(value.artifactBytes), "enabled": .bool(value.enabled), "pendingCleanup": .bool(value.pendingCleanup),
+                     "canDownload": .bool(!models.running.contains(id)), "unavailableReasonResourceKey": .null,
+                     "canDelete": .bool(value.artifactBytes > 0 || value.pendingCleanup)])
+        } ?? .null
+        let transfer: AgentJSON = status.map { progress in
+            let sample = progress.metrics
+            return .object([
+                "type": .string("File"), "downloadedBytes": .int(progress.received), "totalBytes": .int(progress.total),
+                "stage": .string(title(sample?.stage.rawValue ?? progress.phase.rawValue)), "attempt": .int(sample?.attempt ?? 0),
+                "activeConnections": .int(sample?.activeConnections ?? 0), "bytesPerSecond": .double(sample?.bytesPerSecond ?? 0),
+                "lastByteAt": sample?.lastByteAt.map { .string($0.ISO8601Format()) } ?? .null
+            ])
+        } ?? .null
+        let fraction = status.map { AgentJSON.double(Double($0.received) / Double(max(1, $0.total))) }
+        return .object(["package": descriptor, "installation": inspection, "state": .string(state),
+                        "progress": fraction ?? .null, "wasCanceled": .bool(models.cancelled.contains(id)),
+                        "failedAction": models.failedActions[id].map(AgentJSON.string) ?? .null, "transfer": transfer])
+    }
+
+    static func moduleValue(_ value: some Encodable) throws -> AgentJSON {
+        func web(_ input: AgentJSON) -> AgentJSON {
+            switch input {
+            case .array(let values): return .array(values.map(web))
+            case .object(let members):
+                return .object(members.map { pair in
+                    let key = pair.name.prefix(1).lowercased() + pair.name.dropFirst()
+                    // Resource identifiers are supplied and looked up verbatim.
+                    return ModuleJSONMember(key, key == "resources" ? pair.value : web(pair.value))
+                })
+            default: return input
+            }
+        }
+        return try web(.value(value))
+    }
+
+    static func module(_ item: ModuleSnapshot) throws -> AgentJSON {
+        let value = item.installation
+        let transaction = switch value.transaction {
+        case .none: "None"
+        case .downloading: "Downloading"
+        case .preparing: "Preparing"
+        case .activating: "Activating"
+        case .cleaning: "Cleaning"
+        case .pendingCleanup: "PendingCleanup"
+        }
+        let installed = AgentJSON.object([
+            "id": .string(value.id), "version": value.version.map(AgentJSON.string) ?? .null,
+            "enabled": .bool(value.enabled), "dataVersion": .int(value.dataVersion), "transaction": .string(transaction),
+            "previousVersion": value.previousVersion.map(AgentJSON.string) ?? .null,
+            "candidateVersion": value.candidateVersion.map(AgentJSON.string) ?? .null,
+            "errorCode": value.errorCode.map(AgentJSON.string) ?? .null
+        ])
+        return .object(["installation": installed, "runState": .string(title(item.state.rawValue)),
+                        "manifest": try moduleValue(item.manifest), "island": try moduleValue(item.island),
+                        "retirementOnly": .bool(item.retirementOnly)])
+    }
+
+    @MainActor static func update(_ updates: NativeUpdateService, model: WorkspaceModel) throws -> AgentJSON {
+        let state = switch updates.phase {
+        case .idle, .cancelled: "Idle"
+        case .recovering, .checking: "Checking"
+        case .available: "UpdateAvailable"
+        case .downloading: "Downloading"
+        case .ready: "ReadyToInstall"
+        case .preparing, .installing: "Installing"
+        case .current: "UpToDate"
+        case .failed: "Failed"
+        }
+        var candidate = AgentJSON.null, download = AgentJSON.null
+        if let release = updates.release {
+            func asset(_ file: MacUpdateManifest.Asset) -> AgentJSON {
+                .object(["name": .string(file.name), "size": .int(file.size), "downloadUri": .string(file.url.absoluteString)])
+            }
+            let source = AgentJSON.object([
+                "tagName": .string(release.tag), "isDraft": .bool(false), "isPrerelease": .bool(release.channel == .beta),
+                "htmlUri": .string(release.releaseURL.absoluteString), "assets": .array([asset(release.archive), asset(release.installer)])
+            ])
+            candidate = .object(["release": source, "manifest": try .value(release), "selectedAsset": asset(release.archive),
+                                 "deploymentMode": .string("ApplicationBundle")])
+            if let archive = updates.archive {
+                download = .object(["candidate": candidate, "filePath": .string(archive.path),
+                                    "size": .int(release.archive.size), "sha256": .string(release.archive.sha256)])
+            }
+        }
+        let progress: AgentJSON
+        if updates.phase == .downloading, let total = updates.total {
+            progress = .object(["bytesReceived": .int(updates.received), "totalBytes": .int(total),
+                                "stage": .string(title(updates.metrics.stage.rawValue)),
+                                "percentage": .double(Double(updates.received) * 100 / Double(max(1, total)))])
+        } else { progress = .null }
+        let message = updates.messageKey.map { model.ui($0) } ?? updates.statusTitle(model.ui)
+        return .object([
+            "state": .string(state), "message": .string(message), "deploymentMode": .string("ApplicationBundle"),
+            "lastCheckedAtUtc": model.settings.lastUpdateCheck.map { .string($0.ISO8601Format()) } ?? .null,
+            "candidate": candidate, "download": download, "progress": progress, "canInstall": .bool(updates.canInstall),
+            "trustedAutoInstallAvailable": .bool(false), "previousInstallIncomplete": .bool(updates.messageKey == "UpdateLastInstallIncomplete")
+        ])
     }
 }

@@ -45,8 +45,9 @@ actor RelayFileProbe {
             file.modifiedAt = values.contentModificationDate
             if values.isRegularFile != true || values.isSymbolicLink == true {
                 status = .unavailable; file.availabilityReason = .typeChanged
-            } else if !Self.readable(url) {
-                status = .unavailable; file.availabilityReason = .accessDenied
+            } else {
+                status = Self.readability(url)
+                if status == .unavailable { file.availabilityReason = .accessDenied }
             }
         } catch {
             let reason = FileIntake.availabilityReason(error)
@@ -56,13 +57,14 @@ actor RelayFileProbe {
         return DropItem(source: .recent, kind: .file, title: url.lastPathComponent, status: status, file: file)
     }
 
-    private static func readable(_ url: URL) -> Bool {
+    private static func readability(_ url: URL) -> ItemStatus {
         let fd = Darwin.open(url.path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
-        guard fd >= 0 else { return false }
+        guard fd >= 0 else { return .unavailable }
         defer { Darwin.close(fd) }
         var entry = stat()
-        guard fstat(fd, &entry) == 0, (entry.st_mode & S_IFMT) == S_IFREG else { return false }
+        guard fstat(fd, &entry) == 0, (entry.st_mode & S_IFMT) == S_IFREG else { return .unavailable }
+        if flock(fd, LOCK_SH | LOCK_NB) != 0, errno == EWOULDBLOCK { return .processing }
         var byte: UInt8 = 0
-        return entry.st_size == 0 || Darwin.read(fd, &byte, 1) == 1
+        return entry.st_size == 0 || Darwin.read(fd, &byte, 1) == 1 ? .available : .unavailable
     }
 }

@@ -134,7 +134,7 @@ public actor DownloadManager {
             let id = UUID()
             let output = try DownloadOutput.reserve(directory.appendingPathComponent(safe), id: id)
             var record = DownloadRecord(id: id, source: source, destination: output.destination)
-            record.reservedOutput = true
+            record.reservedOutput = true; record.runID = 1
             do { try Task.checkCancellation(); try owner.store(record) }
             catch { try? output.clean(); throw error }
             owner.order.append(id); owner.start(id); owner.notify(); return id
@@ -151,6 +151,7 @@ public actor DownloadManager {
                 return
             }
             record.phase = .queued; record.stage = .queued; record.error = nil
+            record.runID = (record.runID ?? 0) &+ 1
             try owner.store(record); owner.start(id)
         }
     }
@@ -200,7 +201,9 @@ public actor DownloadManager {
         } catch { await actions.release(lease); throw error }
     }
     private func store(_ record: DownloadRecord) throws {
-        try journal.save(record); records[record.id] = record; notify()
+        var value = record
+        value.updated = Date()
+        try journal.save(value); records[value.id] = value; notify()
     }
     private func finishCleanup(_ id: UUID) throws {
         guard var record = records[id], record.terminal else { return }
@@ -273,6 +276,7 @@ public actor DownloadManager {
             guard var failed = records[id], !failed.terminal else { return }
             failed.phase = Task.isCancelled ? .paused : .failed
             failed.error = Task.isCancelled ? nil : Self.code(error)
+            failed.updated = Date()
             failed.bytesPerSecond = 0; failed.activeConnections = 0
             records[id] = failed
             do { try journal.save(failed) } catch { recoveryError = true }
@@ -312,7 +316,7 @@ public actor DownloadManager {
             guard collisions < 100_000 else { throw DropSpaceError.storage("No available download filename") }
             output = try DownloadOutput.reserve(record.destination, id: record.id)
         }
-        ready.phase = .completed; ready.stage = .completed; ready.error = nil; ready.cleanupPending = true
+        ready.phase = .completed; ready.stage = .completed; ready.error = nil; ready.cleanupPending = true; ready.updated = Date()
         return ready
     }
     private func progress(_ id: UUID, metrics: DownloadMetrics) {
@@ -322,6 +326,7 @@ public actor DownloadManager {
             record.received = metrics.received; record.total = metrics.total
         }
         record.bytesPerSecond = metrics.bytesPerSecond; record.activeConnections = metrics.activeConnections
+        record.updated = Date()
         record.stage = metrics.stage; record.attempt = metrics.attempt
         switch metrics.stage {
         case .checking, .queued: record.phase = .queued

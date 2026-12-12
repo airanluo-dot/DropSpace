@@ -44,7 +44,7 @@ struct MusicPreferences: View {
     }
     private func installed(_ id: String) -> Bool {
         model.aiModels?.inventory[id]?.installed == true && model.aiModels?.inventory[id]?.enabled == true &&
-            model.aiModels?.running.contains(id) == false
+            model.aiModels?.running.contains(id) == false && model.aiModels?.removing.contains(id) == false
     }
     private var aiSettings: some View {
         SettingsGroup(model.ui("AiLyricsTitle")) {
@@ -65,14 +65,14 @@ struct MusicPreferences: View {
             aiStatus
             Button(model.ui("DlcManage"), action: model.openComponentSettings).accessibilityIdentifier("music-manage-components")
             if let service = model.lyrics {
-                if service.translationPaused {
-                    Text(model.ui("AiLyricsTranslationPaused")).foregroundStyle(.secondary)
+                if model.settings.lyrics.aiTranslationEnabled && service.translationPaused {
                     Button(model.ui("AiLyricsResumeTranslation")) { service.resumeTranslation() }
-                        .accessibilityIdentifier("music-resume-translation").disabled(model.musicRestart.isRetiring)
+                        .accessibilityIdentifier("music-resume-translation").disabled(model.musicRestart.isRetiring || service.clearingCache)
                 }
-                if model.settings.lyrics.aiTranslationEnabled && model.settings.lyrics.gpuAccelerationEnabled && service.canRetryGPU {
+                if model.settings.lyrics.aiTranslationEnabled && model.settings.lyrics.gpuAccelerationEnabled &&
+                    model.settings.lyrics.gpuBackend != "cpu" && service.canRetryGPU {
                     Button(model.ui("AiLyricsRetryGpu")) { service.resumeTranslation(retryGPU: true) }
-                        .accessibilityIdentifier("music-retry-gpu").disabled(model.musicRestart.isRetiring)
+                        .accessibilityIdentifier("music-retry-gpu").disabled(model.musicRestart.isRetiring || service.clearingCache)
                 }
             }
             Picker(model.ui("LyricsGlowTitle"), selection: binding(\.lyrics.glowMode)) {
@@ -160,6 +160,7 @@ struct MusicPreferences: View {
                     if lyrics.clearingCache { ProgressView(model.ui("AiLyricsClearingCache")).controlSize(.small) }
                     else if let clearResult { Text(model.ui(clearResult)).font(.caption).foregroundStyle(.secondary) }
                 }
+                if lyrics.cacheMigrationFailed { Text(model.ui("LyricsCacheMigrationFailed")).foregroundStyle(.orange) }
                 if let warning = lyrics.cacheWarning { Text(warning).foregroundStyle(.red) }
             }
         }
@@ -198,13 +199,13 @@ struct MusicPreferences: View {
                     model.ui(id == "hy-mt2-7b-q8-plain-beta" ? "AiLyricsLargePlainBetaModel" : "AiLyricsPlainBetaModel"),
                     byteCount(component.fullsize),
                     "github.com/airanluo-dot/DropSpace")).font(.caption).foregroundStyle(.secondary)
+                Text(model.ui(id == "hy-mt2-7b-q8-plain-beta" ? "AiLyricsLargePlainBetaHelp" : "AiLyricsPlainBetaHelp"))
+                    .font(.caption).foregroundStyle(.secondary)
+                AIModelStatus(model: model, models: models, descriptor: component, translation: model.lyrics)
+                    .accessibilityIdentifier("music-model-status")
             }
-            Text(model.ui(models.running.contains(id) ? "AiLyricsDownloading" : installed(id) ? "AiLyricsReady" : models.inventory[id]?.installed == true ? "Mac.ModelDisabled" : "AiLyricsNeedsDownload"))
-                .accessibilityIdentifier("music-model-status")
-            if let failure = models.failures[id] { Text(failure).foregroundStyle(.red).textSelection(.enabled) }
         }
         if let service = model.lyrics {
-            if service.translating { Text(model.ui("AiLyricsTranslating")) }
             let selected = model.settings.lyrics.gpuAccelerationEnabled ? model.settings.lyrics.gpuBackend : "cpu"
             Text(model.ui("AiLyricsSelectedBackend", selected == "automatic" ? model.ui("AiLyricsGpuAutomatic") : selected.uppercased()))
             if let current = service.executionStatus.current {
@@ -223,9 +224,6 @@ struct MusicPreferences: View {
                 Text(model.ui(failure.exit?.terminatedByHost == true ? "AiLyricsWorkerStopped" : "AiLyricsWorkerExited") + " " +
                      model.ui(failure.cpuFallbackAttempted ? "AiLyricsCpuFallbackAttempted" : "AiLyricsInferenceFailed"))
                     .font(.caption).foregroundStyle(.secondary)
-            }
-            if let failure = service.translationFailure, !service.translationPaused, service.executionStatus.failure == nil {
-                Text(model.ui("AiLyricsTemporarilyUnavailable")).foregroundStyle(.orange).help(failure)
             }
         }
     }

@@ -35,6 +35,7 @@ extension WorkspaceModel {
         selection.removeAll()
         items = []
         expandedBatches.removeAll()
+        fullyPinnedBatches.removeAll()
         nextCursor = nil
         readPage(query, debounce: debounce)
     }
@@ -95,8 +96,10 @@ extension WorkspaceModel {
                 try Task.checkCancellation()
                 guard let self, run == refreshGeneration, query == workspaceQuery else { return }
                 if cursor == nil {
+                    fullyPinnedBatches = page.fullyPinnedBatches
                     items = page.items
                 } else {
+                    fullyPinnedBatches.formUnion(page.fullyPinnedBatches)
                     let existing = Set(items.map(\.id))
                     items.append(contentsOf: page.items.filter { !existing.contains($0.id) })
                 }

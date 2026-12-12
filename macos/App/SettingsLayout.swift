@@ -14,23 +14,54 @@ struct SettingsNavigation: View {
         default: model.ui("SettingsPage" + category)
         }
     }
+    private func visible(in width: CGFloat) -> [String] {
+        let sizes = categories.map { category in
+            let label = title(category) as NSString
+            return ceil(label.size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width) + 32
+        }
+        if sizes.reduce(0, +) <= width { return categories }
+        guard let active = categories.firstIndex(of: selection) else { return [] }
+        // Keep the current page visible when chosen from overflow, including
+        // immediately after a language change, without reordering the tabs.
+        var remaining = width - sizes[active] - 60
+        var chosen = [selection]
+        for index in categories.indices where index != active {
+            guard sizes[index] <= remaining else { break }
+            remaining -= sizes[index]
+            chosen.append(categories[index])
+        }
+        return categories.filter(chosen.contains)
+    }
     var body: some View {
         GeometryReader { geometry in
-            let widths = categories.map { (title($0) as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width + 32 }
-            let total = widths.reduce(0, +)
-            let available = geometry.size.width - (total > geometry.size.width ? 48 : 0)
-            let count = widths.indices.prefix { index in widths[...index].reduce(0, +) <= available }.count
+            let shown = visible(in: geometry.size.width)
+            let overflow = categories.filter { !shown.contains($0) }
             HStack(spacing: 0) {
-                ForEach(Array(categories.prefix(count)), id: \.self) { category in
+                ForEach(shown, id: \.self) { category in
                     Button { selection = category } label: {
                         Text(title(category)).lineLimit(1).padding(.horizontal, 16).frame(height: 44)
-                            .overlay(alignment: .bottom) { if selection == category { Capsule().fill(.tint).frame(height: 3).padding(.horizontal, 16) } }
-                    }.buttonStyle(.plain).accessibilityAddTraits(selection == category ? .isSelected : [])
-                        .accessibilityIdentifier("settings-tab-" + category)
+                            .contentShape(Rectangle())
+                            .overlay(alignment: .bottom) {
+                                if selection == category {
+                                    Capsule().fill(.tint).frame(height: 3).padding(.horizontal, 16)
+                                }
+                            }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selection == category ? .isSelected : [])
+                    .accessibilityIdentifier("settings-tab-" + category)
                 }
-                if count < categories.count {
-                    Menu { ForEach(Array(categories.dropFirst(count)), id: \.self) { category in Button(title(category)) { selection = category } } }
-                    label: { Image(systemName: "ellipsis").frame(width: 36, height: 44) }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel(model.ui("Mac.SettingsOverflow"))
+                if !overflow.isEmpty {
+                    Menu {
+                        ForEach(overflow, id: \.self) { category in
+                            Button(title(category)) { selection = category }
+                                .accessibilityIdentifier("settings-tab-" + category)
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis").frame(width: 36, height: 44)
+                    }.menuStyle(.borderlessButton).fixedSize()
+                        .accessibilityLabel(model.ui("Mac.SettingsOverflow"))
+                        .help(model.ui("Mac.SettingsOverflow"))
                 }
                 Spacer(minLength: 0)
             }

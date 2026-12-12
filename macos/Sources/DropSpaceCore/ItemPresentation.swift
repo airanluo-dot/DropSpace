@@ -25,9 +25,11 @@ public struct ItemCursor: Sendable, Equatable {
 public struct ItemPage: Sendable {
     public let items: [DropItem]
     public let nextCursor: ItemCursor?
-    public init(items: [DropItem], nextCursor: ItemCursor?) {
+    public let fullyPinnedBatches: Set<UUID>
+    public init(items: [DropItem], nextCursor: ItemCursor?, fullyPinnedBatches: Set<UUID> = []) {
         self.items = items
         self.nextCursor = nextCursor
+        self.fullyPinnedBatches = fullyPinnedBatches
     }
 }
 
@@ -70,7 +72,7 @@ extension DropItem {
 
     public var canOpen: Bool { status == .available && (file != nil || kind == .url) }
     public var canCopy: Bool { status == .available && kind != .unknown }
-    public var canLocate: Bool { file != nil && (status == .missing || status == .unavailable) }
+    public var canLocate: Bool { file != nil && payloadPath == nil && (status == .missing || status == .unavailable) }
     public var canReference: Bool {
         if [.text, .code, .color, .image].contains(kind) { return true }
         guard kind == .file, let file else { return false }

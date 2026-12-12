@@ -14,6 +14,7 @@ public struct AIModelProgress: Sendable {
     public var phase: Phase
     public var received: Int64
     public var total: Int64
+    public var metrics: DownloadMetrics?
 }
 public struct AIModelLease: Sendable {
     public let id: UUID
@@ -137,9 +138,12 @@ public actor AIModelStore {
                 // A previous launch can have verified earlier parts before it
                 // stopped. Only the pinned digest proves that a region is done.
                 if try await !diskTask({ try region.verify(hash: part.sha256) }) {
-                    try await downloader.downloadModelPart(part, staging: staging, into: region) { received, _ in
-                        await progress(.init(phase: received == part.bytes ? .verifying : .downloading,
-                                             received: offset + received, total: model.fullsize))
+                    try await downloader.downloadModelPart(part, staging: staging, into: region) { sample in
+                        var transfer = sample
+                        transfer.received += offset; transfer.total = model.fullsize
+                        let verifying = sample.stage == .verifying || sample.stage == .completed
+                        await progress(.init(phase: verifying ? .verifying : .downloading,
+                                             received: transfer.received, total: model.fullsize, metrics: transfer))
                     }
                 }
                 completed += part.bytes

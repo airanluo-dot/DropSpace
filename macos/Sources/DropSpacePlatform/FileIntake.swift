@@ -132,8 +132,18 @@ public enum FileIntake {
         return .storageUnavailable
     }
     static func availability(_ reference: FileReference, kind: ItemKind) -> FileAvailability {
-        do { return .init(status: .available, resolvedURL: try resolve(reference, expectedKind: kind)) }
-        catch {
+        do {
+            let url = try resolve(reference, expectedKind: kind)
+            let values = try url.resourceValues(forKeys: [.fileSizeKey, .volumeUUIDStringKey,
+                                                         .volumeSupportsCaseSensitiveNamesKey, .contentModificationDateKey])
+            var observed = reference
+            observed.path = url.path
+            observed.volumeID = values.volumeUUIDString ?? reference.volumeID
+            observed.caseSensitive = values.volumeSupportsCaseSensitiveNames ?? reference.caseSensitive
+            observed.size = kind == .folder ? nil : values.fileSize.map(Int64.init)
+            observed.modifiedAt = values.contentModificationDate
+            return .init(status: .available, resolvedURL: url, observed: observed)
+        } catch {
             let reason = availabilityReason(error)
             return .init(status: reason == .missing ? .missing : .unavailable, reason: reason)
         }

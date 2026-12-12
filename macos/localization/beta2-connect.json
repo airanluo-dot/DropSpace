@@ -394,5 +394,17 @@
     "es-ES": "Revocando enlace seguro…",
     "pt-BR": "Revogando link seguro…",
     "ru-RU": "Отзыв защищённой ссылки…"
+  },
+  "Mac.SystemShare": {
+    "en-US": "Share…",
+    "zh-CN": "共享…",
+    "zh-TW": "分享…",
+    "ja-JP": "共有…",
+    "ko-KR": "공유…",
+    "de-DE": "Teilen…",
+    "fr-FR": "Partager…",
+    "es-ES": "Compartir…",
+    "pt-BR": "Compartilhar…",
+    "ru-RU": "Поделиться…"
   }
 }

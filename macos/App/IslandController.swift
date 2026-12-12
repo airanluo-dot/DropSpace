@@ -73,6 +73,9 @@ struct IslandView: View {
                 .onHover(perform: controller.hover)
         }.accessibilityIdentifier("island-surface").environment(\.locale, Locale(identifier: model.ui.language))
     }
+    private func activityTitle(_ activity: NativeActivity) -> String {
+        activity.volume.map { model.ui($0.muted ? "ActivityMuted" : "ActivityVolume") } ?? activity.title
+    }
     private var compactAccessibleValue: String {
         switch controller.snapshot.content {
         case .music:
@@ -85,7 +88,7 @@ struct IslandView: View {
             return media.displayTitle + "\n" + line.text + (LyricsDisplay.secondary(line, target: model.settings.lyricsTranslationTarget.rawValue,
                 enabled: model.settings.lyrics.secondaryLyrics, showAI: model.settings.lyrics.showAiLyricsLabel).map { "\n" + $0 } ?? "")
         case .notification, .volume:
-            return model.activities.current.map { $0.title + "\n" + $0.body } ?? ""
+            return model.activities.current.map { activityTitle($0) + "\n" + $0.body } ?? ""
         default:
             return model.islandSpaceCount == 1 ? model.islandSpace.first?.title ?? "" :
                 model.islandSpaceCount > 1 ? model.ui("OverlayItemCount", String(model.islandSpaceCount)) : ""
@@ -102,7 +105,7 @@ struct IslandView: View {
                 HStack(spacing: 12) {
                     Image(systemName: activity.volume == nil ? "bell.fill" : activity.volume!.muted ? "speaker.slash.fill" : "speaker.wave.2.fill").font(.system(size: 24))
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(activity.title).fontWeight(.semibold).lineLimit(1)
+                        Text(activityTitle(activity)).fontWeight(.semibold).lineLimit(1)
                         Text(activity.body).lineLimit(1).foregroundStyle(.secondary)
                         if let volume = activity.volume { ProgressView(value: Double(volume.percent), total: 100) }
                     }
@@ -162,7 +165,7 @@ struct IslandView: View {
                 if let activity = model.activities.current {
                     Image(systemName: activity.volume == nil ? "bell.fill" : activity.volume?.muted == true ? "speaker.slash.fill" : "speaker.wave.2.fill")
                         .font(.title2)
-                    IslandColumnLabel(text: [activity.title, activity.body].filter { !$0.isEmpty }.joined(separator: " · "))
+                    IslandColumnLabel(text: [activityTitle(activity), activity.body].filter { !$0.isEmpty }.joined(separator: " · "))
                     if let volume = activity.volume { ProgressView(value: Double(volume.percent), total: 100).padding(.horizontal, 10) }
                 }
             case .files where model.islandSpaceCount > 0:

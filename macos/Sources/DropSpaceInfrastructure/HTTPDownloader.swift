@@ -33,9 +33,9 @@ public actor HTTPDownloader {
     }
 
     func downloadModelPart(_ part: AIModelAsset, staging: URL, into region: DownloadRegion,
-                           progress: @escaping @Sendable (Int64,Int64?) async -> Void) async throws {
+                           metrics: @escaping @Sendable (DownloadMetrics) async -> Void) async throws {
         try await transfer(source: part.url, staging: staging, region: region, expected: part.bytes, sha256: part.sha256,
-                           maximum: part.bytes, userFile: false, trusted: AIModelCatalog.trusted, metrics: { _ in }, progress: progress)
+                           maximum: part.bytes, userFile: false, trusted: AIModelCatalog.trusted, metrics: metrics, progress: { _, _ in })
     }
 
     private func transfer(source: URL, staging: URL, region: DownloadRegion?, expected: Int64?, sha256: String?,

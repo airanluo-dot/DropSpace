@@ -13,6 +13,7 @@ public struct PlainHyTranslationResult: Sendable {
     public var outcome: Outcome
     public var fromCache = false
     public var reason: String?
+    public var workerFailure: PlainHyWorkerFailure?
     public var cacheWarning: String?
 }
 
@@ -128,7 +129,7 @@ public actor PlainHyLyricsTranslator {
             }
             let reason = error is PlainHySongDeadline ? "translation-deadline" : error.localizedDescription
             for index in pending { result.translationRows[index].translationState = .failed; result.translationRows[index].translationReason = reason }
-            return .init(document: result, outcome: .failed, reason: reason, cacheWarning: warning)
+            return .init(document: result, outcome: .failed, reason: reason, workerFailure: error as? PlainHyWorkerFailure, cacheWarning: warning)
         }
     }
     private func current(_ execution: UInt64, _ isCurrent: @Sendable () async -> Bool) async -> Bool {

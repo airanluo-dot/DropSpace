@@ -102,7 +102,7 @@ public actor LyricsLookup {
         let local = LocalLyricsProvider(directory: URL(fileURLWithPath: settings.localLrcDirectory, isDirectory: true))
         if primary == .localLrc && settings.localLrcDirectory.isEmpty { return .init(document: empty, completedProviders: 1, failures: []) }
 
-        var warning: String?, fallback: LyricsDocument?
+        var warning: String?, fallback: LyricsDocument?, legacyIdentity: String?
         let generation = await cache.generation, key = try Self.key(query, primary: primary, backup: backup, remaining: settings.searchRemainingProviders)
         if primary != .localLrc {
             do {
@@ -111,6 +111,7 @@ public actor LyricsLookup {
                 if legacy {
                     let old = try Self.key(query, primary: primary, backup: backup, remaining: settings.searchRemainingProviders, legacy: true)
                     stored = try await cache.readDocument(identity: old)
+                    if stored != nil { legacyIdentity = old }
                 }
                 if let stored, stored.provider == primary || allowed.contains(stored.provider), let match = stored.match {
                     let plain = legacy && stored.provider == .lrclib && !stored.hasSynchronizedTiming && LyricsSelection.hasAllEvidence(query, match)
@@ -148,7 +149,7 @@ public actor LyricsLookup {
                      query.duration > 0 && LyricsMatcher.durationError(query, match.duration) > 2)
             }
             // Preserve verified originals even when another provider lacked a translation.
-            do { try await cache.writeDocument(identity: key, document: document, generation: generation) }
+            do { try await cache.writeDocument(identity: key, document: document, generation: generation, retiring: legacyIdentity) }
             catch { warning = error.localizedDescription }
         } else if !LyricsSelection.usable(document), document.bodyQuality != .ambiguous, !result.failures.isEmpty || result.completedProviders == 0 {
             document.bodyQuality = .requestFailed

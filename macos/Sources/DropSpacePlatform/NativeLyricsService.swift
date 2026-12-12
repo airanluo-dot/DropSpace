@@ -9,9 +9,26 @@ import DropSpaceInfrastructure
     public private(set) var status: Status = .disabled
     public private(set) var failures: [String] = []
     public private(set) var cacheWarning: String?
+    public private(set) var cacheMigrationFailed = false
     public private(set) var cacheBytes: Int64 = 0
     public private(set) var searching = false
-    public private(set) var translating = false
+    public enum TranslationState: String, Sendable {
+        case ready, translating, completed, unavailable, resourcesUnavailable
+        init(_ result: PlainHyTranslationResult) {
+            switch result.outcome {
+            case .translated: self = .completed
+            case .noUsefulTranslation: self = .ready
+            case .failed:
+                switch result.workerFailure {
+                case .memoryPressure, .unavailableMemory, .residentLimit: self = .resourcesUnavailable
+                case .modelNotReady: self = .ready
+                default: self = result.reason == "inference-circuit-paused" ? .ready : .unavailable
+                }
+            }
+        }
+    }
+    public private(set) var translationState = TranslationState.ready
+    public var translating: Bool { translationState == .translating }
     public private(set) var missingTranslation = false
     public private(set) var translationFailure: String?
     public private(set) var translationBackend: String?
@@ -99,7 +116,7 @@ import DropSpaceInfrastructure
         generation += 1; let run = generation
         let old = work, oldTranslation = translationWork
         old?.cancel(); oldTranslation?.cancel(); translationWork = nil; translationRevision += 1; translationSource = nil
-        translating = false; translationFailure = nil; translationBackend = nil; translationFromCache = false; usedCPUFallback = false
+        translationState = .ready; translationFailure = nil; translationBackend = nil; translationFromCache = false; usedCPUFallback = false
         executionStatus.current = nil
         work = nil; failures = []; ambiguitySources = []; usingCacheFallback = false; missingTranslation = false
         document = LyricsDocument(lines: [], provider: .localLrc)
@@ -137,8 +154,9 @@ import DropSpaceInfrastructure
                 ambiguitySources = result.ambiguitySources; usingCacheFallback = result.usingCacheFallback
                 receiveFinal(result.document, generation: run)
                 let bytes = (try? await lookup.cache.usage()) ?? 0
+                let migrationFailed = await lookup.cache.migrationFailed
                 guard generation == run else { return }
-                cacheBytes = bytes
+                cacheBytes = bytes; cacheMigrationFailed = migrationFailed
                 if qqStatus != nil { qqStatus = await qqSession.status }
             } catch is CancellationError { return }
             catch { guard generation == run, !Task.isCancelled else { return }; failures.append(error.localizedDescription); status = .failed }
@@ -148,7 +166,7 @@ import DropSpaceInfrastructure
         guard generation == run, let settings = lastSettings, let query = lastQuery else { return }
         sourceFinal = true
         guard LyricsSelection.usable(incoming) else {
-            translationWork?.cancel(); translationRevision += 1; translationSource = nil; translating = false
+            translationWork?.cancel(); translationRevision += 1; translationSource = nil; translationState = .ready
             translationFailure = nil; translationBackend = nil; translationFromCache = false; executionStatus.current = nil
             document = incoming; missingTranslation = false
             switch incoming.bodyQuality {
@@ -186,15 +204,16 @@ import DropSpaceInfrastructure
         missingTranslation = (decision == .allowAI || decision == .providerTarget) &&
             LyricsLanguagePolicy.current(incoming, target: target) &&
             !incoming.lines.contains { LyricsDisplay.secondary($0, target: target, enabled: true, showAI: false) != nil }
-        translating = translate && settings.aiTranslationEnabled && !PlainHyLyrics.eligible(incoming, target: target).isEmpty
+        executionStatus.current = nil
+        translationState = .ready
+        let shouldTranslate = translate && settings.aiTranslationEnabled && !PlainHyLyrics.eligible(incoming, target: target).isEmpty
         translationFailure = nil; translationBackend = nil; translationFromCache = false; usedCPUFallback = false
-        guard translating || previous != nil else { return }
+        guard shouldTranslate || previous != nil else { return }
         let translator = translator, worker = translationWorker
         translationWork = Task { [weak self] in
             await previous?.value
             guard let self, generation == run, translationRevision == revision, !Task.isCancelled else { return }
-            guard translating else { return }
-            defer { if generation == run, translationRevision == revision { translating = false } }
+            guard shouldTranslate else { return }
             do {
                 await worker.observeExecution { [weak self] value in
                     await self?.receiveExecution(value, run: run, revision: revision)
@@ -207,20 +226,24 @@ import DropSpaceInfrastructure
                     progress: { [weak self] value in await self?.receiveTranslation(value, source: incoming, target: target, run: run, revision: revision) })
                 try Task.checkCancellation(); guard translationIsCurrent(run, revision) else { return }
                 let paused = await translator.inferencePaused
-                let workerFailure = await worker.lastFailure
-                let execution = result.fromCache ? nil : await worker.lastExecution
+                let execution = !result.fromCache && result.outcome == .translated ? await worker.lastExecution : nil
                 let bytes = (try? await lookup.cache.usage()) ?? 0
                 guard translationIsCurrent(run, revision), !Task.isCancelled else { return }
                 receiveTranslation(result.document, source: incoming, target: target, run: run, revision: revision)
                 translationFailure = result.reason; translationFromCache = result.fromCache
-                translationPaused = paused; canRetryGPU = workerFailure != nil
+                translationState = .init(result)
+                translationPaused = paused; canRetryGPU = executionStatus.failure != nil
                 if let warning = result.cacheWarning { cacheWarning = warning }
                 if let execution {
                     translationBackend = execution.backend; usedCPUFallback = execution.usedCPUFallback
                 }
                 cacheBytes = bytes
-            } catch is CancellationError { }
-            catch { if translationIsCurrent(run, revision) { translationFailure = error.localizedDescription } }
+            } catch {
+                guard translationIsCurrent(run, revision) else { return }
+                executionStatus.current = nil
+                if error is CancellationError { translationState = .ready }
+                else { translationState = .unavailable; translationFailure = error.localizedDescription }
+            }
         }
     }
     private func currentPosition() -> Double {
@@ -230,6 +253,8 @@ import DropSpaceInfrastructure
     private func receiveExecution(_ value: PlainHyRuntimeStatus, run: Int, revision: Int) {
         guard translationIsCurrent(run, revision), !Task.isCancelled else { return }
         executionStatus = value; canRetryGPU = value.failure != nil
+        // A cache hit, a rejected song and a paused circuit never start a worker.
+        if value.current != nil { translationState = .translating }
     }
     private func receiveTranslation(_ value: LyricsDocument, source: LyricsDocument, target: String, run: Int, revision: Int) {
         guard translationIsCurrent(run, revision), !Task.isCancelled else { return }
@@ -249,7 +274,9 @@ import DropSpaceInfrastructure
         resetCircuitPending = true; translationPaused = false
         if retryGPU { executionStatus = .init(); canRetryGPU = false }
         resetBackendPending = resetBackendPending || retryGPU
-        configure(snapshot: playback, settings: settings, target: target, refresh: true)
+        // Resume the current song with both caches intact. A manual source
+        // refresh is a separate action and may need an online lookup.
+        configure(snapshot: playback, settings: settings, target: target)
     }
     @discardableResult public func clearCache() async -> Bool {
         guard !suspended, !clearingCache else { return false }
@@ -262,14 +289,14 @@ import DropSpaceInfrastructure
         }
         generation += 1; let run = generation; let previous = work, previousTranslation = translationWork
         work = nil; previous?.cancel(); previousTranslation?.cancel(); translationWork = nil
-        translationRevision += 1; translationSource = nil; translating = false; searching = false
-        executionStatus.current = nil; translationFromCache = false; translationBackend = nil
+        translationRevision += 1; translationSource = nil; translationState = .ready; searching = false
+        executionStatus.current = nil; translationFromCache = false; translationBackend = nil; translationFailure = nil
         await previous?.value; await previousTranslation?.value; await cacheWork?.value
         await lookup.stop(); await languageIdentifier.stop(clearPredictions: true); await translationWorker.stop(); await translator.clearMemo()
         guard generation == run else { return false }
         do {
             try await lookup.clearCache()
-            cacheBytes = try await lookup.cache.usage(); cacheWarning = nil
+            cacheBytes = try await lookup.cache.usage(); cacheWarning = nil; cacheMigrationFailed = false
             return true
         } catch { cacheWarning = error.localizedDescription; return false }
     }
@@ -317,7 +344,7 @@ import DropSpaceInfrastructure
     public func stop() async {
         generation += 1; let run = generation
         let old = work, oldTranslation = translationWork; work = nil; old?.cancel(); oldTranslation?.cancel(); cacheWork?.cancel()
-        translationWork = nil; translationRevision += 1; translationSource = nil; translating = false
+        translationWork = nil; translationRevision += 1; translationSource = nil; translationState = .ready
         executionStatus.current = nil
         await old?.value; await oldTranslation?.value; await cacheWork?.value; cacheWork = nil
         await lookup.stop(); await languageIdentifier.stop(); await translationWorker.stop()

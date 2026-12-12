@@ -60,7 +60,6 @@ public actor ClipboardLoopGuard {
     }
     public func remove(_ envelope: ClipboardEnvelope, now: Date = Date()) { prune(now); unlink(key(envelope)) }
     public func clear() { entries.removeAll(); first = nil; last = nil }
-    public func counts() -> (entries: Int, order: Int) { (entries.count, entries.count) }
     private func key(_ value: ClipboardEnvelope) -> Key { .init(origin: value.originDeviceId, sequence: value.originSequence, event: value.eventId, hash: value.sha256.lowercased(), bytes: value.byteLength) }
     private func prune(_ now: Date) {
         while let first, let oldest = entries[first], now.timeIntervalSince(oldest.time) > lifetime { unlink(first) }

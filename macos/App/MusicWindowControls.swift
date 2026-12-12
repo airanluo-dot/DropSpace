@@ -124,7 +124,7 @@ private struct MusicWindowTimeline: View {
                 .disabled(!media.canSeek || !presentation.active)
                 .help(media.canSeek ? label : model.ui("MusicWindowSeekUnavailable"))
                 HStack {
-                    Text(media.hasSession ? Self.time(value) : "–:––")
+                    Text(media.duration > 0 || media.positionEstimated ? Self.time(value) : "–:––")
                     Spacer()
                     Text(media.duration > 0 ? "−" + Self.time(max(0, media.duration - value)) : "–:––")
                 }

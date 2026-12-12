@@ -85,11 +85,20 @@ public actor PayloadStore {
         if unlinkat(fd,name,0) != 0 && errno != ENOENT { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
     }
     public func reconcile(_ store: ItemStore) async throws {
-        for name in try await store.pendingCleanup() {
-            do {
-                if try await store.payloadIsReferenced(name) { continue }
-                try remove(name); try await store.finishCleanup(name)
-            } catch { try await store.finishCleanup(name,error: String(describing: type(of: error))) }
+        // Work in key order so one failed deletion cannot starve a later
+        // payload. A cancelled pass leaves the remaining work in SQLite.
+        var cursor = ""
+        while true {
+            let names = try await store.pendingCleanup(after: cursor)
+            guard let last = names.last else { break }
+            var removed: [String] = [], failures: [String: String] = [:]
+            for name in names {
+                try Task.checkCancellation()
+                do { try remove(name); removed.append(name) }
+                catch { failures[name] = String(describing: type(of: error)) }
+            }
+            try await store.finishCleanup(removed, failures: failures)
+            cursor = last
         }
     }
 }

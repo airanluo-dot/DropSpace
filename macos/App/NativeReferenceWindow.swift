@@ -229,7 +229,6 @@ private struct ReferenceWindowView: View {
                 }
             }
         }.padding(16)
-            .onChange(of: model.settings.language) { owner.refreshTitle() }
             .environment(\.locale, Locale(identifier: model.ui.language))
     }
 }

@@ -8,8 +8,9 @@ struct SettingsView: View {
     @Bindable var model: WorkspaceModel
     static let allPages = ["General", "Island", "Shortcuts", "Relay", "Agents", "Widgets", "DLC", "Downloads",
                            "SystemActivities", "Devices", "Updates", "About"]
+    @State private var explicit = Set<String>()
     private var section: String { model.settingsSection }
-    private var categories: [String] { Self.allPages.filter { $0 == section || visible($0) } }
+    private var categories: [String] { Self.allPages.filter { $0 == section || explicit.contains($0) || visible($0) } }
     private func visible(_ page: String) -> Bool {
         switch page {
         case "Relay": model.settings.showFileRelaySettingsPage
@@ -41,7 +42,15 @@ struct SettingsView: View {
                 }.frame(maxWidth: 780, alignment: .leading).padding(24).frame(maxWidth: .infinity, alignment: .leading)
             }.id(section)
         }
-        .onDisappear { if !visible(section) { model.settingsSection = "General" } }
+        .onChange(of: section, initial: true) { _, value in
+            if !visible(value) { explicit.insert(value) }
+        }
+        .onChange(of: model.settings.showFileRelaySettingsPage) { _, _ in explicit.remove("Relay") }
+        .onChange(of: model.settings.showDeviceSharingSettingsPage) { _, _ in explicit.remove("Devices") }
+        .onDisappear {
+            explicit.removeAll()
+            if !visible(section) { model.settingsSection = "General" }
+        }
         .environment(\.locale, Locale(identifier: model.ui.language))
         .navigationTitle("DropSpace · " + model.ui("NavSettings.Content"))
     }

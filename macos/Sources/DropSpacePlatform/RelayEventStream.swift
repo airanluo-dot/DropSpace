@@ -9,7 +9,6 @@ import DropSpaceCore
         let url: URL
         let isNew: Bool
     }
-    typealias Receiver = @MainActor ([Notice], String?) -> Void
     private let stream: FSEventStreamRef
 
     private final class Sink: Sendable {

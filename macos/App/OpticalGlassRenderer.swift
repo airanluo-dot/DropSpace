@@ -57,8 +57,8 @@ final class OpticalGlassRenderer: NSObject, SCStreamOutput, SCStreamDelegate, @u
               let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
                 as? [[SCStreamFrameInfo: Any]], let value = attachments.first?[.status] as? Int,
               let status = SCFrameStatus(rawValue: value) else { return }
-        if status == .idle || status == .started { return }
-        guard status == .complete, let image = sampleBuffer.imageBuffer,
+        if status == .idle || status == .started && sampleBuffer.imageBuffer == nil { return }
+        guard status == .complete || status == .started, let image = sampleBuffer.imageBuffer,
               CVPixelBufferGetWidth(image) == Int(parameters.size.z),
               CVPixelBufferGetHeight(image) == Int(parameters.size.w) else {
             finish(failed: true)
@@ -178,7 +178,7 @@ private final class OpticalPipeline {
         try render(lens, to: drawable.texture)
         let frame = OpticalFrame(image, reference: ref)
         command.addCompletedHandler { [available, frame] result in
-            withExtendedLifetime(frame) { available.signal() }
+            withExtendedLifetime(frame) { _ = available.signal() }
             if result.status == .error { failed() }
         }
         command.present(drawable)

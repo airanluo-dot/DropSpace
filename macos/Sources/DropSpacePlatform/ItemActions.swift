@@ -11,6 +11,7 @@ public actor ItemActions {
     private let references: FileReferenceService
     public init(payloads: PayloadStore, references: FileReferenceService = FileReferenceService()) { self.payloads = payloads; self.references = references }
     public func contentURL(_ item: DropItem) async throws -> URL {
+        if let path = item.payloadPath { return try await payloads.url(path) }
         if let reference = item.file {
             let availability = try await references.check(reference, kind: item.kind)
             guard availability.status == .available, let url = availability.resolvedURL else {
@@ -18,7 +19,6 @@ public actor ItemActions {
             }
             return url
         }
-        if let path = item.payloadPath { return try await payloads.url(path) }
         throw DropSpaceError.unavailable("This item has no file content")
     }
     public func hash(_ item: DropItem) async throws -> String {

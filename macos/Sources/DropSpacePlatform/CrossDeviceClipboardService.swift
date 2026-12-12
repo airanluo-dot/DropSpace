@@ -40,7 +40,8 @@ public actor CrossDeviceClipboardService {
             guard !disposed else { throw CancellationError() }
             let previous = settings; settings = value
             guard value.enableCrossDeviceClipboard, value.enableDeviceHandoff, let identity else {
-                await disableOwned(); await lifecycle.release(permit); return
+                if enabled { await disableOwned() }
+                await lifecycle.release(permit); return
             }
             if enabled {
                 if previous.clipboardPeerModes != value.clipboardPeerModes {
@@ -124,9 +125,13 @@ public actor CrossDeviceClipboardService {
             guard channels[channel.peer.id] == channel else { continue }
             do {
                 let response = try await client.send(peer: channel.peer, endpoint: channel.endpoint, prepared: prepared)
-                if !response.accepted { await failure("Clipboard sync to \(channel.peer.displayName): \(response.errorCategory ?? "not accepted")") }
+                if !response.accepted {
+                    let ui = Localizer(settings.language)
+                    let reason = ui(response.errorCategory == "clipboard-paused" ? "Mac.PeerPaused" : "NetworkActionSetupRequired")
+                    await failure(channel.peer.displayName + " · " + reason)
+                }
             } catch is CancellationError { throw CancellationError() }
-            catch { await failure("Clipboard sync to \(channel.peer.displayName): \(error.localizedDescription)") }
+            catch { await failure(channel.peer.displayName + " · " + error.localizedDescription) }
         }
     }
     private func mode(for id: UUID) -> ClipboardSyncMode? { settings.clipboardPeerModes.first { UUID(uuidString: $0.key) == id }?.value }

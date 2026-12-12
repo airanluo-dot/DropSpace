@@ -18,8 +18,11 @@ public struct FileAvailability: Sendable {
     public let reason: FileAvailabilityReason?
     public let checkedAt: Date
     public let resolvedURL: URL?
-    public init(status: ItemStatus, reason: FileAvailabilityReason? = nil, checkedAt: Date = Date(), resolvedURL: URL? = nil) {
-        self.status = status; self.reason = reason; self.checkedAt = checkedAt; self.resolvedURL = resolvedURL
+    public let observed: FileReference?
+    public init(status: ItemStatus, reason: FileAvailabilityReason? = nil, checkedAt: Date = Date(),
+                resolvedURL: URL? = nil, observed: FileReference? = nil) {
+        self.status = status; self.reason = reason; self.checkedAt = checkedAt
+        self.resolvedURL = resolvedURL; self.observed = observed
     }
 }
 

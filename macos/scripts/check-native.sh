@@ -6,8 +6,20 @@ swift build --target DropSpacePlatform
 swift build --product DropSpaceUpdateHelper
 swift build --product DropSpaceAgentClient
 products="$(swift build --show-bin-path)"
-xcrun swiftc -swift-version 6 -strict-concurrency=complete -parse-as-library -whole-module-optimization -typecheck \
-  -sdk "$(xcrun --sdk macosx --show-sdk-path)" -target arm64-apple-macosx26.0 \
-  -I "$products/Modules" -I Sources/CSQLite -I Sources/CZlib \
-  -Xcc "-fmodule-map-file=$products/CSpectrumBuffer.build/module.modulemap" \
-  -I Sources/CSpectrumBuffer/include -D DEBUG -module-name DropSpace App/*.swift
+compilerFlags=(
+  -swift-version 6 -strict-concurrency=complete -parse-as-library -whole-module-optimization
+  -sdk "$(xcrun --sdk macosx --show-sdk-path)" -target arm64-apple-macosx26.0
+  -I "$products/Modules" -I Sources/CSQLite -I Sources/CZlib
+  -Xcc "-fmodule-map-file=$products/CSpectrumBuffer.build/module.modulemap"
+  -I Sources/CSpectrumBuffer/include -D DEBUG -module-name DropSpace
+)
+if [[ "${1:-}" == "--review-windows" ]]; then
+  app="$PWD/build/Review.app/Contents"
+  mkdir -p "$app/MacOS" "$app/Resources"
+  xcrun swiftc "${compilerFlags[@]}" -D DROPSPACE_WINDOW_REVIEW App/*.swift scripts/ReviewWindows.swift \
+    "$products"/{DropSpaceCore,DropSpaceInfrastructure,DropSpacePlatform,CSpectrumBuffer}.build/*.o \
+    -lsqlite3 -lz -o "$app/MacOS/DropSpace"
+  python3 scripts/review-windows.py
+else
+  xcrun swiftc "${compilerFlags[@]}" -typecheck App/*.swift
+fi

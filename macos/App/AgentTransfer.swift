@@ -17,7 +17,7 @@ extension AgentCommandHandler {
                 "firewallStatus": .null, "unavailableReason": devices.unavailableReason.map(AgentJSON.string) ?? .null,
                 "clipboardEnabled": .bool(devices.clipboardEnabled), "channels": channels])
         case "devices.list":
-            try await devices.refreshPeers()
+            try await devices.refreshPeers(reconcile: true)
             return .array(try devices.peers.map(TransferProjection.peer))
         case "devices.discover":
             guard devices.enabled else { throw TransferProjection.disabled }

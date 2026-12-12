@@ -5,12 +5,21 @@ extension ItemStore {
     /// A watched folder and an export can report the same file in either order.
     /// Prefer a manually kept reference; clipboard captures remain independent.
     public func recentFile(_ reference: FileReference) throws -> DropItem? {
-        try db.rows("""
+        // A deleted URL cannot tell us whether its volume folded case. Resolve
+        // that ambiguity against the originally stored volume, not the host.
+        let folded = reference.caseSensitive == true ? reference.pathKey : reference.path.lowercased()
+        let matches = try db.rows("""
             SELECT i.body FROM item_lookup l JOIN items i ON i.id=l.id
-            WHERE l.path_key IN (?,?) AND i.hidden=0 AND i.source IN (?,?) AND l.payload IS NULL
-            ORDER BY i.source,i.created DESC,i.id LIMIT 1
-            """, [.text(reference.pathKey), .text(reference.path), .integer(Int64(ItemSource.space.rawValue)),
-                  .integer(Int64(ItemSource.recent.rawValue))]).first.map { try readItem($0) }
+            WHERE l.path_key IN (?,?,?) AND i.hidden=0 AND i.source IN (?,?) AND l.payload IS NULL
+            ORDER BY i.source,i.created DESC,i.id
+            """, [.text(reference.pathKey), .text(reference.path), .text(folded),
+                  .integer(Int64(ItemSource.space.rawValue)), .integer(Int64(ItemSource.recent.rawValue))])
+        for row in matches {
+            let item = try readItem(row)
+            guard let original = item.file else { continue }
+            if original.path == reference.path || original.caseSensitive == false && original.pathKey == folded { return item }
+        }
+        return nil
     }
 
     /// The ID check and merge are one write. Delayed stability samples cannot
@@ -43,8 +52,9 @@ extension ItemStore {
                 return initial
             }
             let merged = current.recent?.merging(metadata) ?? metadata
-            let dataChanged = current.status != candidate.status || current.file?.modifiedAt != reference.modifiedAt
-                || current.file?.size != reference.size
+            let observed = candidate.status == .available || candidate.status == .processing
+            let dataChanged = current.status != candidate.status || observed && (
+                current.file?.modifiedAt != reference.modifiedAt || current.file?.size != reference.size)
             guard dataChanged || current.file?.availabilityReason != reference.availabilityReason ||
                     current.title != candidate.title || current.recent != merged else { return current }
             if dataChanged, current.source == .recent, candidate.status == .available { current.createdAt = now }

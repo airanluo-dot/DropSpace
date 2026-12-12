@@ -29,7 +29,19 @@ jobs:
           xcrun --show-sdk-version
           echo "CMAKE_BIN=$(command -v cmake)" >> "$GITHUB_ENV"
       - name: Compile Swift package and type-check native app
+        if: "!contains(github.event.head_commit.message, '[inspect]')"
         run: macos/scripts/check-native.sh
+      - name: Review the requested windows in an isolated profile
+        if: contains(github.event.head_commit.message, '[inspect]')
+        run: macos/scripts/check-native.sh --review-windows
+      - name: Preserve the explicitly requested native window review
+        if: always() && contains(github.event.head_commit.message, '[inspect]')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Native-windows-${{ github.sha }}
+          path: macos/build/window-review/
+          if-no-files-found: warn
+          retention-days: 3
       - name: Prepare the native shader compiler
         if: contains(github.event.head_commit.message, '[package]') || github.event_name == 'workflow_dispatch'
         run: |

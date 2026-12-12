@@ -190,5 +190,17 @@
     "es-ES": "Tipo",
     "pt-BR": "Tipo",
     "ru-RU": "Тип"
+  },
+  "Mac.Workspace.UnpinGroup": {
+    "en-US": "Unpin group",
+    "zh-CN": "取消固定整组",
+    "zh-TW": "取消釘選整組",
+    "ja-JP": "グループの固定を解除",
+    "ko-KR": "그룹 고정 해제",
+    "de-DE": "Gruppe lösen",
+    "fr-FR": "Détacher le groupe",
+    "es-ES": "Desanclar grupo",
+    "pt-BR": "Desafixar grupo",
+    "ru-RU": "Открепить группу"
   }
 }

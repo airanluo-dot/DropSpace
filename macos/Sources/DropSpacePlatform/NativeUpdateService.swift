@@ -24,6 +24,20 @@ import DropSpaceInfrastructure
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var started = false
 
+    public func statusTitle(_ ui: Localizer) -> String {
+        switch phase {
+        case .idle: ui(messageKey ?? "UpdateNotChecked")
+        case .recovering, .preparing: ui("DownloadStageVerifying")
+        case .checking: ui("UpdateChecking")
+        case .available: ui("UpdateFound", String(release?.tag.dropFirst("macos-".count) ?? ""))
+        case .downloading: ui("UpdateDownloading")
+        case .ready: ui("UpdateDownloadedReadyToInstall")
+        case .installing: ui("UpdateInstalling")
+        case .current: ui(messageKey ?? "UpdateUpToDate")
+        case .cancelled, .failed: ui(messageKey ?? "UpdateServiceUnavailable")
+        }
+    }
+
     public init(dataDirectory: URL, budget: DownloadBudget) {
         store = MacUpdateStore(dataDirectory: dataDirectory, budget: budget)
     }

@@ -10,6 +10,7 @@ import DropSpacePlatform
 @MainActor @Observable final class WorkspaceModel {
     var settings = AppSettings()
     var items: [DropItem] = [] { didSet { projectBatches() } }
+    var fullyPinnedBatches = Set<UUID>()
     var batchProjection = BatchProjection(items: [], expanded: [])
     var islandRecent: [DropItem] = []
     var recentFiles: NativeFileRelay?
@@ -17,7 +18,8 @@ import DropSpacePlatform
     var islandSpace: [DropItem] = []
     var islandSpaceCount = 0
     var islandClipboard: [DropItem] = []
-    var selection = Set<UUID>()
+    var selection = Set<UUID>() { didSet { refreshSelection() } }
+    private(set) var selected: [DropItem] = []
     var expandedBatches = Set<UUID>() { didSet { projectBatches() } }
     var section = "space"
     var settingsSection = "General"
@@ -72,6 +74,7 @@ import DropSpacePlatform
     struct PendingIntake { let urls: [URL]; let acquisition: String }
     var pendingIntake: [PendingIntake] = []
     private var pendingText: [(text: String, acquisition: String)] = []
+    private var pendingImages: [(data: Data, acquisition: String)] = []
     var intakeCounts: (accepted: Int, rejected: Int)?
     @ObservationIgnored private var intakeTasks: [UUID: Task<Void, Never>] = [:]
     var searchFocusRequest = UUID()
@@ -101,7 +104,9 @@ import DropSpacePlatform
         batchProjection = BatchProjection(items: items, expanded: expandedBatches)
         if !selection.isEmpty { selection.formIntersection(batchProjection.visible.map(\.id)) }
     }
-    var selected: [DropItem] { batchProjection.visible.filter { selection.contains($0.id) } }
+    private func refreshSelection() {
+        selected = selection.isEmpty ? [] : batchProjection.visible.filter { selection.contains($0.id) }
+    }
     func toggleBatch(_ id: UUID) {
         if !expandedBatches.insert(id).inserted { expandedBatches.remove(id) }
     }
@@ -163,6 +168,8 @@ import DropSpacePlatform
             for request in pending { intake(request.urls, acquisition: request.acquisition) }
             let texts = pendingText; pendingText.removeAll()
             for request in texts { addText(request.text, acquisition: request.acquisition) }
+            let images = pendingImages; pendingImages.removeAll()
+            for request in images { addImage(request.data, acquisition: request.acquisition) }
             showsOnboarding = !settings.privacyChoicesCompleted
             try await clipboard?.configure(settings)
             island = IslandController(model: self)
@@ -350,8 +357,10 @@ import DropSpacePlatform
             } catch is CancellationError {} catch { self.error = error.localizedDescription }
         }
     }
-    func addImage(_ data: Data) {
-        guard ready, !isQuitting, let store else { return }
+    func addImage(_ data: Data) { addImage(data, acquisition: "image-drop") }
+    func addImage(_ data: Data, acquisition: String) {
+        guard !isQuitting else { return }
+        guard ready, let store else { pendingImages.append((data, acquisition)); return }
         let id = UUID(), configuration = settings
         intakeTasks[id] = Task {
             defer { intakeTasks[id] = nil }
@@ -364,7 +373,7 @@ import DropSpacePlatform
                 var item = DropItem(source: .space, kind: .image, title: ui(ItemKind.image.labelResource),
                                     payloadPath: name, fingerprint: hash, batchID: id)
                 item.image = ImageDetails(width: details.width, height: details.height, bytes: Int64(data.count))
-                item.batchIndex = 0; item.batchCount = 1; item.batchAcquisition = "image-drop"
+                item.batchIndex = 0; item.batchCount = 1; item.batchAcquisition = acquisition
                 do { try Task.checkCancellation(); try await store.insert([item]) }
                 catch { try? await payloads.remove(name); throw error }
                 intakeCounts = (1, 0)

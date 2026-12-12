@@ -161,13 +161,38 @@ extension ItemStore {
             arguments += [.integer(Int64(limit + 1 - items.count)), .integer(Int64(skip))]
             skip = 0
             for row in try db.rows(sql, arguments, cancellable: true) {
-                if items.count == limit { return ItemPage(items: items, nextCursor: boundary) }
+                if items.count == limit { return try page(items, after: boundary) }
                 try Task.checkCancellation()
                 let item = try readItem(row, fullText: fullText)
                 items.append(item)
                 boundary = ItemCursor(rank: rank, timestamp: item.createdAt.timeIntervalSince1970, id: item.id)
             }
         }
-        return ItemPage(items: items, nextCursor: nil)
+        return try page(items, after: nil)
     }
+
+    /// The badge and toggle describe all surviving members of this batch,
+    /// including items outside the current page or filter.
+    private func page(_ items: [DropItem], after cursor: ItemCursor?) throws -> ItemPage {
+        let batches = Set(items.compactMap { ($0.batchCount ?? 0) > 1 ? $0.batchID : nil })
+        guard !batches.isEmpty else { return ItemPage(items: items, nextCursor: cursor) }
+        let encoded = String(decoding: try JSONEncoder().encode(batches), as: UTF8.self)
+        let rows = try db.rows("""
+            SELECT l.batch,COUNT(*) AS count,MIN(i.pinned) AS pinned FROM item_lookup l JOIN items i ON i.id=l.id
+            WHERE i.hidden=0 AND l.batch IN (SELECT value FROM json_each(?)) GROUP BY l.batch
+            """, [.text(encoded)], cancellable: true)
+        var counts: [UUID: Int] = [:], pinned = Set<UUID>()
+        for row in rows {
+            if let batch = row["batch"].flatMap(UUID.init(uuidString:)) {
+                counts[batch] = row["count"].flatMap(Int.init)
+                if row["pinned"] == "1" { pinned.insert(batch) }
+            }
+        }
+        var cards = items
+        for i in cards.indices {
+            if let id = cards[i].batchID, let count = counts[id] { cards[i].batchCount = count }
+        }
+        return ItemPage(items: cards, nextCursor: cursor, fullyPinnedBatches: pinned)
+    }
+
 }

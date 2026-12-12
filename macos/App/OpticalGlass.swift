@@ -54,7 +54,7 @@ struct OpticalGlassCrop: Equatable, Sendable {
 }
 
 @MainActor final class OpticalGlassView: NSView {
-    private var appearance = IslandAppearanceSettings()
+    private var material = IslandAppearanceSettings()
     private var radius: CGFloat = 0
     private var expanded: CGFloat = 0
     private var requested = false
@@ -69,7 +69,7 @@ struct OpticalGlassCrop: Equatable, Sendable {
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     func configure(_ appearance: IslandAppearanceSettings, radius: CGFloat, expanded: CGFloat, visible: Bool) {
-        self.appearance = appearance
+        material = appearance
         self.radius = radius
         self.expanded = expanded
         requested = visible && appearance.opticalGlassEnabled &&
@@ -159,19 +159,19 @@ struct OpticalGlassCrop: Equatable, Sendable {
               let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
         let rect = window.convertToScreen(convert(bounds, to: nil))
         let rate: Int
-        switch appearance.liquidGlassRefreshRate {
+        switch material.liquidGlassRefreshRate {
         case .standard: rate = 30
         case .high: rate = 60
         case .veryHigh: rate = 120
         case .ultra: rate = max(1, screen.maximumFramesPerSecond)
         }
         return OpticalGlassCrop(displayID: id.uint32Value, screen: screen.frame, view: rect,
-                                scale: window.backingScaleFactor, blur: appearance.liquidGlassBlur, fps: Int32(rate))
+                                scale: window.backingScaleFactor, blur: material.liquidGlassBlur, fps: Int32(rate))
     }
 
     private func synchronize() {
         guard let next = target() else { stop(); return }
-        let uniforms = OpticalGlassUniforms(crop: next, appearance: appearance, radius: radius, expanded: expanded)
+        let uniforms = OpticalGlassUniforms(crop: next, appearance: material, radius: radius, expanded: expanded)
         if crop == next {
             capture?.renderer.update(uniforms)
             return
@@ -197,7 +197,7 @@ struct OpticalGlassCrop: Equatable, Sendable {
                     failed(run)
                     return
                 }
-                let current = OpticalGlassUniforms(crop: next, appearance: appearance, radius: radius, expanded: expanded)
+                let current = OpticalGlassUniforms(crop: next, appearance: material, radius: radius, expanded: expanded)
                 let session = try OpticalGlassSession(display: display, application: own, crop: next, bounds: bounds,
                     layer: layer, uniforms: current) { [weak self] in self?.failed(run) }
                 capture = session
@@ -209,6 +209,7 @@ struct OpticalGlassCrop: Equatable, Sendable {
 
     private func failed(_ run: Int) {
         guard revision == run else { return }
+        revision &+= 1
         // Leave this crop on native material until visibility or geometry changes.
         pending = nil
         capture?.stop(); capture = nil
@@ -263,7 +264,7 @@ struct OpticalGlassCrop: Equatable, Sendable {
     func start() {
         stream.startCapture { [self] error in
             Task { @MainActor in
-                if self.stopped { self.stream.stopCapture(completionHandler: nil) }
+                if self.stopped { self.endStream() }
                 else if error != nil { self.failure() }
             }
         }
@@ -273,6 +274,7 @@ struct OpticalGlassCrop: Equatable, Sendable {
         stopped = true
         surface.removeFromSuperlayer()
         renderer.stop()
-        stream.stopCapture(completionHandler: nil)
+        endStream()
     }
+    private func endStream() { stream.stopCapture(completionHandler: nil) }
 }

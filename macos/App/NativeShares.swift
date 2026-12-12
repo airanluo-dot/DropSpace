@@ -211,7 +211,14 @@ private struct NearbySharesView: View {
                    close: { shares.showsPanel = false }) {
             Text(ui("NearbyShareReady"))
             Text(ui("NearbyLinksLifetime")).font(.caption).foregroundStyle(.secondary)
-            if !model.settings.enableNearbySharing { Text(ui("NearbyLinksDisabled")).foregroundStyle(.secondary) }
+            if !model.settings.enableNearbySharing {
+                Text(ui("NearbyLinksDisabled")).foregroundStyle(.secondary)
+                Button(ui("DevicesSharingSection.Text") + "…") {
+                    shares.showsPanel = false
+                    model.settingsSection = "Devices"
+                    model.openSettings?()
+                }
+            }
             if shares.creating {
                 HStack {
                     ProgressView().controlSize(.small)

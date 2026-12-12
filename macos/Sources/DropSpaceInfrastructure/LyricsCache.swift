@@ -12,6 +12,7 @@ public actor LyricsCache {
     private var quota: Int64 = 1_000_000_000
     public private(set) var generation: UInt64 = 0
     public private(set) var executionGeneration: UInt64 = 0
+    public private(set) var migrationFailed = false
     public init(directory: URL) { root = directory }
 
     public func configure(maximumBytes: Int64) throws {
@@ -28,10 +29,10 @@ public actor LyricsCache {
               let document = try? JSONDecoder().decode(LyricsDocument.self, from: bytes), Self.valid(document) else { return nil }
         return document
     }
-    public func writeDocument(identity: String, document: LyricsDocument, generation: UInt64) throws {
+    public func writeDocument(identity: String, document: LyricsDocument, generation: UInt64, retiring oldIdentity: String? = nil) throws {
         guard Self.valid(document) else { return }
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-        try write(category: .source, identity: identity, bytes: encoder.encode(document), generation: generation)
+        try publish(.source, identity: identity, bytes: encoder.encode(document), generation: generation, retiring: oldIdentity)
     }
     public func read(category: Category, identity: String) throws -> Data? {
         try Task.checkCancellation()
@@ -56,7 +57,10 @@ public actor LyricsCache {
         _ = futimes(fd, nil)
         return bytes
     }
-    public func write(category: Category, identity: String, bytes: Data, generation run: UInt64) throws {
+    public func write(category: Category, identity: String, bytes: Data, generation: UInt64) throws {
+        try publish(category, identity: identity, bytes: bytes, generation: generation, retiring: nil)
+    }
+    private func publish(_ category: Category, identity: String, bytes: Data, generation run: UInt64, retiring oldIdentity: String?) throws {
         try Task.checkCancellation()
         guard bytes.count <= Self.maximumDocumentBytes else { throw DropSpaceError.limit("Lyrics cache entry exceeds 4 MiB") }
         guard quota > 0, generation == run, Int64(bytes.count) <= quota else { return }
@@ -88,17 +92,28 @@ public actor LyricsCache {
         } else if errno != ENOENT { throw Self.posix() }
         guard renameat(directory, temporary, directory, final) == 0 else { throw Self.posix() }
         guard fsync(directory) == 0 else { throw Self.posix() }
+        // Only retire a Beta 1 entry after its replacement is durable. A failed
+        // refresh or a skipped write must leave the offline copy available.
+        if let oldIdentity, oldIdentity != identity {
+            let old = Self.name(.source, oldIdentity)
+            var info = stat()
+            if fstatat(directory, old, &info, AT_SYMLINK_NOFOLLOW) == 0 {
+                if info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
+                   unlinkat(directory, old, 0) != 0 && errno != ENOENT { migrationFailed = true }
+            } else if errno != ENOENT { migrationFailed = true }
+        }
     }
     public func clear() throws {
         // Actor ownership serializes publication and this fence. Queued old writers
         // cannot repopulate after clear; future inference also observes retirement.
         generation &+= 1; executionGeneration &+= 1
-        guard let directory = try openRoot(create: false) else { return }
+        guard let directory = try openRoot(create: false) else { migrationFailed = false; return }
         defer { close(directory) }
         for file in try files(directory) {
             try Task.checkCancellation()
             guard unlinkat(directory, file.name, 0) == 0 || errno == ENOENT else { throw Self.posix() }
         }
+        migrationFailed = false
     }
     public func usage() throws -> Int64 {
         guard let directory = try openRoot(create: false) else { return 0 }

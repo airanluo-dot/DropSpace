@@ -11,7 +11,14 @@ import DropSpacePlatform
         Window("DropSpace",id: "workspace") {
             MainView(model: model)
                 .environment(\.locale, Locale(identifier: model.ui.language))
-                .task { delegate.model = model; model.requestQuit = { delegate.requestQuit() }; await model.start() }
+                .task {
+                    delegate.model = model
+                    model.requestQuit = { delegate.requestQuit() }
+                    await model.start()
+                    #if DROPSPACE_WINDOW_REVIEW
+                    await ReviewWindows.run(model)
+                    #endif
+                }
         }
         .defaultSize(width: 1060,height: 720)
         .commands { WorkspaceCommands(model: model) }
@@ -48,13 +55,13 @@ import DropSpacePlatform
             guard let model else { return }
             let files = pendingFiles; pendingFiles.removeAll()
             for request in files { model.intake(request.urls, acquisition: request.acquisition) }
-            let texts = pendingTexts; pendingTexts.removeAll()
-            for request in texts { model.addText(request.text, acquisition: request.acquisition) }
+            let services = pendingServices; pendingServices.removeAll()
+            for request in services { request.submit(to: model) }
         }
     }
     private let instance = SingleInstance()
     private var pendingFiles: [WorkspaceModel.PendingIntake] = []
-    private var pendingTexts: [(text: String, acquisition: String)] = []
+    private var pendingServices: [NativeServiceRequest] = []
     private var quitting = false
     private var quitSheetObserver: NSObjectProtocol?
     private var explainingClose = false
@@ -160,13 +167,17 @@ import DropSpacePlatform
         if let model { model.intake(urls, acquisition: acquisition) }
         else { pendingFiles.append(.init(urls: urls, acquisition: acquisition)) }
     }
-    private func submitText(_ text: String, acquisition: String) {
-        if let model { model.addText(text, acquisition: acquisition) }
-        else { pendingTexts.append((text, acquisition)) }
-    }
-    @objc func addToDropSpace(_ pasteboard: NSPasteboard,userData: String?,error: AutoreleasingUnsafeMutablePointer<NSString?>) {
-        if let urls = pasteboard.readObjects(forClasses: [NSURL.self],options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty { submitFiles(urls, acquisition: "macos-finder-services") }
-        else if let text = pasteboard.string(forType: .string) { submitText(text, acquisition: "macos-service-text") }
+    @objc(addToDropSpace:userData:error:)
+    func addToDropSpace(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString?>) {
+        let limit = model?.ready == true ? model?.settings.maxImageBytes : nil
+        guard !quitting, model?.isQuitting != true, let request = NativeServiceRequest(pasteboard, maximumImageBytes: limit) else {
+            error.pointee = (model?.ui ?? Localizer())("ShareNoAccessibleItems") as NSString
+            return
+        }
+        if let model {
+            request.submit(to: model)
+            model.openMainWindow?()
+        } else { pendingServices.append(request) }
     }
 }
 struct WorkspaceCommands: Commands {

@@ -34,7 +34,6 @@ private struct ModelComponent: View {
     let models: NativeAIModels
     let descriptor: AIModelDescriptor
     @State private var operation: Operation?
-    @State private var cancelling = false
     @State private var removed = false
     private enum Operation: String, Identifiable {
         case install, repair, remove
@@ -42,7 +41,7 @@ private struct ModelComponent: View {
     }
     private var id: String { descriptor.id }
     private var inventory: AIModelInspection? { models.inventory[id] }
-    private var active: Bool { models.running.contains(id) }
+    private var active: Bool { models.running.contains(id) || models.cancelling.contains(id) || models.removing.contains(id) }
     private var selected: Bool { model.settings.lyrics.aiModelID == id }
     private var bytes: Int64 { inventory?.artifactBytes ?? 0 }
     private var isInstalled: Bool { inventory?.installed == true }
@@ -66,7 +65,7 @@ private struct ModelComponent: View {
                 Text(model.ui("DlcDownloadSize", count(descriptor.fullsize)))
                 if bytes > 0 { Text(model.ui("DlcInstalledSize", count(bytes))) }
             }.font(.caption).foregroundStyle(.secondary)
-            status
+            AIModelStatus(model: model, models: models, descriptor: descriptor, removed: removed)
             controls
             ForEach(descriptor.licenseFiles, id: \.self) { name in
                 if let asset = models.store.catalog.licenses(descriptor).first(where: { $0.name == name }) {
@@ -93,33 +92,13 @@ private struct ModelComponent: View {
         }
         .onChange(of: model.isQuitting) { _, quitting in if quitting { operation = nil } }
     }
-    @ViewBuilder private var status: some View {
-        if active {
-            if let progress = models.progress[id] {
-                ProgressView(value: Double(progress.received), total: Double(max(1, progress.total)))
-                    .accessibilityLabel(model.ui("DlcPackageProgress", descriptor.name))
-                Text(model.ui(cancelling ? "DlcCanceling" : phase(progress.phase)) +
-                    " · " + count(progress.received) + " / " + count(progress.total)).font(.caption)
-            } else { ProgressView(model.ui("DlcChecking")).controlSize(.small) }
-        } else if let failure = models.failures[id] {
-            Text(failure).foregroundStyle(.red).textSelection(.enabled)
-        } else if inventory == nil {
-            ProgressView(model.ui("DlcChecking")).controlSize(.small)
-        } else if inventory?.pendingCleanup == true {
-            Text(model.ui("DlcDeleteFailed")).foregroundStyle(.orange)
-        } else if isInstalled {
-            Text(model.ui(inventory?.enabled == true ? "AiLyricsReady" : "Mac.ModelDisabled")).font(.caption)
-        } else if bytes > 0 {
-            Text(model.ui("DlcIncomplete")).font(.caption).foregroundStyle(.secondary)
-        } else if removed { Text(model.ui("AiLyricsModelDeleted")).font(.caption) }
-    }
     private var controls: some View {
         HStack {
             if active {
-                Button(model.ui("DlcCancel")) {
-                    cancelling = true
-                    Task { await models.cancel(id); cancelling = false }
-                }.disabled(cancelling)
+                if !models.removing.contains(id) {
+                    Button(model.ui("DlcCancel")) { Task { await models.cancel(id) } }
+                        .disabled(models.cancelling.contains(id))
+                }
             } else if inventory?.pendingCleanup == true {
                 Button(model.ui("DlcRetry")) { Task { await models.retryCleanup() } }
             } else {
@@ -138,6 +117,70 @@ private struct ModelComponent: View {
                 }
             }
         }
+    }
+}
+
+/// One model lifecycle for the component manager and the inline Music controls.
+struct AIModelStatus: View {
+    let model: WorkspaceModel
+    let models: NativeAIModels
+    let descriptor: AIModelDescriptor
+    var removed = false
+    var translation: NativeLyricsService?
+    private var id: String { descriptor.id }
+
+    var body: some View {
+        if models.removing.contains(id) {
+            ProgressView(model.ui("DlcRemoving")).controlSize(.small)
+        } else if models.cancelling.contains(id) {
+            ProgressView(model.ui("DlcCanceling")).controlSize(.small)
+        } else if models.running.contains(id) {
+            if let progress = models.progress[id] {
+                if let metrics = progress.metrics {
+                    NativeDownloadProgress(metrics: metrics, total: descriptor.fullsize, ui: model.ui)
+                } else {
+                    ProgressView(value: Double(progress.received), total: Double(max(1, progress.total)))
+                        .accessibilityLabel(model.ui("DlcPackageProgress", descriptor.name))
+                    Text(model.ui(phase(progress.phase)) + " · " + count(progress.received) + " / " + count(progress.total))
+                        .font(.caption).monospacedDigit()
+                }
+            } else { ProgressView(model.ui("DlcChecking")).controlSize(.small) }
+        } else if let failure = models.failures[id] {
+            Text(model.ui(failureKey)).foregroundStyle(.red)
+            Text(failure).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+        } else if let inventory = models.inventory[id] {
+            if inventory.pendingCleanup {
+                Text(model.ui("DlcDeleteFailed")).foregroundStyle(.orange)
+            } else if inventory.installed {
+                Text(model.ui(inventory.enabled ? translationKey : "Mac.ModelDisabled"))
+            } else if models.cancelled.contains(id) {
+                Text(model.ui("DlcCanceled")).foregroundStyle(.secondary)
+            } else if inventory.artifactBytes > 0 {
+                Text(model.ui("DlcIncomplete")).foregroundStyle(.secondary)
+            } else { Text(model.ui(removed ? "AiLyricsModelDeleted" : "AiLyricsNeedsDownload")) }
+        } else { ProgressView(model.ui("DlcChecking")).controlSize(.small) }
+    }
+
+    private var translationKey: String {
+        guard let translation, model.settings.lyrics.aiTranslationEnabled else { return "AiLyricsReady" }
+        if translation.translationPaused { return "AiLyricsTranslationPaused" }
+        switch translation.translationState {
+        case .ready: return "AiLyricsReady"
+        case .translating: return "AiLyricsTranslating"
+        case .completed: return "AiLyricsTranslationComplete"
+        case .resourcesUnavailable: return "AiLyricsResourcesUnavailable"
+        case .unavailable: return "AiLyricsTemporarilyUnavailable"
+        }
+    }
+    private var failureKey: String {
+        switch models.failedActions[id] {
+        case "Download": "DlcDownloadFailed"
+        case "Delete": "DlcDeleteFailed"
+        default: "DlcInspectFailed"
+        }
+    }
+    private func count(_ bytes: Int64) -> String {
+        ByteCountFormatStyle(style: .file, spellsOutZero: false, locale: Locale(identifier: model.ui.language)).format(bytes)
     }
     private func phase(_ phase: AIModelProgress.Phase) -> String {
         switch phase {

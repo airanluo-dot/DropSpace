@@ -149,10 +149,10 @@ extension WorkspaceModel {
         if item.recent != nil, let recentFiles { return try await recentFiles.resolve(item) }
         guard let store else { throw DropSpaceError.unavailable(ui("ActionUnavailable")) }
         let availability: FileAvailability
-        if let reference = item.file {
-            availability = try await fileReferences.check(reference, kind: item.kind)
-        } else if let name = item.payloadPath {
+        if let name = item.payloadPath {
             availability = try await payloads.availability(name)
+        } else if let reference = item.file {
+            availability = try await fileReferences.check(reference, kind: item.kind)
         } else { throw DropSpaceError.unavailable(ui("ItemCannotOpen")) }
         try Task.checkCancellation()
         let result = try await store.refreshFileStatus(expected: item, availability: availability)
@@ -168,7 +168,10 @@ extension WorkspaceModel {
         guard expected != current else { return }
         func reconcile(_ values: inout [DropItem]) -> Bool {
             guard let index = values.firstIndex(where: { $0.id == expected.id && $0.revision == expected.revision }) else { return false }
-            if let current { values[index] = current } else { values.remove(at: index) }
+            if var current {
+                current.batchCount = values[index].batchCount
+                values[index] = current
+            } else { values.remove(at: index) }
             return true
         }
         let mainChanged = reconcile(&items)

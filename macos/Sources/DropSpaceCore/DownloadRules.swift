@@ -65,6 +65,8 @@ public struct DownloadRecord: Identifiable,Codable,Sendable {
     public var reservedOutput: Bool?
     public var publication: DownloadPublication?
     public var created = Date()
+    public var updated: Date?
+    public var runID: UInt64?
     public init(id: UUID = UUID(),source: URL,destination: URL,expectedSHA256: String? = nil) { self.id = id; self.source = source; self.destination = destination; self.expectedSHA256 = expectedSHA256 }
 }
 

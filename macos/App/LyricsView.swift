@@ -42,8 +42,9 @@ struct LyricsView: View {
                 }
                 if service.translationPaused {
                     Text(model.ui("AiLyricsTranslationPaused")).font(.caption).foregroundStyle(.secondary)
-                } else if service.translationFailure != nil {
-                    Text(model.ui("AiLyricsTemporarilyUnavailable")).font(.caption).foregroundStyle(.orange)
+                } else if service.translationState == .resourcesUnavailable || service.translationState == .unavailable {
+                    Text(model.ui(service.translationState == .resourcesUnavailable ? "AiLyricsResourcesUnavailable" : "AiLyricsTemporarilyUnavailable"))
+                        .font(.caption).foregroundStyle(.orange)
                 }
             }
         }

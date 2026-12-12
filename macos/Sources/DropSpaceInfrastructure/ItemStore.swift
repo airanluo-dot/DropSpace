@@ -28,12 +28,21 @@ public actor ItemStore: ItemRepository {
                 return .init(accepted: false, current: current)
             }
             let reason = expected.file == nil ? nil : availability.reason
+            let observed = availability.observed
             let changed = expected.status != availability.status || expected.file?.availabilityReason != reason
+                || (current.payloadPath == nil && observed != nil && observed != expected.file)
             if changed {
                 guard current.revision == expected.revision else { return .init(accepted: false, current: current) }
+                let previousKey = current.file?.pathKey
+                if let observed, let original = current.file, current.payloadPath == nil {
+                    if observed.path != original.path { current.title = URL(fileURLWithPath: observed.path).lastPathComponent }
+                    current.file = observed
+                }
                 current.status = availability.status; current.file?.availabilityReason = availability.reason
                 current.file?.lastCheckedAt = availability.checkedAt; current.revision += 1
-                try storage.writeState(current, to: db)
+                if current.file?.pathKey == previousKey, current.file?.path == expected.file?.path {
+                    try storage.writeState(current, to: db)
+                } else { try put(current, insert: false) }
             }
             // Reconfirm storage even when metadata was unchanged. Another window
             // may have replaced/hidden this reference while the filesystem blocked.
@@ -241,7 +250,22 @@ public actor ItemStore: ItemRepository {
                   .double(now.timeIntervalSince1970 - Double(days) * 86_400), .integer(Int64(count))])
         return Set(rows.compactMap { $0["id"].flatMap(UUID.init(uuidString:)) })
     }
-    public func pendingCleanup() throws -> [String] { try db.rows("SELECT path FROM cleanup ORDER BY attempts LIMIT 100").compactMap { $0["path"] } }
+    public func pendingCleanup(after: String = "") throws -> [String] {
+        try db.rows("""
+            SELECT c.path FROM cleanup c WHERE c.path > ?
+            AND NOT EXISTS(SELECT 1 FROM item_lookup l WHERE l.payload=c.path)
+            AND NOT EXISTS(SELECT 1 FROM owned_imports o, json_each(o.paths) p WHERE p.value=c.path)
+            ORDER BY c.path LIMIT 128
+            """, [.text(after)]).compactMap { $0["path"] }
+    }
+    func finishCleanup(_ successes: [String], failures: [String: String]) throws {
+        try db.transaction {
+            if !successes.isEmpty {
+                try db.execute("DELETE FROM cleanup WHERE path IN (SELECT value FROM json_each(?))", [.text(try encode(successes))])
+            }
+            for (name, error) in failures { try finishCleanup(name, error: error) }
+        }
+    }
     public func finishCleanup(_ path: String, error: String? = nil) throws {
         if let error { try db.execute("UPDATE cleanup SET attempts=attempts+1,error=? WHERE path=?",[.text(error),.text(path)]) }
         else { try db.execute("DELETE FROM cleanup WHERE path=?",[.text(path)]) }
