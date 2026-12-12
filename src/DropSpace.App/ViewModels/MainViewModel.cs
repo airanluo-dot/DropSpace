@@ -892,10 +892,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             _projectedCards.TryGetValue(card.Id, out var pinnedCard) && !pinnedCard.IsPinned)
         {
             RemoveMainProjectionCard(pinnedCard);
-            ApplyBatchProjectionState();
-
-            ItemCount = Items.Count;
-            IsEmpty = Items.Count == 0;
+            ApplyProjectionRemoval();
         }
 
         if (card.Item.Source == ItemSource.Space)
@@ -988,9 +985,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             if (!ReferenceEquals(projectedCard, card)) projectedCard.RetirePresentation();
             RemoveMainProjectionCard(projectedCard);
         }
-        ApplyBatchProjectionState();
-        ItemCount = Items.Count;
-        IsEmpty = Items.Count == 0;
+        ApplyProjectionRemoval();
         if (card.Item.Source == ItemSource.Space)
         {
             await PublishSpaceProjectionChangedAsync(cancellationToken);
@@ -1521,9 +1516,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         // A reload may already have replaced this card (for example after Undo).
         // Retire only the exact presentation whose storage read reported deletion.
         if (!RemoveMainProjectionCard(card)) return;
-        ApplyBatchProjectionState();
-        ItemCount = Items.Count;
-        IsEmpty = Items.Count == 0;
+        ApplyProjectionRemoval();
     }
 
     private static bool NeedsStorageAssets(DropItem item) =>
@@ -1751,18 +1744,22 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         // Retention already knows the committed IDs. Do not replace a scrolled
         // page, or let a query started before the delete reintroduce them.
         foreach (var journal in _projectionLoads) journal.RemovedIds.UnionWith(removedIds);
-        var before = Items.Count;
+        HashSet<Guid>? visible = null;
         foreach (var id in removedIds)
+            if (_projectedCards.ContainsKey(id)) (visible ??= []).Add(id);
+        if (visible is not null)
         {
-            if (!_projectedCards.TryGetValue(id, out var card)) continue;
-            card.RetirePresentation();
-            RemoveMainProjectionCard(card);
-        }
-        if (Items.Count != before)
-        {
-            ApplyBatchProjectionState();
-            ItemCount = Items.Count;
-            IsEmpty = Items.Count == 0;
+            // SQLite does not promise deletion order. Remove from the tail
+            // so a large cleanup never scans the list once per retired row.
+            for (var index = Items.Count - 1; index >= 0 && visible.Count != 0; index--)
+            {
+                var card = Items[index];
+                if (!visible.Remove(card.Id)) continue;
+                card.RetirePresentation();
+                CancelMainCardAssets(card);
+                Items.RemoveAt(index);
+            }
+            ApplyProjectionRemoval();
         }
         NotifyClipboardProjectionChanged();
     }

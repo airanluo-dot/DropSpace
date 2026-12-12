@@ -99,7 +99,7 @@ public sealed partial class MainViewModel
         IsBusy = true;
         try
         {
-            var page = await ReadProjectionPageAsync(request, null, cancellationToken);
+            var page = await ReadProjectionPageAsync(request, null, journal, cancellationToken);
             if (page is null || _disposed || revision != Volatile.Read(ref _reloadRevision) || IsSettingsVisible ||
                 !ProjectionRequestStillCurrent(request))
             {
@@ -164,6 +164,17 @@ public sealed partial class MainViewModel
         }
     }
 
+    private void ApplyProjectionRemoval()
+    {
+        ApplyBatchProjectionState();
+        ItemCount = Items.Count;
+        IsEmpty = Items.Count == 0;
+        // An empty ListView cannot realize another container to request the
+        // next page. Keep the current query cursor and its navigation guards.
+        if (IsEmpty && HasMoreItems && !_disposed)
+            TrackBackgroundTask(LoadMoreItemsAsync(_lifetimeCancellation.Token), "next page after removal");
+    }
+
     public async Task LoadMoreItemsAsync(CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -188,7 +199,7 @@ public sealed partial class MainViewModel
             var cursor = _projectionCursor;
             if (cursor is null) return;
 
-            var page = await ReadProjectionPageAsync(request, cursor, cancellationToken);
+            var page = await ReadProjectionPageAsync(request, cursor, journal, cancellationToken);
             if (page is null || _disposed || revision != Volatile.Read(ref _reloadRevision) || IsSettingsVisible ||
                 !ProjectionRequestStillCurrent(request))
             {
@@ -225,15 +236,25 @@ public sealed partial class MainViewModel
     }
 
     private async Task<ItemQueryPage?> ReadProjectionPageAsync(
-        ItemProjectionRequest request, ItemQueryCursor? cursor, CancellationToken cancellationToken)
+        ItemProjectionRequest request, ItemQueryCursor? cursor, ProjectionLoadJournal journal,
+        CancellationToken cancellationToken)
     {
         using var read = new ItemReadLifetime(_lifetimeCancellation.Token, cancellationToken);
         _projectionRead = read;
         try
         {
-            var page = await _projection.LoadPageAsync(request, cursor, read.Token);
-            cancellationToken.ThrowIfCancellationRequested();
-            return read.Token.IsCancellationRequested ? null : page;
+            while (true)
+            {
+                var page = await _projection.LoadPageAsync(request, cursor, read.Token);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (read.Token.IsCancellationRequested) return null;
+                // Retention or removals may have consumed the complete snapshot.
+                // Advance past it while we still own the query and its read gate.
+                if (!page.HasMore || page.NextCursor is not { } next || next == cursor ||
+                    journal.RemovedIds.Count < page.Items.Count ||
+                    page.Items.Any(item => !journal.RemovedIds.Contains(item.Id))) return page;
+                cursor = next;
+            }
         }
         catch (OperationCanceledException) when (read.Token.IsCancellationRequested)
         {
