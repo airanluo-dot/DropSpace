@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text;
 using DropSpace.Core.Models;
 using DropSpace.Core.Policies;
@@ -6,14 +7,29 @@ namespace DropSpace.Core.Transfer;
 
 public static class TransferManifestPolicy
 {
+    private static readonly SearchValues<char> InvalidFileNameChars = SearchValues.Create(Path.GetInvalidFileNameChars());
+    private static readonly SearchValues<char> HexDigits = SearchValues.Create("0123456789abcdefABCDEF");
+
     public static TransferManifest Create(
         Guid sessionId,
         IReadOnlyList<TransferItemManifest> items,
         TransferLimits? limits = null,
         DateTimeOffset? nowUtc = null)
     {
-        ArgumentNullException.ThrowIfNull(items);
         limits ??= new TransferLimits();
+        var total = ValidateItems(sessionId, items, limits);
+        return new TransferManifest(
+            sessionId,
+            DropLinkProtocolVersion.V1,
+            items.ToArray(),
+            total,
+            (nowUtc ?? DateTimeOffset.UtcNow).ToUniversalTime(),
+            limits.ChunkBytes);
+    }
+
+    private static long ValidateItems(Guid sessionId, IReadOnlyList<TransferItemManifest> items, TransferLimits limits)
+    {
+        ArgumentNullException.ThrowIfNull(items);
         limits.Validate();
         if (sessionId == Guid.Empty)
         {
@@ -25,8 +41,8 @@ public static class TransferManifestPolicy
         }
 
         var total = 0L;
-        var ids = new HashSet<Guid>();
-        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var ids = new HashSet<Guid>(items.Count);
+        var paths = new HashSet<string>(items.Count, StringComparer.OrdinalIgnoreCase);
         foreach (var item in items)
         {
             var destination = ValidateItem(item, limits);
@@ -43,13 +59,7 @@ public static class TransferManifestPolicy
             throw new InvalidDataException("The transfer byte count exceeds the configured limit.");
         }
 
-        return new TransferManifest(
-            sessionId,
-            DropLinkProtocolVersion.V1,
-            items.ToArray(),
-            total,
-            (nowUtc ?? DateTimeOffset.UtcNow).ToUniversalTime(),
-            limits.ChunkBytes);
+        return total;
     }
 
     public static void Validate(TransferManifest manifest, TransferLimits? limits = null)
@@ -62,8 +72,8 @@ public static class TransferManifestPolicy
 
         limits ??= new TransferLimits();
         limits = limits with { ChunkBytes = manifest.ChunkBytes };
-        var expected = Create(manifest.SessionId, manifest.Items, limits, manifest.CreatedAtUtc);
-        if (expected.TotalBytes != manifest.TotalBytes || expected.CreatedAtUtc != manifest.CreatedAtUtc.ToUniversalTime())
+        var total = ValidateItems(manifest.SessionId, manifest.Items, limits);
+        if (total != manifest.TotalBytes)
         {
             throw new InvalidDataException("The transfer manifest total or timestamp is invalid.");
         }
@@ -87,14 +97,18 @@ public static class TransferManifestPolicy
             throw new InvalidDataException("A transfer path must be relative and bounded.");
         }
 
-        var segments = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (segments.Length == 0 || segments.Any(segment => segment is "." or ".." || segment.Contains('\0') ||
-                segment.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0))
+        var pathSpan = normalized.AsSpan();
+        var repeatedSeparator = false;
+        foreach (var part in pathSpan.Split('/'))
         {
-            throw new InvalidDataException("A transfer path contains an invalid segment.");
+            var segment = pathSpan[part];
+            if (segment.IsEmpty) repeatedSeparator = true;
+            else if (segment is "." or ".." || segment.ContainsAny(InvalidFileNameChars))
+                throw new InvalidDataException("A transfer path contains an invalid segment.");
         }
 
-        return string.Join('/', segments);
+        // Keep the original string for canonical paths, including during revalidation.
+        return repeatedSeparator ? string.Join('/', normalized.Split('/', StringSplitOptions.RemoveEmptyEntries)) : normalized;
     }
 
     public static string SafeDisplayName(string name)
@@ -114,7 +128,7 @@ public static class TransferManifestPolicy
     {
         if (item is null || !Enum.IsDefined(item.Kind) || item.Id == Guid.Empty || item.Size < 0 ||
             string.IsNullOrWhiteSpace(item.RelativePath) || item.RelativePath.Length > limits.MaxRelativePathLength ||
-            string.IsNullOrWhiteSpace(item.Sha256) || item.Sha256.Length != 64 || item.Sha256.Any(value => !Uri.IsHexDigit(value)))
+            string.IsNullOrWhiteSpace(item.Sha256) || item.Sha256.Length != 64 || item.Sha256.AsSpan().ContainsAnyExcept(HexDigits))
         {
             throw new InvalidDataException("A transfer item manifest is invalid.");
         }

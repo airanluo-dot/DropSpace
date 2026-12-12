@@ -192,14 +192,17 @@ public sealed class DropLinkClient(
         foreach (var file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var snapshot = await HashFileAsync(file.Path, cancellationToken).ConfigureAwait(false);
+            var snapshot = await HashFileAsync(file.FullPath, cancellationToken).ConfigureAwait(false);
             if (snapshot.Length > limits.MaxTotalBytes - totalBytes)
             {
                 throw new InvalidDataException("The transfer byte limit was exceeded after source revalidation.");
             }
 
             totalBytes += snapshot.Length;
-            items.Add(new TransferItemManifest(Guid.NewGuid(), TransferItemKind.File, TransferManifestPolicy.SafeDisplayName(Path.GetFileName(file.Path)), file.RelativePath, snapshot.Length, snapshot.Hash, file.MimeType, snapshot.Length == 0 ? 0 : (int)Math.Ceiling(snapshot.Length / (double)limits.ChunkBytes)));
+            items.Add(new TransferItemManifest(Guid.NewGuid(), TransferItemKind.File,
+                TransferManifestPolicy.SafeDisplayName(Path.GetFileName(file.FullPath)), file.RelativePath,
+                snapshot.Length, snapshot.Hash, GuessMime(file.FullPath),
+                snapshot.Length == 0 ? 0 : (int)Math.Ceiling(snapshot.Length / (double)limits.ChunkBytes)));
         }
 
         var manifest = TransferManifestPolicy.Create(sessionId, items, limits);
@@ -229,11 +232,11 @@ public sealed class DropLinkClient(
             var buffer = new byte[(int)Math.Min(limits.ChunkBytes, items.Max(static item => item.Size))];
             try
             {
-                foreach (var pair in files.Zip(items))
+                for (var i = 0; i < items.Count; i++)
                 {
-                    var item = pair.Second;
+                    var item = items[i];
                     accepted.ReceivedChunks.TryGetValue(item.Id, out var receivedChunks);
-                    await SendFileChunksAsync(authenticated, sessionId, item, pair.First.Path, limits, buffer,
+                    await SendFileChunksAsync(authenticated, sessionId, item, files[i].FullPath, limits, buffer,
                         receivedChunks, progress, transferred, manifest.TotalBytes, cancellationToken).ConfigureAwait(false);
                     transferred += item.Size;
                 }
@@ -483,16 +486,10 @@ public sealed class DropLinkClient(
         };
     }
 
-    private static Task<List<SourceFile>> EnumerateFilesAsync(IReadOnlyList<string> sourcePaths, TransferLimits limits, CancellationToken cancellationToken) =>
-        Task.Run(() => EnumerateFilesCore(sourcePaths, limits, cancellationToken), cancellationToken);
-
-    private static List<SourceFile> EnumerateFilesCore(IReadOnlyList<string> sourcePaths, TransferLimits limits, CancellationToken cancellationToken)
-    {
-        var budget = TransferTraversalBudget.CreateForItemLimit(limits.MaxItems);
-        return ReparseSafeDirectoryEnumerator.EnumerateSources(sourcePaths, limits, budget, cancellationToken)
-            .Select(entry => new SourceFile(entry.FullPath, entry.RelativePath, GuessMime(entry.FullPath), entry.Length))
-            .ToList();
-    }
+    private static Task<IReadOnlyList<ReparseSafeDirectoryEntry>> EnumerateFilesAsync(
+        IReadOnlyList<string> sourcePaths, TransferLimits limits, CancellationToken cancellationToken) =>
+        Task.Run(() => ReparseSafeDirectoryEnumerator.EnumerateSources(sourcePaths, limits,
+            TransferTraversalBudget.CreateForItemLimit(limits.MaxItems), cancellationToken), cancellationToken);
 
     private static async Task<FileSnapshot> HashFileAsync(string path, CancellationToken cancellationToken)
     {
@@ -511,8 +508,6 @@ public sealed class DropLinkClient(
         ".pdf" => "application/pdf",
         _ => "application/octet-stream",
     };
-
-    private sealed record SourceFile(string Path, string RelativePath, string MimeType, long Length);
 
     private sealed record FileSnapshot(string Hash, long Length);
 
