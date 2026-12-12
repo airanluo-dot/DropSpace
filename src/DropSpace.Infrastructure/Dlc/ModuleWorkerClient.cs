@@ -19,7 +19,7 @@ public sealed class ModuleWorkerClient : IAsyncDisposable
     private byte[] _response = new byte[4096];
     private int _buffered;
     private long _nextId;
-    private int _stopping, _activeRequests, _disposed, _asyncResourcesDisposed;
+    private int _stopping, _retired, _activeRequests, _disposed, _asyncResourcesDisposed;
     private Task<bool>? _stopTask;
     private readonly object _stopSync = new();
     public bool IsAlive { get { try { return Volatile.Read(ref _stopping) == 0 && !_process.HasExited; } catch (InvalidOperationException) { return false; } } }
@@ -50,7 +50,8 @@ public sealed class ModuleWorkerClient : IAsyncDisposable
         _stderr = DrainStderrAsync();
     }
 
-    public static async Task<ModuleWorkerClient> StartAsync(string executable, string dataDirectory, ModuleManifest manifest, CancellationToken token)
+    public static async Task<ModuleWorkerClient> StartAsync(string executable, string dataDirectory, ModuleManifest manifest,
+        CancellationToken token, Action<ModuleWorkerClient>? retainOnStopFailure = null)
     {
         // A canceled activation must not acquire a native job or start an executable.
         token.ThrowIfCancellationRequested();
@@ -71,7 +72,18 @@ public sealed class ModuleWorkerClient : IAsyncDisposable
                 throw new InvalidDataException("ModuleHandshakeMismatch");
             return worker;
         }
-        catch { await worker.DisposeAsync().ConfigureAwait(false); throw; }
+        catch (Exception error)
+        {
+            // A failed hello still owns a native process. The runtime must not
+            // remove its package until a later stop can confirm physical exit.
+            if (!await worker.StopAsync().ConfigureAwait(false))
+            {
+                retainOnStopFailure?.Invoke(worker);
+                throw new IOException("ModuleStopUnconfirmed", error);
+            }
+            await worker.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
     public async Task<ModuleReply> RequestAsync(string method, JsonElement payload, CancellationToken token)
@@ -179,6 +191,7 @@ public sealed class ModuleWorkerClient : IAsyncDisposable
     }
     private void RetireSession()
     {
+        Volatile.Write(ref _retired, 1);
         Interlocked.Exchange(ref _stopping, 1);
         _lifetime.Cancel();
         TryKill();
@@ -226,14 +239,16 @@ public sealed class ModuleWorkerClient : IAsyncDisposable
     }
     private async Task<bool> StopCoreAsync()
     {
-        Interlocked.Exchange(ref _stopping, 1);
+        var graceful = Interlocked.Exchange(ref _stopping, 1) == 0;
         _lifetime.Cancel();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         var entered = false;
         try
         {
             entered = await _requests.WaitAsync(TimeSpan.FromMilliseconds(200)).ConfigureAwait(false);
-            if (entered && !_process.HasExited)
+            // A timed-out exchange can still be completing one pipe read.
+            // Only an intact session can accept a graceful stop request.
+            if (entered && graceful && Volatile.Read(ref _retired) == 0 && !_process.HasExited)
                 await ExchangeAsync(PrepareRequest("stop", JsonSerializer.SerializeToElement(new { })), deadline.Token).ConfigureAwait(false);
             await _process.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
         }

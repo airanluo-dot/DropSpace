@@ -307,13 +307,11 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
         {
             var package = GetPackage(id) ?? throw new IOException("ModuleCatalogUnavailable");
             var old = slot.Installation;
-            var oldManifest = slot.Manifest;
             if (old.Version is { } installedVersion && Version.Parse(package.Version) < Version.Parse(installedVersion))
                 throw new InvalidDataException("ModuleDowngradeRejected");
             if (old.Version == package.Version && old.Transaction == ModuleTransactionState.None)
             { if (!old.Enabled || slot.State != ModuleRunState.Running) await EnableCoreAsync(slot).ConfigureAwait(false); return; }
-            if (old.Transaction is ModuleTransactionState.Cleaning or ModuleTransactionState.PendingCleanup)
-                throw new IOException("ModuleCleanupPending");
+            if (old.Transaction != ModuleTransactionState.None) throw new IOException("ModuleCleanupPending");
             long generation;
             lock (_sync) generation = slot.Generation;
             var transaction = old with { Transaction = ModuleTransactionState.Downloading, CandidateVersion = package.Version,
@@ -330,25 +328,20 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
                     manifest = await store.PrepareAsync(package, installed, preparation.Token).ConfigureAwait(false);
                 ValidateManifest(manifest, old.DataVersion);
                 candidateManifest = manifest;
-                if (!IsCurrent(slot, generation)) throw new OperationCanceledException("ModuleOperationRetired");
-                generation = Retire(slot);
+                generation = Retire(slot, generation);
                 switched = true;
                 if (!await StopWorkerAsync(slot).ConfigureAwait(false)) throw new IOException("ModuleStopUnconfirmed");
                 await PublishInstallationAsync(slot, transaction with { Transaction = ModuleTransactionState.Activating,
                     DataVersion = manifest.Data.Version }).ConfigureAwait(false);
-                await ActivateAsync(slot, manifest, generation).ConfigureAwait(false);
-                if (!IsCurrent(slot, generation)) throw new OperationCanceledException("ModuleOperationRetired");
-                // Commit only after handshake. First-version migrations cannot change formats, so old-data rollback remains valid.
-                await PublishInstallationAsync(slot, new(id, package.Version, true, manifest.Data.Version,
+                // Commit after the handshake, before the candidate becomes callable.
+                await ActivateAsync(slot, manifest, generation, new(id, package.Version, true, manifest.Data.Version,
                     ModuleTransactionState.Cleaning, CandidateVersion: old.Version)).ConfigureAwait(false);
-                lock (_sync) slot.Manifest = manifest;
-                Notify();
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
-                var superseded = !IsCurrent(slot, generation);
-                if (switched) Retire(slot);
-                var stopped = !switched || await StopWorkerAsync(slot).ConfigureAwait(false);
+                // Activation drains a failed candidate. Unconfirmed exit keeps
+                // the owner and a cleanup receipt, even on a failed handshake.
+                var stopped = !switched || slot.Worker is null;
                 var clean = stopped && await store.RemoveVersionAsync(id, package.Version).ConfigureAwait(false);
                 var stagingClean = await store.RemoveStagingAsync(id).ConfigureAwait(false);
                 var rollback = old with { ErrorCode = error.Message.StartsWith("HostInterfaceRequired:", StringComparison.Ordinal) ? error.Message : "ModuleActivationFailed",
@@ -356,23 +349,21 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
                     DataVersion = switched ? Math.Max(old.DataVersion, candidateManifest?.Data.Version ?? 0) : old.DataVersion,
                     CandidateVersion = clean ? null : package.Version };
                 await PublishInstallationAsync(slot, rollback).ConfigureAwait(false);
-                lock (_sync) slot.Manifest = oldManifest;
-                if (switched && old.Version is { } version && old.Enabled && stopped && !superseded)
+                if (switched && old.Version is { } version && old.Enabled && stopped && IsCurrent(slot, generation))
                 {
                     var previous = await store.ReadManifestAsync(id, version, _lifetime.Token).ConfigureAwait(false);
                     ValidateManifest(previous, old.DataVersion);
-                    await ActivateAsync(slot, previous, slot.Generation).ConfigureAwait(false);
+                    await ActivateAsync(slot, previous, generation).ConfigureAwait(false);
                 }
                 throw;
             }
             // The new version is now committed. Cleanup failure must never enter the activation rollback path.
-            var cleanupVersion = old.Version is { } oldVersion && oldVersion != package.Version ? oldVersion : null;
-            var cleanup = slot.Installation with { Transaction = ModuleTransactionState.Cleaning, CandidateVersion = cleanupVersion };
-            await PublishInstallationAsync(slot, cleanup).ConfigureAwait(false);
+            var cleanup = slot.Installation;
+            var cleanupVersion = cleanup.CandidateVersion;
             var completed = (cleanupVersion is null || await store.RemoveVersionAsync(id, cleanupVersion).ConfigureAwait(false)) &&
                 await store.RemoveStagingAsync(id).ConfigureAwait(false);
             await PublishInstallationAsync(slot, cleanup with { Transaction = completed ? ModuleTransactionState.None : ModuleTransactionState.PendingCleanup,
-                CandidateVersion = completed ? null : cleanupVersion, ErrorCode = completed ? null : "ModuleCleanupPending" }).ConfigureAwait(false);
+                CandidateVersion = completed ? null : cleanupVersion, ErrorCode = completed ? cleanup.ErrorCode : "ModuleCleanupPending" }).ConfigureAwait(false);
         }).ConfigureAwait(false);
     }
     public async Task EnableAsync(string id)
@@ -392,9 +383,7 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
         if (!await StopWorkerAsync(slot).ConfigureAwait(false)) throw new IOException("ModuleStopUnconfirmed");
         var manifest = await store.ReadManifestAsync(slot.Installation.Id, version, _lifetime.Token).ConfigureAwait(false);
         ValidateManifest(manifest, slot.Installation.DataVersion);
-        await ActivateAsync(slot, manifest, generation).ConfigureAwait(false);
-        await PublishInstallationAsync(slot, slot.Installation with { Enabled = true, ErrorCode = null }).ConfigureAwait(false);
-        Notify();
+        await ActivateAsync(slot, manifest, generation, slot.Installation with { Enabled = true, ErrorCode = null }).ConfigureAwait(false);
     }
     public async Task DisableAsync(string id)
     {
@@ -414,14 +403,29 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
             await InitializeAsync().ConfigureAwait(false);
             var slot = GetSlot(id);
             if (!ReferenceEquals(slot, retired)) Retire(slot);
-            await RunAsync(slot, async () =>
-            {
-                await PublishInstallationAsync(slot, slot.Installation with { Enabled = false }).ConfigureAwait(false);
-                await StopWorkerAsync(slot).ConfigureAwait(false);
-            }).ConfigureAwait(false);
+            await RunAsync(slot, () => DisableCoreAsync(slot)).ConfigureAwait(false);
         }
         finally { lock (_sync) _startupRetirements.Remove(id); }
     }
+    private async Task DisableCoreAsync(Slot slot)
+    {
+        // A failed journal write must not strand a withdrawn process. Keep
+        // the last durable preference visible so the operation can be retried.
+        try
+        {
+            var current = slot.Installation;
+            await PublishInstallationAsync(slot, current with
+            {
+                Enabled = false,
+                ErrorCode = current.ErrorCode == "ModuleStopUnconfirmed" ? null : current.ErrorCode,
+            }).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (!await StopWorkerAsync(slot).ConfigureAwait(false)) throw new IOException("ModuleStopUnconfirmed");
+        }
+    }
+
     private bool IsStartupRetired(string id) { lock (_sync) return _startupRetirements.Contains(id); }
     public async Task UninstallAsync(string id)
     {
@@ -438,15 +442,13 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
                 if (_slots.Values.Any(other => other.Installation.Enabled && other.Manifest?.Dependencies.Any(d => d.Id == id) == true))
                     throw new InvalidOperationException("ModuleDependencyInUse");
             var version = slot.Installation.Version;
-            await PublishInstallationAsync(slot, slot.Installation with { Enabled = false }).ConfigureAwait(false);
-            var stopped = await StopWorkerAsync(slot).ConfigureAwait(false);
-            if (!stopped) throw new IOException("ModuleStopUnconfirmed");
+            await DisableCoreAsync(slot).ConfigureAwait(false);
             // Keep any earlier cleanup obligation until it really completes; do not overwrite its journal.
             if (slot.Installation.CandidateVersion is { } prior && prior != version &&
                 !await store.RemoveVersionAsync(id, prior).ConfigureAwait(false))
                 throw new IOException("ModuleCleanupPending");
             await PublishInstallationAsync(slot, slot.Installation with { Transaction = ModuleTransactionState.Cleaning, CandidateVersion = version }).ConfigureAwait(false);
-            var clean = stopped && (version is null || await store.RemoveVersionAsync(id, version).ConfigureAwait(false));
+            var clean = version is null || await store.RemoveVersionAsync(id, version).ConfigureAwait(false);
             clean = await store.RemoveStagingAsync(id).ConfigureAwait(false) && clean;
             await PublishInstallationAsync(slot, slot.Installation with { Version = null, Enabled = false,
                 Transaction = clean ? ModuleTransactionState.None : ModuleTransactionState.PendingCleanup,
@@ -455,12 +457,14 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
         }).ConfigureAwait(false);
     }
     private bool IsCurrent(Slot slot, long generation) { lock (_sync) return !_disposed && slot.Generation == generation; }
-    private long Retire(Slot slot)
+    private long Retire(Slot slot, long? expectedGeneration = null)
     {
         CancellationTokenSource previous;
         long generation;
         lock (_sync)
         {
+            if (expectedGeneration is { } expected && (_disposed || slot.Generation != expected))
+                throw new OperationCanceledException("ModuleOperationRetired");
             previous = slot.Requests; slot.Canceling.Add(previous);
             slot.Requests = new(); slot.Island = null;
             generation = ++slot.Generation;
@@ -479,41 +483,66 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
         Notify();
         return generation;
     }
-    private async Task ActivateAsync(Slot slot, ModuleManifest manifest, long generation)
+    private async Task ActivateAsync(Slot slot, ModuleManifest manifest, long generation, ModuleInstallation? commit = null)
     {
         lock (_sync)
         {
             if (!IsCurrent(slot, generation)) throw new OperationCanceledException("ModuleOperationRetired");
-            slot.State = ModuleRunState.Starting; slot.Manifest = manifest;
+            slot.State = ModuleRunState.Starting;
         }
         Notify();
         using var token = BeginCall(slot, _lifetime.Token, generation);
-        var worker = await ModuleWorkerClient.StartAsync(Path.Combine(store.GetVersionDirectory(manifest.Id, manifest.Version), manifest.EntryPoint),
-            store.GetDataDirectory(manifest.Id), manifest, token.Token).ConfigureAwait(false);
+        ModuleWorkerClient? worker = null;
         try
         {
+            worker = await ModuleWorkerClient.StartAsync(Path.Combine(store.GetVersionDirectory(manifest.Id, manifest.Version), manifest.EntryPoint),
+                store.GetDataDirectory(manifest.Id), manifest, token.Token,
+                retained => { lock (_sync) slot.Worker = retained; }).ConfigureAwait(false);
+            lock (_sync) slot.Worker = worker;
             if (manifest.Ui.Settings.Length > 0)
             {
                 var settings = await store.ReadSettingsAsync(manifest.Id, token.Token).ConfigureAwait(false);
                 var values = ResolveSettings(manifest, settings);
                 await worker.RequestAsync("settings", JsonSerializer.SerializeToElement(values), token.Token).ConfigureAwait(false);
             }
+            worker.Exited += (_, _) => WorkerExited(slot, worker, generation);
+            if (!IsCurrent(slot, generation)) throw new OperationCanceledException("ModuleOperationRetired");
+            if (!worker.IsAlive) throw new IOException("ModuleCrashed");
+            // While storage is pending the old manifest stays paired with the
+            // old version and no action is admitted to the new process.
+            if (commit is not null) await store.WriteAsync(commit, token.Token).ConfigureAwait(false);
+            lock (_sync)
+            {
+                if (commit is not null) slot.Installation = commit;
+                slot.Manifest = manifest;
+                // A withdrawal racing the atomic rename owns the next stop.
+                // Never revive its generation or roll back a durable commit.
+                if (IsCurrent(slot, generation))
+                {
+                    if (slot.State == ModuleRunState.Starting && worker.IsAlive) slot.State = ModuleRunState.Running;
+                    else
+                    {
+                        slot.State = ModuleRunState.Faulted;
+                        slot.Installation = slot.Installation with { ErrorCode = "ModuleCrashed" };
+                    }
+                }
+            }
         }
-        catch { await worker.DisposeAsync().ConfigureAwait(false); throw; }
-        lock (_sync)
+        catch (Exception error)
         {
-            if (IsCurrent(slot, generation)) { slot.Worker = worker; slot.State = ModuleRunState.Running; }
+            if (worker is not null && !await StopWorkerAsync(slot).ConfigureAwait(false))
+                throw new IOException("ModuleStopUnconfirmed", error);
+            lock (_sync) slot.State = ModuleRunState.Faulted;
+            throw;
         }
-        if (!IsCurrent(slot, generation)) { await worker.DisposeAsync().ConfigureAwait(false); throw new OperationCanceledException("ModuleOperationRetired"); }
-        worker.Exited += (_, _) => WorkerExited(slot, worker, generation);
-        if (!worker.IsAlive) WorkerExited(slot, worker, generation);
-        // No entry is visible until committed Enabled state and a live Running generation coincide.
+        Notify();
     }
     private void WorkerExited(Slot slot, ModuleWorkerClient worker, long generation)
     {
         lock (_sync)
         {
-            if (slot.Worker != worker || slot.Generation != generation || _disposed) return;
+            if (slot.Worker != worker || slot.Generation != generation || _disposed ||
+                slot.State is not (ModuleRunState.Starting or ModuleRunState.Running)) return;
             slot.State = ModuleRunState.Faulted; slot.Island = null;
             slot.Installation = slot.Installation with { ErrorCode = "ModuleCrashed" };
             ScheduleExpiry();
@@ -533,7 +562,12 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
     private async Task PublishInstallationAsync(Slot slot, ModuleInstallation installation)
     {
         await store.WriteAsync(installation, _lifetime.Token).ConfigureAwait(false);
-        lock (_sync) slot.Installation = installation;
+        lock (_sync)
+        {
+            // A process can exit while a cleanup receipt is being written.
+            slot.Installation = slot.State == ModuleRunState.Faulted && slot.Installation.ErrorCode == "ModuleCrashed" &&
+                installation.Enabled && installation.ErrorCode is null ? installation with { ErrorCode = "ModuleCrashed" } : installation;
+        }
         Notify();
     }
     private Task RunAsync(Slot slot, Func<Task> operation) => Task.Run(async () =>
@@ -543,7 +577,19 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             logger.LogWarning("Feature module {Id} operation failed: {Category}", slot.Installation.Id, error.GetType().Name);
-            lock (_sync) slot.Installation = slot.Installation with { ErrorCode = OperationErrorCode(error) };
+            lock (_sync)
+            {
+                if (slot.State == ModuleRunState.Starting || slot.State == ModuleRunState.Stopped && slot.Installation.Enabled)
+                    slot.State = ModuleRunState.Faulted;
+                // The Cleaning receipt is already durable. Expose its retry
+                // immediately even if writing the final receipt failed.
+                var transaction = slot.Installation.Transaction;
+                slot.Installation = slot.Installation with
+                {
+                    ErrorCode = OperationErrorCode(error),
+                    Transaction = transaction == ModuleTransactionState.Cleaning ? ModuleTransactionState.PendingCleanup : transaction,
+                };
+            }
             Notify(); throw;
         }
         finally { slot.Gate.Release(); }
