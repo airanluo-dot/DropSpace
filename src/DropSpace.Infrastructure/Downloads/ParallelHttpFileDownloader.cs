@@ -12,6 +12,8 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
     private readonly DownloadConnectionBudget _connections = connectionBudget ?? new();
     private readonly HttpTransferDeadline _deadline = new(idleTimeout);
     internal DownloadTransferBudget? Transfers { get; init; }
+    internal VerifiedDownloadAssembly? Assembly { get; init; }
+    internal bool WroteToAssembly { get; private set; }
     internal Action<string, long> CheckSpace { get; init; } = DownloadStorage.CheckSpace;
     // The sequential transport can take ownership of an ignored Range request
     // and its connection until the first attempt settles.
@@ -97,7 +99,7 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
         maximumConnections = Math.Clamp(maximumConnections, 1, DownloadConnectionBudget.Maximum);
         var minimum = userFile || capacity.Automatic ? HttpByteRangePlanner.AutomaticPartSize : HttpByteRangePlanner.MinimumPartSize;
         using var file = await RangeDownloadFile.OpenAsync(staging, source.Original, source.ETag, source.Length, source.Prefix,
-            Math.Min(maximumConnections, capacity.Limit), minimum, CheckSpace, token).ConfigureAwait(false);
+            Math.Min(maximumConnections, capacity.Limit), minimum, CheckSpace, token, Assembly).ConfigureAwait(false);
         var meter = new DownloadTransferProgress(file.Retained, source.Length, progress);
         meter.Report();
         try
@@ -130,6 +132,7 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
         }
         finally { meter.Report(); }
         file.Finish(staging);
+        WroteToAssembly = file.Shared;
         return source.Length;
     }
 
@@ -178,7 +181,7 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
                 var left = slice.End - slice.Next + 1;
                 if (count > left) throw new RangeRejectedException();
                 if (_bandwidth.IsLimited) await _bandwidth.ConsumeAsync(count, token).ConfigureAwait(false);
-                await RandomAccess.WriteAsync(file.Handle, body.Buffer[..count], slice.Next, token).ConfigureAwait(false);
+                await RandomAccess.WriteAsync(file.Handle, body.Buffer[..count], file.Offset + slice.Next, token).ConfigureAwait(false);
                 // Content-Length is already enforced by HttpClient. Only an
                 // unframed range needs an extra read to rule out excess data.
                 if (count == left && contentLength is null)

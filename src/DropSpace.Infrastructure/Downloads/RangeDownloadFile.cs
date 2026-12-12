@@ -12,7 +12,7 @@ internal sealed class RangeDownloadFile : IDisposable
     internal const int MaximumSlices = 512;
     internal const string BodyName = "ranges.partial";
     private sealed record Identity(string Url, string ETag, long Length, int Parts = 0,
-        ByteRange[]? Missing = null, long Written = 0);
+        ByteRange[]? Missing = null, long Written = 0, long? AssemblyOffset = null);
 
     private readonly string _path;
     private readonly string _metadata;
@@ -20,6 +20,8 @@ internal sealed class RangeDownloadFile : IDisposable
     public SafeFileHandle Handle { get; }
     public List<DownloadSlice> Slices { get; }
     public long Retained { get; }
+    public bool Shared => _identity.AssemblyOffset is not null;
+    public long Offset => _identity.AssemblyOffset ?? 0;
 
     private RangeDownloadFile(string path, string metadata, Identity identity, SafeFileHandle handle, ByteRange[] missing)
     {
@@ -31,8 +33,32 @@ internal sealed class RangeDownloadFile : IDisposable
         Retained = identity.Length - missing.Sum(range => range.Length);
     }
 
+    private static async ValueTask<Identity?> ReadIdentityAsync(string metadata, CancellationToken token)
+    {
+        try
+        {
+            if (new FileInfo(metadata) is { Exists: true, Length: <= 64 * 1024 })
+                return JsonSerializer.Deserialize<Identity>(await File.ReadAllTextAsync(metadata, token).ConfigureAwait(false));
+        }
+        catch (JsonException) { }
+        return null;
+    }
+
+    // A known hole makes scanning a preallocated, multi-GB region pointless.
+    // This is only a hint to defer hashing. Reuse still requires a matching
+    // live validator, and all regions must pass their independent pinned hash.
+    internal static async ValueTask<bool> HasMissingBytesAsync(string staging, Uri uri, long offset, long bytes, CancellationToken token)
+    {
+        var metadata = Path.Combine(staging + ".ranges", "identity.json");
+        if (!File.Exists(metadata)) return false;
+        metadata = ReparseSafePathPolicy.ResolveExistingContainedPath(Path.GetDirectoryName(staging)!, metadata);
+        return await ReadIdentityAsync(metadata, token).ConfigureAwait(false) is { Parts: 0, Missing.Length: > 0 } state &&
+            state.AssemblyOffset == offset && state.Length == bytes && state.Url == DownloadStorage.Identity(uri) && Valid(state);
+    }
+
     public static async Task<RangeDownloadFile> OpenAsync(string staging, Uri uri, string tag, long length,
-        long prefix, int connections, long minimumPartSize, Action<string, long> checkSpace, CancellationToken token)
+        long prefix, int connections, long minimumPartSize, Action<string, long> checkSpace, CancellationToken token,
+        VerifiedDownloadAssembly? assembly = null)
     {
         var root = Path.GetDirectoryName(staging)!;
         var cache = staging + ".ranges";
@@ -57,18 +83,30 @@ internal sealed class RangeDownloadFile : IDisposable
             }
             File.Move(original, path);
         }
-        else
-        {
-            try
-            {
-                if (File.Exists(metadata) && new FileInfo(metadata).Length <= 64 * 1024)
-                    old = JsonSerializer.Deserialize<Identity>(await File.ReadAllTextAsync(metadata, token).ConfigureAwait(false));
-            }
-            catch (JsonException) { }
-        }
+        else old = await ReadIdentityAsync(metadata, token).ConfigureAwait(false);
         if (old is not null && (old.Url != identity.Url || old.ETag != tag || old.Length != length)) old = null;
 
-        if (old is { Parts: 0, Missing: not null } && Valid(old) && File.Exists(path))
+        // Standalone partials retain their original layout until verified.
+        // New model parts can share one exclusive output without a second
+        // full-sized copy. An offset is never inferred from file length.
+        var pieces = connections == 1 ? 1 : (int)Math.Clamp(length / (8 * 1024 * 1024), connections, connections * 4);
+        if (assembly is not null && prefix == 0 && !File.Exists(staging) && !File.Exists(path) && old is not { Parts: > 0 })
+        {
+            var end = assembly.EndOfPart(length);
+            var currentLength = RandomAccess.GetLength(assembly.Handle);
+            identity = identity with { AssemblyOffset = assembly.Offset };
+            if (old is { Parts: 0, Missing: not null } && old.AssemblyOffset == assembly.Offset && Valid(old) && currentLength >= end)
+                return new(path, metadata, identity, assembly.Handle, ResumePlan(old.Missing, length - old.Written, connections));
+
+            DownloadStorage.ClearRanges(staging);
+            if (currentLength < end)
+            {
+                checkSpace(staging, end - currentLength);
+                RandomAccess.SetLength(assembly.Handle, end);
+            }
+            return new(path, metadata, identity, assembly.Handle, Create(length, pieces, minimumPartSize).ToArray());
+        }
+        if (old is { Parts: 0, Missing: not null, AssemblyOffset: null } && Valid(old) && File.Exists(path))
         {
             var existing = File.OpenHandle(path, FileMode.Open, FileAccess.Write, FileShare.None, FileOptions.Asynchronous);
             try
@@ -93,9 +131,6 @@ internal sealed class RangeDownloadFile : IDisposable
         // Legacy identities bind part-NN.bin files to the original equal partition.
         // Import only their actual prefixes, even when the connection setting changed.
         var legacy = old is { Missing: null, Parts: >= 2 and <= DownloadConnectionBudget.Maximum };
-        // Queue several pieces per connection on large files so faster peers
-        // can take more work without interrupting a healthy response.
-        var pieces = connections == 1 ? 1 : (int)Math.Clamp(length / (8 * 1024 * 1024), connections, connections * 4);
         // Legacy automatic packages used 1 MiB parts, manual packages 2 MiB.
         // The saved count determines the exact old boundaries in both cases.
         var plan = legacy ? Create(length, old!.Parts, AutomaticPartSize) : Create(length, pieces, minimumPartSize);
@@ -194,18 +229,29 @@ internal sealed class RangeDownloadFile : IDisposable
     {
         Dispose();
         File.Delete(_metadata);
-        File.Delete(_path);
+        if (!Shared) File.Delete(_path);
     }
 
     public void Finish(string staging)
     {
         // The pre-sized file can have the right length even with holes.
         // All writes have settled. There is no next resume checkpoint to flush.
-        if (Slices.Any(slice => slice.Next <= slice.End) || RandomAccess.GetLength(Handle) != _identity.Length)
+        var length = RandomAccess.GetLength(Handle);
+        if (Slices.Any(slice => slice.Next <= slice.End) || (Shared ? length < Offset + _identity.Length : length != _identity.Length))
             throw new InvalidDataException("Incomplete download.");
+        if (Shared)
+        {
+            // Cancellation during verification must retry the hash, not the
+            // transfers from an earlier checkpoint. The payload stays private.
+            File.Delete(_metadata);
+            return;
+        }
         Dispose();
         File.Move(_path, staging);
     }
 
-    public void Dispose() => Handle.Dispose();
+    public void Dispose()
+    {
+        if (!Shared) Handle.Dispose();
+    }
 }

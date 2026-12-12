@@ -324,7 +324,8 @@ public sealed class CudaLyricsRuntimePackage
             if (expanded > 1_073_741_824) throw new InvalidDataException("CUDA payload exceeds budget.");
             var relative = Path.Combine(RuntimeId, identity);
             archivePath = ReparseSafePathPolicy.PrepareContainedFileDestination(_root, Path.Combine(relative, "download.zip.partial"));
-            if (new DriveInfo(Path.GetPathRoot(_root)!).AvailableFreeSpace < archiveBytes * 2 + expanded + 64L * 1024 * 1024)
+            if (new DriveInfo(Path.GetPathRoot(_root)!).AvailableFreeSpace <
+                DownloadStorage.RemainingBodyBytes(archivePath, archiveBytes) + expanded + 64L * 1024 * 1024)
                 throw new IOException("Insufficient free space for CUDA components.");
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
             budget.CancelAfter(TimeSpan.FromMinutes(30));

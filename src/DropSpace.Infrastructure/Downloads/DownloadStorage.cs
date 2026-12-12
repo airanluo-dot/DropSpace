@@ -69,6 +69,16 @@ internal static class DownloadStorage
         var ranges = staging + ".ranges";
         if (Directory.Exists(ranges) && !Directory.EnumerateFileSystemEntries(ranges).Any()) Directory.Delete(ranges);
     }
+    // Credit only the payload reused or replaced before writing. Legacy
+    // part files can coexist with their replacement while being imported.
+    internal static long RemainingBodyBytes(string staging, long length)
+    {
+        var body = File.Exists(staging) ? staging : Path.Combine(staging + ".ranges", RangeDownloadFile.BodyName);
+        if (!File.Exists(body)) return length;
+        var existing = ReparseSafePathPolicy.ResolveExistingContainedPath(Path.GetDirectoryName(staging)!, body);
+        return Math.Max(0, length - new FileInfo(existing).Length);
+    }
+
     public static void CheckSpace(string path, long bytes)
     {
         var drive = new DriveInfo(Path.GetPathRoot(path)!);
