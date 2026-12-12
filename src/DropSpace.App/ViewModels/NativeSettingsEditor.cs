@@ -20,7 +20,7 @@ public sealed class NativeSettingsEditor : ObservableObject, IAsyncDisposable
     private AppUiMessage _error = AppUiMessage.Empty;
     private CancellationTokenSource? _downloadDelay;
     private Task _downloadSave = Task.CompletedTask;
-    private (int? Connections, long? Rate, int? ConcurrentDownloads)? _pendingLimits;
+    private (int? Connections, long? Rate, int? ConcurrentDownloads, bool? Automatic)? _pendingLimits;
     private int _savingDownloadLimits;
     public bool HasPendingDownloadLimits => _pendingLimits is not null || _savingDownloadLimits > 0;
     public DropSpace.Infrastructure.Downloads.DownloadManager Downloads { get; }
@@ -33,11 +33,11 @@ public sealed class NativeSettingsEditor : ObservableObject, IAsyncDisposable
     public Task<string?> PickDownloadFolderAsync(nint windowHandle) => _folders.PickAsync(windowHandle);
     public void OpenDownloadFolder(string directory) => NativeFolderPickerService.OpenDirectory(directory);
     public string DefaultDownloadDirectory => string.IsNullOrEmpty(Settings.DefaultDownloadDirectory) ? NativeFolderPickerService.GetDownloadsDirectory() : Settings.DefaultDownloadDirectory;
-    public void QueueDownloadLimits(int? connections, long? rate, int? concurrentDownloads)
+    public void QueueDownloadLimits(int? connections, long? rate, int? concurrentDownloads, bool? automatic = null)
     {
         var pending = _pendingLimits;
         _pendingLimits = (connections ?? pending?.Connections, rate ?? pending?.Rate,
-            concurrentDownloads ?? pending?.ConcurrentDownloads);
+            concurrentDownloads ?? pending?.ConcurrentDownloads, automatic ?? pending?.Automatic);
         _downloadDelay?.Cancel();
         _downloadDelay = new();
         _downloadSave = SaveDownloadLimitsAfterDelayAsync(_downloadDelay);
@@ -58,6 +58,7 @@ public sealed class NativeSettingsEditor : ObservableObject, IAsyncDisposable
         {
             await UpdateAsync(settings => settings with
             {
+                AutomaticDownloadConnections = limits.Automatic ?? settings.AutomaticDownloadConnections,
                 MaxDownloadConnections = limits.Connections ?? settings.MaxDownloadConnections,
                 DownloadSpeedLimitBytesPerSecond = limits.Rate ?? settings.DownloadSpeedLimitBytesPerSecond,
                 MaxConcurrentDownloads = limits.ConcurrentDownloads ?? settings.MaxConcurrentDownloads

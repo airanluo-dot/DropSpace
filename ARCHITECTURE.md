@@ -579,6 +579,24 @@ a private HttpClient copy loop or independent connection/bandwidth/transfer budg
 Small API responses (release metadata, lyrics) and authenticated device/share protocols
 are separate from artifact transfers. Unknown-size packages must supply an upper bound.
 
+The connection setting covers ordinary Windows files, models, updates and
+components. New installations use automatic mode. Existing profiles keep their
+manual ceiling until the user switches modes. In automatic mode the saved number
+is ignored. Range transfers share up to 256 HTTP requests, start with up to 32
+each and adjust concurrency from throughput, active transfers and server
+feedback. Retries and fresh ranges use the same admission rules. The separate
+task count and user bandwidth limit apply in both modes.
+
+For an ordinary Windows file with a strong ETag, range workers write disjoint offsets of one
+private `.ranges/ranges.partial` file. The file is sized up front. Only the flushed
+`identity.json` checkpoint tracks missing intervals, bound to the source digest,
+ETag and length. Older equal-part caches are imported once. A slow tail request
+can be retired once and its unwritten suffix redistributed after the writer
+releases its lease. The engine checks complete coverage before renaming into
+staging. The ordinary-file journal checkpoints the resolved name, length and
+last-write time before the same-volume rename. Only legacy recovery reads the
+old SHA-256. Package downloads keep their own range plan and hash verification.
+
 Existing downloadable model/runtime/dependency assets register an `IDlcPackageProvider` so they
 appears in Settings → DLC, including NetEase enhancement and Visual C++ prerequisite.
 App-version update payloads are the exception: they remain in Settings → Updates.

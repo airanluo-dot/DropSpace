@@ -14,6 +14,7 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
     private readonly DownloadBandwidthLimiter _bandwidth = bandwidthLimiter ?? new();
     private readonly DownloadConnectionBudget _connections = connectionBudget ?? new();
     private readonly HttpTransferDeadline _deadline = new(idleTimeout);
+    internal DownloadTransferBudget? Transfers { get; init; }
     internal Action<string, long> CheckSpace { get; init; } = DownloadStorage.CheckSpace;
     private sealed record Identity(string Url, string ETag, long Length, int Parts);
     private sealed class RangeRejectedException : Exception { }
@@ -52,7 +53,7 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
             var probeBytes = new byte[2];
             var read = await _deadline.RunAsync(ct => probeBody.ReadAsync(probeBytes.AsMemory(0, 1), ct).AsTask(), cancellationToken).ConfigureAwait(false);
             if (read != 1 || await _deadline.RunAsync(ct => probeBody.ReadAsync(probeBytes.AsMemory(1, 1), ct).AsTask(), cancellationToken).ConfigureAwait(false) != 0) return null;
-            await _bandwidth.ConsumeAsync(1, cancellationToken).ConfigureAwait(false);
+            if (_bandwidth.IsLimited) await _bandwidth.ConsumeAsync(1, cancellationToken).ConfigureAwait(false);
         }
         var length = range.Length.Value;
         if (maximumBytes is { } maximum && length > maximum) throw new InvalidDataException("Download exceeded the allowed size.");
@@ -72,7 +73,9 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
         var sameIdentity = previous is { Parts: >= 1 and <= 256 } && previous.Url == DownloadStorage.Identity(uri) &&
             previous.ETag == tag.ToString() && previous.Length == length;
         // Preserve the persisted partition even when the live connection ceiling changes.
-        var ranges = HttpByteRangePlanner.Create(length, sameIdentity ? previous!.Parts : connections);
+        var ranges = sameIdentity
+            ? HttpByteRangePlanner.Create(length, previous!.Parts, 1024 * 1024)
+            : HttpByteRangePlanner.Create(length, connections, _connections.Capacity().Automatic ? 1024 * 1024 : 2 * 1024 * 1024);
         if (ranges.Count <= 1) return null;
         var identity = new Identity(DownloadStorage.Identity(uri), tag.ToString(), length, ranges.Count);
         if (!sameIdentity)
@@ -108,9 +111,10 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var rejected = 0;
         long CompletedBytes() { lock (gate) return transferred; }
+        var concurrency = new DownloadConcurrencyController(_connections, Transfers, _bandwidth, length, manualStart: 4);
         try
         {
-            await AdaptiveDownloadScheduler.RunAsync(ranges.Count, connections,
+            await AdaptiveDownloadScheduler.RunAsync(ranges.Count, connections, concurrency,
                 index => DownloadPartWithRetryAsync(ranges[index], index), CompletedBytes, stop.Token).ConfigureAwait(false);
         }
         catch when (Volatile.Read(ref rejected) != 0 && !cancellationToken.IsCancellationRequested)
@@ -144,7 +148,7 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
                     var file = PartPath(cache, index);
                     var existing = File.Exists(file) ? new FileInfo(file).Length : 0;
                     if (existing == part.Length) return existing;
-                    using var lease = await _connections.AcquireAsync(token).ConfigureAwait(false);
+                    using var lease = await concurrency.AcquireAsync(token).ConfigureAwait(false);
                     Interlocked.Increment(ref active);
                     try
                     {
@@ -161,12 +165,12 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
                         throw new RangeRejectedException();
                     await using var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
                     await using var output = new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.Read, BufferSize, FileOptions.Asynchronous);
-                    using var body = _deadline.OpenBody(input, token);
+                    using var body = _deadline.OpenBody(input, token, part.Length - existing);
                     int count;
                     while ((count = await body.ReadAsync().ConfigureAwait(false)) > 0)
                     {
                         if (count > part.Length - existing) throw new RangeRejectedException();
-                        await _bandwidth.ConsumeAsync(count, token).ConfigureAwait(false);
+                        if (_bandwidth.IsLimited) await _bandwidth.ConsumeAsync(count, token).ConfigureAwait(false);
                         await output.WriteAsync(body.Buffer[..count], token).ConfigureAwait(false);
                         existing += count;
                         lock (gate)
@@ -196,7 +200,11 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
                         }
                     }
                 }, retryPolicy, IsTransient, stop.Token, (attempt, error, delay) =>
-                    progress?.Report(new(TrackType.File, CompletedBytes(), length, ActiveConnections: Volatile.Read(ref active), Stage: DownloadStage.RetryWaiting, Attempt: attempt, ErrorCode: error.GetType().Name))).ConfigureAwait(false);
+                {
+                    concurrency.Retrying(error, delay);
+                    progress?.Report(new(TrackType.File, CompletedBytes(), length, ActiveConnections: Volatile.Read(ref active),
+                        Stage: DownloadStage.RetryWaiting, Attempt: attempt, ErrorCode: error.GetType().Name));
+                }).ConfigureAwait(false);
             }
             catch (RangeRejectedException)
             {

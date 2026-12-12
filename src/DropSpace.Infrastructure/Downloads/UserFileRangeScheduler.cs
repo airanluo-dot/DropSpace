@@ -1,0 +1,241 @@
+using System.Diagnostics;
+using static DropSpace.Infrastructure.Downloads.HttpByteRangePlanner;
+
+namespace DropSpace.Infrastructure.Downloads;
+
+/// <summary>Exactly one writer owns a slice until its request, writes and lease have settled.</summary>
+internal sealed class DownloadSlice(ByteRange range, bool replacement = false)
+{
+    private long _next = range.From;
+    public long Next => Volatile.Read(ref _next);
+    public long Start => range.From;
+    public long End => range.To;
+    public bool Replacement => replacement;
+    public volatile bool Reading;
+    private long _attemptStart;
+    public long AttemptStart => Volatile.Read(ref _attemptStart);
+    public void BeginAttempt() => Volatile.Write(ref _attemptStart, Stopwatch.GetTimestamp());
+    public void Advance(int count) => Volatile.Write(ref _next, Next + count);
+}
+
+internal static class UserFileRangeScheduler
+{
+    private const int TickMilliseconds = 50;
+    private const int MaxTailWorkers = 32;
+    private const int MinSplitBytes = 16 * 1024;
+
+    private sealed class Worker(DownloadSlice slice, CancellationTokenSource stop, Task task)
+    {
+        public DownloadSlice Slice => slice;
+        public CancellationTokenSource Stop => stop;
+        public Task Task => task;
+        public int ReplacementSlots { get; set; }
+        public bool Expanding { get; set; }
+        private long _sampleStart;
+        private long _sampleOffset;
+
+        public bool IsStraggler(long now, bool monitor, bool spare, double peerRate)
+        {
+            if (!monitor || Slice.Replacement || Stop.IsCancellationRequested)
+            {
+                _sampleStart = 0;
+                return false;
+            }
+            var offset = Slice.Next;
+            if (_sampleStart == 0 || Slice.AttemptStart > _sampleStart)
+            {
+                _sampleStart = now;
+                _sampleOffset = offset;
+                return false;
+            }
+            var seconds = Stopwatch.GetElapsedTime(_sampleStart, now).TotalSeconds;
+            // Give a new request longer to establish the connection. Only
+            // interrupt network I/O, never a bandwidth, disk or retry wait.
+            var left = Slice.End - offset + 1;
+            var window = offset == Slice.Start ? 1 : left < peerRate / 4 ? .15 : .35;
+            if (!Slice.Reading || seconds < window) return false;
+            var rate = (offset - _sampleOffset) / seconds;
+            _sampleStart = now;
+            _sampleOffset = offset;
+            // A trickling request can avoid the idle timeout indefinitely.
+            // Reconnect once if peers were much faster, or share a large tail.
+            var stalled = rate < peerRate / 3 && left > rate * .5;
+            var worthSplitting = spare && left >= 2 * MinSplitBytes && left > rate;
+            return left > 0 && (stalled || worthSplitting || spare && rate == 0);
+        }
+    }
+
+    public static async Task RunAsync(RangeDownloadFile file, DownloadConcurrencyController concurrency,
+        Func<DownloadSlice, CancellationToken, Task> download,
+        DownloadTransferProgress progress, CancellationToken token)
+    {
+        var slices = file.Slices;
+        var target = concurrency.Update(0, progress.Bytes, false);
+        var pending = new Queue<DownloadSlice>(slices);
+        var running = new List<Worker>();
+        var previous = progress.Bytes;
+        var lastSaved = previous;
+        var savedAt = Stopwatch.GetTimestamp();
+        var start = savedAt;
+        var initial = previous;
+        var originalCount = slices.Count;
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(TickMilliseconds));
+        var tick = timer.WaitForNextTickAsync().AsTask();
+        try
+        {
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+                if (BalancePending(slices, pending, target - running.Count))
+                    originalCount = slices.Count;
+                while (running.Count < target && pending.TryDequeue(out var slice))
+                {
+                    var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    running.Add(new Worker(slice, stop, download(slice, stop.Token)));
+                }
+                if (running.Count == 0) return;
+                var done = await Task.WhenAny(running.Select(worker => worker.Task).Append(tick)).ConfigureAwait(false);
+                if (done != tick)
+                {
+                    // Drain a batch before registering another wait across all
+                    // active connections. Many small ranges finish together.
+                    for (var index = running.Count - 1; index >= 0; index--)
+                    {
+                        var worker = running[index];
+                        if (!worker.Task.IsCompleted) continue;
+                        running.RemoveAt(index);
+                        using var stop = worker.Stop;
+                        try { await worker.Task.ConfigureAwait(false); }
+                        catch (OperationCanceledException) when (stop.IsCancellationRequested && !token.IsCancellationRequested)
+                        {
+                            // The retired reader's last completed write is now final.
+                            Redistribute(slices, pending, worker.Slice, worker.ReplacementSlots, replacement: !worker.Expanding);
+                            if (worker.Expanding) originalCount = slices.Count;
+                        }
+                    }
+                    continue;
+                }
+
+                tick = timer.WaitForNextTickAsync().AsTask();
+                var current = progress.Bytes;
+                var now = Stopwatch.GetTimestamp();
+                var elapsed = Stopwatch.GetElapsedTime(start, now);
+                var previousTarget = target;
+                target = concurrency.Update((long)elapsed.TotalMilliseconds, current, current > previous && pending.Count > 0,
+                    running.Count);
+                if (current == previous) progress.ReportIdle();
+                previous = current;
+                // A plan created with a small manual limit can have fewer
+                // pieces than the new target. Repartition large unfinished
+                // ranges once when the user raises that limit or enables auto.
+                if (target > previousTarget && target >= originalCount * 2 && !concurrency.Throttled)
+                {
+                    var share = target / originalCount;
+                    int Slots(DownloadSlice item) =>
+                        (int)Math.Clamp((item.End - item.Next + 1) / (512 * 1024), 1, share);
+                    for (var i = pending.Count; i > 0; i--)
+                    {
+                        var item = pending.Dequeue();
+                        Redistribute(slices, pending, item, Slots(item), replacement: item.Replacement);
+                    }
+                    originalCount = slices.Count;
+                    foreach (var worker in running)
+                    {
+                        var slots = Slots(worker.Slice);
+                        if (slots == 1 || worker.Slice.Replacement || worker.Stop.IsCancellationRequested) continue;
+                        worker.Expanding = true;
+                        worker.ReplacementSlots = slots;
+                        await worker.Stop.CancelAsync().ConfigureAwait(false);
+                    }
+                    continue;
+                }
+                if (current != lastSaved && Stopwatch.GetElapsedTime(savedAt, now).TotalSeconds >= 3)
+                {
+                    await file.SaveAsync(token).ConfigureAwait(false);
+                    savedAt = Stopwatch.GetTimestamp();
+                    lastSaved = current;
+                }
+
+                // Wait for a peer to finish before splitting for capacity.
+                // A small file can start below the target with every stream healthy.
+                var workers = Math.Min(target, originalCount);
+                var free = running.Count < workers
+                    ? Math.Min(target - running.Count, concurrency.Free)
+                    : 0;
+                var monitor = pending.Count == 0 && !concurrency.Throttled && (free > 0 || progress.NearEnd);
+                var average = (current - initial) / elapsed.TotalSeconds / workers;
+                List<Worker>? slow = null;
+                foreach (var worker in running)
+                {
+                    if (!worker.IsStraggler(now, monitor, free > 0, average)) continue;
+                    (slow ??= []).Add(worker);
+                    // Without spare capacity, try just one reconnect per tick.
+                    if (slow.Count >= free) break;
+                }
+                if (slow is null) continue;
+
+                // Allocate before cancellation. Otherwise the first worker to
+                // settle takes every unused slot, forcing its peers to restart
+                // on a single stream even when several were equally slow.
+                for (var i = 0; i < slow.Count; i++)
+                {
+                    var worker = slow[i];
+                    var remaining = slow.Count - i;
+                    var share = (free + remaining - 1) / remaining;
+                    var left = worker.Slice.End - worker.Slice.Next + 1;
+                    worker.ReplacementSlots = (int)Math.Clamp(left / MinSplitBytes, 1, Math.Min(MaxTailWorkers, share + 1));
+                    free -= worker.ReplacementSlots - 1;
+                    await worker.Stop.CancelAsync().ConfigureAwait(false);
+                }
+            }
+        }
+        finally
+        {
+            // Propagate the triggering error only after no other worker can write.
+            await Task.WhenAll(running.Select(worker => worker.Stop.CancelAsync())).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await Task.WhenAll(running.Select(worker => worker.Task)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            foreach (var worker in running) worker.Stop.Dispose();
+        }
+    }
+
+    // When growth leaves a few excess pieces (e.g. 128 pieces for 127
+    // available streams), share their bytes across the new requests. Only
+    // still-queued contiguous ranges may change. Never span a resumed prefix.
+    private static bool BalancePending(List<DownloadSlice> slices, Queue<DownloadSlice> pending, int slots)
+    {
+        if (slots < 4 || pending.Count <= slots || pending.Count > slots + slots / 4 ||
+            pending.Peek().Replacement) return false;
+        var from = pending.Peek().Start;
+        var next = from;
+        foreach (var slice in pending)
+        {
+            if (slice.Start != next) return false;
+            next = slice.End + 1;
+        }
+        slices.RemoveRange(slices.Count - pending.Count, pending.Count);
+        pending.Clear();
+        EnqueueRanges(slices, pending, from, next - from, slots, replacement: false);
+        return true;
+    }
+
+    private static void Redistribute(List<DownloadSlice> slices, Queue<DownloadSlice> pending, DownloadSlice old,
+        int slots, bool replacement = true)
+    {
+        var from = old.Next;
+        slices.Remove(old);
+        if (from > old.End) return;
+        var count = Math.Min(slots, RangeDownloadFile.MaximumSlices - slices.Count);
+        EnqueueRanges(slices, pending, from, old.End - from + 1, count, replacement);
+    }
+
+    private static void EnqueueRanges(List<DownloadSlice> slices, Queue<DownloadSlice> pending,
+        long from, long length, int count, bool replacement)
+    {
+        foreach (var range in Create(length, count, MinSplitBytes))
+        {
+            var slice = new DownloadSlice(new(from + range.From, from + range.To), replacement);
+            slices.Add(slice);
+            pending.Enqueue(slice);
+        }
+    }
+}

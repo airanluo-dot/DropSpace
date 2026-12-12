@@ -836,7 +836,9 @@
   <data name="DownloadSettings" xml:space="preserve"><value>下载设置</value></data>
   <data name="DownloadConcurrentCount" xml:space="preserve"><value>同时下载数量</value></data>
   <data name="DownloadConnections" xml:space="preserve"><value>最大连接数（1–256）</value></data>
-  <data name="DownloadConnectionsHint" xml:space="preserve"><value>所有文件、模型和组件共享此连接上限。连接会随实际下载进展逐渐增加，小文件或不支持安全分段的服务器使用较少连接。</value></data>
+  <data name="DownloadConnectionsAutomatic" xml:space="preserve"><value>自动</value></data>
+  <data name="DownloadConnectionsAutomaticHint" xml:space="preserve"><value>根据网速和任务数，自动为文件、模型、更新包和组件分配连接。手动上限暂不生效。</value></data>
+  <data name="DownloadConnectionsHint" xml:space="preserve"><value>文件、模型、更新包和组件共享此上限。小文件或部分服务器会使用较少的连接。</value></data>
   <data name="DownloadSpeed" xml:space="preserve"><value>速度限制（MiB/s）</value></data>
   <data name="DownloadUnlimited" xml:space="preserve"><value>不限速 · 0 表示不限速；1 MiB/s = 1,048,576 字节/秒</value></data>
   <data name="DownloadDefaultDirectory" xml:space="preserve"><value>默认下载位置</value></data>
@@ -850,7 +852,7 @@
   <data name="DownloadStateQueued" xml:space="preserve"><value>排队中</value></data>
   <data name="DownloadStateResolving" xml:space="preserve"><value>连接中</value></data>
   <data name="DownloadStateDownloadingFile" xml:space="preserve"><value>下载中</value></data>
-  <data name="DownloadStateFinalizing" xml:space="preserve"><value>校验和保存中</value></data>
+  <data name="DownloadStateFinalizing" xml:space="preserve"><value>正在保存文件</value></data>
   <data name="DownloadStateCompleted" xml:space="preserve"><value>已完成</value></data>
   <data name="DownloadStatePaused" xml:space="preserve"><value>已暂停</value></data>
   <data name="DownloadStateFailed" xml:space="preserve"><value>下载失败，可重试</value></data>

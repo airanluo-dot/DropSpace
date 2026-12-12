@@ -834,7 +834,9 @@
   <data name="DownloadSettings" xml:space="preserve"><value>ダウンロード設定</value></data>
   <data name="DownloadConcurrentCount" xml:space="preserve"><value>同時ダウンロード</value></data>
   <data name="DownloadConnections" xml:space="preserve"><value>最大接続数 (1 ～ 256)</value></data>
-  <data name="DownloadConnectionsHint" xml:space="preserve"><value>ファイル、モデル、コンポーネントで共通の設定です。転送の進行に合わせて接続数を増やします。小さなファイルや安全な範囲リクエストに対応しないサーバーでは、接続数を抑えます。</value></data>
+  <data name="DownloadConnectionsAutomatic" xml:space="preserve"><value>自動</value></data>
+  <data name="DownloadConnectionsAutomaticHint" xml:space="preserve"><value>通信速度と実行中のタスク数に応じて、ファイル、モデル、更新プログラム、コンポーネントの接続数を自動調整します。手動で設定した上限は適用されません。</value></data>
+  <data name="DownloadConnectionsHint" xml:space="preserve"><value>ファイル、モデル、更新プログラム、コンポーネントで共通の上限です。小さなファイルや一部のサーバーでは接続数が少なくなります。</value></data>
   <data name="DownloadSpeed" xml:space="preserve"><value>速度制限 (MiB/s)</value></data>
   <data name="DownloadUnlimited" xml:space="preserve"><value>無制限 · 0 は無制限です。 1 MiB/s = 1,048,576 バイト/秒</value></data>
   <data name="DownloadDefaultDirectory" xml:space="preserve"><value>デフォルトのダウンロードフォルダー</value></data>
@@ -848,7 +850,7 @@
   <data name="DownloadStateQueued" xml:space="preserve"><value>キューに入れられました</value></data>
   <data name="DownloadStateResolving" xml:space="preserve"><value>接続中</value></data>
   <data name="DownloadStateDownloadingFile" xml:space="preserve"><value>ダウンロード中</value></data>
-  <data name="DownloadStateFinalizing" xml:space="preserve"><value>検証して保存中</value></data>
+  <data name="DownloadStateFinalizing" xml:space="preserve"><value>ファイルを保存中</value></data>
   <data name="DownloadStateCompleted" xml:space="preserve"><value>完了</value></data>
   <data name="DownloadStatePaused" xml:space="preserve"><value>一時停止中</value></data>
   <data name="DownloadStateFailed" xml:space="preserve"><value>ダウンロードに失敗しました。再試行可能</value></data>

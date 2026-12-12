@@ -33,7 +33,8 @@ public sealed record DownloadTaskSnapshot
     public double BytesPerSecond { get; init; }
     public int ActiveConnections { get; init; }
     public string? ErrorCode { get; init; }
-    public string? FinalSha256 { get; init; }
+    public string? FinalSha256 { get; init; } // Legacy journals only.
+    public long? FinalWriteTimeUtcTicks { get; init; }
     // Auxiliary cleanup is independent of the transfer outcome. A hidden history-removal
     // record keeps its task ownership until cleanup succeeds, including after restart.
     public bool CleanupPending { get; init; }

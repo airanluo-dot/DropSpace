@@ -20,24 +20,36 @@ internal sealed class HttpTransferDeadline
         { throw new TimeoutException("The download server stopped responding.", exception); }
     }
 
-    public BodyReader OpenBody(Stream input, CancellationToken token) => new(input, Timeout, token);
+    public BodyReader OpenBody(Stream input, CancellationToken token, long remaining = long.MaxValue)
+    {
+        // Keep short parallel reads off the large object heap. Long streams
+        // retain the wider reads to reduce the number of disk writes.
+        var size = remaining > 2 * 1024 * 1024 ? 128 * 1024 : (int)Math.Clamp(remaining, 4096, 64 * 1024);
+        return new(input, Timeout, token, size);
+    }
 
     /// <summary>Single-reader lifetime. The idle timeout only covers server reads,
     /// never local writes, progress callbacks or a bandwidth budget wait.</summary>
-    internal sealed class BodyReader(Stream input, TimeSpan timeout, CancellationToken token) : IDisposable
+    internal sealed class BodyReader(Stream input, TimeSpan timeout, CancellationToken token, int bufferSize) : IDisposable
     {
-        private const int BufferSize = 128 * 1024;
         private readonly CancellationTokenSource _idle = CancellationTokenSource.CreateLinkedTokenSource(token);
-        private readonly byte[] _buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
+        private readonly byte[] _buffer = ArrayPool<byte>.Shared.Rent(bufferSize);
 
         public ReadOnlyMemory<byte> Buffer => _buffer;
 
-        public async ValueTask<int> ReadAsync()
+        public ValueTask<int> ReadAsync()
+        {
+            // Buffered reads need neither an idle timer nor a continuation.
+            var read = input.ReadAsync(_buffer.AsMemory(0, bufferSize), _idle.Token);
+            return read.IsCompletedSuccessfully ? read : AwaitReadAsync(read);
+        }
+
+        private async ValueTask<int> AwaitReadAsync(ValueTask<int> read)
         {
             _idle.CancelAfter(timeout);
             try
             {
-                return await input.ReadAsync(_buffer.AsMemory(0, BufferSize), _idle.Token).ConfigureAwait(false);
+                return await read.ConfigureAwait(false);
             }
             catch (OperationCanceledException exception) when (!token.IsCancellationRequested && _idle.IsCancellationRequested)
             {

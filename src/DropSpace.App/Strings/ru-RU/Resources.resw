@@ -834,7 +834,9 @@
   <data name="DownloadSettings" xml:space="preserve"><value>Настройки загрузки</value></data>
   <data name="DownloadConcurrentCount" xml:space="preserve"><value>Одновременные загрузки</value></data>
   <data name="DownloadConnections" xml:space="preserve"><value>Максимальное количество подключений (1–256)</value></data>
-  <data name="DownloadConnectionsHint" xml:space="preserve"><value>Совместно используются файлы, модели и компоненты. Количество соединений увеличивается по мере продвижения передачи. Небольшие файлы и серверы без поддержки безопасного диапазона используют меньше соединений.</value></data>
+  <data name="DownloadConnectionsAutomatic" xml:space="preserve"><value>Авто</value></data>
+  <data name="DownloadConnectionsAutomaticHint" xml:space="preserve"><value>DropSpace распределяет подключения между файлами, моделями, обновлениями и компонентами в зависимости от скорости сети и числа активных загрузок. Заданный вручную лимит не применяется.</value></data>
+  <data name="DownloadConnectionsHint" xml:space="preserve"><value>Общий лимит для файлов, моделей, обновлений и компонентов. Для небольших файлов и некоторых серверов используется меньше подключений.</value></data>
   <data name="DownloadSpeed" xml:space="preserve"><value>Ограничение скорости (MiB/s)</value></data>
   <data name="DownloadUnlimited" xml:space="preserve"><value>Без ограничений · 0 – без ограничений; 1 MiB/s = 1 048 576 байт/с</value></data>
   <data name="DownloadDefaultDirectory" xml:space="preserve"><value>Папка загрузки по умолчанию</value></data>
@@ -848,7 +850,7 @@
   <data name="DownloadStateQueued" xml:space="preserve"><value>В очереди</value></data>
   <data name="DownloadStateResolving" xml:space="preserve"><value>Подключение</value></data>
   <data name="DownloadStateDownloadingFile" xml:space="preserve"><value>Загрузка</value></data>
-  <data name="DownloadStateFinalizing" xml:space="preserve"><value>Проверка и сохранение</value></data>
+  <data name="DownloadStateFinalizing" xml:space="preserve"><value>Сохранение файла</value></data>
   <data name="DownloadStateCompleted" xml:space="preserve"><value>Завершено</value></data>
   <data name="DownloadStatePaused" xml:space="preserve"><value>Приостановлено</value></data>
   <data name="DownloadStateFailed" xml:space="preserve"><value>Загрузка не удалась; доступна повторная попытка</value></data>

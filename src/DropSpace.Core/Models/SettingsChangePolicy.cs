@@ -16,6 +16,7 @@ public static class SettingsChangePolicy
 
     public static AppSettings Merge(AppSettings baseline, AppSettings requested, AppSettings latest) => latest with
     {
+        AutomaticDownloadConnections = Pick(baseline.AutomaticDownloadConnections, requested.AutomaticDownloadConnections, latest.AutomaticDownloadConnections),
         MaxDownloadConnections = Pick(baseline.MaxDownloadConnections, requested.MaxDownloadConnections, latest.MaxDownloadConnections),
         MaxConcurrentDownloads = Pick(baseline.MaxConcurrentDownloads, requested.MaxConcurrentDownloads, latest.MaxConcurrentDownloads),
         DownloadSpeedLimitBytesPerSecond = Pick(baseline.DownloadSpeedLimitBytesPerSecond, requested.DownloadSpeedLimitBytesPerSecond, latest.DownloadSpeedLimitBytesPerSecond),

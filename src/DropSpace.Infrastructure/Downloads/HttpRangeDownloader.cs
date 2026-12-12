@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 // File-only adaptation of NovaClip Beta8 HttpRangeDownloader. No media/authentication dependencies.
 using System.Diagnostics;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using DropSpace.Infrastructure.Storage;
 using System.Text.Json;
@@ -9,7 +10,7 @@ using DropSpace.Core.Downloads;
 
 namespace DropSpace.Infrastructure.Downloads;
 
-public sealed class HttpRangeDownloader(ILogger<HttpRangeDownloader>? logger = null) : IDisposable
+public sealed partial class HttpRangeDownloader(ILogger<HttpRangeDownloader>? logger = null) : IDisposable
 {
     public DownloadConnectionBudget Connections { get; } = new();
     public DownloadBandwidthLimiter Bandwidth { get; } = new();
@@ -62,7 +63,7 @@ public sealed class HttpRangeDownloader(ILogger<HttpRangeDownloader>? logger = n
         try
         {
         DownloadStorage.Safe(Path.GetDirectoryName(stagingPath)!, stagingPath);
-        var parallel = new ParallelHttpFileDownloader(policy, _deadline.Timeout, Connections, Bandwidth);
+        var parallel = new ParallelHttpFileDownloader(policy, _deadline.Timeout, Connections, Bandwidth) { Transfers = Transfers };
         var length = await parallel.TryDownloadAsync(uri, stagingPath, Connections.Limit, new(), progress, token, expectedBytes, maximumBytes).ConfigureAwait(false);
         if (length is null)
         {
@@ -97,9 +98,9 @@ public sealed class HttpRangeDownloader(ILogger<HttpRangeDownloader>? logger = n
         { throw new DownloadQueueTimeoutException(error); }
     }
 
-    private async Task<long> DownloadOnceAsync(Uri uri, string path, DownloadRequestPolicy policy,
-        IProgress<TrackProgress>? progress, long? expected, long? maximumBytes, CancellationToken token)
+    private static async Task<(ResumeMetadata? Metadata, long Offset)> ReadResumeAsync(Uri uri, string path, CancellationToken token)
     {
+        if (!File.Exists(path)) return (null, 0);
         var metadataPath = path + ".resume.json";
         ResumeMetadata? metadata = null;
         DownloadStorage.Safe(Path.GetDirectoryName(path)!, metadataPath);
@@ -109,8 +110,16 @@ public sealed class HttpRangeDownloader(ILogger<HttpRangeDownloader>? logger = n
                 metadata = JsonSerializer.Deserialize<ResumeMetadata>(await File.ReadAllTextAsync(metadataPath, token).ConfigureAwait(false));
         }
         catch (JsonException) { }
-        var offset = File.Exists(path) && metadata?.Identity == DownloadStorage.Identity(uri) && metadata.ETag is not null ? new FileInfo(path).Length : 0;
+        var offset = metadata?.Identity == DownloadStorage.Identity(uri) && EntityTagHeaderValue.TryParse(metadata.ETag, out var savedTag) &&
+            !savedTag.IsWeak && savedTag.Tag != "*" ? new FileInfo(path).Length : 0;
         if (metadata?.Length is { } previousLength && offset >= previousLength) offset = 0;
+        return (metadata, offset);
+    }
+
+    private async Task<long> DownloadOnceAsync(Uri uri, string path, DownloadRequestPolicy policy,
+        IProgress<TrackProgress>? progress, long? expected, long? maximumBytes, CancellationToken token, bool userFile = false)
+    {
+        var (metadata, offset) = await ReadResumeAsync(uri, path, token).ConfigureAwait(false);
         progress?.Report(new(TrackType.File, offset, expected, Stage: DownloadStage.WaitingConnection));
         using var lease = await Connections.AcquireAsync(token).ConfigureAwait(false);
         HttpResponseMessage? response = null;
@@ -127,43 +136,72 @@ public sealed class HttpRangeDownloader(ILogger<HttpRangeDownloader>? logger = n
             }
             RetryExecutor.EnsureSuccess(response);
             if (response.StatusCode == HttpStatusCode.OK) offset = 0;
-            else if (offset == 0 || response.StatusCode != HttpStatusCode.PartialContent || !ValidResume(response, metadata!, offset))
+            else if (offset == 0 || response.StatusCode != HttpStatusCode.PartialContent)
                 throw new InvalidDataException("Invalid download range response.");
-            if (response.Content.Headers.ContentEncoding.Any(value => !value.Equals("identity", StringComparison.OrdinalIgnoreCase)))
-                throw new InvalidDataException("Encoded download response is unsupported.");
-            var total = offset > 0 ? response.Content.Headers.ContentRange!.Length : response.Content.Headers.ContentLength;
-            if (expected is { } size && total is { } declared && size != declared) throw new InvalidDataException("Unexpected download size.");
-            total ??= expected;
-            if (maximumBytes is { } maximum && (total > maximum || offset > maximum))
-                throw new InvalidDataException("Download exceeded the allowed size.");
-            if (total is { } budget) DownloadStorage.CheckSpace(path, Math.Max(0, budget - offset));
-            var tag = response.Headers.ETag is { IsWeak: false } strong ? strong.ToString() : null;
-            // Truncate the old body before installing a new identity: a crash cannot associate
-            // bytes from an old representation with a newly fetched validator.
-            await using var output = new FileStream(path, offset > 0 ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.Read, 131072, true);
+            return await SaveBodyAsync(uri, path, response, offset, progress, expected, maximumBytes, token, userFile).ConfigureAwait(false);
+        }
+        finally { response?.Dispose(); }
+    }
+
+    private async Task<long> SaveBodyAsync(Uri uri, string path, HttpResponseMessage response, long offset,
+        IProgress<TrackProgress>? progress, long? expected, long? maximumBytes, CancellationToken token, bool userFile = false)
+    {
+        var metadataPath = path + ".resume.json";
+        if (HasEncoding(response))
+            throw new InvalidDataException("Encoded download response is unsupported.");
+        var total = offset > 0 ? response.Content.Headers.ContentRange!.Length : response.Content.Headers.ContentLength;
+        if (expected is { } size && total is { } declared && size != declared) throw new InvalidDataException("Unexpected download size.");
+        total ??= expected;
+        if (maximumBytes is { } maximum && (total > maximum || offset > maximum))
+            throw new InvalidDataException("Download exceeded the allowed size.");
+        // A sequential body can never be combined with a parallel checkpoint.
+        if (userFile) DownloadStorage.ClearRanges(path);
+        if (total is { } budget) DownloadStorage.CheckSpace(path, Math.Max(0, budget - offset));
+        var tag = response.Headers.ETag is { IsWeak: false, Tag: not "*" } strong ? strong.ToString() : null;
+        // Truncate the old body before installing a new identity: a crash cannot associate
+        // bytes from an old representation with a newly fetched validator.
+        DownloadStorage.Safe(Path.GetDirectoryName(path)!, path);
+        await using var output = new FileStream(path, offset > 0 ? FileMode.Append : FileMode.Create,
+            FileAccess.Write, FileShare.Read, 131072, FileOptions.Asynchronous);
+        if (offset > 0 && output.Length != offset) throw new InvalidDataException("Download prefix changed during resume.");
+        // A fresh response without a strong validator cannot be resumed. A
+        // validated append already has the matching sidecar.
+        if (!userFile || offset == 0 && tag is not null)
             await DownloadStorage.WriteAsync(metadataPath, new ResumeMetadata(DownloadStorage.Identity(uri), tag, total), token).ConfigureAwait(false);
-            await using var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-            using var body = _deadline.OpenBody(input, token);
-            var downloaded = offset;
-            var clock = Stopwatch.StartNew();
-            progress?.Report(new(TrackType.File, downloaded, total, 0, 1));
+        else if (offset == 0 && File.Exists(metadataPath))
+            File.Delete(DownloadStorage.Safe(Path.GetDirectoryName(path)!, metadataPath));
+        await using var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+        using var body = _deadline.OpenBody(input, token);
+        var downloaded = offset;
+        var started = Stopwatch.GetTimestamp();
+        var meter = userFile ? new DownloadTransferProgress(offset, total, progress!) : null;
+        if (meter is null) progress?.Report(new(TrackType.File, offset, total, 0, 1));
+        else { meter.Connected(); meter.Report(); }
+        try
+        {
             int count;
             while ((count = await body.ReadAsync().ConfigureAwait(false)) > 0)
             {
                 if (total is { } limit && count > limit - downloaded) throw new InvalidDataException("Download exceeded expected length.");
                 if (maximumBytes is { } bound && count > bound - downloaded) throw new InvalidDataException("Download exceeded the allowed size.");
-                await Bandwidth.ConsumeAsync(count, token).ConfigureAwait(false);
+                if (Bandwidth.IsLimited) await Bandwidth.ConsumeAsync(count, token).ConfigureAwait(false);
                 await output.WriteAsync(body.Buffer[..count], token).ConfigureAwait(false);
                 downloaded += count;
-                progress?.Report(new(TrackType.File, downloaded, total, (downloaded - offset) / Math.Max(.001, clock.Elapsed.TotalSeconds), 1, LastByteAt: DateTimeOffset.UtcNow));
+                if (meter is not null) meter.Advance(count);
+                else progress?.Report(new(TrackType.File, downloaded, total,
+                    (downloaded - offset) / Math.Max(.001, Stopwatch.GetElapsedTime(started).TotalSeconds), 1, LastByteAt: DateTimeOffset.UtcNow));
             }
             await output.FlushAsync(token).ConfigureAwait(false);
-            if (total is { } final && final != downloaded) throw new IOException("Download ended prematurely.");
-            progress?.Report(new(TrackType.File, downloaded, total, 0, 0));
-            return downloaded;
+            if (total is { } final && final != downloaded) throw new EndOfStreamException("Download ended prematurely.");
         }
-        finally { response?.Dispose(); }
+        finally
+        {
+            if (meter is not null) { meter.Disconnected(); meter.Report(); }
+        }
+        if (meter is null) progress?.Report(new(TrackType.File, downloaded, total, 0, 0));
+        return downloaded;
     }
+
     private static bool ValidResume(HttpResponseMessage response, ResumeMetadata metadata, long offset)
     {
         var range = response.Content.Headers.ContentRange;

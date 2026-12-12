@@ -10,6 +10,7 @@ public sealed class DownloadBandwidthLimiter
     private long _rate;
     private double _tokens;
     private long _updated;
+    private long? _lastWait;
     private TaskCompletionSource _changed = NewSignal();
 
     public DownloadBandwidthLimiter() : this(TimeProvider.System) { }
@@ -23,6 +24,15 @@ public sealed class DownloadBandwidthLimiter
 
     public long BytesPerSecond { get { lock (_gate) return _rate; } }
 
+    internal bool IsLimited => Volatile.Read(ref _rate) != 0;
+
+    // A configured ceiling above the actual network speed should still
+    // allow tail recovery. Only suppress it when the bucket delayed a reader.
+    internal bool RecentlyThrottled
+    {
+        get { lock (_gate) return _lastWait is { } wait && _clock.GetElapsedTime(wait).TotalSeconds < 1; }
+    }
+
     public void SetLimit(long bytesPerSecond)
     {
         if (bytesPerSecond is < 0 or > 1_073_741_824) throw new ArgumentOutOfRangeException(nameof(bytesPerSecond));
@@ -31,7 +41,8 @@ public sealed class DownloadBandwidthLimiter
             // Settings transactions also publish unchanged limits. They must not
             // mint a fresh burst or wake every blocked transfer without a rate change.
             if (_rate == bytesPerSecond) return;
-            _rate = bytesPerSecond;
+            Volatile.Write(ref _rate, bytesPerSecond);
+            _lastWait = null;
             _tokens = Math.Max(1, _rate / 10d);
             _updated = _clock.GetTimestamp();
             var old = _changed;
@@ -60,6 +71,7 @@ public sealed class DownloadBandwidthLimiter
                 _tokens -= granted;
                 remaining -= granted;
                 if (remaining == 0) return;
+                _lastWait = now;
                 delay = TimeSpan.FromSeconds(Math.Clamp((Math.Min(remaining, capacity) - _tokens) / _rate, .001, .1));
                 changed = _changed.Task;
             }

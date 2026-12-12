@@ -1,0 +1,194 @@
+using System.Text.Json;
+using DropSpace.Infrastructure.Storage;
+using Microsoft.Win32.SafeHandles;
+using static DropSpace.Infrastructure.Downloads.HttpByteRangePlanner;
+
+namespace DropSpace.Infrastructure.Downloads;
+
+/// <summary>One private, offset-written body. Its length is never a completion signal.
+/// Checkpoints describe only holes left after durable writes, ordered by file offset.</summary>
+internal sealed class RangeDownloadFile : IDisposable
+{
+    internal const int MaximumSlices = 512;
+    internal const string BodyName = "ranges.partial";
+    private sealed record Identity(string Url, string ETag, long Length, int Parts = 0,
+        ByteRange[]? Missing = null, long Written = 0);
+
+    private readonly string _path;
+    private readonly string _metadata;
+    private readonly Identity _identity;
+    public SafeFileHandle Handle { get; }
+    public List<DownloadSlice> Slices { get; }
+    public long Retained { get; }
+
+    private RangeDownloadFile(string path, string metadata, Identity identity, SafeFileHandle handle, ByteRange[] missing)
+    {
+        _path = path;
+        _metadata = metadata;
+        _identity = identity;
+        Handle = handle;
+        Slices = missing.Select(range => new DownloadSlice(range)).ToList();
+        Retained = identity.Length - missing.Sum(range => range.Length);
+    }
+
+    public static async Task<RangeDownloadFile> OpenAsync(string staging, Uri uri, string tag, long length,
+        long prefix, int connections, CancellationToken token)
+    {
+        var root = Path.GetDirectoryName(staging)!;
+        var cache = staging + ".ranges";
+        var metadata = DownloadStorage.Safe(root, Path.Combine(cache, "identity.json"));
+        var path = DownloadStorage.Safe(root, Path.Combine(cache, BodyName));
+        var identity = new Identity(DownloadStorage.Identity(uri), tag, length);
+        if (prefix > 0)
+        {
+            // Move the validated prefix without copying it. Only the private
+            // range body may be pre-sized, never the old append-only path.
+            DownloadStorage.CheckSpace(staging, length - prefix);
+            DownloadStorage.ClearRanges(staging);
+            File.Move(DownloadStorage.Safe(root, staging), path);
+            var bodyHandle = File.OpenHandle(path, FileMode.Open, FileAccess.Write, FileShare.None, FileOptions.Asynchronous);
+            try
+            {
+                if (RandomAccess.GetLength(bodyHandle) != prefix) throw new InvalidDataException("Download prefix changed.");
+                RandomAccess.SetLength(bodyHandle, length);
+                var holes = ResumePlan([new(prefix, length - 1)], length - prefix, connections);
+                var promoted = new RangeDownloadFile(path, metadata, identity, bodyHandle, holes);
+                await promoted.SaveAsync(CancellationToken.None).ConfigureAwait(false);
+                File.Delete(DownloadStorage.Safe(root, staging + ".resume.json"));
+                return promoted;
+            }
+            catch { bodyHandle.Dispose(); throw; }
+        }
+        Identity? old = null;
+        try
+        {
+            if (File.Exists(metadata) && new FileInfo(metadata).Length <= 64 * 1024)
+                old = JsonSerializer.Deserialize<Identity>(await File.ReadAllTextAsync(metadata, token).ConfigureAwait(false));
+        }
+        catch (JsonException) { }
+        if (old is not null && (old.Url != identity.Url || old.ETag != tag || old.Length != length)) old = null;
+
+        if (old is { Parts: 0, Missing: not null } && Valid(old) &&
+            new FileInfo(path) is { Exists: true } body && body.Length == length)
+        {
+            var missing = ResumePlan(old.Missing, length - old.Written, connections);
+            var existing = File.OpenHandle(path, FileMode.Open, FileAccess.Write, FileShare.None, FileOptions.Asynchronous);
+            return new(path, metadata, identity, existing, missing);
+        }
+
+        // Legacy identities bind part-NN.bin files to the original equal partition.
+        // Import only their actual prefixes, even when the connection setting changed.
+        var legacy = old is { Missing: null, Parts: >= 2 and <= DownloadConnectionBudget.Maximum };
+        // Queue several pieces per connection on large files so faster peers
+        // can take more work without interrupting a healthy response.
+        var pieces = connections == 1 ? 1 : (int)Math.Clamp(length / (8 * 1024 * 1024), connections, connections * 4);
+        var plan = legacy ? Create(length, old!.Parts) : Create(length, pieces, 1024 * 1024);
+        File.Delete(DownloadStorage.Safe(root, staging + ".resume.json"));
+        File.Delete(DownloadStorage.Safe(root, staging));
+        if (legacy) File.Delete(path);
+        else DownloadStorage.ClearRanges(staging);
+        DownloadStorage.CheckSpace(staging, length);
+        var handle = File.OpenHandle(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, FileOptions.Asynchronous);
+        try
+        {
+            RandomAccess.SetLength(handle, length);
+            var missing = legacy && plan.Count == old!.Parts
+                ? await ImportAsync(handle, cache, plan, token).ConfigureAwait(false)
+                : plan.ToArray();
+            var file = new RangeDownloadFile(path, metadata, identity, handle, missing);
+            if (legacy)
+            {
+                // Keep the old checkpoint intact until its replacement is durable.
+                await file.SaveAsync(token).ConfigureAwait(false);
+                for (var index = 0; index < old!.Parts; index++)
+                    File.Delete(DownloadStorage.Safe(cache, Path.Combine(cache, DownloadStorage.PartName(index))));
+            }
+            return file;
+        }
+        catch { handle.Dispose(); throw; }
+    }
+
+    // A restart near completion may leave only one large hole. Share it from
+    // the first request, keeping every previously written interval untouched.
+    private static ByteRange[] ResumePlan(ByteRange[] holes, long remaining, int connections)
+    {
+        if (holes.Length >= connections || remaining < 512 * 1024) return holes;
+        var minimum = Math.Max(256 * 1024L, remaining / connections);
+        var ranges = new List<ByteRange>();
+        foreach (var hole in holes)
+        {
+            foreach (var part in Create(hole.Length, connections, minimum))
+                ranges.Add(new(hole.From + part.From, hole.From + part.To));
+        }
+        return ranges.ToArray();
+    }
+
+    private static async Task<ByteRange[]> ImportAsync(SafeFileHandle handle, string cache,
+        IReadOnlyList<ByteRange> plan, CancellationToken token)
+    {
+        var missing = new List<ByteRange>(plan.Count);
+        var buffer = new byte[128 * 1024];
+        for (var index = 0; index < plan.Count; index++)
+        {
+            var range = plan[index];
+            var from = range.From;
+            var part = DownloadStorage.Safe(cache, Path.Combine(cache, DownloadStorage.PartName(index)));
+            if (File.Exists(part))
+            {
+                await using var input = ReparseSafeFileOpen.OpenRead(part, 1);
+                if (input.Length <= range.Length)
+                {
+                    int count;
+                    while ((count = await input.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
+                    {
+                        if (count > range.To - from + 1) throw new InvalidDataException("Download fragment changed.");
+                        await RandomAccess.WriteAsync(handle, buffer.AsMemory(0, count), from, token).ConfigureAwait(false);
+                        from += count;
+                    }
+                }
+            }
+            if (from <= range.To) missing.Add(new(from, range.To));
+        }
+        return missing.ToArray();
+    }
+
+    private static bool Valid(Identity state)
+    {
+        if (state.Missing is not { Length: <= MaximumSlices }) return false;
+        long end = -1, written = state.Length;
+        foreach (var range in state.Missing)
+        {
+            if (range.From <= end || range.To < range.From || range.To >= state.Length) return false;
+            written -= range.Length;
+            end = range.To;
+        }
+        return written == state.Written;
+    }
+
+    public Task SaveAsync(CancellationToken token)
+    {
+        var missing = Slices.Select(slice => new ByteRange(slice.Next, slice.End))
+            .Where(range => range.From <= range.To).OrderBy(range => range.From).ToArray();
+        var written = _identity.Length - missing.Sum(range => range.Length);
+        RandomAccess.FlushToDisk(Handle);
+        return DownloadStorage.WriteAsync(_metadata, _identity with { Missing = missing, Written = written }, token);
+    }
+
+    public void Discard()
+    {
+        Dispose();
+        File.Delete(_metadata);
+        File.Delete(_path);
+    }
+
+    public void Finish(string staging)
+    {
+        // The pre-sized file can have the right length even with holes.
+        // All writes have settled. There is no next resume checkpoint to flush.
+        if (Slices.Any(slice => slice.Next <= slice.End)) throw new InvalidDataException("Incomplete download.");
+        Dispose();
+        File.Move(_path, staging);
+    }
+
+    public void Dispose() => Handle.Dispose();
+}

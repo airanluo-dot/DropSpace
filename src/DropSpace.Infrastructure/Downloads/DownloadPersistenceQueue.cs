@@ -7,8 +7,9 @@ namespace DropSpace.Infrastructure.Downloads;
 
 public sealed class DownloadPersistenceWorker : IAsyncDisposable
 {
-    private static readonly TimeSpan ProgressCheckpointInterval = TimeSpan.FromMilliseconds(500);
-    private const long ProgressCheckpointByteDelta = 1_048_576;
+    // The range map owns the resume offsets. Keep UI snapshots independent
+    // of throughput, with transitions and explicit pauses persisted immediately.
+    private static readonly TimeSpan ProgressCheckpointInterval = TimeSpan.FromSeconds(2);
 
     private readonly IDownloadTaskRepository _repository;
     private readonly ConcurrentQueue<CriticalWrite> _critical = new();
@@ -205,7 +206,7 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
     }
 
     // Only journal metadata uses civil time. Clock changes must not extend a
-    // 500 ms retry or checkpoint delay into a wait of minutes or hours.
+    // retry or checkpoint delay into a wait of minutes or hours.
     private TimeSpan RetryWait(Guid id, long now) =>
         _retryStarted.TryGetValue(id, out var started)
             ? ProgressCheckpointInterval - Stopwatch.GetElapsedTime(started, now)
@@ -245,8 +246,7 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
             return true;
         }
 
-        return snapshot.DownloadedBytes >= checkpoint.DownloadedBytes + ProgressCheckpointByteDelta ||
-            Stopwatch.GetElapsedTime(checkpoint.PersistedAt, now) >= ProgressCheckpointInterval;
+        return Stopwatch.GetElapsedTime(checkpoint.PersistedAt, now) >= ProgressCheckpointInterval;
     }
 
     private void RecordCheckpoint(DownloadTaskSnapshot snapshot)
@@ -255,7 +255,6 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
             snapshot.RunId,
             snapshot.State,
             snapshot.OperationState,
-            snapshot.DownloadedBytes,
             snapshot.UpdatedAt,
             Stopwatch.GetTimestamp());
     }
@@ -315,7 +314,6 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
         long RunId,
         DownloadTaskState State,
         DurableOperationState OperationState,
-        long DownloadedBytes,
         DateTimeOffset UpdatedAt,
         long PersistedAt);
 }
