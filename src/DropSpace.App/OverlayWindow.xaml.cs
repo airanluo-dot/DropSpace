@@ -115,6 +115,9 @@ public sealed partial class OverlayWindow : Window
     private readonly OverlayCompositionAnimator _compositionAnimator;
     private readonly OverlayNativeRegionController _nativeRegionController;
     private readonly IslandGlowController _glow;
+    private readonly DispatcherQueue _dispatcher;
+    private readonly DispatcherQueueHandler _refreshGlowTarget;
+    private readonly DispatcherQueueHandler _refreshMediaGeometry;
     private bool _glowRefreshPending;
     private readonly OverlayMotionOrchestrator _motion;
     private OleDropTargetRegistration? _nativeDropTarget;
@@ -244,8 +247,11 @@ public sealed partial class OverlayWindow : Window
             _visualPreferences = visualPreferences;
             _experience = experience; _mediaViewModel = mediaViewModel;
             _operatingSystemBuild = capabilities.Snapshot.OperatingSystem.Build;
+            _dispatcher = DispatcherQueue.GetForCurrentThread();
+            _refreshGlowTarget = RefreshGlowTarget;
+            _refreshMediaGeometry = RefreshMediaGeometry;
             _animationTimerHandler = OnTimerAnimationFrame;
-            _animationTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+            _animationTimer = _dispatcher.CreateTimer();
             _animationTimer.Interval = TimeSpan.FromMilliseconds(16);
             _animationTimer.IsRepeating = true;
             _animationTimer.Tick += _animationTimerHandler;
@@ -262,7 +268,7 @@ public sealed partial class OverlayWindow : Window
             Root.DataContext = viewModel;
             RetrievalView.Initialize(retrievalViewModel, strings);
             _ = LoadBrandLogoAsync();
-            _rightHoldTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+            _rightHoldTimer = _dispatcher.CreateTimer();
             _rightHoldTimer.Interval = OverlayPlacementEditSession.HoldDuration;
             _rightHoldTimer.IsRepeating = false;
             _rightHoldTimer.Tick += OnRightHoldTimerTick;
@@ -325,7 +331,7 @@ public sealed partial class OverlayWindow : Window
             AppWindow.IsShownInSwitchers = false;
             SystemBackdrop = new IslandTransparentBackdrop();
             _nativeRegionController = new OverlayNativeRegionController(_windowHandle);
-            _glow = new IslandGlowController(_windowHandle, _monitor.Scale, DispatcherQueue.GetForCurrentThread(), logger);
+            _glow = new IslandGlowController(_windowHandle, _monitor.Scale, _dispatcher, logger);
             _mediaViewModel.PropertyChanged += OnGlowMediaChanged;
             MusicCompact.TranslationVisibilityChanged += OnGlowTranslationVisibilityChanged;
             MusicExpanded.TranslationVisibilityChanged += OnGlowTranslationVisibilityChanged;
@@ -951,11 +957,13 @@ public sealed partial class OverlayWindow : Window
     {
         if (_closing || _glowRefreshPending) return;
         _glowRefreshPending = true;
-        if (!DispatcherQueue.GetForCurrentThread().TryEnqueue(() =>
-        {
-            _glowRefreshPending = false;
-            if (!_closing) UpdateGlowTarget();
-        })) _glowRefreshPending = false;
+        if (!_dispatcher.TryEnqueue(_refreshGlowTarget)) _glowRefreshPending = false;
+    }
+
+    private void RefreshGlowTarget()
+    {
+        _glowRefreshPending = false;
+        if (!_closing) UpdateGlowTarget();
     }
 
     private void UpdateGlowTarget()
@@ -1052,12 +1060,14 @@ public sealed partial class OverlayWindow : Window
         // Existing queued invalidations still own their callback and remain pending.
         if (_closing || _preparingMediaGeometry || _mediaGeometryRefreshPending || _presentationSnapshot is null) return;
         _mediaGeometryRefreshPending = true;
-        DispatcherQueue.GetForCurrentThread().TryEnqueue(() =>
-        {
-            _mediaGeometryRefreshPending = false;
-            if (_presentationSnapshot is not { } snapshot) return;
-            ApplySnapshot(snapshot, _isActiveWindow, _isActiveWindow, _viewModel.FileDragWakeMode, _viewModel.GetOverlayPlacement(_monitor.Id));
-        });
+        if (!_dispatcher.TryEnqueue(_refreshMediaGeometry)) _mediaGeometryRefreshPending = false;
+    }
+
+    private void RefreshMediaGeometry()
+    {
+        _mediaGeometryRefreshPending = false;
+        if (_closing || _presentationSnapshot is not { } snapshot) return;
+        ApplySnapshot(snapshot, _isActiveWindow, _isActiveWindow, _viewModel.FileDragWakeMode, _viewModel.GetOverlayPlacement(_monitor.Id));
     }
 
     private void OnCompactPanelVisibilityChanged(DependencyObject sender, DependencyProperty property) =>

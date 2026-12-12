@@ -42,6 +42,7 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
     private bool _hasRendered;
     private bool _waitingForPanelLayout;
     private bool _hostMovePending;
+    private EventHandler<object>? _hostMoveHandler;
     private CaptureInterop.Point _renderedOrigin;
     private double _renderedPanelWidth, _renderedPanelHeight;
     private GlassRefreshMeasurement? _measurement;
@@ -125,15 +126,18 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
         // Several input events before one display frame need only the final origin.
         if (_hostMovePending) return;
         _hostMovePending = true;
-        CompositionTarget.Rendering += OnHostMoveFrame;
+        _hostMoveHandler ??= CreateHostMoveHandler(_generation);
+        CompositionTarget.Rendering += _hostMoveHandler;
     }
 
-    private void OnHostMoveFrame(object? sender, object args)
+    private EventHandler<object> CreateHostMoveHandler(int generation) => (_, _) =>
     {
-        CompositionTarget.Rendering -= OnHostMoveFrame;
+        // A callback copied before Stop must not consume a new monitor's move.
+        if (generation != _generation || !_hostMovePending) return;
+        CompositionTarget.Rendering -= _hostMoveHandler;
         _hostMovePending = false;
         Render();
-    }
+    };
     private void OnLoaded(object sender, RoutedEventArgs args) => EnsureStarted();
     private void OnUnloaded(object sender, RoutedEventArgs args) => Stop();
 
@@ -191,14 +195,14 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
     {
         // An outgoing pool's queued callback cannot suppress the new pool's first frame.
         int queued = 0;
-        void Consume()
+        DispatcherQueueHandler consume = () =>
         {
             Interlocked.Exchange(ref queued, 0);
             if (generation == _generation && !_diagnosticFrozen) ConsumeFrame();
-        }
+        };
         return () =>
         {
-            if (Interlocked.Exchange(ref queued, 1) == 0 && !_uiQueue.TryEnqueue(Consume))
+            if (Interlocked.Exchange(ref queued, 1) == 0 && !_uiQueue.TryEnqueue(consume))
                 Interlocked.Exchange(ref queued, 0);
         };
     }
@@ -324,9 +328,10 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
     {
         if (_hostMovePending)
         {
-            CompositionTarget.Rendering -= OnHostMoveFrame;
+            CompositionTarget.Rendering -= _hostMoveHandler;
             _hostMovePending = false;
         }
+        _hostMoveHandler = null;
         ++_generation; _starting = false; _diagnosticFrozen = false; _timer.Stop();
         if (_item is not null && _captureClosed is not null) _item.Closed -= _captureClosed;
         _captureClosed = null;
