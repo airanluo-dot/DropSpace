@@ -459,9 +459,8 @@ public sealed partial class MainPage : Page
                 {
                     var storageItems = await args.DataView.GetStorageItemsAsync();
                     await _viewModel.AddPathsBatchAsync(
-                        storageItems.Where(item => !string.IsNullOrWhiteSpace(item.Path))
-                            .Take(MainViewModel.MaximumManualBatchItems + 1)
-                            .Select(item => item.Path),
+                        storageItems.Select(static item => item.Path)
+                            .Where(static path => !string.IsNullOrWhiteSpace(path)),
                         null,
                         "main-window-drop");
                     return;

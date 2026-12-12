@@ -2819,6 +2819,7 @@ public sealed partial class OverlayWindow : Window
                     .Select(static item => item.Path)
                     .Where(static path => !string.IsNullOrWhiteSpace(path))
                     .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Take(MainViewModel.MaximumManualBatchItems + 1)
                     .ToArray();
                 args.AcceptedOperation = paths.Length > 0
                     ? DataPackageOperation.Copy

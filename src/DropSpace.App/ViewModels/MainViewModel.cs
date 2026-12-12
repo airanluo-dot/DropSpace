@@ -927,12 +927,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     private async Task<IReadOnlyList<Windows.Storage.IStorageItem>> ResolveBatchDragStorageItemsAsync(
         Guid batchId, CancellationToken cancellationToken)
     {
-        var members = await _repository.QueryDropBatchAsync(batchId, cancellationToken);
-        // The resolver already limits concurrent native file lookups. Query the persisted
-        // batch rather than the current filtered or partially loaded UI projection.
-        var storageItems = await Task.WhenAll(members.Select(item =>
-            _dragStorageItems.ResolveAsync(item, cancellationToken)));
-        return storageItems.Where(item => item is not null).Cast<Windows.Storage.IStorageItem>().ToArray();
+        // Query the whole persisted batch, including members beyond the visible page.
+        var members = await _repository.QueryDropBatchAsync(batchId, cancellationToken).ConfigureAwait(false);
+        return await _dragStorageItems.ResolveBatchAsync(members, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task RemoveAsync(ItemCardViewModel card, CancellationToken cancellationToken = default)
