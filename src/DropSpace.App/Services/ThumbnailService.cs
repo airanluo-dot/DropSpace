@@ -19,17 +19,12 @@ public sealed class ThumbnailService(
 
     // Only the object resolved for this exact presentation may be shared.
     // External file handles and decoded thumbnails are never cached by path.
-    internal async Task<BitmapImage?> LoadResolvedAsync(DropItem item, IStorageItem? resolved, uint size = 64,
+    internal Task<BitmapImage?> LoadResolvedAsync(DropItem item, IStorageItem? resolved, uint size = 64,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(item);
-        var owned = LoadOwnedAsync(item, resolved, size, cancellationToken);
-        if (!cancellationToken.CanBeCanceled || owned.IsCompleted) return await owned;
-        // Presentation can stop waiting while this owner retains the stream and its
-        // admission slot until native completion. Observe any late failure as well.
-        _ = owned.ContinueWith(static failed => { _ = failed.Exception; }, CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-        return await owned.WaitAsync(cancellationToken);
+        return NativeAsyncLifetime.WaitForResultAsync(
+            LoadOwnedAsync(item, resolved, size, cancellationToken), cancellationToken);
     }
 
     private async Task<BitmapImage?> LoadOwnedAsync(DropItem item, IStorageItem? resolved, uint size, CancellationToken cancellationToken)

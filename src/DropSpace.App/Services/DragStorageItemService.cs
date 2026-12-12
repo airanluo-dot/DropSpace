@@ -11,7 +11,7 @@ public sealed class DragStorageItemService(IPayloadStore payloadStore)
 
     public Task<IReadOnlyList<IStorageItem>> ResolveBatchAsync(
         IReadOnlyList<DropItem> members, CancellationToken cancellationToken = default) =>
-        WaitForResultAsync(ResolveBatchCoreAsync(members, cancellationToken), cancellationToken);
+        NativeAsyncLifetime.WaitForResultAsync(ResolveBatchCoreAsync(members, cancellationToken), cancellationToken);
 
     private async Task<IReadOnlyList<IStorageItem>> ResolveBatchCoreAsync(
         IReadOnlyList<DropItem> members, CancellationToken cancellationToken)
@@ -41,20 +41,7 @@ public sealed class DragStorageItemService(IPayloadStore payloadStore)
 
     public Task<IStorageItem?> ResolveAsync(
         DropItem item, CancellationToken cancellationToken = default) =>
-        WaitForResultAsync(ResolveOwnedAsync(item, cancellationToken), cancellationToken);
-
-    private static async Task<T> WaitForResultAsync<T>(Task<T> owned, CancellationToken token)
-    {
-        // One cancellable wait per drag. Native calls keep their slots until
-        // completion even if the caller has retired the whole group.
-        try { return await owned.WaitAsync(token).ConfigureAwait(false); }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
-        {
-            _ = owned.ContinueWith(static failed => { _ = failed.Exception; }, CancellationToken.None,
-                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-            throw;
-        }
-    }
+        NativeAsyncLifetime.WaitForResultAsync(ResolveOwnedAsync(item, cancellationToken), cancellationToken);
 
     private async Task<IStorageItem?> ResolveOwnedAsync(DropItem item, CancellationToken cancellationToken)
     {
