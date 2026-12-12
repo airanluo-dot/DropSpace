@@ -21,7 +21,7 @@
     ],
     "ui.drag.it.keep.it": [
       "ef5558933878485001cf491a1d6fa72d4f5f84d7a95f33c3ee7a30e1ccf688a6",
-      "69f4f187b6607ee3ec8e7dd5c4f10ee61546fa98e7200e5dbb58097feaabf831"
+      "8a3c1ffa97215a9e4236def772006542223d7f9e6db409a75e59d936d51ad2e0"
     ],
     "ui.use.it.later": [
       "bf6db7fce85e51a30571b8c3b9f3b3881511e685f44dd382b666e4eae7637b1e",
@@ -47,10 +47,6 @@
       "55f1713797bbf120b0e17f3ec738d50b5cb87303868c168b1336b44786d3db56",
       "395245c637812387196db00f7f3fa0d93687b10d61c0d6df7b202adb8becc914"
     ],
-    "ui.ready.when.you.are": [
-      "34ef570432852cd659e15beafbe7651f0bb47a68a03a9c8e0448c9ff93cf476c",
-      "376fc0591c6366e0bbbbe154f5ce4aee521d2eb7f54923b285bdf2ba494698dc"
-    ],
     "ui.3.items": [
       "0caa3a694d7820885909fcfba89d2b59c5512efcbec5abb10a706090bf9ee2ae",
       "a51db3f9a5f9f340a92534a6ad5f0cdb6834ac2db49d64dd0a37753158a17112"
@@ -66,10 +62,6 @@
     "ui.6.7.mb.8.min.ago": [
       "2bfe9b2296273cabeb3288352b9d08e3f48b05f368ae60b4a74a88b11da727db",
       "696c9e325ca7378f00ce54f4f25f86a892713ba2902cba903c4e5d2ea869e4af"
-    ],
-    "ui.removing.a.reference.never.deletes.the.original.file": [
-      "c17f532d218af7fa0cb36afd065363ca651c5ae159e3427fb94c60e1152b6c75",
-      "53afbb6752140d1e9ddcf3471f3599b96062cd18079d1773b0391680655a4da2"
     ],
     "ui.1.drag.from.anywhere": [
       "8c70c1ece0ba380c1a465af1faa13a216b71001abb7bdec9c5bd1c1b5cf0a9a2",
@@ -96,28 +88,16 @@
       "af993cd2e2a2c8511a7b761e4d156d8cafef16616978318e0f27898da4ae7efd"
     ],
     "ui.dropspace.keeps.file.and.folder.references.at.your.fingertips.without.moving.or.du": [
-      "f750caf08bebdbec439d90748bac1bf06b9abf17317e9393cb95ee605ecbc5d5",
-      "dc4da2b6dfe7e385d2f52f6120a42d9dbf55cf7588c3a274c34080602f10a0ff"
+      "5b8bf7bf0edd7e7e2bfc41d22529461642756d85db4bed296dbbf7508c857776",
+      "e1bfbd81f2fa7731251a88d89de1a6e73157d3b60eb9b7a5228f2e724d90a91c"
     ],
     "ui.documents.projects": [
       "7645e9d5befd8be84cb2cedee4c3560297a7227c6f74d8f158684e572b9e2eba",
       "be9ca3df5ea0afa21f3d0769b5d8eea4b1955d18f6198bc9e00e2a10bedc4c8d"
     ],
-    "ui.home": [
-      "3a78695388b38b5cceefaf6796b0137877514593543b91af2752d5a17e3d736c",
-      "49339890223b53e958890c087644540866c0a4d1b9aa30ea54b712e0322549d8"
-    ],
-    "ui.downloads": [
-      "d5fdc1af021e2d360ff80496c4c5d698e77fc3015a157ea08e8e60cf81690a46",
-      "b85d7a94ae5775cf4becd9a65f79e5844d45d854bb92a29c88db65d609e6ff91"
-    ],
     "ui.documents": [
       "b4e929d8bcfe04189801a8ed61496d177d9e30d1b2826f4c9c4d00b3e705fa8b",
       "a59285c4f03ab25c2676b940d4bf12854c79a1f457fe39fede0c6fca248a3861"
-    ],
-    "ui.pictures": [
-      "1e6245009d6770359aa1b1876ba50934316e7da4a22cd516deebcbe60eaf70c4",
-      "a21a610152cbe85dad114595c12a09cb53643c7dcc861e23fc5701db205bce79"
     ],
     "ui.name": [
       "dcd1d5223f73b3a965c07e3ff5dbee3eedcfedb806686a05b9b3868a2c3d6d50",
@@ -131,77 +111,21 @@
       "cca3ddab0f8ff2fe974f3955c6b0e92716e484043211d95323b581e52363a66f",
       "426bf3f919845356ad4d7ddf6e77c40eca7590988ef4e398bdb0445ea4c9780d"
     ],
-    "ui.original.stays.in.place": [
-      "936a57b6c121d630b78fd4a1c07db7d8da3b78c52307ca037ec0fd16672013c8",
-      "83c7d1d99a7efbd2359c10ef9b477098918b549d3f401f60886f7dd1b41a1988"
-    ],
-    "ui.nothing.is.moved.or.copied": [
-      "8ed9c7521dbcb128804448fc099e838457423bf80ffbefa05de2679817a71a9a",
-      "392ad060e225e398e146c24002c80e0ab5ecb62a307125686fcfbb98aef1e6ef"
-    ],
-    "ui.02.top.screen.access": [
-      "c3654e461c4f011f812c76d13e37b8140234f79b2512f7bda6225a9cfdb1b9ec",
-      "7e62acdc680cbc996e2a459c0e892616162f05ba387a54fec39a0ed5f420b8d2"
-    ],
-    "ui.one.island": [
-      "00139d61515cb7f4cb4c9dc6253f669e92402e3cf25d023d99123615fb4d7f8c",
-      "7c41379c9c97cda0726159c1ca40ae89099132a506106f4f0786268696b9f36b"
-    ],
-    "ui.ready.for.every.drop": [
-      "7b14da5588a18a513ac76fbb50773c41d5377179479e17e6aef12af2429cfaf5",
-      "6210d7f8f87e19e7d3cd6cb765345afb675480c7ff9692f2490f542bc79feb98"
-    ],
-    "ui.the.dynamic.island.stays.out.of.the.way.then.moves.fluidly.through.compact.drop.re": [
-      "19e8402e4d9b7796175959bfdca965eee619f3842cac55598e6254b35577e03a",
-      "81ac508ac4487519e286d7f468f2a9486e4abab676d498fab25878746514a046"
-    ],
-    "ui.dynamic.island": [
-      "8e97be4670d8277edab39c45c2edf83b9722e0943ff83933e9a0436cd2c9ca5b",
-      "1c4b2ac67cbf53b60f55b7877e798ad18ca112dcddbe1b54219ce2ba492edc53"
-    ],
-    "ui.one.continuous.surface": [
-      "f4bac505a0548b09bfbc996fe5cb9ee5171e5fb866a6e1814b21a94e3af9d2a0",
-      "bc23517ec8992884d6406efbd4ff10383b81a25fbdbea57f905778e6d9a7d6e9"
-    ],
     "ui.drop.ready": [
       "0799716349454de1640fc8ee5f628e2e704fdb265f74f638eb6a6de1ca079cec",
       "2366bcff9424d13501dd28372de231ae93a9311df1ac91d6653d71fe8633ac72"
     ],
-    "ui.release.to.add.files": [
-      "724effe8573f61bbd48486c031b2f0f4c4d8d8b13a5afcf7ff2ed058df8bfad2",
-      "93cfe63a895afc33f28603153c38bac63bceb33f1b1ff42b9e3c2b2333132518"
-    ],
-    "ui.3.recent.items": [
-      "d38494111db9a7007079e7476f67159286b01dc0696e2b72f512a15ad52d6fc2",
-      "e8475db78691d294edfc52877e16ad35b3905cc8c885c514ccbc004a611d4c3f"
-    ],
-    "ui.compact": [
-      "99452646e34b69704c9134a093d5ce5af823cc6d4ed3566fe8ad3ba1555057ae",
-      "eaf57cef24047594b90c69bb8f18a910a70da6e87d86e0d1e19368a3a2d90254"
-    ],
-    "ui.expanded": [
-      "e72d5d8d0b167d21b4e4a89e0837a1e819195d18b5f7fb9a2cb2d48613b444cd",
-      "ccd4ff23f93b9172ac0e9ff9289dea95b649b2b3c646f496b50d5d956a45f6a7"
-    ],
     "ui.03.native.island": [
-      "4a175f4d233e698d69c3aa73eb7f2b7e946bd29769c6fc3c3561075593735b72",
-      "a3c50cebaf48bdcbea73acfcf476d74d8f1f340f7ff93652e48bd7e7f3214537"
+      "363fa7ff6bec2924bfeaade018f99513cef8d72799237114458cb70f33314d85",
+      "9d4d90e496370a69f381f637fe459b9bea217561753d68306135ca718599abad"
     ],
     "ui.a.little.space": [
-      "b76288f905ee1568b913438282b26028fe77d841882a7ed3f5e11bfee924ce4a",
-      "0f3d2a2fd3c877aae9d3576923e41c7f5f9fffda6f288c0447d9a505b3ad03b5"
+      "00139d61515cb7f4cb4c9dc6253f669e92402e3cf25d023d99123615fb4d7f8c",
+      "7c41379c9c97cda0726159c1ca40ae89099132a506106f4f0786268696b9f36b"
     ],
     "ui.a.lot.closer": [
-      "383015efd0f3ac029f04f16feb61b55adfa321c5b474fe2d5e27e7985f8e4fb2",
-      "dfe6b8a9696577e38188af3ae960584ff3f5a282630960b1460542f434cbe726"
-    ],
-    "ui.widgets.music.files.and.clipboard.four.distinct.pages.one.familiar.place.at.the.to": [
-      "1e5615f0fc7eab78cdd61cb64077008dd2cb13d553907a5d2c61f86db011e565",
-      "e42152903299f79714a092a363e2a83f05519ebe14f818b5697dcf9111b4c798"
-    ],
-    "ui.your.desktop.within.reach": [
-      "fc6db6c1128bee3b356e7d8e6d13d1ce9b137e5d7a1eaadff62795d5c71d968c",
-      "5ab3b66ee96cf6db22958e6d0e9e78a771508164ec7cd257191f1a614a6fefb7"
+      "40751a3afbe98400b752ce02721ca0668ecdf768d042bb21e1cbbef6cccd9606",
+      "01793829dbff6aba7c8e8ada6d8384c2c5603a13babb22a76c077ccae28c7932"
     ],
     "ui.widgets": [
       "1fda79ffb65973572d06d113cb166a10754223f2c0f232b29c79508497e49bdb",
@@ -231,33 +155,13 @@
       "dfcb7c1619d5abd12f2df162337eaaba53ebe837d8de991db4d4d8a958867815",
       "3be6a6340335951e633080e3980fb91d8a860650809aa5e9be8d3f41094c7882"
     ],
-    "ui.your.everyday.essentials.a.glance.away": [
-      "8efa0f90617136513ddfa34fb5b4aae1d702fb0f665e65d14b6585ff01979b9c",
-      "669e0e0a3cd03c912bcbbc65f32e502a85c7fcf91492039b050c0d3b18c130f9"
-    ],
     "ui.now.playing": [
       "e6a95e23db97d828ed8f5d98dbef500315c9c5942e1d635ea151750cef509b59",
       "00d599dbc73b12ad69d8478f0f1835cab978560f2d19780c56ec14acd0afc52f"
     ],
-    "ui.stay.in.your.flow": [
-      "72956c4900a189b81db21e7ee192cfe45615767382d72c1817222c842968d4e6",
-      "461d2f36970d9d139800262e3804be9006647ed0a8adf977a1eecd784cd6e743"
-    ],
-    "ui.playback.lyrics.and.audio.levels": [
-      "c3ac61d2bc3cef95b3ef1c6027aadbe4c0f1dca85e9b3d6d05d3b3b4940021a3",
-      "8ef0d65757ba50ebf1b5e084f91f21c489022aec643f4c34cd93d91be8f95560"
-    ],
-    "ui.keep.your.music.close.without.leaving.your.work": [
-      "44608de2c7c8f7ba7f328f255fd91827947284195b02e1e37e040639cff3a9ae",
-      "3d7f17c108c43831c5aee60d024df783e4b9681a330a3ebc8381f72522fcafa1"
-    ],
     "ui.a.place.for.the.files.you.need.next.originals.stay.in.place": [
-      "2edb3873c14dc42eaafa8e094e2778275b865ca6b78b1852f4281168ed3868c7",
-      "d8f21108a516cc10926ee9b67043ea833adba478420bb5d600fe94eeae460f45"
-    ],
-    "ui.pick.up.where.you.left.off": [
-      "44f88bc6c6fc452085e6474bca3d5185a7402756c63155b675803a6ba46d56fe",
-      "f5ff061114c1b19e8a116ebc034d36f3960c4d9803915219ba15cb0a14c38a8a"
+      "3f1a4870c2c07fbe233f0e71e978e54bab73aadda3658821148e18d7be77a7f0",
+      "7bbb4986e922960810f3a4d87126c02ade0ff99e369401dabfc55956f76e9b92"
     ],
     "ui.clipboard.history": [
       "7f62794169a71496db114eac0b3db2746c01b98fec9a48ff28412246b84905eb",
@@ -268,52 +172,12 @@
       "19462108d5cd22dcaf9b3f9af515492aa34fd81d909652f969d51d8d8a1c48fc"
     ],
     "ui.interactive.website.illustration.sample.content.not.a.live.desktop": [
-      "bcad530d0415cd6ff2ec71ecea2793f193357a78a878b85616dded7214dba0d7",
-      "53e51ef75856ec7f581132bb25f1ef13a77884b107a2b688cf6570148c959f45"
-    ],
-    "ui.four.pages.no.wraparound": [
-      "c96262e9ade32ad79f3cfbab32e1c5a837fd63c86d9ed945c1872f905e95db26",
-      "1c834ca07e1dd3eff339557a82f80ad720ad29bc9e6eb620097442078824c12f"
-    ],
-    "ui.playback.keeps.your.selected.page": [
-      "3365e97b44e87cefc8e8a52e39e52728034bbb7c322e869d5ba5536fcd66dcd4",
-      "30821d256506bba67e401e479efdc7eeb5c26d6e8e961ab7d590b369752afefe"
-    ],
-    "ui.drag.a.file.to.reveal.its.drop.target": [
-      "fa58f19457ce95a91131f7f33b10f923a5f1d4c731bdd49dfd524a7572d3e50f",
-      "5245a4fc44c5141d8eff28ad8b86be914ee317fc8597e6577765a44919da84bf"
-    ],
-    "ui.04.widgets": [
-      "367a6b15dbf6927fc4060ee8dd4e28e0f5139f85cbf9f6e30802c2fccd8349f4",
-      "2dd5227a0712954dcf62f940c7f8eddf3812961b86b34db55aff89a20379b006"
-    ],
-    "ui.small.things": [
-      "709feb1c26a58c8d5c6046208cc7761947019c80ca3276a9a71e2c3bc48c5391",
-      "cf7df837a12b2ab1a4b66ec3705a0f49bd161e0ed9371e3888d6468f65c045f9"
-    ],
-    "ui.your.arrangement": [
-      "f5feb6ef484520851b157f882e5f7f0ceb0b45e21b69696431c81f1f34099d4f",
-      "c68d6e4cf37967b2b97495a15cc0fcffe0b646ff810d38608f90554b2081c77e"
+      "fb24ea5b1f6d91b30566f6f3d7c41abbf0806aab1c38bfa8aeec14f450acb456",
+      "356122dcbcb989752c38d9d72849d455d98c52bd2c05eda08a25f1cb8f8bfe23"
     ],
     "ui.keep.useful.widgets.together.on.a.flexible.grid.arrange.them.around.your.day.and.c": [
-      "5659a0431c06206c0670257de08195ba00c7385b9947cb87447faaba64d50b2a",
-      "d0d604fbe709c0f86b858e1949f53387db9336741849f3a9c608f93077c91e77"
-    ],
-    "ui.new.widgets.find.an.empty.space.your.layout.stays.put": [
-      "d856a9d2e0608b67be378a3acc0e0653463e8ca62049d1495a62dee7ac483b60",
-      "0f28a6aefa0ba5bba95611071a68664fc7805053c39083b4c29e0ed4b22f2172"
-    ],
-    "ui.drop.onto.a.same.size.widget.to.swap.their.positions": [
-      "afdec62992bb052daf8a666ca79e14419cb0d3bc6575f1496535dfc277e194e0",
-      "93fede01ae5c83935b91f6f6cdc429e2725fd94cf67dac35693ebc9f8d06c946"
-    ],
-    "ui.a.clear.selection.outline.keeps.editing.easy.to.follow": [
-      "5a4daa01d9f664607717d2839d8cafcec44124096710b9d50827ae97170e3097",
-      "218c3ecab14721e5d8dd6c9ff7c313e47f5d44535e15b4062785f4d6f6507981"
-    ],
-    "ui.make.room.for.your.day": [
-      "4a8c59a3bf9c3ea993b0fa7979ec1a5277fdd8fe091526f9199dfaae1153eb86",
-      "0ac9244f3430eba844e24b24415c5ee5d7541be2dbcd242fffdc7fbbb0f3ce26"
+      "9f48d1a3e174cef6053cb30f9a44865e0971e42614d2620e988d12a1210658d4",
+      "f59808a9a94f05c65363b089dbbc8f763d260bb2dcadfae485860ea8dc3be031"
     ],
     "ui.resource.usage": [
       "cafb2a6cb8d83cd632dc7da20113e8f1b25033d006eb38d97ce997602914f776",
@@ -335,61 +199,17 @@
       "1900b478a5860384597f32d4b22c4bfb537daf25016106d3657d44442b183f2b",
       "aba90c9f2efc8cfbb307b497cf6704259dd78855c35a80464ab0c7e5f5d9f0c6"
     ],
-    "ui.clock.calendar.resource.usage.settings.battery.uptime.stopwatch.and.clipboard.capt": [
-      "95e28789ddc642541a1a0d4173cf2df5f81a50f65909d0b0acfdc53c98088251",
-      "1f0fd6bd7df0ede07afa8b36991f6352de0cb5ee691fc57a7166019245a93c13"
-    ],
-    "ui.05.music": [
-      "f08f40daf7e85bf8badaaa2f990f67bff0ba24b740fd1abc72e30f6b8cbbe21a",
-      "c2307b7e6334c3576535688dbdea33725572ed8f5c05e8840b44395f049c02a4"
-    ],
-    "ui.stay.with": [
-      "a2232700890c1b253a3789c620ce5379f6fe0e6587fb8a5718708312fcceea15",
-      "e8aa65ca8b9590af350b6e3409efd078c3caff14db68f7b5d93db17a8286acc0"
-    ],
-    "ui.the.music": [
-      "53a017188231cf6354118e1b470e898517a54ee62eae2ff9e1627b217a7409b2",
-      "66e68400e7d8e8666f0d710aab91b51e2a98cc53f84ff747e127ebf8a7ed0126"
-    ],
     "ui.control.playback.follow.lyrics.and.see.audio.levels.in.the.island.open.the.dedicat": [
-      "163463bf55b55fcfe31596c6f8cc78639851d27f8ba29f637f49bbed9f6c154e",
-      "1113ce194903c37fda4aa651ee00a0f9ea1c892347fa30fd6a3dcb122a7b92bf"
-    ],
-    "ui.follow.lyrics.from.your.preferred.source.with.automatic.matching.when.needed": [
-      "a88d97ffb13b8b1650d88a75fd3752c2d0856f114421f630b64c95cd0e9fe4ab",
-      "3b6244ecb4abfb799a72a64b6c6775aa839279767c1e51c7d8b2178ee6c994ea"
-    ],
-    "ui.keep.playback.controls.and.lyrics.together.without.switching.windows": [
-      "42b793baae75e48edf0953f3a7bfe77808190364ae999f15662df0e10ee5d421",
-      "03d689d0cf40e5a50716f2c1cfa7e3fbafe18da9a5ae33da1a0080f31f074373"
-    ],
-    "ui.see.audio.levels.from.the.playing.app.alongside.your.music": [
-      "0876994fb0c899a71715e4f61b5955c4352024735b9e1dc7ad9cfe951f3e9690",
-      "5a592420e0ca6d7de90e632084125e465372bcba9131734a417a49992597e81e"
+      "3b48e99616f225fc6b6c9360e00285aa6a6cb73f30f7b943b2c1ffa359c8a0df",
+      "668646304a2ed0e63738001686722b4141d85ac3456b36dabdc7d97ad41fd3b8"
     ],
     "ui.lyrics.and.audio.visualization.depend.on.your.player.when.playback.timing.is.unava": [
       "51e1be8df41bd8915f4a66f53a55e88d95d8bcdc91f9da413b27ea5df30d41af",
       "65bf0648ccece9c976e1786822e66a4eb72b80d8a3cf1e424de370220c70dabb"
     ],
-    "ui.your.music.at.a.glance": [
-      "014bc263d4b01751db0f064a40faf13dd3498529196a762f43aca9e18b25a708",
-      "488487dd6ce0a9b3f5e8b2d401bf9f9f396b37471f07e22a46fdacd822d95c52"
-    ],
-    "ui.room.for.the.next.note": [
-      "41f5410754b66957a00f00fe36d28bd7cf9628fbcbba25c616f536f99d0fc762",
-      "5968cbb7c9c722bf6854e1cc7260f420b11d49c35771744cc54d6d60d8ae99bf"
-    ],
-    "ui.music.controls.lyrics.spectrum": [
-      "9770898f859385936e062975e75d205d2186c99eb90c58c54fa9e94cee393142",
-      "6e7b65ba92e13c87bdd39498cfc49affdb7a2bbd50ada49ff9b98b554884fe1c"
-    ],
-    "ui.website.illustration.with.original.sample.lyrics.player.support.varies": [
-      "aa361e47d22f822e9ef5d4b97b46dc0d573f7394b05565305ba23fadee22ea99",
-      "0f47c710bc683883693f7f186ac7e3071d49f2afd90baa668c13a7c26b0d6772"
-    ],
     "ui.06.ai.lyrics": [
-      "146a73a66808c52a15ff51f533b1f667de58f77fec492816b239079d959210bb",
-      "8b552bf6bf5fcd6e2d81953c70f5c4041519fdc72248f995a90113881cc5f054"
+      "1ae3ae9496a072bc5521a461fe2f7d95d3e76d0ad9da2f98e5567a0ba7c106bb",
+      "aa9bb07ddc0dd22994a8704a995257119cdb6ef2d5a4336701bc0742de7bfd60"
     ],
     "ui.feel.the.music": [
       "62709c89e31a31a03164922d827b420dcdfe98d78536c34a55b26f0c572a9c0c",
@@ -400,16 +220,8 @@
       "f61674b3142314be23d47421aabc5756cab85948fd3264037c4fd4068d513109"
     ],
     "ui.original.lyrics.with.a.translation.into.simplified.chinese.or.english.choose.the.t": [
-      "495b3bbe1b0bff850f9dc66ebfd30cb245231a90a2290f62760801bb2d9bc15e",
-      "cb4ec927e353e9e8fd21e56f54fa5c00ee72decc9a6c8cdc97637bba15038805"
-    ],
-    "ui.your.words.your.pace": [
-      "9017dd9422c27c3978bec9178422cbec18bf799283765dd62a5bc68904178c1b",
-      "5d3de6db5f2cd228636c622a7a7afe2d74c66da558e4910d5c77f8c9dd5b1ef0"
-    ],
-    "ui.ai.lyrics.dynamic.island": [
-      "ad99e5430b364694efc03a8c92243cb2fb29b9c82153a8e660df33167d3752b5",
-      "8404205d4c3800cc3c9f2fa3063a2539a7038165cc881e9959db8473336544aa"
+      "eccdcb78cd9b035ce2a1190ae79f580335a4c7b9379985219a98b6aeca488edd",
+      "cb888ec349c1627cccf4e96c7e7cb085a8d9796754eb549d54d1c244e0bc3cc1"
     ],
     "ui.original.demo": [
       "e8f4beeae9ef78e1231a663bce753d0e85f2be3110d7062746f5e316c7f7cc0e",
@@ -427,69 +239,45 @@
       "ca7981b46ecf2c1787b6d76d81d9fd7fa0ca95842e2fcc2a452869891a9334d1",
       "01c2df03fd3f553758a90a99605066bd31372cb19f7dce6f22087f6f96680c41"
     ],
-    "ui.play.sample": [
-      "751594636b34e9a30f4de2be10b2694a78da943a0bc80f275f43283d3b5d39a1",
-      "bb8c9b2b9f10c758ee0b6c50c57a888410f9271c3645f746d93b4d4b08123421"
-    ],
-    "ui.music.light.follows.the.sample.rhythm": [
-      "67bec45d73e7059560d889473046919d9020d976a5b3be1cb0367d90cb28a3eb",
-      "2e44bea5d484295a26acd8fd67515ef1146bdb8bf85b3815ae9957696deccbe5"
-    ],
     "ui.interactive.illustration.with.original.sample.lyrics.and.music.translation.shown.a": [
-      "1ab6fcc1e806066b1abbc4b35a92afadb36c2293f04128351b645d6d689caf23",
-      "2693c83ef6b8540f67f05747f1427b9c0df83b458c228097cc82c7b1f4735b0e"
+      "e7e053e49964c5dfb611861b8ef0c9a890f95682dd707871397bbee6e46d5582",
+      "43086faf6300aab21449f58d4a9fa50a31dd9d2751d3a135e8d6a9fb98296961"
     ],
     "ui.choose.your.translation": [
-      "cf76ef9d809a7bef71c119cbb52e3f611307b6a0408c45a1e5cc505a5352988b",
-      "57d18aeac03d764e9fbf6ff3d3a66e435cc4925d2be6f091356f3718fc512349"
+      "013400074e34546606f44711a64bd367d3c62b91ed7fd587d2db69463ab8cc04",
+      "74c78f29c866b5e8c847aea9c06644c6b88ccfb37a465018d2e215e2d970af01"
     ],
     "ui.choose.simplified.chinese.or.english.as.the.lyric.translation.target.independently": [
-      "dca312a419e939089ac6d85ecaf6cd5d767b167def70a151894b9884a547173a",
-      "49ea4e8583f51bddb2bf5ec59e2f6b2829cd79220ce2f7f1e40631ec795e7754"
-    ],
-    "ui.a.model.only.if.you.want.it": [
-      "7eaad1197feda581591ca585ba5288531d801fd2451f6c9cfbbf73fd1a5f472f",
-      "f1f5bf248f1442108668b79b31c22e3fcea5164aa050e07f706c5ebc188c49ca"
+      "76bdd4bd475598d13a2861ff2d4a48af1e2523b79cd545b3fb6c2de0330fdcad",
+      "835d4784ae79edcf46b8c66bd5c6007f79cb99aaf651338cc47aa349d35c76cc"
     ],
     "ui.ai.lyrics.is.off.by.default.download.the.local.model.only.when.you.choose.after.se": [
-      "51cb9b72150e92d3b1cb8a7db264a3a9a92d5759d925a8395ddfbb500f95c0f5",
-      "16015de2bb7379bd8058d97c9c63adf7f1cc3ee316d342102900076774df0ab3"
-    ],
-    "ui.make.it.comfortable": [
-      "ad8e0ccb4a7d53d601f17c5972ae7c48634b1f64729b98cd87bacce717934caf",
-      "12e5699e802015bee0e02ad01d5a26ed9f9d2c8e85d592bc26fd129d8fab33bf"
-    ],
-    "ui.turn.the.glow.off.show.it.during.ai.work.or.let.it.breathe.with.music.soft.orange.": [
-      "36cb493d63b0c097ebc2b2e3f8260839f1f3d5132d340deb45905f5953019fb2",
-      "bc97af8362012f457bff30a1f9f3a21893be8bd531a151b7fc0c17c9f7e8b1fc"
+      "9962a8ae6c3dcecdb6472c12443063ebc59dda0203bc584704d1a5bf629a43a9",
+      "9c2354e647eaecd6526571675c8db7e4f7a7a6f25796592bb1e096b55cdbefee"
     ],
     "ui.first.time.translation.can.take.several.minutes.language.coverage.and.quality.depe": [
-      "71677f240cac4992b2850a4157b28607f0e70bc53ca535414e76a72a885f8003",
-      "da5cc72281dbcbfc6e65f9e68642bd98af5dad349a0a14d7e4b1ae46ddae2487"
+      "52570b92f87b870e8bc99e21859296e5f4bb74d5bcf42537de43633b58f0b364",
+      "796b0547e3a75736d1e7e488c2ac9f7d43b3d7449e13239fa9168cc6d0cd671f"
     ],
     "ui.07.clipboard.history": [
-      "b495ec84f70a1551082af3ccf70963de8f453bd80064424657e3a8a5944539a6",
-      "3dd1ab3f4e9d4ee7c86228f4204665b22faacae0e3d7a53634d0cab32f11f554"
+      "0120a86a274ff034ccd599f9b35a0411454b3444c62f6041729b534507a77846",
+      "44f6b24d59225e82ca1f5cc9eedb587e4bf9f8357dbf1f520bef5523018329ac"
     ],
     "ui.history.that": [
-      "d8c46aecc1177305b7d47fad77c91f092249d8e629337e85512a823a775ec352",
-      "3a161cfa9ac2cd50a64075965fc26304dab596b0814a7890cb4c36ecbcb273e6"
+      "58cbdc549bbe79f4cc1724e9d2f0d6cadfa3ad04cfad8012fd6353f702583124",
+      "c10849fff259ab4b374b048478495a3316823b42fdac203f94beda84d991a624"
     ],
     "ui.stays.useful": [
-      "a530604a4692be905742f4a39212f3e9c10dba78e3f522cb93b2a5cfd2648d84",
-      "43d3bf13f2cb9cd2f543dc509c18776547a57265f240ed74cee0303c34e59fad"
+      "e9f799a18a83bb0f880e9f31319c8c7ca286f5adbda80429fd86306794361525",
+      "6f2b92ef6f4b194701adb6070983be9fe499dca92bfa76dfd8115e213c7ec3d3"
     ],
     "ui.find.copied.text.links.images.files.and.folders.pause.recording.when.you.need.to.p": [
-      "b307d2c94966c5a0131926b8e717858df500128bddc28d3e6d073067add5cdc3",
-      "6cd272a3562dfcb0a7faf245ee7848946ae348267919a4dac770dc5e98afd0cc"
+      "0577cc7004f16259751b4f7d531cd729df920d1db19deb965341c6589ae0e718",
+      "b7483192a82cd8720955c922186d63145f2482749e5aae0ec5625068ff2d2f9e"
     ],
     "ui.consecutive.duplicates.collapse": [
-      "3fbee3aae5f383d0538d1b5f5bc235ed4c3df74d8bd933402b24dc262d324578",
-      "9c676a89c8bb57d5ee1295f97c4726a801250dbad93b67128ac98add2b0894ac"
-    ],
-    "ui.useful.a.b.a.history.stays": [
-      "691d2fba87fc747f241c3ba32adf8879084d8ed87bf6fdffe5d49a53af16be19",
-      "cb9925efa92d3197744d4e33ec5f29afb8d9b32cc9bd50f871fd10663bcb8c82"
+      "de5bd8d4dae57e037f24e1f6f2173ee2e63ef7c8bc49427dfc04b668274c35e2",
+      "f7b64ac93443343f6b51b7c5a61433e43ff2b228ce53147a3304f621e52f688f"
     ],
     "ui.all": [
       "a52ace420f2175d08b1577a1bea5445e36801229c074ef9ed6c55a73401fd9c2",
@@ -527,73 +315,9 @@
       "646983be0cbf3b868689d7a009a029fc3418976e1f605c6f861dfdaae502838e",
       "f6b22a7f1f3faa47ae9943f8e7292a84287246d7a07e01c2b5fa5c8c54f92c19"
     ],
-    "ui.08.drag.drop": [
-      "81605f728ce1f1eef448ca5464a941a39868210472785ccbae4e9d651334a65d",
-      "1e6737291f4521baef9b520dc9abe20705ac175b547fdbbd5eb4b552659d0a16"
-    ],
-    "ui.built.for.the.drag": [
-      "31a7751446d4af1dd1d1ed09239c7560a3cfff41efb21e41ac920434cce282a7",
-      "ff4a20ee7df1d55df586a6f6b62ab305f4bb2abaed5014f39341627f18841176"
-    ],
-    "ui.explorer.desktop.compact.expanded.or.the.main.window.dropspace.meets.the.file.wher": [
-      "1c91990c67663348232224e5b9b96e58e474ee98cc1f111ba3724aff69ab4e76",
-      "222c41321aa6f858ff395214093e47dc5024f6e10ca9f4451968636a0c8447f7"
-    ],
-    "ui.explorer.desktop": [
-      "eed165a81ccc280866280e054bf301cdaf7373939d13778f8f550616e087e3dd",
-      "6bdebdcc45d40c6db1053305e25ae3cadb0a6aecac899ada8662382dfd711a93"
-    ],
-    "ui.compact.island": [
-      "a16648bca61f20b9761e0c0715cb8b7620319272417f2a52a822c27d7cbac9de",
-      "f2658152267207a40cf3055a098293b1c5317e2c3b93f630dff6aaddedc5914f"
-    ],
-    "ui.expanded.island": [
-      "ab5c2a0c22c5b9a3d4fa3e2d87e733d626a679969475d997578b4b304e68f10a",
-      "fee73c9464d37d29e48ee90b0df4692159f47f952b12ab69572202e1a9690745"
-    ],
-    "ui.main.window": [
-      "5940facc799a2e4b39b028cefe0d2cc74e3dc08fbc682bdfb2904c4cbe449006",
-      "895212273772efa4d7320ecbbaa9551840a48669b7ce236f4d348c734375c268"
-    ],
-    "ui.drag.in.out": [
-      "7f6daff38dfbd058d618afd875c5a6b9470c3dc6eefff0e4fcf13288e48c1a7b",
-      "c691101653faf9cdaddd136bd173fa14c0f445bf4d6cde8214bd6c84b79a69d7"
-    ],
-    "ui.search": [
-      "49c266baaaa70981ea188fa714d5c40cf13830d786a861c9943ae0d26a7f3fe9",
-      "1b6b1a6f89315f6e4297ec12101c4066eb256512652602f477fb6f2bdc7429ae"
-    ],
-    "ui.pinned.items": [
-      "dffe30b761e58266c21e00e7ca5f83d832f02960e4f0b5c23821ce4a7fdf2e05",
-      "e19cfbe8b45855aba5885dbfcfea7521613024fa5f767c53f3d352f32b66bd1a"
-    ],
-    "ui.folders": [
-      "c4d6bb200f4c058a9b16e900cb5495e59b52fda24cf011eedef8645c90051a8c",
-      "8fb0c8f299b0b94720fd43c1face849a3790d6c9b3a9b4379af96c6e3876f1c7"
-    ],
-    "ui.tray.access": [
-      "bb175af3ece41079c3ac3fd00adf700b16c917a647b744db02e432667aeca772",
-      "d1b646fc857a4c2463bf12b3bf882f3d631f974b1d48c024bd6896ff204eafeb"
-    ],
-    "ui.start.with.windows": [
-      "0bfcd9317d0d439103d99966cfa0fc130b2b2aab4035fc319cd096f0c90e305e",
-      "f19351a36ed4e1c67c4a516b1a745495e299bb6bc5daa2c9ce5c7894081318d6"
-    ],
-    "ui.stable.beta.updates": [
-      "f0d09c18beb9d24a6f5746a460407bc92da7ae03796aedd5bd8c15ea43610135",
-      "7c149379346f827dea68348ca33e4f8962a68fb1b5f6bd2a5c73ba7929840973"
-    ],
     "ui.09.product.preview": [
-      "2aa31240ee530c99841ab55ccb8a1fae56cff4cfd594a80e347fb94ca2155d94",
-      "03e2c872e561cde8ac178c869f515fa41d2a8e4119e76d90b5a06ed63f7f941e"
-    ],
-    "ui.see.the.flow.not.just.a.feature.list": [
-      "0d7b42dd7dc029f1f107baa7e8ec75c572d5ce8a7dded6462a130c44617b1154",
-      "930a21a0da91e3e605b362900d407105d0341ff132450f62eb565547d37a501b"
-    ],
-    "ui.see.how.files.move.through.your.workspace.these.website.illustrations.use.sample.c": [
-      "bac061cd4c2256326d0205518707b452c579b6ea5744a18ba5388ed29facfd91",
-      "e8f64f6f934a3cdcbac654280360c906dc811abb448f43b59129979285960148"
+      "b9f165dc987fc976da444170e7ea3270492c086e4484723ac9b91b3fa04a2c86",
+      "942e8091dc75baa0954a45775d679419e985860bac1a45ab8f6917f882052d93"
     ],
     "ui.drop.a.file.at.the.top": [
       "ad1dd73cc51d8d6f4b0fa0c35bb648dca25f82a251e8da631206214997b2f00f",
@@ -602,10 +326,6 @@
     "ui.temporary.space.overview": [
       "3dc597dc7636a2c831e6ba1e93014bd354810df41eed60d12ba6b6cf382a9468",
       "1c20c8b4d62a1bc1104dc53fe2e6aa547c9c9ebbd706bed169dca6788c1a9456"
-    ],
-    "ui.10.download": [
-      "7ff3415fac448cfb20e646035355fbed45df64ef7d0dc6f7ad38dbc73a218803",
-      "51d9925f44924671ba2b0250b1e8f2a5e2bd238986ceb648fedd8d744a4c95ab"
     ],
     "ui.ready.when": [
       "89e934003d8d2eccd7d4926d8dc5785b7f0cd54a13cb3cb631274a3c2fdcdaa2",
@@ -624,12 +344,12 @@
       "29a9c2b7b4d460f554645d8acd82ed764e13289144b0cc1e7d7b098889c9b274"
     ],
     "ui.download.installer": [
-      "5adff11f4fa29d4835bdcd41fa747031e996adf4e0d845f39ba866da4f6e265f",
-      "3f2db297378db44ca62b325f5bd8a5b2ebab787ecbeb78ae6f3bfe85295fc3a6"
+      "147cb2aad4c66d3ebc2fb5bc9f2669916ec9069e8b647ce0ad73ee2997b3636e",
+      "631a125baa3f572a4cc6eab078fd8f12819e3a3455e5ab1953fd766bb80c771d"
     ],
     "ui.recommended.for.most.users": [
-      "0db2fde7f78ea2e872f21806d3a07f0978673db68186ed487eb99107b8387bab",
-      "1732508a80d158a38794ddf5483f960b86e738794b5d6408f46b491d2b7ac271"
+      "e33ee57a403aba264743e988c6f1b9069dbe570e9e9fa820c232ac678234298e",
+      "3b490135bd3269882fdfbea876a67d8ea9ee2bf782577d96f8de3fe6dfcc34f5"
     ],
     "ui.recommended": [
       "baa505ce432ce6252c86d670d3635ab3a32095a03f4d475e4f4ea5d7922aa916",
@@ -647,14 +367,6 @@
       "443115ccdfb0a68b6bd9808cfcf7afa2af298e3b73de836b6d24812be112e3e9",
       "f57aad77fe4ad7042ca33c705cfdae35c46dd49378377e3db91c451696d72efa"
     ],
-    "ui.11.system.requirements": [
-      "201e6f6f9bef68c4b94a0e39c6b649666b7e3743a5531fb7f821788bc25ca7c9",
-      "7aae518c20299191c6abfbbdc467467f4af3ac471043854f9b41f66d0c68f2c7"
-    ],
-    "ui.check.your.windows.version": [
-      "de9f1c862e95a1d8396541da550a22f425e0855f4f2bd1ef0ff036bff91d3637",
-      "63ab291d863fe1cfea57c239aa17d8230a2a1a18b6ee2dae16cba38d28eff2ad"
-    ],
     "ui.current.beta.64.bit.windows.build.20348.or.later": [
       "19409911fb598025d9840983b871528c65070a80980703f07bc8fc564c2dce2a",
       "5c09550de76832763789caefacb26e214a07e9c29d37351c09a08b159deb572c"
@@ -663,81 +375,37 @@
       "cf10577f82e2c5eb45e89d78bbe762a3d4fd9374bf742a042a080581738519f6",
       "4799232c93db4098aa7f3d9ddd6b2c38a52fe312f50c783de4e70be7203585c0"
     ],
-    "ui.12.known.limitations": [
-      "f889bc3ee7f90ffd453e0d33dfceffa48a6d29788fe8ee6a52f10b7a133c0e68",
-      "64d12ce0711b98be069085a3fc3469734c5a26eda8967a2cb7ac1481586bce30"
-    ],
     "ui.know.before.you.install": [
-      "92591568f055878b7f8ad55716393909122d21c8b4a27047b367565915520f19",
-      "67e9ff5b5ba0acef79236ac4cee22cc73e7c49b79ba017c25a55050241649e6c"
+      "b39869a1169bf96e6657d69f134ce057fb49b1d0bac21847901abad58b8cd208",
+      "7739eb28370966cf2deced92c85a6674c087ac35cf564869bd4fb75205699aeb"
     ],
     "ui.unsigned.packages.may.trigger.a.smartscreen.warning.windows.drop.tray.can.use.the.": [
-      "545ac10e430eebb608ca309f951125699465d229533c9ac04aacc986ff704de7",
-      "c5bd5e98c4ca6a5b55ca9e110c04cce982070b7ddeb9d482e92ae2655ab8ba5b"
-    ],
-    "ui.13.verify.your.download": [
-      "6f6ba6c7e0227af1bdfedbecb3ea1ee62856aba187e1febc2380e645c9582446",
-      "3286f0a18928f51763a0b7f3ffbdc40d25d29bff892d339c31839b4ab0ea891c"
+      "a6b89c2b01161be403da4949eb731d250cbf9fcadc73f84f6a62ccf1c724b2bb",
+      "f9f63e082a961cde388ac9dc6decc31aa57898535419a1e91b48753f8fd60d27"
     ],
     "ui.check.the.file.you.received": [
-      "60788cf95dbe0d6ed014a3e5389d7470ba235c5625dd566e767886a3eaf3b99e",
-      "6fcffabd47af5a3b7bb9732bcb5eb25180840effbae88e830eee9369a2c15d87"
+      "051fa0b7f7b46c3b7a645f2154019e08e71073534040cc0ee2c1b4476adca0f5",
+      "f021c737905fbe67e7f6a84f354d04dafe8ebcd3a5ead4e6a2f74df0ff221f45"
     ],
     "ui.download.only.from.the.official.github.release.compare.the.file.s.sha.256.with.sha": [
       "0882ce489cd1bee47e1352f3d7640107f253129744f01c478c3d44a4e8226474",
       "ad8fcbe340d938e40f4a57a0fc80c6c3c5a36b20f54805fc2a0ce335b07863c8"
     ],
-    "ui.verification.guide": [
-      "20f6b26df64a4ed40a5da24ef773661a37680d5f29999f358449949897bbc353",
-      "ab5ef758362c77db40b645f04b343f495b493e7364babf049e6501f6004f2a3a"
-    ],
     "ui.14.what.s.new": [
-      "7d3f1473bc4a6c4f8f3001b2135a840f7262c2e78ccab16174ea89d85231107c",
-      "e2aa395437eb5e05da727debdfbc3da53e189f19387f9fb76689fd8088309176"
+      "4abf09ee18fcac5e9264609581e5f78dddf2c0e3ae131fb7dfd29cea94ee1625",
+      "3d52194c8dfb9584ca45d45eebefb91514fd5c07865d309558ebe30770f03344"
     ],
     "ui.view.full.changelog": [
       "490e02a1acbc661c5ed4315522736fedd52758653cf80ce8da178482b665bcf2",
       "9a5ca26951cb6709dba5c2923991e87fbcbb8c6aa4bef46586517fb788c22ce8"
     ],
-    "ui.15.open.source": [
-      "dbcc60f48822f2e90d9960f9549c91b2089023f95c1315534783f70bcf5c056c",
-      "3b5dc40e9cdf88a98d681bc88c17a2805a75ed588658812e90cb5613af3c8ada"
-    ],
-    "ui.open.by.design": [
-      "be15b90aeb7d423c73f2e9bd0e33fc073bf00586bc0c5c156cf918b7e9fe1ea6",
-      "b716deb2de6cc22143eab6f2578666f12baeaa0078629e5c27cdd04b0473ece0"
-    ],
-    "ui.dropspace.is.built.in.the.open.with.its.code.decisions.privacy.model.and.release.h": [
-      "74289e17880d0729225b224a2ac7fa7dfb23b7be62c91a50310c817fb1638d2f",
-      "7bae466661e9978a49e98c8509deeee3afab1fe93bfe386f12210d3af8b6502a"
-    ],
-    "ui.view.source": [
-      "73f201c29050dcef5ba313581197a6313c26a55fbb0d2850edd060341f614a9d",
-      "80133fbd41b146e6402901ad6d4e91639ba1ecdde5493acd47dfa2d3fa8a9059"
-    ],
-    "ui.star.on.github": [
-      "9000a7b3a28531fc48a5eec38524ec3ce0e526c770f4c49a62c9d6bf9dd39cb4",
-      "47e283aee9ae939b439689fe930eeb7f86aedebd49577b3904e2d5fdbf26934c"
-    ],
     "ui.report.an.issue": [
       "f6a30a10bc27be0af728295f9f11b6e9ec6f6dabd0c0651f77a28d4ffbc07ba4",
       "8a3ab721381a4bdb64e4197c25b1ac940c640f79e54eb614eec691542e3f1835"
     ],
-    "ui.16.faq": [
-      "5e7782746e75416ac684af29b2773d395aec58778d952c7caaea81827a9c306e",
-      "c5f5316129607e84955b938c81dde39e9650b46b1a3acb723b46275ddd1d4733"
-    ],
     "ui.good.to.know": [
-      "dd3343693e8c1d29d67c51ce8b80c20a5f1a21571af1df770ef7661020c20a93",
-      "ccfb4ea44e7adf7c00a3b672db100514cf37a2dc279aae0b150b26abab77618c"
-    ],
-    "ui.what.is.dropspace": [
-      "d7d6e7bab295430bd6fbce546f87a2d5945975f3a34cdd0ffa65da9e1e711dfe",
-      "fbff4203818a3fb6c0d1daa7aa188e4b35393171325ea18cf9ed90767e79c728"
-    ],
-    "ui.a.local.first.windows.workspace.for.temporarily.holding.file.references.and.recent": [
-      "3482dd23f4053625145d96ef1c1488c4aac9b25ccd9d48fac04c5a9dcbf1dd27",
-      "a3dfda88475543773d0f68f2f7938efae96a9ec3073e89687b53b45f86631eba"
+      "e956a9404b467e6b372e082d28cb9d4710af764c2fa5e56a415211e12166be0e",
+      "aac36ecc7cb2e61992cf9ece25205299392906256300a2b356e2d06964b3511b"
     ],
     "ui.does.dropspace.move.my.files": [
       "1eb3109fa643e5d087465a58bda7ce32eebdaa461bda4fba03567ef6c1c90dfa",
@@ -754,14 +422,6 @@
     "ui.yes.dropspace.can.hold.file.and.folder.references.through.drag.and.drop.or.its.pic": [
       "38ab3271a1fce3e7755424603064b91a8177dff44da12b5614387c65415bc99b",
       "b8c0e0fb4a9d05c8f4673b970d7ded95339d41a75f0bdbdba00ccf0b7e25b747"
-    ],
-    "ui.what.is.clipboard.history": [
-      "5ef86a64028bedb909fe5d72617bf15f92f73ce2cf22a38887898baa6696590e",
-      "8bf9c302f3e828f064bde13fa67c99165caa73ad7af49b129f82662c33596e15"
-    ],
-    "ui.a.local.history.of.captured.text.urls.images.files.and.folders.you.can.search.pin.": [
-      "04943c2589d9e04dfb92f34706f238063d4cfbb4b9cdbf7fe2f9879da4c1dc7b",
-      "bee5720bff8b0036357647a84db31fc4a35da598f9d34caaa18d18ca2bc6f954"
     ],
     "ui.what.s.the.difference.between.installer.and.portable": [
       "b3bb24655509f2feabf4ccb4551ccdd11c1c7cd3741afcd73866d65d21567fd1",
@@ -803,10 +463,6 @@
       "1a6f7cae06cc1fc970e8cf6853f2fca490446395409e26d830eae6b7e6581b38",
       "52ef8f719054873023b5a41f08015dd8e99e088ef7e1b9fa44c5b37d90e100ba"
     ],
-    "ui.license": [
-      "c011d6097bfbc8e936280addcf2e3e7d06ea2223ffd596973191b800a7035c32",
-      "f52c3ba0fc99c79d2f3cd73ad648bce014cf987bbeb31e4a5d8163c5a525f6f1"
-    ],
     "ui.privacy": [
       "54a57c3147c49f33de5898b87084ad2b14c4ab308f762454bf92aca907478ad5",
       "fd55785d8031515305c604cf5f7ccf1f8a0fa8412f8d23522b557e8d562de469"
@@ -843,21 +499,13 @@
       "709a97bea79416ea7d2342f704f5fbc94b95e4e678eeaf798d757059eb53ef08",
       "662970dddb8a7f62be71374e1bd60412319470bd966329e363d2223797bd3b71"
     ],
-    "ui.additional.dropspace.features": [
-      "790b69c0b3897e86d78d5e996a284994caa55ffef317c96ad7ca2fc7314e98df",
-      "9344d54f1cf67f3e8bb91d65fe9c245d9f085fd00900bb83f596cb576b4da580"
-    ],
-    "ui.system.requirements.and.download.verification": [
-      "7b6432df984e9608b14edd3c44b7485ea21e138c9300fc6ccdf71e685dc9113b",
-      "172e27cf5182b824088d653510faeaab9065f7b42d8469fdad3cbf3e74b7ba4a"
-    ],
     "ui.windows.detected.find.your.windows.build.in.settings.system.about.then.compare.it.": [
       "4bacba0601268da091edb31dfa233a64c684fa23f97a5e8ba737e21af41f4259",
       "ef2cc691e9cbd47a330f80d10b06808feffdc413728cb43bbe1667dd30b69619"
     ],
     "ui.this.device.is.not.reporting.windows.dropspace.downloads.are.for.64.bit.windows.se": [
-      "df69bf975d5127ba5a24e3448683d620b53c0b087369d6ed29f7e527d6846bd3",
-      "f3e82f3398e74f6af101997636bf8124c472145c28be3594be1a9bb2ff721e14"
+      "cd75564658bed390f388d89017cf93c0fd2d11e654a45ccef05ef0566b440c16",
+      "7a40d5e112673862dad1bff4535a39c13a124e52897956d639d88b0941b00636"
     ],
     "ui.footer": [
       "26c87bb51e6978fe3987340c0056537a696a85a7d46c8bf3291ed13c45b34958",
@@ -866,10 +514,6 @@
     "ui.changelog.2": [
       "ecec88c33adb7591ee6aa88e29b62ad52ef443611cba5e0f0ecac9b5725afdba",
       "a7268afd6a6cc92c4ae530ff954de2c5d70ba381c5a045631e1bf0baff4b3172"
-    ],
-    "ui.what.s.new": [
-      "4ea05523105e1ec28906d0b6d4bbbacd3eab1e6422f3134b0ecbd16a5af3ee0a",
-      "acf4e45dc4244e71d156a0a12c94ca4cdc21cdb7bb507e775da7bc4d54b41508"
     ],
     "ui.stable.releases.for.most.users.plus.an.optional.beta.channel.for.early.builds.the.": [
       "7e6764d2e9a599f5b80d3226e58254e152d38ada12fa603cd40ddecadc115c52",
@@ -882,10 +526,6 @@
     "ui.beta.releases.remain.available.through.github.releases.and.the.optional.in.app.bet": [
       "d5991df8af7605c4c8be5932fe60c1504113798d588c06121d070520f5dd3e6b",
       "3be76231d2e5209431a243f179d51ae7bf582d9ffd488ae789bfd1e1bc164b2f"
-    ],
-    "ui.all.releases": [
-      "3b8c94fdc381d39290c2545f91db072b7a8ae3e12b22bf54b1da598ed684f271",
-      "1d2917a64ff201733fd98190585c3bb9b8902f8fa3ce3cda2d7780495e6dba36"
     ],
     "meta.home.title": [
       "c08271aad856e73030d7afc03eb6b71114372d6461346c38ecae5dd265c318ed",
@@ -1090,22 +730,24 @@
     "mac.requirementsVersion": [
       "58b360f295faccbd3b0e7045b080b69340ddc3e356342be3d42d82baeaf29c5b",
       "4fd50f69d940bc40b8f4d811c4fbb2c84570fcff9f75011338818c5725ad7b42"
+    ],
+    "nav.packages": [
+      "aa969d564b5684c48199150a02f8d541de64e0b311757a7547bfac9032d1e50a",
+      "17b1ad41f0da31d010a8cf38243b5c7dddc9beed3a94425777e70db42f7a1be6"
+    ],
+    "demo.motion": [
+      "8a754f71ce340e4ee9048f9c9995cb33ec40acdd75b6776f2d741bfd55996836",
+      "949772d36a70925e3d14e1bbc704b966f0323dd8c7b3e12cc6b734f179b941ff"
     ]
   },
-  "reviewedBy": "Codex: reviewed Mac early-test warning, downloads and requirements",
-  "reviewedAt": "2026-10-22T10:32:49.584Z",
+  "reviewedBy": "Codex · review shorter display lines against the localized page layout",
+  "reviewedAt": "2026-12-12T08:00:39.268Z",
   "initialReviewMethod": "website/translations: individually translated/reviewed 245 UI IDs; website reviewed four added time/date IDs",
   "latestReviewScope": {
     "ids": [
-      "mac.nav",
-      "mac.baseline",
-      "mac.warning",
-      "mac.archive",
-      "mac.downloadTitle",
-      "mac.requirementsVersion",
-      "meta.mac.description"
+      "ui.drag.it.keep.it"
     ],
-    "reviewedBy": "Codex: reviewed Mac early-test warning, downloads and requirements",
-    "reviewedAt": "2026-10-22T10:32:49.584Z"
+    "reviewedBy": "Codex · review shorter display lines against the localized page layout",
+    "reviewedAt": "2026-12-12T08:00:39.268Z"
   }
 }

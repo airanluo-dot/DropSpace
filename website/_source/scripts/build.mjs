@@ -7,7 +7,7 @@ import { languageCatalog, resources, text } from "./i18n.mjs";
 import { checkLocalization, checkBuiltWebsite } from "../../../scripts/check-localization.mjs";
 import { createLatestChangeApi, validateWebsiteReleaseData } from "./release-contract.mjs";
 import { createMacReleaseData, validateMacReleaseData, macChannelFeed } from "./macos-release-contract.mjs";
-import { stableRequirements } from "../src/release-requirements.js";
+import { stableRequirements, windowsRequirement } from "../src/release-requirements.js";
 import { macReleaseMarkup, showMacWebsite } from "../src/platform.js";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -58,6 +58,7 @@ const assetSources = {
   lyricsJs: "lyrics-demo.js",
   lyricsAudio: "assets/lyrics-demo.wav",
   logo: "assets/dropspace-logo.png",
+  githubMark: "assets/github-mark.svg",
   favicon: "assets/favicon.png",
   og: "assets/og-image.png"
 };
@@ -172,7 +173,7 @@ function applyMetadata(document, kind) {
   }
 }
 
-function rewriteLinks(document) {
+function rewriteLinks(document, kind) {
   const home = basePath + (staticShowcase ? 'index.html' : '');
   const changelog = basePath + 'changelog/';
   const sources = {...assetSources, screenshot:'assets/product-overview.webp',video:'assets/drag-demo.webm'};
@@ -188,19 +189,23 @@ function rewriteLinks(document) {
   for (const link of document.querySelectorAll('a[href]')) {
     const value = link.getAttribute('href');
     if (/^(https?:|mailto:|#)/.test(value)) continue;
-    if (value.includes('macos/')) link.href = basePath + 'macos/' + (staticShowcase ? 'index.html' : '');
+    if (kind === 'home' && value.startsWith('./index.html#')) link.setAttribute('href', value.slice(value.indexOf('#')));
+    else if (value.includes('macos/')) link.href = basePath + 'macos/' + (staticShowcase ? 'index.html' : '');
     else if (value.includes('changelog')) link.href = changelog;
     else if (value.includes('index.')) link.href = home + (value.includes('#') ? '#' + value.split('#')[1] : '');
   }
 }
 
+const [siteHeader, siteFooter] = await Promise.all(["header", "footer"].map(async name =>
+  (await readFile(path.join(src, name + ".html"), "utf8")).trimEnd()));
+
 async function render(templatePath, kind) {
   const change = latestChange.release;
-  let template = replaceTokens(await readFile(path.join(src,templatePath),'utf8'))
+  const page = await readFile(path.join(src, templatePath), 'utf8');
+  const template = replaceTokens(page.replace('{{SITE_HEADER}}', siteHeader).replace('{{SITE_FOOTER}}', siteFooter))
     .replace('{{RELEASE_ENTRIES}}',releaseEntries(history.filter(entry => !entry.tag.startsWith('macos-'))))
-    .replace('{{LATEST_CHANGE_HEADLINE}}',escapeHtml(change.headline.en))
     .replace('{{LATEST_CHANGE_TAG}}',escapeHtml(change.tagName))
-    .replace('{{LATEST_CHANGE_TITLE}}',escapeHtml(change.title))
+    .replaceAll('{{LATEST_CHANGE_PUBLISHED}}',escapeHtml(change.publishedAt))
     .replace('{{LATEST_CHANGE_DATE}}',escapeHtml(formatDate(change.publishedAt,'en-US')))
     .replace('{{LATEST_CHANGE_URL}}',escapeHtml(change.htmlUrl))
     .replace('{{LATEST_CHANGE_HIGHLIGHTS}}',summaryItems(change.highlights));
@@ -233,11 +238,16 @@ async function render(templatePath, kind) {
   for (const node of document.querySelectorAll('[data-i18n]')) node.textContent = text(node.dataset.i18n, JSON.parse(replaceTokens(node.dataset.i18nArgs || '{}')));
   document.querySelectorAll('[data-stable-requirements]').forEach(node => {
     node.textContent = staticShowcase ? text('requirements.hint') : stableRequirements(stableRelease,'en-US',text);
-    if (!staticShowcase) node.dataset.requirementRelease = JSON.stringify({tagName:stableRelease.tagName,body:stableRelease.body});
+    if (!staticShowcase) node.dataset.requirementRelease = JSON.stringify({
+      tagName: stableRelease.tagName,
+      minimum: windowsRequirement(stableRelease.body)
+    });
   });
-  rewriteLinks(document);
+  if (kind === 'changelog') {
+    document.querySelector('.nav-links a[href="./changelog/index.html"]').setAttribute('aria-current', 'page');
+  }
+  rewriteLinks(document, kind);
   const localizationHead = document.createElement('script'); localizationHead.src = assetUrls.localizationJs; document.head.append(localizationHead);
-  const localizationBody = document.createElement('script'); localizationBody.src = assetUrls.localizationJs; document.body.insertBefore(localizationBody, document.body.querySelector('script'));
   if (staticShowcase) {
     document.documentElement.dataset.siteVariant = 'static';
     document.querySelectorAll('.stable-line,[data-stable-version],[data-latest-change]').forEach(node => node.remove());
@@ -247,7 +257,6 @@ async function render(templatePath, kind) {
       else if (link.hasAttribute('data-release-url') || link.href.includes('/changelog/')) link.href = 'https://github.com/airanluo-dot/DropSpace/releases';
     }
   }
-  document.querySelectorAll(".feature-rail b, .release-title").forEach(node => node.classList.add("brand-ink"));
   document.querySelectorAll(".brand-ink").forEach((node, index) => {
     const release = node.closest("[data-release-tag]")?.dataset.releaseTag;
     const identity = release ? release + node.tagName + (node.dataset.ordinal ?? "") : kind + index;

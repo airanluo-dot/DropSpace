@@ -1,18 +1,21 @@
 import { stableRequirements } from "./release-requirements.js";
 
 const i18n = window.DropSpaceI18n;
-i18n.apply();
-function applyRequirementSnapshot() {
-  document.querySelectorAll("[data-stable-requirements]").forEach(node => {
-    if (node.dataset.requirementRelease) node.textContent = stableRequirements(JSON.parse(node.dataset.requirementRelease), i18n.language, i18n.t);
-    else node.textContent = i18n.t("requirements.hint");
-  });
+if (!document.documentElement.dataset.language) i18n.apply();
+
+let currentStable;
+function updateRequirementText() {
+  for (const node of document.querySelectorAll("[data-stable-requirements]")) {
+    if (currentStable) node.textContent = stableRequirements(currentStable, i18n.language, i18n.t);
+    else if (node.dataset.requirementRelease) {
+      const snapshot = JSON.parse(node.dataset.requirementRelease);
+      node.textContent = stableRequirements(snapshot, i18n.language, i18n.t, snapshot.minimum);
+    } else node.textContent = i18n.t("requirements.hint");
+  }
 }
-applyRequirementSnapshot();
-addEventListener("dropspace-language-change", applyRequirementSnapshot);
-const header = document.querySelector("[data-header]");
-const demo = document.querySelector("[data-demo]");
-const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+updateRequirementText();
+addEventListener("dropspace-language-change", updateRequirementText);
+
 const releaseArtifacts = Object.freeze({
   installer: "DropSpaceSetup.exe",
   portable: "DropSpace.exe",
@@ -21,34 +24,59 @@ const releaseArtifacts = Object.freeze({
   manifest: "update-manifest.json"
 });
 
-addEventListener("scroll", () => header?.classList.toggle("scrolled", scrollY > 18), { passive: true });
-
-if (demo) {
-  let timer;
-  const run = () => {
-    if (reduced.matches) {
-      demo.dataset.state = "expanded";
-      return;
-    }
-    const states = [["idle", 0], ["ready", 2500], ["expanded", 3900], ["idle", 6500]];
-    let index = 0;
-    const step = () => {
-      demo.dataset.state = states[index][0];
-      const next = states[(index + 1) % states.length];
-      const delay = index === states.length - 1 ? 700 : next[1] - states[index][1];
-      index = (index + 1) % states.length;
-      timer = setTimeout(step, delay);
-    };
-    step();
+const navigation = document.querySelector("[data-navigation]");
+const toggle = navigation?.querySelector("[data-nav-toggle]");
+if (toggle) {
+  const closeMenu = () => {
+    if (toggle.getAttribute("aria-expanded") === "true") toggle.setAttribute("aria-expanded", "false");
   };
-  run();
-  reduced.addEventListener("change", () => { clearTimeout(timer); run(); });
+  toggle.addEventListener("click", () => {
+    toggle.setAttribute("aria-expanded", String(toggle.getAttribute("aria-expanded") !== "true"));
+  });
+  document.addEventListener("click", event => {
+    if (!toggle.contains(event.target)) closeMenu();
+  });
+  navigation.addEventListener("focusout", event => {
+    if (event.relatedTarget && !navigation.contains(event.relatedTarget)) closeMenu();
+  });
+  navigation.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || toggle.getAttribute("aria-expanded") !== "true") return;
+    closeMenu();
+    toggle.focus();
+  });
+  matchMedia("(max-width: 980px)").addEventListener("change", closeMenu);
+  navigation.setAttribute("data-interactive", "");
 }
 
-const observer = new IntersectionObserver((entries) => {
-  for (const entry of entries) if (entry.isIntersecting) entry.target.classList.add("revealed");
-}, { threshold: 0.12 });
-document.querySelectorAll("main section").forEach((section) => observer.observe(section));
+// A single CSS timeline keeps the file, Island and preview in sync, even when the
+// tab is backgrounded. The static frame also works without script or animation.
+const demo = document.querySelector("[data-demo]");
+if (demo) {
+  const pause = demo.querySelector("[data-animation-toggle]");
+  pause.addEventListener("click", () => {
+    pause.setAttribute("aria-pressed", String(pause.getAttribute("aria-pressed") !== "true"));
+  });
+  demo.dataset.animated = "";
+  new IntersectionObserver(([entry]) => {
+    demo.toggleAttribute("data-visible", entry.isIntersecting);
+  }).observe(demo);
+}
+
+const walkthrough = document.querySelector("[data-walkthrough]");
+if (walkthrough) {
+  const video = walkthrough.querySelector("video");
+  walkthrough.addEventListener("toggle", () => {
+    if (!walkthrough.open) video.pause();
+    else video.play().catch(() => { /* Native controls remain available. */ });
+  });
+}
+
+const showLinkedDetail = () => {
+  const detail = document.getElementById(location.hash.slice(1));
+  if (detail?.matches("details.disclosure")) detail.open = true;
+};
+addEventListener("hashchange", showLinkedDetail);
+showLinkedDetail();
 
 const systemCheck = document.querySelector("[data-system-check]");
 if (systemCheck) {
@@ -67,9 +95,6 @@ const localReleaseApi = new URL("../api/v1/releases.json", import.meta.url).path
 const releaseApiPaths = isGitHubPages || isLocalPreview
   ? [localReleaseApi]
   : [localReleaseApi, "https://airanluo-dot.github.io/DropSpace/api/v1/releases.json"];
-let currentStable;
-addEventListener("dropspace-language-change", () => { if (currentStable) updateRequirementText(currentStable); });
-function updateRequirementText(stable) { document.querySelectorAll("[data-stable-requirements]").forEach(node => { node.textContent = stableRequirements(stable, i18n.language, i18n.t); }); }
 const latestChangeApiPaths = releaseApiPaths.map((path) => path.replace(/releases\.json$/, "latest-change.json"));
 
 void refreshReleaseData();
@@ -184,13 +209,13 @@ function isBoundedText(value, maxLength) {
 }
 
 function applyLatestChange(release) {
-  const setText = (selector, value) => document.querySelectorAll(selector).forEach((node) => { node.textContent = value; });
-  setText("[data-latest-change-headline]", release.headline.en);
-  setText("[data-latest-change-tag]", release.tagName);
-  setText("[data-latest-change-title]", release.title);
-  setText("[data-latest-change-date]", new Date(release.publishedAt).toLocaleDateString("en-US", { dateStyle: "long", timeZone: "UTC" }));
-  document.querySelectorAll("[data-latest-change-url]").forEach((link) => { link.href = release.htmlUrl; });
-  const list = document.querySelector("[data-latest-change-highlights]");
+  const section = document.querySelector("[data-latest-change]");
+  if (!section) return;
+  section.querySelector("[data-latest-change-tag]").textContent = release.tagName;
+  section.querySelector("[data-latest-change-url]").href = release.htmlUrl;
+  const date = section.querySelector("[data-latest-change-date]");
+  date.dateTime = date.dataset.localizedDate = release.publishedAt;
+  const list = section.querySelector("[data-latest-change-highlights]");
   if (list) {
     list.replaceChildren(...release.highlights.en.map((line, index) => {
       const item = document.createElement("span");
@@ -199,8 +224,8 @@ function applyLatestChange(release) {
       item.dataset.summaryTw = release.highlights["zh-TW"][index];
       return item;
     }));
-    i18n.apply();
   }
+  i18n.localizeReleases(section);
 }
 
 function applyCurrentReleases(releases) {
@@ -223,7 +248,7 @@ function applyCurrentReleases(releases) {
     node.dataset.i18nArgs = JSON.stringify({tag:stable.tagName});
     node.textContent = i18n.t("release.latestStable", {tag:stable.tagName});
   });
-  updateRequirementText(stable);
+  updateRequirementText();
 
   return true;
 }
@@ -242,6 +267,19 @@ for (const showcase of document.querySelectorAll('[data-native-showcase]')) {
     }
     if (focus) tab.focus();
   };
+  // Keep existing links to the former standalone stories useful after merging them.
+  const selectLinkedPanel = () => {
+    const target = document.getElementById(location.hash.slice(1));
+    const panel = target?.closest('[role="tabpanel"]');
+    const tab = tabs.find(item => item.getAttribute('aria-controls') === panel?.id);
+    if (!tab) return false;
+    select(tab);
+    showcase.scrollIntoView({ block: 'center', behavior: 'instant' });
+    return true;
+  };
+  if (!selectLinkedPanel()) select(tabs[0]);
+  showcase.setAttribute('data-interactive', '');
+  addEventListener('hashchange', selectLinkedPanel);
   for (const [index, tab] of tabs.entries()) {
     tab.addEventListener('click', () => select(tab));
     tab.addEventListener('keydown', (event) => {
@@ -255,4 +293,20 @@ for (const showcase of document.querySelectorAll('[data-native-showcase]')) {
       select(tabs[target], true);
     });
   }
+}
+
+// Only the four sample rows are filtered. The page never reads the system clipboard.
+for (const preview of document.querySelectorAll('[data-clipboard-preview]')) {
+  const filters = preview.querySelectorAll('[data-filter]');
+  const rows = preview.querySelectorAll('[data-kind]');
+  for (const filter of filters) {
+    filter.addEventListener('click', () => {
+      for (const button of filters) button.setAttribute('aria-pressed', String(button === filter));
+      const kind = filter.dataset.filter;
+      for (const row of rows) {
+        row.hidden = kind === 'pinned' ? !row.hasAttribute('data-pinned') : kind !== 'all' && row.dataset.kind !== kind;
+      }
+    });
+  }
+  preview.setAttribute('data-interactive', '');
 }
