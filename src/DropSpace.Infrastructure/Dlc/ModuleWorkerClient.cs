@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using DropSpace.Core.Dlc;
+using DropSpace.Infrastructure.Processes;
 
 namespace DropSpace.Infrastructure.Dlc;
 
@@ -9,6 +10,8 @@ namespace DropSpace.Infrastructure.Dlc;
 public sealed class ModuleWorkerClient : IAsyncDisposable
 {
     private readonly Process _process;
+    private readonly StreamWriter _input;
+    private readonly StreamReader _output, _errors;
     private readonly ModuleProcessJob _job;
     private readonly SemaphoreSlim _requests = new(1, 1);
     private readonly CancellationTokenSource _lifetime = new();
@@ -28,26 +31,38 @@ public sealed class ModuleWorkerClient : IAsyncDisposable
     private ModuleWorkerClient(string executable, string dataDirectory, int dataVersion)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Official modules require Windows.");
-        _job = new();
-        var start = new ProcessStartInfo(executable)
-        {
-            WorkingDirectory = dataDirectory, UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = new UTF8Encoding(false),
-        };
+        var start = new ProcessStartInfo(executable);
         start.ArgumentList.Add("--module-session"); start.ArgumentList.Add(_session);
         start.ArgumentList.Add("--data-version"); start.ArgumentList.Add(dataVersion.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        _process = new Process { StartInfo = start, EnableRaisingEvents = true };
-        _process.Exited += OnExited;
+        _job = new();
         try
         {
-            if (!_process.Start()) throw new IOException("ModuleStartFailed");
-            _job.Assign(_process.Handle);
+            var child = WindowsJobProcess.Start(start, _job.Handle, Path.GetFullPath(dataDirectory), retainStandardInput: true);
+            _process = child.Process;
+            _input = child.Input!;
+            _output = child.Output;
+            _errors = child.Errors;
             // The line terminator is outside the UTF-8 payload limit.
-            _process.StandardInput.NewLine = "\n";
+            _input.NewLine = "\n";
+            _process.Exited += OnExited;
+            _process.EnableRaisingEvents = true;
+            _stderr = DrainStderrAsync();
         }
-        catch { TryKill(); _process.Dispose(); _job.Dispose(); throw; }
-        _stderr = DrainStderrAsync();
+        catch
+        {
+            _job.Dispose();
+            _process?.Dispose();
+            DisposePipes();
+            throw;
+        }
+    }
+
+    private void DisposePipes()
+    {
+        _output?.Dispose();
+        _errors?.Dispose();
+        try { _input?.Dispose(); }
+        catch (IOException) { /* The worker may have closed its pipe before a buffered write. */ }
     }
 
     public static async Task<ModuleWorkerClient> StartAsync(string executable, string dataDirectory, ModuleManifest manifest,
@@ -63,7 +78,8 @@ public sealed class ModuleWorkerClient : IAsyncDisposable
                 moduleId = manifest.Id, moduleVersion = manifest.Version, hostInterface = ModuleContract.HostInterface,
                 protocol = ModuleContract.Protocol, dataVersion = manifest.Data.Version,
                 capabilities = manifest.RequiredCapabilities.Concat(manifest.OptionalCapabilities)
-                    .Where(c => ModuleContract.HasCapability(manifest, c.Id)).ToArray(),
+                    .Where(c => c.Version > 0 && ModuleContract.Capabilities.TryGetValue(c.Id, out var version)
+                        && c.Version <= version).ToArray(),
             }), token).ConfigureAwait(false);
             if (result.Result.GetProperty("moduleId").GetString() != manifest.Id ||
                 result.Result.GetProperty("moduleVersion").GetString() != manifest.Version ||
@@ -133,9 +149,9 @@ public sealed class ModuleWorkerClient : IAsyncDisposable
 
     private async Task<ModuleReply> ExchangeAsync((string Id, string Message) request, CancellationToken token)
     {
-        await AwaitPipeAsync(_process.StandardInput.WriteLineAsync(request.Message.AsMemory(), token), token).ConfigureAwait(false);
-        await AwaitPipeAsync(_process.StandardInput.FlushAsync(token), token).ConfigureAwait(false);
-        var reply = await ReadEnvelopeAsync(_process.StandardOutput.BaseStream, token).ConfigureAwait(false);
+        await AwaitPipeAsync(_input.WriteLineAsync(request.Message.AsMemory(), token), token).ConfigureAwait(false);
+        await AwaitPipeAsync(_input.FlushAsync(token), token).ConfigureAwait(false);
+        var reply = await ReadEnvelopeAsync(_output.BaseStream, token).ConfigureAwait(false);
         if (reply.Protocol != ModuleContract.Protocol || reply.Session != _session || reply.Id != request.Id || reply.Method != "result")
             throw new InvalidDataException("ModuleResultExpired");
         if (reply.ErrorCode is not null) throw new IOException("ModuleError:" + reply.ErrorCode);
@@ -178,23 +194,23 @@ public sealed class ModuleWorkerClient : IAsyncDisposable
         try
         {
             var buffer = new char[1024]; var total = 0;
-            while (await _process.StandardError.ReadAsync(buffer.AsMemory(), _lifetime.Token).ConfigureAwait(false) is var count && count > 0)
-            { total += count; if (total > 1024 * 1024) { TryKill(); break; } }
+            while (await _errors.ReadAsync(buffer.AsMemory(), _lifetime.Token).ConfigureAwait(false) is var count && count > 0)
+            { total += count; if (total > 1024 * 1024) { _job.Terminate(); break; } }
         }
         catch (Exception error) when (error is IOException or ObjectDisposedException or OperationCanceledException) { }
     }
-    private void OnExited(object? sender, EventArgs args) => Exited?.Invoke(this, EventArgs.Empty);
-    private void TryKill()
+    private void OnExited(object? sender, EventArgs args)
     {
-        try { if (!_process.HasExited) _process.Kill(entireProcessTree: true); }
-        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
+        _job.Terminate();
+        Exited?.Invoke(this, EventArgs.Empty);
     }
+
     private void RetireSession()
     {
         Volatile.Write(ref _retired, 1);
         Interlocked.Exchange(ref _stopping, 1);
         _lifetime.Cancel();
-        TryKill();
+        _job.Terminate();
     }
     private async Task AwaitPipeAsync(Task operation, CancellationToken token)
     {
@@ -254,10 +270,11 @@ public sealed class ModuleWorkerClient : IAsyncDisposable
         }
         catch (Exception error) when (error is IOException or InvalidDataException or JsonException or OperationCanceledException or InvalidOperationException) { }
         finally { if (entered) _requests.Release(); }
-        TryKill();
-        try { await _process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); }
-        catch (TimeoutException) { return false; }
-        return _process.HasExited;
+        _job.Terminate();
+        using var confirmation = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        try { return await _job.ConfirmExitAsync(_process.SafeHandle, confirmation.Token).ConfigureAwait(false); }
+        catch (Exception error) when (error is IOException or OperationCanceledException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        { return false; }
     }
     public async ValueTask DisposeAsync()
     {
@@ -274,6 +291,10 @@ public sealed class ModuleWorkerClient : IAsyncDisposable
     {
         if (Volatile.Read(ref _disposed) != 0 && Volatile.Read(ref _activeRequests) == 0 &&
             Interlocked.Exchange(ref _asyncResourcesDisposed, 1) == 0)
-        { _requests.Dispose(); _lifetime.Dispose(); }
+        {
+            DisposePipes();
+            _requests.Dispose();
+            _lifetime.Dispose();
+        }
     }
 }

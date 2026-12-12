@@ -80,7 +80,13 @@ PascalCase; documented method data is lower camelcase. One outstanding exchange 
 generation checks prevent late results reaching a replacement. Stop requests graceful exit for
 two seconds, ends the process tree, then waits two seconds to confirm exit. Unconfirmed exit keeps
 ownership and prevents claiming physical deletion. Stderr has a finite drain-volume bound.
-The Windows job closes the worker tree with its host owner.
+Windows attaches the worker to a dedicated kill-on-close job before resuming the new
+process. The host terminates remaining helpers on root exit. It retains wait handles for
+job members before termination and checks kernel exit signals plus job accounting before
+allowing cleanup. An incomplete snapshot or an additional process during shutdown leaves
+cleanup available for retry. The launcher shares pipe, environment and process creation code
+with local inference. Modules use their own data directory and job policy. Inference keeps its
+separate one-process and memory limits.
 This **is not a permissions sandbox**: native official modules retain current-user file/network access.
 
 ## Host presentation and language
