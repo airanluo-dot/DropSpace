@@ -107,9 +107,10 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
         {
             var concurrency = new DownloadConcurrencyController(_connections, Transfers, _bandwidth, source.Length,
                 manualStart: userFile ? 16 : 4, maximumConnections: maximumConnections);
+            using var requests = new RangeRequests(policy, source);
             Func<Exception, bool> transient = userFile ? HttpRangeDownloader.IsUserFileTransient : IsTransient;
             await AdaptiveDownloadScheduler.RunAsync(file, concurrency,
-                (slice, stop) => _retry.ExecuteAsync(ct => ReadSliceAsync(source, file, slice, meter, concurrency, ct),
+                (slice, stop) => _retry.ExecuteAsync(ct => ReadSliceAsync(requests, file, slice, meter, concurrency, ct),
                     retry, transient, stop, (attempt, error, delay) =>
                     {
                         concurrency.Retrying(error, delay);
@@ -137,10 +138,65 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
         return source.Length;
     }
 
-    private async Task<long> ReadSliceAsync(RangeSource source, RangeDownloadFile file, DownloadSlice slice,
+    private sealed class RangeRequests(DownloadRequestPolicy policy, RangeSource source) : IDisposable
+    {
+        private Uri _endpoint = source.Endpoint ?? source.Original;
+        private readonly SemaphoreSlim? _refresh = source.Endpoint is null || source.Endpoint == source.Original ? null : new(1, 1);
+        public string ETag => source.ETag;
+        public long Length => source.Length;
+
+        public Task<HttpResponseMessage> SendAsync(long from, long to, CancellationToken token)
+        {
+            var endpoint = Volatile.Read(ref _endpoint);
+            return _refresh is null || endpoint == source.Original
+                ? policy.SendAsync(source.Original, from, to, ETag, token)
+                : SendRedirectedAsync(endpoint, from, to, token);
+        }
+
+        private async Task<HttpResponseMessage> SendRedirectedAsync(Uri endpoint, long from, long to, CancellationToken token)
+        {
+            var result = await policy.SendAsync(endpoint, from, to, ETag, token).ConfigureAwait(false);
+            if (!Expired(result)) return result;
+            result.Dispose();
+
+            // Re-resolve a signed destination once per transfer and generation.
+            // Only the address is shared. Each worker still checks every hop,
+            // validator and interval and owns its own body and cancellation.
+            if (ReferenceEquals(endpoint, Volatile.Read(ref _endpoint)))
+            {
+                await _refresh!.WaitAsync(token).ConfigureAwait(false);
+                try
+                {
+                    if (ReferenceEquals(endpoint, _endpoint))
+                    {
+                        result = await policy.SendAsync(source.Original, from, to, ETag, token).ConfigureAwait(false);
+                        var renewed = result.StatusCode == HttpStatusCode.PartialContent ? result.RequestMessage?.RequestUri : null;
+                        Volatile.Write(ref _endpoint, renewed ?? source.Original);
+                        return result;
+                    }
+                }
+                finally { _refresh.Release(); }
+            }
+
+            var latest = Volatile.Read(ref _endpoint);
+            result = await policy.SendAsync(latest, from, to, ETag, token).ConfigureAwait(false);
+            if (latest == source.Original || !Expired(result)) return result;
+            result.Dispose();
+            // Some signatures are bound to one specific range. Let the
+            // origin sign each remaining request independently in that case.
+            Interlocked.CompareExchange(ref _endpoint, source.Original, latest);
+            return await policy.SendAsync(source.Original, from, to, ETag, token).ConfigureAwait(false);
+        }
+
+        private static bool Expired(HttpResponseMessage response) => response.StatusCode is
+            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.Gone;
+
+        public void Dispose() => _refresh?.Dispose();
+    }
+
+    private async Task<long> ReadSliceAsync(RangeRequests source, RangeDownloadFile file, DownloadSlice slice,
         DownloadTransferProgress meter, DownloadConcurrencyController concurrency, CancellationToken token)
     {
-        var uri = source.Original;
         var from = slice.Next;
         if (from > slice.End) return from;
         using var lease = await concurrency.AcquireAsync(token).ConfigureAwait(false);
@@ -149,16 +205,7 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
         try
         {
             slice.Reading = true;
-            using var response = await _deadline.RunAsync(async ct =>
-            {
-                var endpoint = source.Endpoint ?? uri;
-                var result = await policy.SendAsync(endpoint, from, slice.End, source.ETag, ct).ConfigureAwait(false);
-                if (endpoint == uri || result.StatusCode is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or
-                    HttpStatusCode.NotFound or HttpStatusCode.Gone)) return result;
-                // A signed redirect can expire while earlier ranges are downloading.
-                result.Dispose();
-                return await policy.SendAsync(uri, from, slice.End, source.ETag, ct).ConfigureAwait(false);
-            }, token).ConfigureAwait(false);
+            using var response = await _deadline.RunAsync(ct => source.SendAsync(from, slice.End, ct), token).ConfigureAwait(false);
             slice.Reading = false;
             if (response.StatusCode is HttpStatusCode.OK or HttpStatusCode.RequestedRangeNotSatisfiable)
                 throw new RangeRejectedException();
