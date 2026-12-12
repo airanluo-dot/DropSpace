@@ -120,14 +120,41 @@ public static class LyricsTranslationOutput
         if (!LyricsLanguagePolicy.CanTranslate(source, targetLanguage)) return false;
         if (string.IsNullOrWhiteSpace(json) || Encoding.UTF8.GetByteCount(json) > MaximumOutputBytes ||
             lineIndices.Count is 0 or > 500 || string.IsNullOrWhiteSpace(targetLanguage)) return false;
-        var expected = new HashSet<int>();
+        var expected = lineIndices.Count == 1 ? null : new HashSet<int>(lineIndices.Count);
         foreach (var index in lineIndices)
-            if (index < 0 || index >= source.Lines.Count || !expected.Add(index)) return false;
+            if (index < 0 || index >= source.Lines.Count || expected?.Add(index) == false) return false;
+        if (!TryReadReplacements(json, lineIndices, out var replacements)) return false;
+        var lines = source.Lines.ToArray();
+        foreach (var replacement in replacements)
+        {
+            if (LyricsLanguagePolicy.HasTargetProviderTranslation(lines[replacement.Index], targetLanguage)) continue;
+            var unchanged = string.Equals(lines[replacement.Index].Text.Trim(), replacement.Text.Trim(), StringComparison.Ordinal);
+            if (unchanged && lines[replacement.Index].TranslationOrigin == LyricsTranslationOrigin.Provider) continue;
+            lines[replacement.Index] = lines[replacement.Index] with
+            {
+                OriginalProviderTranslation = lines[replacement.Index].OriginalProviderTranslation ??
+                    (lines[replacement.Index].TranslationOrigin == LyricsTranslationOrigin.Provider &&
+                        !string.IsNullOrWhiteSpace(lines[replacement.Index].Secondary)
+                        ? new LyricsProviderTranslation(lines[replacement.Index].Secondary!,
+                            lines[replacement.Index].TranslationLanguage, lines[replacement.Index].TranslationLanguageIsExplicit) : null),
+                Secondary = unchanged ? null : replacement.Text,
+                TranslationOrigin = unchanged ? LyricsTranslationOrigin.None : LyricsTranslationOrigin.LocalAi,
+                TranslationLanguage = unchanged ? null : targetLanguage,
+            };
+        }
+        result = LyricsLanguagePolicy.WithPresentationLines(source, lines);
+        return true;
+    }
+
+    private static bool TryReadReplacements(string json, IReadOnlyList<int> lineIndices,
+        out (int Index, string Text)[] replacements)
+    {
+        replacements = [];
         try
         {
             using var parsed = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 4 });
             if (parsed.RootElement.ValueKind != JsonValueKind.Array || parsed.RootElement.GetArrayLength() != lineIndices.Count) return false;
-            var replacements = new List<(int Index, string Text)>(lineIndices.Count);
+            replacements = new (int, string)[lineIndices.Count];
             var position = 0;
             foreach (var element in parsed.RootElement.EnumerateArray())
             {
@@ -145,30 +172,15 @@ public static class LyricsTranslationOutput
                     }
                     else return false;
                 }
-                if (id != lineIndices[position++] || text is null || !IsValidTranslationText(text)) return false;
-                replacements.Add((id.Value, text));
+                if (id != lineIndices[position] || text is null || !IsValidTranslationText(text)) return false;
+                replacements[position++] = (id.Value, text);
             }
-            var lines = source.Lines.ToArray();
-            foreach (var replacement in replacements)
-            {
-                if (LyricsLanguagePolicy.HasTargetProviderTranslation(lines[replacement.Index], targetLanguage)) continue;
-                var unchanged = string.Equals(lines[replacement.Index].Text.Trim(), replacement.Text.Trim(), StringComparison.Ordinal);
-                if (unchanged && lines[replacement.Index].TranslationOrigin == LyricsTranslationOrigin.Provider) continue;
-                lines[replacement.Index] = lines[replacement.Index] with
-                {
-                    OriginalProviderTranslation = lines[replacement.Index].OriginalProviderTranslation ??
-                        (lines[replacement.Index].TranslationOrigin == LyricsTranslationOrigin.Provider &&
-                            !string.IsNullOrWhiteSpace(lines[replacement.Index].Secondary)
-                            ? new LyricsProviderTranslation(lines[replacement.Index].Secondary!,
-                                lines[replacement.Index].TranslationLanguage, lines[replacement.Index].TranslationLanguageIsExplicit) : null),
-                    Secondary = unchanged ? null : replacement.Text,
-                    TranslationOrigin = unchanged ? LyricsTranslationOrigin.None : LyricsTranslationOrigin.LocalAi,
-                    TranslationLanguage = unchanged ? null : targetLanguage,
-                };
-            }
-            result = LyricsLanguagePolicy.WithPresentationLines(source, lines);
             return true;
         }
+        // JsonDocument defers decoding escaped surrogate pairs in names and
+        // values. A malformed cached row must fail validation before any mapping.
         catch (JsonException) { return false; }
+        catch (InvalidOperationException) { return false; }
+        catch (ArgumentException error) when (error.InnerException is EncoderFallbackException) { return false; }
     }
 }
