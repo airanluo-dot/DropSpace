@@ -108,7 +108,7 @@ public sealed class ItemCardViewModel : ObservableObject
         ItemStatus.Available => Item.Source == ItemSource.Recent ? _strings.Get("ItemStatusCurrent") : string.Empty,
         ItemStatus.Missing => _strings.Get("ItemStatusMissing"),
         ItemStatus.Unavailable => _strings.Get("ItemStatusUnavailable"),
-        ItemStatus.Processing => _strings.Get(Item.Source == ItemSource.Recent || RecentMetadata is not null
+        ItemStatus.Processing => _strings.Get(IsRelayItem
             ? "ItemStatusWaiting" : "ItemStatusProcessing"),
         ItemStatus.Error => _strings.Get("ItemStatusError"),
         _ => string.Empty,
@@ -165,6 +165,8 @@ public sealed class ItemCardViewModel : ObservableObject
             return _batchMetadata;
         }
     }
+
+    internal bool IsRelayItem => Item.Source == ItemSource.Recent || RecentMetadata is not null;
 
     internal RecentItemMetadata? RecentMetadata
     {

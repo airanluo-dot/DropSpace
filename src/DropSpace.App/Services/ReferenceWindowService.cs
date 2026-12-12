@@ -22,7 +22,6 @@ public sealed class ReferenceWindowService : IDisposable
         ".swift", ".rs", ".go", ".py", ".rb", ".php", ".sh", ".ps1", ".sql", ".html", ".css",
         ".json", ".md", ".markdown", ".tex", ".toml",
     };
-    private readonly IItemRepository _repository;
     private readonly IRecentItemsService _recent;
     private readonly QuickPreviewService _previews;
     private readonly ShellActionService _shell;
@@ -40,11 +39,11 @@ public sealed class ReferenceWindowService : IDisposable
     private int _generation;
     private bool _refreshing, _copying, _disposed;
 
-    public ReferenceWindowService(IItemRepository repository, IRecentItemsService recent,
+    public ReferenceWindowService(IRecentItemsService recent,
         QuickPreviewService previews, ShellActionService shell, ClipboardCaptureService clipboard,
         IAppStringLocalizer strings, AppLanguageService language, ILogger<ReferenceWindowService> logger)
     {
-        _repository = repository; _recent = recent; _previews = previews; _shell = shell;
+        _recent = recent; _previews = previews; _shell = shell;
         _clipboard = clipboard; _strings = strings; _language = language; _logger = logger;
         _dispatcher = DispatcherQueue.GetForCurrentThread()
             ?? throw new InvalidOperationException("Reference windows must be owned by the UI dispatcher.");
@@ -129,8 +128,7 @@ public sealed class ReferenceWindowService : IDisposable
         _load = load; _refreshing = true;
         try
         {
-            await _recent.RefreshAsync(id, load.Token);
-            var item = await _repository.GetAsync(id, load.Token);
+            var item = await _recent.RefreshAsync(id, load.Token);
             if (!IsCurrent(window, id, generation)) return;
             if (item is null || item.Status != ItemStatus.Available)
             {

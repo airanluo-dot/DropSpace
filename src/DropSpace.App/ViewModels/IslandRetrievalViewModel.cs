@@ -199,7 +199,7 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
             var item = await ValidateAsync(card);
             if (item is null) return false;
             if (pathOnly && item.File is { } file) await _clipboard.CopyTextAsync(file.OriginalPath);
-            else await _main.CopyAsync(card);
+            else await _main.CopyValidatedAsync(card, item);
             SetStatus("ItemCopied"); return true;
         }
         catch (Exception exception) { ReportFailure(exception); return false; }
@@ -252,15 +252,6 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
         token.ThrowIfCancellationRequested();
         if (card.Item.Status == ItemStatus.Processing)
         { SetStatus("RetrievalUnavailable"); return null; }
-        if (card.Item.Source == ItemSource.Recent || card.RecentMetadata is not null)
-        {
-            var generation = card.PresentationGeneration;
-            await _recent.RefreshAsync(card.Id, token);
-            var refreshed = await _main.ReadRetrievalItemAsync(card.Id, token);
-            token.ThrowIfCancellationRequested();
-            if (refreshed is null || !card.IsPresentationCurrent(generation) || !card.TryMergePresentation(refreshed))
-            { SetStatus("RetrievalUnavailable"); RequestRefresh(); return null; }
-        }
         var item = await _main.ValidateRetrievalItemAsync(card, token);
         token.ThrowIfCancellationRequested();
         if (item is null || item.Status != ItemStatus.Available)

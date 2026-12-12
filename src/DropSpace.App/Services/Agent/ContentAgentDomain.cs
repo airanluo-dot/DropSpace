@@ -18,19 +18,11 @@ public sealed class ContentAgentDomain : AppAgentDomain
     {
         async Task<ItemContentPage> ReadPage(Guid id, CancellationToken token, InlineContentRange? range, bool validate)
         {
-            async Task<ItemContentPage?> LoadAsync()
-            {
-                if (range is not null) return await repository.GetContentPageAsync(id, range, token);
-                var item = await repository.GetAsync(id, token);
-                return item is null ? null : new ItemContentPage(item);
-            }
-            var page = await LoadAsync() ?? throw new AppAgentCommandException("not_found", "The content record does not exist.");
+            ItemContentPage? page;
+            if (range is not null) page = await repository.GetContentPageAsync(id, range, token);
+            else page = await repository.GetAsync(id, token) is { } item ? new ItemContentPage(item) : null;
+            if (page is null) throw new AppAgentCommandException("not_found", "The content record does not exist.");
             if (!validate) return page;
-            if (page.Item.Source == ItemSource.Recent || RecentItemMetadata.Read(page.Item.MetadataJson) is not null)
-            {
-                await recent.RefreshAsync(id, token);
-                page = await LoadAsync() ?? throw new AppAgentCommandException("not_found", "The content record no longer exists.");
-            }
             var current = await main.ValidateRetrievalItemAsync(new ItemCardViewModel(page.Item, strings), token);
             if (current?.Status != ItemStatus.Available)
                 throw new AppAgentCommandException("content_unavailable", "The content is waiting, missing or unavailable.");
@@ -105,9 +97,9 @@ public sealed class ContentAgentDomain : AppAgentDomain
         });
         Add("space.add_text", "Add text to Space through its existing content classifier. Maximum follows the configured text limit.",true,"text!:string",async(a,t)=>Result(await main.AddTextToSpaceAsync(String(a,"text",max:2*1024*1024),"agent",cancellationToken:t)));
         Add("space.add_paths", "Add existing file or directory references to Space. Originals remain in place. Returns the accepted count.",true,"paths!:array",async(a,t)=>Result(new { accepted = await main.AddPathsAsync(Strings(a,"paths"),t) }));
-        Add("items.copy", "Copy text as text or files as native file objects. Availability and recent-file stability are checked.",true,"id!:string",async(a,t)=>{await main.CopyAsync(Card(await Read(a,t,true)),t);return Done();});
+        Add("items.copy", "Copy text as text or files as native file objects. Availability and recent-file stability are checked.",true,"id!:string",async(a,t)=>{var item=await Read(a,t,true);await main.CopyValidatedAsync(Card(item),item,t);return Done();});
         Add("items.copy_path", "Explicitly copy a file path as plain text; separate from copying a file object.",true,"id!:string",async(a,t)=>{var item=await Read(a,t,true);await main.CopyTextAsync(item.File?.OriginalPath ?? throw Invalid("The item is not a file reference."),t);return Done();});
-        Add("items.open", "Open available content through its existing Windows default application action.",true,"id!:string",async(a,t)=>Result(new { opened = await main.OpenAsync(Card(await Read(a,t,true)),t) }));
+        Add("items.open", "Open available content through its existing Windows default application action.",true,"id!:string",async(a,t)=>Result(new { opened = await main.OpenValidatedAsync(await Read(a,t,true),t) }));
         Add("items.reveal", "Reveal an available file in Explorer using the existing action.",true,"id!:string",async(a,t)=>{var item=await Read(a,t,true);if(item.File is null)throw Invalid("The item has no external file.");await main.ShowInFolderAsync(Card(item),t);return Result(new { status="requested" });});
         Add("items.relocate", "Replace a missing file reference using the existing relocation validator; does not move external files.",true,"id!:string,path!:string",async(a,t)=>{await main.ReplaceFileReferenceAsync(Card(await Read(a,t)),String(a,"path"),t);return Result(await Read(a,t));});
         Add("items.pin", "Set an object's pinned state using shared undo and mutation ownership.",true,"id!:string,pinned!:boolean",async(a,t)=>{var item=await Read(a,t);var result=await pins.SetAsync([item.Id],Boolean(a,"pinned"),t);await main.RefreshRetainedRetrievalAsync();return Result(result);});
@@ -125,7 +117,8 @@ public sealed class ContentAgentDomain : AppAgentDomain
         Add("recent.directory_remove", "Stop watching a folder. Retained content and original files are unaffected.",true,"path!:string",async(a,t)=>{await recent.RemoveDirectoryAsync(String(a,"path"),t);return Result(recent.Directories);});
         Add("recent.retain", "Keep the same Recent object in Space, preserving identity.",true,"id!:string",async(a,t)=>{await Read(a,t);await recent.RetainAsync(Id(a),t);await main.RefreshRetainedRetrievalAsync();return Result(await Read(a,t));});
         Add("recent.remove", "Remove a recent candidate record without deleting its original.",true,"id!:string",async(a,t)=>{var item=await Read(a,t);if(item.Source!=ItemSource.Recent)throw Invalid("Use items.remove for retained content.");await recent.RemoveAsync(item.Id,t);return Done();});
-        Add("recent.refresh", "Recheck a recent or retained file's stability and availability.",true,"id!:string",async(a,t)=>{await Read(a,t);await recent.RefreshAsync(Id(a),t);return Result(await Read(a,t));});
+        Add("recent.refresh", "Recheck a recent or retained file's stability and availability.",true,"id!:string",async(a,t)=>
+            Result(await recent.RefreshAsync(Id(a),t) ?? throw new AppAgentCommandException("not_found", "The content record is missing or has changed.")));
         Add("recent.cleanup", "Apply configured age/count limits to unprotected Recent candidates; never deletes external originals.",true,"",async(a,t)=>{await recent.ApplyRetentionAsync(t);return Done();});
         Add("reference.open", "Explicitly open the single image/text reference window for the same stored object. Missing or waiting content shows its current availability state.",true,"id!:string",async(a,t)=>{var item=await Read(a,t);if(!ReferenceWindowService.CanOpen(item))throw Invalid("Only supported image and text content can be referenced.");await reference.OpenAsync(item,t);return Result(reference.GetState());});
         Add("reference.state", "Read reference-window identity and presentation state without activating it.",false,"",(a,t)=>Value(reference.GetState()));

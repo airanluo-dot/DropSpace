@@ -380,52 +380,68 @@ public sealed class RecentItemsService(
         return current;
     }
 
-    public async Task RefreshAsync(Guid id, CancellationToken cancellationToken = default)
+    public async Task<DropItem?> RefreshAsync(Guid id, CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             var item = await repository.GetAsync(id, cancellationToken).ConfigureAwait(false);
-            if (item?.File is not { } reference) return;
-            // The stability owner alone may promote a waiting path. UI/reference refreshes
-            // cannot bypass its observation interval simply because a writer allows reads.
-            if (_pending.ContainsKey(reference.NormalizedPath))
-            {
-                await MarkWaitingAsync(item, cancellationToken).ConfigureAwait(false);
-                return;
-            }
-            var candidate = await files.InspectAsync(reference.OriginalPath, cancellationToken).ConfigureAwait(false);
-            // An unavailable path has no observed entry kind. Inspect falls back to
-            // File for a missing folder; retain the reference's identity so restoring
-            // that folder does not subsequently look like a file-to-folder replacement.
-            if (candidate.Status != ItemStatus.Available)
-                candidate = candidate with { EntryKind = reference.EntryKind, Extension = reference.Extension };
-            if (IsReparseFile(reference.OriginalPath) || candidate.Status == ItemStatus.Available && candidate.EntryKind != reference.EntryKind)
-            {
-                await MarkUnavailableAsync(item, "Entry type changed", cancellationToken).ConfigureAwait(false);
-                return;
-            }
-            var readable = candidate.Status == ItemStatus.Available &&
-                (candidate.EntryKind == FileEntryKind.Folder || CanRead(candidate.OriginalPath));
-            if (item.Status == candidate.Status && reference.EntryKind == candidate.EntryKind &&
-                reference.KnownSize == candidate.KnownSize && reference.KnownModifiedAtUtc == candidate.KnownModifiedAtUtc &&
-                reference.AvailabilityReason == candidate.AvailabilityReason && (candidate.Status != ItemStatus.Available || readable)) return;
-            if (candidate.Status == ItemStatus.Available && candidate.EntryKind != FileEntryKind.Folder)
-            {
-                var pending = new PendingFile(null, id)
-                {
-                    Sampled = true,
-                    Size = candidate.KnownSize,
-                    Modified = candidate.KnownModifiedAtUtc,
-                    CheckAfter = DateTimeOffset.UtcNow + StabilityInterval,
-                };
-                _pending[reference.NormalizedPath] = pending;
-                candidate = candidate with { Status = ItemStatus.Processing, AvailabilityReason = "WaitingForAvailability" };
-            }
-            if (await repository.TryReplaceFileReferenceAsync(id, item.Revision, reference.NormalizedPath, reference.EntryKind, candidate, cancellationToken).ConfigureAwait(false))
-                RecordChange();
+            if (item?.File is not { } reference) return item;
+            var observed = await RefreshFileAsync(item, reference, cancellationToken).ConfigureAwait(false);
+            // A concurrent Locate, removal or failed conditional write must not
+            // authorize an unrelated available row. Pin and usage can change.
+            var current = await repository.GetAsync(id, cancellationToken).ConfigureAwait(false);
+            if (current?.Status != ItemStatus.Available) return current;
+            return observed is { Status: ItemStatus.Available } && current.File is { } file &&
+                file.OriginalPath == reference.OriginalPath && file.NormalizedPath == reference.NormalizedPath &&
+                file.EntryKind == observed.EntryKind && file.KnownSize == observed.KnownSize &&
+                file.KnownModifiedAtUtc == observed.KnownModifiedAtUtc ? current : null;
         }
         finally { _gate.Release(); }
+    }
+
+    private async Task<FileCandidate?> RefreshFileAsync(DropItem item, FileReference reference,
+        CancellationToken cancellationToken)
+    {
+        // The stability owner alone may promote a waiting path. UI/reference refreshes
+        // cannot bypass its observation interval simply because a writer allows reads.
+        if (_pending.ContainsKey(reference.NormalizedPath))
+        {
+            await MarkWaitingAsync(item, cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+        var candidate = await files.InspectAsync(reference.OriginalPath, cancellationToken).ConfigureAwait(false);
+        // An unavailable path has no observed entry kind. Inspect falls back to
+        // File for a missing folder; retain the reference's identity so restoring
+        // that folder does not subsequently look like a file-to-folder replacement.
+        if (candidate.Status != ItemStatus.Available)
+            candidate = candidate with { EntryKind = reference.EntryKind, Extension = reference.Extension };
+        if (IsReparseFile(reference.OriginalPath) || candidate.Status == ItemStatus.Available && candidate.EntryKind != reference.EntryKind)
+        {
+            await MarkUnavailableAsync(item, "Entry type changed", cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+        var readable = candidate.Status == ItemStatus.Available &&
+            (candidate.EntryKind == FileEntryKind.Folder || CanRead(candidate.OriginalPath));
+        if (item.Status == candidate.Status && reference.EntryKind == candidate.EntryKind &&
+            reference.KnownSize == candidate.KnownSize && reference.KnownModifiedAtUtc == candidate.KnownModifiedAtUtc &&
+            reference.AvailabilityReason == candidate.AvailabilityReason && (candidate.Status != ItemStatus.Available || readable)) return candidate;
+        if (candidate.Status == ItemStatus.Available && candidate.EntryKind != FileEntryKind.Folder)
+        {
+            var pending = new PendingFile(null, item.Id)
+            {
+                Sampled = true,
+                Size = candidate.KnownSize,
+                Modified = candidate.KnownModifiedAtUtc,
+                CheckAfter = DateTimeOffset.UtcNow + StabilityInterval,
+            };
+            _pending[reference.NormalizedPath] = pending;
+            candidate = candidate with { Status = ItemStatus.Processing, AvailabilityReason = "WaitingForAvailability" };
+        }
+        if (!await repository.TryReplaceFileReferenceAsync(item.Id, item.Revision, reference.NormalizedPath,
+            reference.EntryKind, candidate, cancellationToken).ConfigureAwait(false)) return null;
+        RecordChange();
+        return candidate;
     }
 
     private async Task MarkWaitingAsync(DropItem item, CancellationToken cancellationToken)

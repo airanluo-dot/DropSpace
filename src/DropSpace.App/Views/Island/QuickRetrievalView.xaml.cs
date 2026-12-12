@@ -289,7 +289,7 @@ public sealed partial class QuickRetrievalView : UserControl
         // Recheck the exact snapshot at the gesture. A metadata-only existence
         // check would allow a still-open writer or an overwrite before its FSW event.
         // This short read lease denies concurrent writers; it never mutates the file.
-        if (card.Item.File is { } file && !CanDragCurrentFile(file))
+        if (card.Item.File is { } file && !CanDragCurrentFile(file, card.IsRelayItem))
         { _viewModel?.RequestRefresh(); return false; }
         if (card.DragStorageItem is { } storage) data.SetStorageItems([storage], readOnly: true);
         else if (card.Item.Text?.InlineText is { } text) data.SetText(text);
@@ -297,14 +297,15 @@ public sealed partial class QuickRetrievalView : UserControl
         data.RequestedOperation = DataPackageOperation.Copy;
         return true;
     }
-    private static bool CanDragCurrentFile(FileReference file)
+    private static bool CanDragCurrentFile(FileReference file, bool relay)
     {
-        if (file.EntryKind == FileEntryKind.Folder) return Directory.Exists(file.OriginalPath);
         try
         {
-            using var lease = new FileStream(file.OriginalPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            return (file.KnownSize is null || lease.Length == file.KnownSize) &&
-                (file.KnownModifiedAtUtc is null || File.GetLastWriteTimeUtc(file.OriginalPath) == file.KnownModifiedAtUtc.Value.UtcDateTime);
+            if (relay && (File.GetAttributes(file.OriginalPath) & FileAttributes.ReparsePoint) != 0) return false;
+            if (file.EntryKind == FileEntryKind.Folder) return Directory.Exists(file.OriginalPath);
+            using var lease = File.OpenHandle(file.OriginalPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            return (file.KnownSize is null || RandomAccess.GetLength(lease) == file.KnownSize) &&
+                (file.KnownModifiedAtUtc is null || File.GetLastWriteTimeUtc(lease) == file.KnownModifiedAtUtc.Value.UtcDateTime);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         { return false; }

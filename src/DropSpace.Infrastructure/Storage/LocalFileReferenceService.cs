@@ -327,6 +327,7 @@ public sealed class LocalFileReferenceService(
             var expectedDirectory = reference.EntryKind == FileEntryKind.Folder;
             return isDirectory == expectedDirectory
                 ? new FileAvailabilityCheck(ItemStatus.Available, null)
+                    { IsReparsePoint = (attributes & FileAttributes.ReparsePoint) != 0 }
                 : new FileAvailabilityCheck(ItemStatus.Unavailable, "Entry type changed");
         }
         catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)

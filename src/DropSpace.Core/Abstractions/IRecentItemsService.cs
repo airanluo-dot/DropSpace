@@ -15,7 +15,9 @@ public interface IRecentItemsService : IAsyncDisposable
     Task<DropItem?> RegisterOutputAsync(string path, string operation, bool partial = false, CancellationToken cancellationToken = default);
     Task RetainAsync(Guid id, CancellationToken cancellationToken = default);
     Task RemoveAsync(Guid id, CancellationToken cancellationToken = default);
-    Task RefreshAsync(Guid id, CancellationToken cancellationToken = default);
+    // Re-read the observed file after inspection. A conflicting replacement or
+    // removal yields no snapshot for the action that requested the refresh.
+    Task<DropItem?> RefreshAsync(Guid id, CancellationToken cancellationToken = default);
     Task ApplyRetentionAsync(CancellationToken cancellationToken = default);
     IDisposable Protect(Guid id);
 }

@@ -1034,9 +1034,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     {
         ArgumentNullException.ThrowIfNull(card);
         var item = await RefreshFileAvailabilityAsync(card, cancellationToken);
-        if (item is null)
+        return await OpenValidatedAsync(item, cancellationToken);
+    }
+
+    internal async Task<bool> OpenValidatedAsync(DropItem? item, CancellationToken cancellationToken)
+    {
+        if (_disposed || item?.Status != ItemStatus.Available)
         {
-            Status = AppUiMessage.Resource("ItemCannotOpen");
+            Status = item?.File is null
+                ? AppUiMessage.Resource("ItemCannotOpen")
+                : AppUiMessage.Resource("FileUnavailableRelocate");
             return false;
         }
         var opened = await _shell.OpenAsync(item, cancellationToken);
@@ -1058,6 +1065,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     {
         ArgumentNullException.ThrowIfNull(card);
         var item = await RefreshFileAvailabilityAsync(card, cancellationToken);
+        await CopyValidatedAsync(card, item, cancellationToken);
+    }
+
+    // The Island already validates the selected snapshot for both copy modes.
+    // Reuse it only while this exact presentation still owns it.
+    internal async Task CopyValidatedAsync(ItemCardViewModel card, DropItem? item,
+        CancellationToken cancellationToken = default)
+    {
+        if (_disposed || card.IsPresentationRetired || !ReferenceEquals(item, card.Item))
+            throw new InvalidOperationException("The selected item is no longer available for copying.");
         if (item is { Source: ItemSource.Clipboard, Text: { InlineText: { } prefix } text } &&
             prefix.Length < text.CharacterCount)
         {
@@ -1400,23 +1417,27 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     }
 
     private async Task<DropItem?> RefreshFileAvailabilityAsync(ItemCardViewModel card, CancellationToken cancellationToken,
-        IFileAvailabilityChecker? checks = null)
+        IFileAvailabilityChecker? checks = null, bool loadingAssets = false)
     {
         var item = card.Item;
         var generation = card.PresentationGeneration;
         if (_disposed || !card.IsPresentationCurrent(generation)) return null;
+        if (item.File is null) return item;
+
         // A relay candidate becomes usable only after the relay's readability and
-        // stability checks; metadata/thumbnail inspection is not a completion signal.
-        if (item.Status == ItemStatus.Processing &&
-            (item.Source == ItemSource.Recent || card.RecentMetadata is not null)) return null;
-        if (item.File is null)
-        {
-            return item;
-        }
+        // stability checks. A passive file-exists check cannot promote it.
+        var relay = card.IsRelayItem;
+        if (relay && item.Status == ItemStatus.Processing) return null;
+        if (relay && !loadingAssets)
+            return await RefreshRelayFileAsync(card, item, generation, cancellationToken);
 
         var availability = await (checks ?? _fileReferences).CheckAvailabilityAsync(item.File, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         if (_disposed || !card.IsPresentationCurrent(generation)) return null;
+        if (relay && availability.IsReparsePoint)
+            availability = new FileAvailabilityCheck(ItemStatus.Unavailable, "Entry type changed");
+        else if (relay && availability.Status == ItemStatus.Available && item.Status != ItemStatus.Available)
+            return await RefreshRelayFileAsync(card, item, generation, cancellationToken);
         var expected = item;
         var accepted = true;
         if (availability.Status != item.Status ||
@@ -1457,6 +1478,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             ? card.Item : null;
     }
 
+    private async Task<DropItem?> RefreshRelayFileAsync(ItemCardViewModel card, DropItem requested,
+        long generation, CancellationToken cancellationToken)
+    {
+        var observed = await _recentItems.RefreshAsync(requested.Id, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_disposed || observed is null || !card.IsPresentationCurrent(generation)) return null;
+        var previous = card.Item;
+        if (!card.TryUpdate(observed)) return null;
+        if (!ReferenceEquals(previous, card.Item)) RefreshPrimaryQuickActions(card);
+        return observed.Status == ItemStatus.Available &&
+            ItemCardViewModel.HasSamePresentationContent(requested, card.Item) ? card.Item : null;
+    }
+
     private void RetireMissingCard(ItemCardViewModel card)
     {
         card.RetirePresentation();
@@ -1479,7 +1513,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             if (_disposed || card.IsPresentationRetired || !NeedsStorageAssets(card.Item)) return;
             if (card.Item.File is not null)
             {
-                if (await RefreshFileAvailabilityAsync(card, cancellationToken, checks) is null) return;
+                if (await RefreshFileAvailabilityAsync(card, cancellationToken, checks, loadingAssets: true) is null) return;
             }
 
             var item = card.Item;
