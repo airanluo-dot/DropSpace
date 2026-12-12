@@ -207,10 +207,19 @@ public sealed class CrossDeviceClipboardService(
                         _peers[peer.Peer.Id] = new ClipboardPeerChannel(peer.Peer, peer.Endpoint, mode);
             }
         }
+        // Snapshot eligible receivers before reading a payload. A peer added while
+        // a large image is loading should only receive later clipboard events.
+        var kind = item.Url is not null ? ClipboardPayloadKind.Url :
+            item.Text?.InlineText is not null ? ClipboardPayloadKind.Text : ClipboardPayloadKind.Image;
+        ClipboardPeerChannel[] channels;
+        lock (_gate)
+        {
+            if (_peers.Count == 0) return;
+            channels = _peers.Values.Where(c => ClipboardEnvelopePolicy.SupportsAutomatic(kind, c.Mode)).ToArray();
+        }
+        if (channels.Length == 0 || !IsEnabled || capture.IsPaused) return;
         var envelope = await CreateEnvelopeAsync(item, cancellationToken, identity, ClipboardEnvelopePolicy.AutomaticImageLimitBytes).ConfigureAwait(false);
         if (!IsEnabled || capture.IsPaused || envelope is null || !_loopGuard.TryAccept(envelope)) return;
-        ClipboardPeerChannel[] channels;
-        lock (_gate) channels = _peers.Values.ToArray();
         foreach (var channel in channels)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -278,9 +287,19 @@ public sealed class CrossDeviceClipboardService(
         if (item.Image is not null && item.Payload is { RelativePath: var relativePath })
         {
             await using var stream = await payloads.OpenReadAsync(relativePath, cancellationToken).ConfigureAwait(false);
+            if (stream.CanSeek)
+            {
+                var length = stream.Length - stream.Position;
+                if (length <= 0 || length > maximumImageBytes)
+                    throw new InvalidDataException("Clipboard image is empty or exceeds the transfer read budget.");
+                var image = new byte[checked((int)length)];
+                await stream.ReadExactlyAsync(image, cancellationToken).ConfigureAwait(false);
+                if (stream.Position != stream.Length)
+                    throw new InvalidDataException("Clipboard image changed while it was being read.");
+                return ClipboardEnvelopePolicy.CreateOwnedImage(identity.DeviceId, sequence, image, item.Image.MimeType);
+            }
+
             using var memory = new MemoryStream();
-            if (stream.CanSeek && stream.Length > maximumImageBytes)
-                throw new InvalidDataException("Clipboard image exceeds the transfer read budget.");
             var buffer = new byte[81_920];
             while (true)
             {

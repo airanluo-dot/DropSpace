@@ -1,6 +1,6 @@
-using System.Security.Cryptography;
 using System.Text;
 using DropSpace.Core.Models;
+using DropSpace.Core.Policies;
 
 namespace DropSpace.Core.Transfer;
 
@@ -161,8 +161,8 @@ public static class ClipboardEnvelopePolicy
             throw new ArgumentOutOfRangeException(nameof(kind));
         }
 
-        var bytes = Encoding.UTF8.GetBytes(text);
-        if (bytes.LongLength > HardTextLimitBytes)
+        var length = Encoding.UTF8.GetByteCount(text);
+        if (length > HardTextLimitBytes)
         {
             throw new InvalidDataException("Clipboard text exceeds the hard transfer limit.");
         }
@@ -173,8 +173,8 @@ public static class ClipboardEnvelopePolicy
             originSequence,
             kind,
             (nowUtc ?? DateTimeOffset.UtcNow).ToUniversalTime(),
-            Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(),
-            bytes.Length,
+            FingerprintService.ForText(text),
+            length,
             kind == ClipboardPayloadKind.Url ? "text/uri-list" : "text/plain",
             text,
             null);
@@ -185,39 +185,57 @@ public static class ClipboardEnvelopePolicy
         long originSequence,
         ReadOnlySpan<byte> bytes,
         string mime,
-        DateTimeOffset? nowUtc = null)
+        DateTimeOffset? nowUtc = null) =>
+        CreateImageCore(originDeviceId, originSequence, bytes, mime, nowUtc, null);
+
+    /// <summary>Transfers exclusive ownership of a newly read image to the envelope.</summary>
+    public static ClipboardEnvelope CreateOwnedImage(
+        Guid originDeviceId,
+        long originSequence,
+        byte[] bytes,
+        string mime,
+        DateTimeOffset? nowUtc = null) =>
+        CreateImageCore(originDeviceId, originSequence, bytes, mime, nowUtc, bytes);
+
+    private static ClipboardEnvelope CreateImageCore(
+        Guid originDeviceId,
+        long originSequence,
+        ReadOnlySpan<byte> bytes,
+        string mime,
+        DateTimeOffset? nowUtc,
+        byte[]? owned)
     {
         if (bytes.Length == 0 || bytes.Length > HardImageLimitBytes || string.IsNullOrWhiteSpace(mime))
         {
             throw new InvalidDataException("Clipboard image is empty, oversized, or missing a MIME type.");
         }
 
+        var image = owned ?? bytes.ToArray();
         return new ClipboardEnvelope(
             Guid.NewGuid(),
             originDeviceId,
             originSequence,
             ClipboardPayloadKind.Image,
             (nowUtc ?? DateTimeOffset.UtcNow).ToUniversalTime(),
-            Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(),
-            bytes.Length,
+            FingerprintService.ForBytes(image),
+            image.Length,
             mime,
             null,
-            bytes.ToArray());
+            image);
     }
 
-    public static bool IsAllowedAutomatically(ClipboardEnvelope envelope, ClipboardSyncMode mode) =>
-        mode switch
+    public static bool SupportsAutomatic(ClipboardPayloadKind kind, ClipboardSyncMode mode) =>
+        kind switch
         {
-            ClipboardSyncMode.AutomaticTextAndUrl =>
-                (envelope.Kind is ClipboardPayloadKind.Text or ClipboardPayloadKind.Url) &&
-                envelope.ByteLength <= AutomaticTextLimitBytes,
-            ClipboardSyncMode.AutomaticTextUrlAndImage =>
-                ((envelope.Kind is ClipboardPayloadKind.Text or ClipboardPayloadKind.Url) &&
-                 envelope.ByteLength <= AutomaticTextLimitBytes) ||
-                (envelope.Kind == ClipboardPayloadKind.Image &&
-                 envelope.ByteLength <= AutomaticImageLimitBytes),
+            ClipboardPayloadKind.Text or ClipboardPayloadKind.Url =>
+                mode is ClipboardSyncMode.AutomaticTextAndUrl or ClipboardSyncMode.AutomaticTextUrlAndImage,
+            ClipboardPayloadKind.Image => mode == ClipboardSyncMode.AutomaticTextUrlAndImage,
             _ => false,
         };
+
+    public static bool IsAllowedAutomatically(ClipboardEnvelope envelope, ClipboardSyncMode mode) =>
+        SupportsAutomatic(envelope.Kind, mode) &&
+        envelope.ByteLength <= (envelope.IsTextLike ? AutomaticTextLimitBytes : AutomaticImageLimitBytes);
 
     public static void Validate(ClipboardEnvelope envelope)
     {
@@ -229,26 +247,22 @@ public static class ClipboardEnvelopePolicy
             throw new InvalidDataException("The clipboard envelope metadata is invalid.");
         }
 
-        var actual = envelope.Kind switch
+        var actualLength = envelope.Kind switch
         {
             ClipboardPayloadKind.Text or ClipboardPayloadKind.Url when envelope.Text is not null =>
-                Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(envelope.Text))).ToLowerInvariant(),
-            ClipboardPayloadKind.Image when envelope.ImageBytes is not null =>
-                Convert.ToHexString(SHA256.HashData(envelope.ImageBytes)).ToLowerInvariant(),
+                Encoding.UTF8.GetByteCount(envelope.Text),
+            ClipboardPayloadKind.Image when envelope.ImageBytes is not null => envelope.ImageBytes.LongLength,
             _ => throw new InvalidDataException("The clipboard envelope payload is missing or mismatched."),
         };
-
-        var actualLength = envelope.Kind is ClipboardPayloadKind.Text or ClipboardPayloadKind.Url
-            ? Encoding.UTF8.GetByteCount(envelope.Text!)
-            : envelope.ImageBytes!.LongLength;
-        var hardLimit = envelope.Kind is ClipboardPayloadKind.Text or ClipboardPayloadKind.Url
-            ? HardTextLimitBytes
-            : HardImageLimitBytes;
+        var hardLimit = envelope.IsTextLike ? HardTextLimitBytes : HardImageLimitBytes;
         if (actualLength != envelope.ByteLength || actualLength > hardLimit || envelope.Mime.Length > 128)
         {
             throw new InvalidDataException("The clipboard payload length or MIME type is invalid.");
         }
 
+        var actual = envelope.IsTextLike
+            ? FingerprintService.ForText(envelope.Text!)
+            : FingerprintService.ForBytes(envelope.ImageBytes!);
         if (!string.Equals(actual, envelope.Sha256, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidDataException("Clipboard payload integrity validation failed.");
