@@ -37,12 +37,18 @@ internal sealed class DownloadTransferProgress(long retained, long? length, IPro
 
     public void ReportIdle()
     {
-        if (Stopwatch.GetElapsedTime(Volatile.Read(ref _lastReport)).TotalSeconds < 1) return;
+        var last = Volatile.Read(ref _lastReport);
+        if (Stopwatch.GetElapsedTime(last).TotalMilliseconds < 100) return;
         lock (_gate)
         {
-            if (_speed == 0 || Volatile.Read(ref _active) == 0 || _reportedBytes != Bytes ||
-                Stopwatch.GetElapsedTime(_lastReport).TotalSeconds < 1) return;
-            _sampleBytes = _reportedBytes;
+            if (last != _lastReport || Volatile.Read(ref _active) == 0) return;
+            // A burst can stop inside the 100 ms reporting window. Publish
+            // the pending bytes before deciding the server has gone idle.
+            if (_reportedBytes == Bytes)
+            {
+                if (_speed == 0 || Stopwatch.GetElapsedTime(last).TotalSeconds < 1) return;
+                _sampleBytes = _reportedBytes;
+            }
             Publish(DownloadStage.Transferring, 0, null);
         }
     }

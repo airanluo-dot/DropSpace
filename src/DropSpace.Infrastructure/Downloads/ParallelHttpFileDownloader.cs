@@ -86,9 +86,10 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
             previous.Parts <= length / HttpByteRangePlanner.AutomaticPartSize &&
             previous.Url == url && previous.ETag == validator && previous.Length == length;
         // Preserve the persisted partition even when the live connection ceiling changes.
+        var capacity = _connections.Capacity();
         var ranges = sameIdentity
             ? HttpByteRangePlanner.Create(length, previous!.Parts, HttpByteRangePlanner.AutomaticPartSize)
-            : HttpByteRangePlanner.Create(length, connections, _connections.Capacity().Automatic
+            : HttpByteRangePlanner.Create(length, Math.Min(connections, capacity.Limit), capacity.Automatic
                 ? HttpByteRangePlanner.AutomaticPartSize : HttpByteRangePlanner.MinimumPartSize);
         if (ranges.Count <= 1) return null;
         if (!sameIdentity)

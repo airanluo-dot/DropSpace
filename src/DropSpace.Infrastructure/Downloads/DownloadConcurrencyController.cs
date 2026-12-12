@@ -61,7 +61,9 @@ internal sealed class DownloadConcurrencyController(DownloadConnectionBudget con
         }
         if (!_automatic)
         {
-            var next = Math.Min(limit, canGrow && !Throttled ? Target * 2 : Target);
+            // A single running slice has no queued peers. Restore the normal
+            // starting allowance when the user raises a small manual limit.
+            var next = Math.Min(limit, Throttled ? Target : canGrow ? Target * 2 : Math.Max(Target, manualStart));
             return next == Target ? Target : connections.SetTarget(this, next);
         }
 

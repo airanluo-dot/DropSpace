@@ -94,8 +94,10 @@ public sealed partial class HttpRangeDownloader(ILogger<HttpRangeDownloader>? lo
                     Transfers = Transfers,
                     ReceiveWholeFileAsync = DownloadSequentialAsync,
                 };
-                length = await parallel.TryDownloadAsync(uri, stagingPath, capacity.Limit, new(), progress, token,
-                    expectedBytes, maximumBytes).ConfigureAwait(false);
+                // A saved partition can outlive several settings changes. Let
+                // the live budget determine admission throughout this run.
+                length = await parallel.TryDownloadAsync(uri, stagingPath, DownloadConnectionBudget.Maximum,
+                    new(), progress, token, expectedBytes, maximumBytes).ConfigureAwait(false);
             }
             var received = length ?? await DownloadSequentialAsync(null, null).ConfigureAwait(false);
             if (expectedHash is not null && !await VerifyAsync(received, expectedHash).ConfigureAwait(false))

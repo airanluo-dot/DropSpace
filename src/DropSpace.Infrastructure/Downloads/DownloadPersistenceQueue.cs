@@ -10,6 +10,7 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
     // The range map owns the resume offsets. Keep UI snapshots independent
     // of throughput, with transitions and explicit pauses persisted immediately.
     private static readonly TimeSpan ProgressCheckpointInterval = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan ProgressRetryInterval = TimeSpan.FromMilliseconds(500);
 
     private readonly IDownloadTaskRepository _repository;
     private readonly ConcurrentQueue<CriticalWrite> _critical = new();
@@ -209,7 +210,7 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
     // retry or checkpoint delay into a wait of minutes or hours.
     private TimeSpan RetryWait(Guid id, long now) =>
         _retryStarted.TryGetValue(id, out var started)
-            ? ProgressCheckpointInterval - Stopwatch.GetElapsedTime(started, now)
+            ? ProgressRetryInterval - Stopwatch.GetElapsedTime(started, now)
             : TimeSpan.Zero;
 
     private TimeSpan? GetProgressWait()
