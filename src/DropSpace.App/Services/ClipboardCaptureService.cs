@@ -81,7 +81,6 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
     private long _suppressedConsecutiveDuplicates;
     private long _failedReads;
     private long _droppedEvents;
-    private long _selfWriteId;
     private DateTimeOffset _lastRetentionUtc = DateTimeOffset.MinValue;
     private uint _lastProcessedClipboardSequence;
     private int _disposeStarted;
@@ -355,38 +354,26 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
         ThrowIfDisposing();
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         cancellationToken.ThrowIfCancellationRequested();
-        var fingerprint = new ClipboardTextSnapshot(text).Fingerprint;
         await _clipboardWriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        SelfWriteMarker? selfWrite = null;
         try
         {
             ThrowIfDisposing();
+            // Keep copy order even when a large normalized fingerprint has to
+            // leave the dispatcher. Small text stays on the synchronous path.
+            var fingerprint = text.Length >= 32 * 1024 && _dispatcher.HasThreadAccess
+                ? await Task.Run(() => new ClipboardTextSnapshot(text).Fingerprint, cancellationToken).ConfigureAwait(false)
+                : new ClipboardTextSnapshot(text).Fingerprint;
             await _dispatcher.EnqueueAsync(() =>
             {
                 ThrowIfDisposing();
-                // Mark immediately before the native mutation. A busy dispatcher must not
-                // consume the short-lived self-write window before Clipboard.SetContent runs.
-                selfWrite = MarkSelfWrite(fingerprint);
                 var package = new DataPackage
                 {
                     RequestedOperation = DataPackageOperation.Copy,
                 };
                 package.SetText(text);
                 if (sensitive) package.SetData("DropSpace.Sensitive", "1");
-                return ClipboardAccessPolicy.SetContentAsync(
-                    () =>
-                    {
-                        if (!sensitive) Clipboard.SetContent(package);
-                        else if (!Clipboard.SetContentWithOptions(package, new ClipboardContentOptions { IsAllowedInHistory = false, IsRoamable = false }))
-                            throw new UnauthorizedAccessException("The clipboard is temporarily unavailable.");
-                    },
-                    cancellationToken);
+                return SetClipboardPackageAsync(package, fingerprint, sensitive, cancellationToken);
             }).ConfigureAwait(false);
-        }
-        catch
-        {
-            if (selfWrite is not null) ClearSelfWrite(selfWrite);
-            throw;
         }
         finally { _clipboardWriteGate.Release(); }
     }
@@ -526,29 +513,22 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
             throw new InvalidDataException("Clipboard image exceeds the configured copy budget.");
         var fingerprint = await FileFingerprint.ComputeAsync(input, length, cancellationToken).ConfigureAwait(false);
         await _clipboardWriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        SelfWriteMarker? selfWrite = null;
         try
         {
             ThrowIfDisposing();
-            await _dispatcher.EnqueueAsync(async () =>
+            var file = await NativeAsyncLifetime.AwaitAsync(
+                StorageFile.GetFileFromPathAsync(absolutePath), cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            await _dispatcher.EnqueueAsync(() =>
             {
                 ThrowIfDisposing();
-                var file = await StorageFile.GetFileFromPathAsync(absolutePath);
                 var package = new DataPackage
                 {
                     RequestedOperation = DataPackageOperation.Copy,
                 };
                 package.SetBitmap(RandomAccessStreamReference.CreateFromFile(file));
-                selfWrite = MarkSelfWrite(fingerprint);
-                await ClipboardAccessPolicy.SetContentAsync(
-                    () => Clipboard.SetContent(package),
-                    cancellationToken);
+                return SetClipboardPackageAsync(package, fingerprint, false, cancellationToken);
             }).ConfigureAwait(false);
-        }
-        catch
-        {
-            if (selfWrite is not null) ClearSelfWrite(selfWrite);
-            throw;
         }
         finally { _clipboardWriteGate.Release(); }
     }
@@ -576,41 +556,33 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
             throw new ArgumentException("At least one file-system path is required.", nameof(paths));
         }
 
-        var fingerprint = CreateFileClipboardFingerprint(distinctPaths);
         await _clipboardWriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        SelfWriteMarker? selfWrite = null;
         try
         {
             ThrowIfDisposing();
-            await _dispatcher.EnqueueAsync(async () =>
+            // StorageFile and StorageFolder are agile. Keep potentially slow
+            // file-system probes off the dispatcher and preserve input order.
+            var storageItems = new IStorageItem[distinctPaths.Length];
+            var options = new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken };
+            await Parallel.ForAsync(0, distinctPaths.Length, options, async (index, token) =>
+            {
+                var path = distinctPaths[index];
+                storageItems[index] = Directory.Exists(path)
+                    ? await NativeAsyncLifetime.AwaitAsync(StorageFolder.GetFolderFromPathAsync(path), token).ConfigureAwait(false)
+                    : await NativeAsyncLifetime.AwaitAsync(StorageFile.GetFileFromPathAsync(path), token).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            var fingerprint = CreateFileClipboardFingerprint(distinctPaths);
+            await _dispatcher.EnqueueAsync(() =>
             {
                 ThrowIfDisposing();
-                var storageItems = new List<IStorageItem>(distinctPaths.Length);
-                foreach (var path in distinctPaths)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    storageItems.Add(Directory.Exists(path)
-                        ? await StorageFolder.GetFolderFromPathAsync(path)
-                        : await StorageFile.GetFileFromPathAsync(path));
-                }
-
                 var package = new DataPackage
                 {
                     RequestedOperation = DataPackageOperation.Copy,
                 };
                 package.SetStorageItems(storageItems, readOnly: true);
-                // Resolving network paths can outlast the short self-write window.
-                // Start that window only when the prepared package is ready to write.
-                selfWrite = MarkSelfWrite(fingerprint);
-                await ClipboardAccessPolicy.SetContentAsync(
-                    () => Clipboard.SetContent(package),
-                    cancellationToken);
+                return SetClipboardPackageAsync(package, fingerprint, false, cancellationToken);
             }).ConfigureAwait(false);
-        }
-        catch
-        {
-            if (selfWrite is not null) ClearSelfWrite(selfWrite);
-            throw;
         }
         finally { _clipboardWriteGate.Release(); }
     }
@@ -863,7 +835,7 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
                         continue;
                     }
 
-                    if (IsSelfWrite(snapshot.Fingerprint))
+                    if (snapshot.IsSelfWrite || ConsumeSelfWrite(signal.ClipboardSequenceNumber, snapshot.Fingerprint))
                     {
                         RecordDiagnostic(ClipboardDiagnosticDecision.SelfWriteSuppressed, signal);
                         _lastProcessedClipboardSequence = signal.ClipboardSequenceNumber;
@@ -1042,7 +1014,7 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
                 _logger.LogInformation(
                     "Clipboard snapshot read completed for sequence {SequenceNumber}; format {Format}.",
                     signal.ClipboardSequenceNumber,
-                    snapshot?.FilePaths is not null ? "files" : snapshot?.ObservedText is not null ? "text" : snapshot?.ImageBytes is not null ? "image" : "unsupported");
+                    snapshot?.IsSelfWrite == true ? "self" : snapshot?.FilePaths is not null ? "files" : snapshot?.ObservedText is not null ? "text" : snapshot?.ImageBytes is not null ? "image" : "unsupported");
                 return snapshot;
             }
             catch (EmptyClipboardViewException)
@@ -1099,6 +1071,15 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
 
         try
         {
+            // A broker-owned clipboard may not expose our window. Match the
+            // original file bytes before PNG encoding changes their identity.
+            if (HasUnconfirmedWrite(signal.ClipboardSequenceNumber) &&
+                IsSignalStillCurrent(signal) &&
+                ConsumeSelfWrite(signal.ClipboardSequenceNumber, FingerprintService.ForBytes(imageBytes)))
+            {
+                return SelfWriteSnapshot;
+            }
+
             // Clipboard access and the initial byte copy stay on the UI dispatcher. Decode,
             // dimension validation, and PNG encoding continue on the worker after the dispatcher
             // task completes so large-image work does not occupy the UI thread.
@@ -1120,6 +1101,10 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
         bool retryEmptyView)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        // A confirmed write may be expensive to read back and image codecs
+        // can change its byte fingerprint. Never reopen its native provider.
+        if (signal.ClipboardSequenceNumber != 0 && ConsumeSelfWrite(signal.ClipboardSequenceNumber))
+            return new ClipboardReadResult(SelfWriteSnapshot, null);
         RecordDiagnostic(ClipboardDiagnosticDecision.ClipboardViewReadStarted, signal);
         var view = ClipboardViewReader();
         RecordDiagnostic(ClipboardDiagnosticDecision.ClipboardViewRead, signal);
@@ -1762,55 +1747,65 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
         }
     }
 
-    private SelfWriteMarker MarkSelfWrite(string fingerprint)
+    private Task SetClipboardPackageAsync(DataPackage package, string fingerprint, bool sensitive, CancellationToken cancellationToken) =>
+        ClipboardAccessPolicy.SetContentAsync(() =>
+        {
+            var before = GetClipboardSequenceNumber();
+            if (!sensitive) Clipboard.SetContent(package);
+            else if (!Clipboard.SetContentWithOptions(package, new ClipboardContentOptions { IsAllowedInHistory = false, IsRoamable = false }))
+                throw new UnauthorizedAccessException("The clipboard is temporarily unavailable.");
+
+            // Publication and observation run on the same dispatcher. Only a
+            // successful mutation starts the self-write window, even on retries.
+            var sequence = GetOwnedSequence(before);
+            lock (_selfWriteGate)
+            {
+                var now = DateTimeOffset.UtcNow;
+                PruneSelfWrites(now);
+                _selfWrites.Enqueue(new SelfWriteMarker(sequence, fingerprint, now.AddSeconds(3)));
+            }
+        }, cancellationToken);
+
+    private static uint GetOwnedSequence(uint before)
     {
-        var marker = new SelfWriteMarker(
-            Interlocked.Increment(ref _selfWriteId),
-            fingerprint,
-            DateTimeOffset.UtcNow.AddSeconds(3));
+        var sequence = GetClipboardSequenceNumber();
+        if (sequence == 0 || sequence == before) return 0;
+        var owner = GetClipboardOwner();
+        if (owner == 0 || GetWindowThreadProcessId(owner, out var process) == 0 || process != Environment.ProcessId) return 0;
+        return GetClipboardSequenceNumber() == sequence ? sequence : 0;
+    }
+
+    private static readonly ClipboardSnapshot SelfWriteSnapshot =
+        new(null, null, null, string.Empty, 0, 0, null, null, IsSelfWrite: true);
+
+    private bool HasUnconfirmedWrite(uint sequence)
+    {
         lock (_selfWriteGate)
         {
             PruneSelfWrites(DateTimeOffset.UtcNow);
-            _selfWrites.Enqueue(marker);
+            foreach (var marker in _selfWrites)
+                if (sequence == 0 || marker.SequenceNumber == 0) return true;
+            return false;
         }
-
-        return marker;
     }
 
-    private bool IsSelfWrite(string fingerprint)
+    private bool ConsumeSelfWrite(uint sequence, string? fingerprint = null)
     {
         lock (_selfWriteGate)
         {
             PruneSelfWrites(DateTimeOffset.UtcNow);
             var matched = false;
-            var remaining = new Queue<SelfWriteMarker>(_selfWrites.Count);
-            while (_selfWrites.TryDequeue(out var marker))
+            var count = _selfWrites.Count;
+            for (var index = 0; index < count; index++)
             {
-                if (!matched && string.Equals(fingerprint, marker.Fingerprint, StringComparison.Ordinal))
-                {
-                    matched = true;
-                    continue;
-                }
-
-                remaining.Enqueue(marker);
+                var marker = _selfWrites.Dequeue();
+                var same = sequence != 0 && marker.SequenceNumber != 0
+                    ? sequence == marker.SequenceNumber
+                    : string.Equals(fingerprint, marker.Fingerprint, StringComparison.Ordinal);
+                if (!matched && same) matched = true;
+                else _selfWrites.Enqueue(marker);
             }
-
-            while (remaining.TryDequeue(out var marker)) _selfWrites.Enqueue(marker);
             return matched;
-        }
-    }
-
-    private void ClearSelfWrite(SelfWriteMarker marker)
-    {
-        lock (_selfWriteGate)
-        {
-            var remaining = new Queue<SelfWriteMarker>(_selfWrites.Count);
-            while (_selfWrites.TryDequeue(out var current))
-            {
-                if (current.Id != marker.Id) remaining.Enqueue(current);
-            }
-
-            while (remaining.TryDequeue(out var current)) _selfWrites.Enqueue(current);
         }
     }
 
@@ -1907,6 +1902,12 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
     [DllImport("user32.dll")]
     private static extern uint GetClipboardSequenceNumber();
 
+    [DllImport("user32.dll")]
+    private static extern nint GetClipboardOwner();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint window, out uint processId);
+
     private sealed record CaptureSignal(
         uint ClipboardSequenceNumber,
         long ObservedEventNumber,
@@ -1914,7 +1915,7 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
         DateTimeOffset ObservedAtUtc,
         int Attempt = 0);
 
-    private sealed record SelfWriteMarker(long Id, string Fingerprint, DateTimeOffset ExpiresUtc);
+    private sealed record SelfWriteMarker(uint SequenceNumber, string Fingerprint, DateTimeOffset ExpiresUtc);
 
     private sealed class EmptyClipboardViewException : Exception { }
 
@@ -1931,5 +1932,6 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
         int Width,
         int Height,
         bool? HasAlpha,
-        string? MimeType);
+        string? MimeType,
+        bool IsSelfWrite = false);
 }
