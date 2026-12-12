@@ -1,8 +1,10 @@
 // Ported from NovaClip Beta8, b798c571dad1cae03c16129e4b4c43b85b428d7a.
+using System.Buffers.Text;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using DropSpace.Core.Downloads;
+using DropSpace.Infrastructure.Storage;
 
 namespace DropSpace.Infrastructure.Downloads;
 
@@ -30,6 +32,9 @@ public sealed class OutputReservationService : IOutputReservationService
             Directory.CreateDirectory(directory);
         }
 
+        // Existing names need only a collision check. Validate the parent
+        // first and repeat containment checks before touching a free name.
+        ReparseSafePathPolicy.RevalidatePreparedDestination(directory, Path.Combine(directory, fileName));
         var baseName = Path.GetFileNameWithoutExtension(fileName);
         var extension = Path.GetExtension(fileName);
         for (var index = 0; index < 100_000; index++)
@@ -37,11 +42,11 @@ public sealed class OutputReservationService : IOutputReservationService
             cancellationToken.ThrowIfCancellationRequested();
             var candidateName = index == 0 ? fileName : $"{baseName} ({index}){extension}";
             var outputPath = Path.Combine(directory, candidateName);
-            DownloadStorage.Safe(directory, outputPath);
             if (Path.Exists(outputPath)) continue;
-
+            if (index != 0) ReparseSafePathPolicy.RevalidatePreparedDestination(directory, outputPath);
             var markerPath = outputPath + MarkerSuffix;
-            DownloadStorage.Safe(directory, markerPath);
+            ReparseSafePathPolicy.RevalidatePreparedDestination(directory, markerPath);
+            if (Path.Exists(markerPath) && !TryReclaimStaleMarker(markerPath)) continue;
             var ownsMarker = false;
             try
             {
@@ -91,38 +96,40 @@ public sealed class OutputReservationService : IOutputReservationService
         cancellationToken.ThrowIfCancellationRequested();
 
         var current = reservation;
-        var currentTracked = false;
+        var directory = Path.GetDirectoryName(reservation.OutputPath)!;
+        var fileName = Path.GetFileName(reservation.OutputPath);
+        var tracked = false;
         for (var attempt = 0; attempt < 100_000; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            EnsureOwnership(current);
-            if (Path.Exists(current.OutputPath))
+            if (!tracked && !Path.Exists(current.OutputPath))
             {
-                await ReleaseAsync(current, cancellationToken).ConfigureAwait(false);
-                current = await ReserveAsync(current.TaskId, Path.GetDirectoryName(current.OutputPath)!, Path.GetFileName(current.OutputPath), cancellationToken).ConfigureAwait(false);
-                // Transfer replacement ownership before the loop's cancellation check.
                 await beforeCommit(current).ConfigureAwait(false);
-                currentTracked = true;
-                continue;
+                cancellationToken.ThrowIfCancellationRequested();
             }
-
-            // Checkpoint failures are not output collisions. Cancellation received while
-            // awaiting the checkpoint must still stop publication of the staged file.
-            if (!currentTracked) await beforeCommit(current).ConfigureAwait(false);
-            currentTracked = true;
-            cancellationToken.ThrowIfCancellationRequested();
-            try
+            // The user can add a file or another task can take this name
+            // during download or while the durable checkpoint is pending.
+            if (OwnsMarker(current))
             {
-                File.Move(stagingPath, current.OutputPath, overwrite: false);
-                return current with { CleanupPending = !TryDeleteMarker(current.MarkerPath) };
-            }
-            catch (IOException) when (Path.Exists(current.OutputPath))
-            {
+                if (!Path.Exists(current.OutputPath))
+                {
+                    ReparseSafePathPolicy.RevalidatePreparedDestination(directory, current.OutputPath);
+                    try
+                    {
+                        File.Move(stagingPath, current.OutputPath, overwrite: false);
+                        return current with { CleanupPending = !TryReleaseMarker(current) };
+                    }
+                    catch (Exception error) when ((error is IOException or UnauthorizedAccessException) && Path.Exists(current.OutputPath))
+                    {
+                        // An output also won the final no-overwrite rename.
+                    }
+                }
                 await ReleaseAsync(current, cancellationToken).ConfigureAwait(false);
-                current = await ReserveAsync(current.TaskId, Path.GetDirectoryName(current.OutputPath)!, Path.GetFileName(current.OutputPath), cancellationToken).ConfigureAwait(false);
-                await beforeCommit(current).ConfigureAwait(false);
-                currentTracked = true;
             }
+            current = await ReserveAsync(current.TaskId, directory, fileName, cancellationToken).ConfigureAwait(false);
+            // Transfer replacement ownership before the loop's cancellation check.
+            await beforeCommit(current).ConfigureAwait(false);
+            tracked = true;
         }
 
         throw new IOException("Unable to commit the output without replacing an existing file.");
@@ -135,8 +142,7 @@ public sealed class OutputReservationService : IOutputReservationService
         if (reservation.TaskId == Guid.Empty) return Task.CompletedTask;
         try
         {
-            if (!File.Exists(reservation.MarkerPath)) return Task.CompletedTask;
-            EnsureOwnership(reservation);
+            if (!OwnsMarker(reservation)) return Task.CompletedTask;
             // Release must report failure so the caller retains durable retry ownership.
             // Commit deliberately treats the same auxiliary failure as deferred cleanup.
             File.Delete(reservation.MarkerPath);
@@ -148,44 +154,54 @@ public sealed class OutputReservationService : IOutputReservationService
         return Task.CompletedTask;
     }
 
-    private static void EnsureOwnership(OutputReservation reservation)
+    private static bool OwnsMarker(OutputReservation reservation)
     {
-        if (!File.Exists(reservation.MarkerPath)) throw new InvalidOperationException("The output reservation is no longer owned by this task.");
-        var content = File.ReadAllText(reservation.MarkerPath, Encoding.UTF8);
-        if (!content.StartsWith(reservation.TaskId.ToString("D", CultureInfo.InvariantCulture) + "|", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new UnauthorizedAccessException("The output reservation belongs to another task.");
-        }
+        if (reservation.MarkerPath != reservation.OutputPath + MarkerSuffix || !File.Exists(reservation.MarkerPath)) return false;
+        try { return TryReadMarker(reservation.MarkerPath, out var owner, out _) && owner == reservation.TaskId; }
+        catch (FileNotFoundException) { return false; }
+    }
+
+    private static bool TryReadMarker(string path, out Guid id, out int processId)
+    {
+        id = default;
+        processId = 0;
+        // This name is in a user-selected directory. A foreign file with
+        // the same suffix is neither a marker to delete nor a text blob to load.
+        ReparseSafePathPolicy.ResolveExistingContainedPath(Path.GetDirectoryName(path)!, path);
+        using var file = ReparseSafeFileOpen.OpenRead(path, 1);
+        var length = file.Length;
+        if (length is < 40 or > 256) return false;
+        Span<byte> bytes = stackalloc byte[(int)length];
+        file.ReadExactly(bytes);
+        if (file.Length != bytes.Length) return false;
+        if (bytes.StartsWith(Encoding.UTF8.Preamble)) bytes = bytes[Encoding.UTF8.Preamble.Length..];
+        if (!Utf8Parser.TryParse(bytes, out id, out var n, 'D') || id == Guid.Empty || bytes[n] != (byte)'|') return false;
+        bytes = bytes[(n + 1)..];
+        if (!Utf8Parser.TryParse(bytes, out processId, out n) || processId <= 0 || n >= bytes.Length || bytes[n] != (byte)'|') return false;
+        bytes = bytes[(n + 1)..];
+        return Utf8Parser.TryParse(bytes, out DateTimeOffset _, out n, 'O') && n == bytes.Length;
     }
 
     private static bool TryReclaimStaleMarker(string path)
     {
         try
         {
-            if (!File.Exists(path)) return false;
-            var parts = File.ReadAllText(path, Encoding.UTF8).Split('|');
-            var validTimestamp = parts.Length == 3 && DateTimeOffset.TryParse(
-                parts[2],
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.RoundtripKind,
-                out _);
-            var ownerAlive = parts.Length == 3 &&
-                int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var processId) &&
-                IsProcessAlive(processId);
-            if (!validTimestamp || !Guid.TryParse(parts[0], out _) || ownerAlive) return false;
+            if (!File.Exists(path) || !TryReadMarker(path, out _, out var processId) || IsProcessAlive(processId)) return false;
             File.Delete(path);
             return true;
         }
-        catch (IOException)
-        {
-            // The owner may be completing a commit or another process may be reclaiming it.
-        }
-        catch (UnauthorizedAccessException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             // Keep the marker when its ownership cannot be established.
+            return false;
         }
+    }
 
-        return false;
+    private static bool TryReleaseMarker(OutputReservation reservation)
+    {
+        try { return !OwnsMarker(reservation) || TryDeleteMarker(reservation.MarkerPath); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        { Trace.TraceWarning("Download reservation cleanup deferred: {0}", error.GetType().Name); return false; }
     }
 
     private static bool IsProcessAlive(int processId)

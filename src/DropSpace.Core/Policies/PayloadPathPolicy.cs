@@ -12,11 +12,13 @@ public static class PayloadPathPolicy
             throw new InvalidDataException("Payload paths must be valid relative paths.");
         }
 
-        var fullRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        var fullPath = Path.GetFullPath(Path.Combine(fullRoot, relativePath));
-        var prefix = string.Concat(fullRoot, Path.DirectorySeparatorChar);
-
-        if (!fullPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        // Keep a volume root fully qualified. Trimming its last separator
+        // turns a Windows drive root into a drive-relative current directory.
+        var fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        var fullPath = Path.GetFullPath(relativePath, fullRoot);
+        var prefix = Path.EndsInDirectorySeparator(fullRoot) ? fullRoot : string.Concat(fullRoot, Path.DirectorySeparatorChar);
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (fullPath.Length <= prefix.Length || !fullPath.StartsWith(prefix, comparison))
         {
             throw new InvalidDataException("Payload path escapes the controlled root.");
         }

@@ -509,6 +509,13 @@ public sealed class DownloadManager : IAsyncDisposable
             if (item.Snapshot.FinalWriteTimeUtcTicks is not { } saved || !file.Exists ||
                 saved != file.LastWriteTimeUtc.Ticks || file.Length != item.Snapshot.TotalBytes)
             {
+                if (item.Snapshot.FinalWriteTimeUtcTicks is not null)
+                {
+                    // A changed completed file is not a resumable prefix. Its
+                    // former validator describes the original bytes only.
+                    File.Delete(DownloadStorage.Safe(request.OutputDirectory, staging + ".resume.json"));
+                    DownloadStorage.ClearRanges(staging);
+                }
                 lock (_sync) item.Snapshot = item.Snapshot with { FinalWriteTimeUtcTicks = null };
                 var downloaded = await _engine.DownloadUserFileAsync(new Uri(request.Url), staging, progress, token).ConfigureAwait(false);
                 file.Refresh();
@@ -531,6 +538,11 @@ public sealed class DownloadManager : IAsyncDisposable
                     item.Snapshot = item.Snapshot with { OutputPath = reservation.OutputPath };
                 }
                 await _persistence.EnqueueCriticalAsync(item.Snapshot).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                ReparseSafePathPolicy.ResolveExistingContainedPath(request.OutputDirectory, staging);
+                file.Refresh();
+                if (!file.Exists || file.Length != length || file.LastWriteTimeUtc.Ticks != item.Snapshot.FinalWriteTimeUtcTicks)
+                    throw new InvalidDataException("Download changed during publication.");
             }, token).ConfigureAwait(false);
             lock (_sync) item.Snapshot = item.Snapshot with
             { ErrorCode = null, CleanupPending = item.Reservation.CleanupPending,
