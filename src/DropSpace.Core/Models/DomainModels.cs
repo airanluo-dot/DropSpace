@@ -214,6 +214,8 @@ public enum ClearRange
 
 public sealed record ClearResult(int RemovedCount, IReadOnlyList<string> PayloadPaths);
 
+public readonly record struct PendingRemovalResult(int MarkedCount, DateTimeOffset ExpiresAtUtc);
+
 public sealed record FinalizedRemovalResult(int RemovedCount, IReadOnlyList<string> PayloadPaths)
 {
     public IReadOnlyList<string> PayloadRelativePaths => PayloadPaths;

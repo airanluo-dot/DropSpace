@@ -164,6 +164,21 @@ public interface IItemRepository
         DateTimeOffset expiresAtUtc,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Start the window when the write transaction owns the rows.
+    /// Return the deadline persisted for startup recovery and live Undo.</summary>
+    Task<PendingRemovalResult> BeginPendingRemovalAsync(
+        IReadOnlyCollection<Guid> ids,
+        string token,
+        TimeSpan undoWindow,
+        CancellationToken cancellationToken = default);
+
+    Task<PendingRemovalResult> BeginPendingClipboardClearAsync(
+        DateTimeOffset? fromUtc,
+        bool includePinned,
+        string token,
+        TimeSpan undoWindow,
+        CancellationToken cancellationToken = default);
+
     Task<int> UndoPendingRemovalAsync(
         string token,
         CancellationToken cancellationToken = default);

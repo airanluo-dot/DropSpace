@@ -1642,18 +1642,19 @@ public sealed partial class SqliteItemRepository(
     private static void ValidatePendingArguments(
         IReadOnlyCollection<Guid>? ids,
         string token,
-        DateTimeOffset expiresAtUtc)
+        DateTimeOffset? expiresAtUtc,
+        TimeSpan undoWindow)
     {
-        if (ids is not null && ids.Any(id => id == Guid.Empty))
+        if (ids is not null && ids.Contains(Guid.Empty))
         {
             throw new ArgumentException("Pending removal IDs must be non-empty.", nameof(ids));
         }
 
         ValidateToken(token);
-        if (expiresAtUtc == default)
-        {
-            throw new ArgumentOutOfRangeException(nameof(expiresAtUtc));
-        }
+        if (expiresAtUtc.HasValue)
+            ArgumentOutOfRangeException.ThrowIfEqual(expiresAtUtc.Value, default, nameof(expiresAtUtc));
+        else
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(undoWindow, TimeSpan.Zero);
     }
 
     private static void ValidateToken(string token)

@@ -48,11 +48,10 @@ public sealed class UndoCoordinator(
             ThrowIfDisposed();
             await FinalizeActiveCoreAsync(cancellationToken).ConfigureAwait(false);
             var token = OperationCorrelation.New();
-            var expiresAtUtc = DateTimeOffset.UtcNow.Add(UndoWindow);
-            var markedCount = await repository.BeginPendingRemovalAsync(
+            var (markedCount, expiresAtUtc) = await repository.BeginPendingRemovalAsync(
                     ids,
                     token,
-                    expiresAtUtc,
+                    UndoWindow,
                     cancellationToken)
                 .ConfigureAwait(false);
             if (markedCount == 0)
@@ -165,12 +164,11 @@ public sealed class UndoCoordinator(
             ThrowIfDisposed();
             await FinalizeActiveCoreAsync(cancellationToken).ConfigureAwait(false);
             var token = OperationCorrelation.New();
-            var expiresAtUtc = DateTimeOffset.UtcNow.Add(UndoWindow);
-            var markedCount = await repository.BeginPendingClipboardClearAsync(
+            var (markedCount, expiresAtUtc) = await repository.BeginPendingClipboardClearAsync(
                     fromUtc,
                     includePinned,
                     token,
-                    expiresAtUtc,
+                    UndoWindow,
                     cancellationToken)
                 .ConfigureAwait(false);
             if (markedCount == 0)
@@ -347,7 +345,12 @@ public sealed class UndoCoordinator(
     {
         try
         {
-            await Task.Delay(UndoWindow, cancellation.Token).ConfigureAwait(false);
+            // The write, commit and notification already consumed part of the
+            // persisted window. Do not leave a visible but expired Undo action.
+            var remaining = active.State.ExpiresAtUtc - DateTimeOffset.UtcNow;
+            if (remaining > TimeSpan.Zero)
+                await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(remaining.TotalMilliseconds)), cancellation.Token)
+                    .ConfigureAwait(false);
             await _gate.WaitAsync(cancellation.Token).ConfigureAwait(false);
             try
             {

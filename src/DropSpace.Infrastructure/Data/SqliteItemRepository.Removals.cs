@@ -43,14 +43,28 @@ public sealed partial class SqliteItemRepository
         IReadOnlyCollection<Guid> ids,
         string token,
         DateTimeOffset expiresAtUtc,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        (await BeginPendingRemovalCoreAsync(ids, token, expiresAtUtc, default, cancellationToken).ConfigureAwait(false)).MarkedCount;
+
+    public Task<PendingRemovalResult> BeginPendingRemovalAsync(
+        IReadOnlyCollection<Guid> ids,
+        string token,
+        TimeSpan undoWindow,
+        CancellationToken cancellationToken = default) =>
+        BeginPendingRemovalCoreAsync(ids, token, null, undoWindow, cancellationToken);
+
+    private async Task<PendingRemovalResult> BeginPendingRemovalCoreAsync(
+        IReadOnlyCollection<Guid> ids, string token, DateTimeOffset? deadline, TimeSpan undoWindow, CancellationToken cancellationToken)
     {
         var snapshot = ids.ToArray();
-        ValidatePendingArguments(snapshot, token, expiresAtUtc);
-        if (snapshot.Length == 0) return 0;
+        ValidatePendingArguments(snapshot, token, deadline, undoWindow);
+        if (snapshot.Length == 0) return default;
 
         return await RunRemovalAsync(async command =>
         {
+            // Waiting for the write gate or SQLite writer must not consume the
+            // interactive window. Every batch shares this one durable deadline.
+            var expiresAtUtc = deadline ?? DateTimeOffset.UtcNow.Add(undoWindow);
             command.CommandText = """
                 UPDATE items SET pending_delete_token = @token, pending_delete_expires_at_utc = @expires,
                                  revision = revision + 1
@@ -65,7 +79,7 @@ public sealed partial class SqliteItemRepository
                 keys.Value = IdsJson(batch);
                 marked += await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
             }
-            return marked;
+            return new PendingRemovalResult(marked, expiresAtUtc);
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -74,11 +88,26 @@ public sealed partial class SqliteItemRepository
         bool includePinned,
         string token,
         DateTimeOffset expiresAtUtc,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        (await BeginPendingClipboardClearCoreAsync(fromUtc, includePinned, token, expiresAtUtc, default, cancellationToken)
+            .ConfigureAwait(false)).MarkedCount;
+
+    public Task<PendingRemovalResult> BeginPendingClipboardClearAsync(
+        DateTimeOffset? fromUtc,
+        bool includePinned,
+        string token,
+        TimeSpan undoWindow,
+        CancellationToken cancellationToken = default) =>
+        BeginPendingClipboardClearCoreAsync(fromUtc, includePinned, token, null, undoWindow, cancellationToken);
+
+    private async Task<PendingRemovalResult> BeginPendingClipboardClearCoreAsync(
+        DateTimeOffset? fromUtc, bool includePinned, string token, DateTimeOffset? deadline, TimeSpan undoWindow,
+        CancellationToken cancellationToken)
     {
-        ValidatePendingArguments(null, token, expiresAtUtc);
-        return await RunRemovalAsync(command =>
+        ValidatePendingArguments(null, token, deadline, undoWindow);
+        return await RunRemovalAsync(async command =>
         {
+            var expiresAtUtc = deadline ?? DateTimeOffset.UtcNow.Add(undoWindow);
             // Entering removal retires in-flight observations even if Undo restores
             // the same ID and path before their native/file work returns.
             command.CommandText = """
@@ -88,7 +117,8 @@ public sealed partial class SqliteItemRepository
             command.Parameters.AddWithValue("@token", token);
             command.Parameters.AddWithValue("@expires", ToTimestamp(expiresAtUtc));
             AppendClipboardFilter(command, fromUtc, includePinned);
-            return command.ExecuteNonQueryAsync(cancellationToken);
+            var marked = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            return new PendingRemovalResult(marked, expiresAtUtc);
         }, cancellationToken).ConfigureAwait(false);
     }
 
