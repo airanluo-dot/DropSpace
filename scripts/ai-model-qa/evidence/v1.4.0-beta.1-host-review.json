@@ -4,8 +4,8 @@
   "verdict": "owner-authorized-beta-host-experimental-models",
   "semanticApproved": false,
   "reviewedBy": "Codex, Windows host source and runtime review",
-  "reviewedAt": "2026-12-12T03:08:05Z",
-  "expiresAt": "2026-12-26T03:08:05Z",
+  "reviewedAt": "2026-12-12T03:13:25Z",
+  "expiresAt": "2026-12-26T03:13:25Z",
   "summary": "Windows 1.4.0 Beta 1 optimizes the host and incorporates the shorter candidate selection and JSON batch prompts from PR #165. The per-line Plain HY protocol, model weights, sampler, execution limits and reviewed runtime stay unchanged. This source and format review includes no new inference or semantic results.",
   "scope": {
     "releaseVersion": "v1.4.0-beta.1",
@@ -686,7 +686,7 @@
         },
         {
           "path": "src/DropSpace.App/Views/MainPage.xaml.cs",
-          "sha256": "328495a8f60ff11ca8b61a45b2ab4251854270b3461a1fa0cd1b1640a6cefa8b"
+          "sha256": "26001bec30563a647d9f6c1fbecf9b373662fedaec34d0b4e11c77f2d371310a"
         },
         {
           "path": "src/DropSpace.App/Views/MainPage.Hotkeys.cs",
@@ -726,7 +726,7 @@
         },
         {
           "path": "src/DropSpace.App/ViewModels/MainViewModel.cs",
-          "sha256": "2f882ce4e12bf93435b1c326e62719d9b255765f183423b7a0a73dcbcee53707"
+          "sha256": "fc649e949b1fef375b2e194a63924e9efb0154285596e0546e6df057ee2764b4"
         },
         {
           "path": "src/DropSpace.App/ViewModels/NativeSettingsEditor.cs",
@@ -1297,7 +1297,7 @@
           "sha256": "234d351f36b7049ff1f9778fe538e032cbe0337188fbc5020332de28bec2d698"
         }
       ],
-      "sha256": "c50e43e5231406ca14e53fa4aa719aebc3295194f71afd4a41ae2093571cd3cb"
+      "sha256": "e47679b143dd1834390008f06c9098c043f5d694b769d580ae271d1acd1e6ae7"
     },
     "fixtureAdmission": {
       "path": "scripts/plain-hy-production-evidence/source48-admission-v12.json",
@@ -2911,7 +2911,7 @@
       },
       {
         "path": "src/DropSpace.App/Views/MainPage.xaml.cs",
-        "sha256": "328495a8f60ff11ca8b61a45b2ab4251854270b3461a1fa0cd1b1640a6cefa8b",
+        "sha256": "26001bec30563a647d9f6c1fbecf9b373662fedaec34d0b4e11c77f2d371310a",
         "previousSha256": "e5d02b702020aed92125631c7720280e72dc394b77baf1d7dcadd89dba8df915"
       },
       {
@@ -2931,7 +2931,7 @@
       },
       {
         "path": "src/DropSpace.App/ViewModels/MainViewModel.cs",
-        "sha256": "2f882ce4e12bf93435b1c326e62719d9b255765f183423b7a0a73dcbcee53707",
+        "sha256": "fc649e949b1fef375b2e194a63924e9efb0154285596e0546e6df057ee2764b4",
         "previousSha256": "c0f17859acd6259f77d273b53f417257ab40da8aba4d21ea421a922269656468"
       },
       {

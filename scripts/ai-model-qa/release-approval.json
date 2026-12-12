@@ -681,7 +681,7 @@
         },
         {
           "path": "src/DropSpace.App/Views/MainPage.xaml.cs",
-          "sha256": "328495a8f60ff11ca8b61a45b2ab4251854270b3461a1fa0cd1b1640a6cefa8b"
+          "sha256": "26001bec30563a647d9f6c1fbecf9b373662fedaec34d0b4e11c77f2d371310a"
         },
         {
           "path": "src/DropSpace.App/Views/MainPage.Hotkeys.cs",
@@ -721,7 +721,7 @@
         },
         {
           "path": "src/DropSpace.App/ViewModels/MainViewModel.cs",
-          "sha256": "2f882ce4e12bf93435b1c326e62719d9b255765f183423b7a0a73dcbcee53707"
+          "sha256": "fc649e949b1fef375b2e194a63924e9efb0154285596e0546e6df057ee2764b4"
         },
         {
           "path": "src/DropSpace.App/ViewModels/NativeSettingsEditor.cs",
@@ -1292,7 +1292,7 @@
           "sha256": "234d351f36b7049ff1f9778fe538e032cbe0337188fbc5020332de28bec2d698"
         }
       ],
-      "sha256": "c50e43e5231406ca14e53fa4aa719aebc3295194f71afd4a41ae2093571cd3cb"
+      "sha256": "e47679b143dd1834390008f06c9098c043f5d694b769d580ae271d1acd1e6ae7"
     },
     "fixtureAdmission": {
       "path": "scripts/plain-hy-production-evidence/source48-admission-v12.json",
@@ -2736,6 +2736,6 @@
   },
   "review": {
     "path": "scripts/ai-model-qa/evidence/v1.4.0-beta.1-host-review.json",
-    "sha256": "f742aa00cc44e6ded84794e1d975578abb608c4ed7af1af561b148e5a4030e5d"
+    "sha256": "94d542121b2a4299137c338d6dca423fda4372e781d29e96532984cf2cdda24d"
   }
 }

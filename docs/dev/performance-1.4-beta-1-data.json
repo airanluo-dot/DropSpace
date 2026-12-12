@@ -1973,5 +1973,231 @@
         "newBytes": 1086
       }
     ]
+  },
+  "singleCardRefresh": {
+    "baseline": "7185b6e",
+    "candidate": "2b97c2a",
+    "samples": [
+      {
+        "modern": false,
+        "ms": 4.6214,
+        "a": 2241360
+      },
+      {
+        "modern": true,
+        "ms": 1.1184,
+        "a": 59152
+      },
+      {
+        "modern": true,
+        "ms": 1.2844,
+        "a": 59152
+      },
+      {
+        "modern": false,
+        "ms": 4.1136,
+        "a": 2239728
+      },
+      {
+        "modern": false,
+        "ms": 4.8131,
+        "a": 2239728
+      },
+      {
+        "modern": true,
+        "ms": 1.1734,
+        "a": 63272
+      },
+      {
+        "modern": true,
+        "ms": 1.0118,
+        "a": 59152
+      },
+      {
+        "modern": false,
+        "ms": 5.5231,
+        "a": 2239704
+      },
+      {
+        "modern": false,
+        "ms": 3.8263,
+        "a": 2240736
+      },
+      {
+        "modern": true,
+        "ms": 0.9683,
+        "a": 59152
+      },
+      {
+        "modern": true,
+        "ms": 0.9646,
+        "a": 59152
+      },
+      {
+        "modern": false,
+        "ms": 3.7612,
+        "a": 2239728
+      },
+      {
+        "modern": false,
+        "ms": 4.566,
+        "a": 2239704
+      },
+      {
+        "modern": true,
+        "ms": 1.1336,
+        "a": 60784
+      },
+      {
+        "modern": true,
+        "ms": 0.9909,
+        "a": 59152
+      },
+      {
+        "modern": false,
+        "ms": 3.8886,
+        "a": 2239728
+      },
+      {
+        "modern": false,
+        "ms": 3.9461,
+        "a": 2239728
+      },
+      {
+        "modern": true,
+        "ms": 1.29,
+        "a": 59152
+      },
+      {
+        "modern": true,
+        "ms": 1.4726,
+        "a": 59152
+      },
+      {
+        "modern": false,
+        "ms": 4.6556,
+        "a": 2239728
+      },
+      {
+        "modern": false,
+        "ms": 5.603,
+        "a": 2241336
+      },
+      {
+        "modern": true,
+        "ms": 1.1084,
+        "a": 59152
+      },
+      {
+        "modern": true,
+        "ms": 0.979,
+        "a": 59152
+      },
+      {
+        "modern": false,
+        "ms": 4.5542,
+        "a": 2239728
+      },
+      {
+        "modern": false,
+        "ms": 4.0202,
+        "a": 2239728
+      },
+      {
+        "modern": true,
+        "ms": 0.9603,
+        "a": 59152
+      },
+      {
+        "modern": true,
+        "ms": 1.0942,
+        "a": 59152
+      },
+      {
+        "modern": false,
+        "ms": 4.1903,
+        "a": 2241336
+      },
+      {
+        "modern": false,
+        "ms": 4.203,
+        "a": 2239728
+      },
+      {
+        "modern": true,
+        "ms": 1.7935,
+        "a": 59152
+      },
+      {
+        "modern": true,
+        "ms": 1.0109,
+        "a": 59152
+      },
+      {
+        "modern": false,
+        "ms": 5.4631,
+        "a": 2239728
+      },
+      {
+        "modern": false,
+        "ms": 5.7649,
+        "a": 2239728
+      },
+      {
+        "modern": true,
+        "ms": 1.6958,
+        "a": 59152
+      },
+      {
+        "modern": true,
+        "ms": 1.4215,
+        "a": 59152
+      },
+      {
+        "modern": false,
+        "ms": 6.9862,
+        "a": 2241336
+      },
+      {
+        "modern": false,
+        "ms": 3.8427,
+        "a": 2239728
+      },
+      {
+        "modern": true,
+        "ms": 1.1821,
+        "a": 59152
+      },
+      {
+        "modern": true,
+        "ms": 1.2635,
+        "a": 59152
+      },
+      {
+        "modern": false,
+        "ms": 3.6107,
+        "a": 2239728
+      },
+      {
+        "modern": false,
+        "ms": 4.2899,
+        "a": 2241336
+      },
+      {
+        "modern": true,
+        "ms": 1.0974,
+        "a": 59152
+      }
+    ],
+    "before": {
+      "n": 21,
+      "medianMs": 4.2899,
+      "medianAllocatedBytes": 2239728
+    },
+    "after": {
+      "n": 21,
+      "medianMs": 1.1184,
+      "medianAllocatedBytes": 59152
+    }
   }
 }
