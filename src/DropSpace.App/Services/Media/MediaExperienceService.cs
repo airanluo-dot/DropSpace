@@ -404,7 +404,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
                             _view.Lyrics = LyricsHighlightFrame.Empty;
                         }
                         if (coverChanged) _view.SetArtworkColor(null);
-                        if (trackChanged) _view.Artwork = null;
+                        if (trackChanged || (coverChanged && session.Artwork is null)) _view.Artwork = null;
                         _view.Settings = settings; _view.Session = session; _view.PositionEstimated = _clock.IsEstimated;
                         if (resetLyrics)
                             _view.LyricsStatus = settings.Lyrics.Enabled && !string.IsNullOrWhiteSpace(session.TrackTitle)
@@ -450,7 +450,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
                             }).WaitAsync(token).ConfigureAwait(false);
                     }
                     if (reloadArtwork)
-                        artworkPending = !_artworkWork.TryStart(
+                        artworkPending = session.Artwork is not null && !_artworkWork.TryStart(
                             workToken => LoadArtworkAsync(session, artworkGeneration, sampleColor, workToken), token,
                             () => _changes.Writer.TryWrite(true));
                     var sourceKey = playing && ((settings.IslandActivity.ShowSpectrum && _view.IsSpectrumPresentationVisible) || _view.IsIslandGlowActive || _view.IsMusicWindowAudioActive) ? session.SourceAppUserModelId : string.Empty;

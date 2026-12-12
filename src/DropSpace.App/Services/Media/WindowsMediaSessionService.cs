@@ -1,4 +1,6 @@
+using System.Buffers;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Channels;
 using DropSpace.Core.Lyrics;
 using DropSpace.Core.Media;
@@ -405,7 +407,11 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
                     }
                     // Publish current metadata before optional artwork. A thumbnail publisher
                     // may ignore cancellation, but must never hold back the title or lyrics.
-                    var cachedArtwork = sameTrack && _artworkRevision == metadataRevision ? previous.Artwork : null;
+                    // An equivalent metadata event can still carry a new cover. Retain
+                    // the displayed cover during verification, never across tracks or
+                    // when a metadata change explicitly removes the thumbnail.
+                    var cachedArtwork = sameTrack && (_artworkRevision == metadataRevision || properties.Thumbnail is not null)
+                        ? previous.Artwork : null;
                     return native with
                     {
                         SessionId = _sessionIdentity, SourceDisplayName = FriendlyName(source, strings),
@@ -413,9 +419,15 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
                         Timeline = timeline,
                     };
                 }
+                Task<byte[]?> ReadCoverAsync(byte[]? displayed, CancellationToken readToken)
+                {
+                    // Reconfirmation may have replaced the native track and its thumbnail.
+                    if (properties.Thumbnail is not { } reference) return Task.FromResult<byte[]?>(null);
+                    return ReadOptionalArtworkAsync(artworkToken => ReadArtworkAsync(reference, displayed, artworkToken),
+                        readToken, candidate);
+                }
                 var snapshot = CreateSnapshot(properties, metadata.Revision);
-                return await CompleteArtworkAsync(snapshot, metadata.Revision,
-                    artworkToken => ReadArtworkAsync(properties.Thumbnail, artworkToken), candidate, token,
+                return await CompleteArtworkAsync(snapshot, metadata.Revision, ReadCoverAsync, token,
                     async readToken =>
                     {
                         // A/A equivalence proves only its read endpoint. A notification
@@ -463,11 +475,10 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
     }
 
     internal async Task<MediaSessionSnapshot> CompleteArtworkAsync(MediaSessionSnapshot snapshot, long metadataRevision,
-        Func<CancellationToken, Task<byte[]?>> read, object owner, CancellationToken token,
+        Func<byte[]?, CancellationToken, Task<byte[]?>> read, CancellationToken token,
         Func<CancellationToken, Task<StableMetadata<MediaSessionSnapshot>>>? reconfirm = null)
     {
         token.ThrowIfCancellationRequested();
-        var previous = Current;
         // Equivalence authorizes its exact revision endpoint, never a later notification.
         // One bounded reconfirmation keeps equivalent event storms moving without an
         // unbounded read loop or publishing an A/A proof after a real B notification.
@@ -480,7 +491,6 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
             if (confirmed.Value is null) return Current;
             snapshot = confirmed.Value;
             metadataRevision = confirmed.Revision;
-            previous = Current;
             if (!TryPublishMetadata(snapshot, metadataRevision))
             {
                 RequestRefresh();
@@ -492,8 +502,9 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
             RequestRefresh();
             return Current;
         }
+        if (snapshot.Artwork is not null && _artworkRevision == metadataRevision) return snapshot;
         byte[]? artwork;
-        try { artwork = snapshot.Artwork ?? await ReadOptionalArtworkAsync(read, token, owner); }
+        try { artwork = await read(snapshot.Artwork, token); }
         catch (OperationCanceledException) when (_lifetime is { IsCancellationRequested: false })
         {
             // The aggregate refresh budget may expire after metadata succeeded. Optional
@@ -505,13 +516,11 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
             RequestRefresh();
             return Current;
         }
+        // Only a completed read can validate a provisional cover. The consumer
+        // checks its lifetime separately if the aggregate refresh budget expires.
+        if (token.IsCancellationRequested) return snapshot;
         _artworkRevision = metadataRevision;
         if (ReferenceEquals(artwork, snapshot.Artwork)) return snapshot;
-        if (artwork is not null && previous.Artwork is not null && snapshot.IsSameTrack(previous) &&
-            artwork.AsSpan().SequenceEqual(previous.Artwork)) artwork = previous.Artwork;
-        // Comparing two covers can take long enough for a track change. Commit
-        // against the same revision as the title, before leaving the session gate.
-        if (token.IsCancellationRequested) return snapshot; // The consumer checks its lifetime separately.
         var completed = snapshot with { Artwork = artwork };
         if (TryPublishMetadata(completed, metadataRevision)) return completed;
         RequestRefresh();
@@ -698,18 +707,33 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
         }
     }
 
-    private async Task<byte[]?> ReadArtworkAsync(IRandomAccessStreamReference? reference, CancellationToken token)
+    private async Task<byte[]?> ReadArtworkAsync(IRandomAccessStreamReference reference, byte[]? displayed, CancellationToken token)
     {
-        if (reference is null) return null;
         token.ThrowIfCancellationRequested();
         using var stream = await AwaitOwnedNativeAsync(reference.OpenReadAsync(), token);
         token.ThrowIfCancellationRequested();
-        if (stream.Size is 0 or > MaximumArtworkBytes) return null;
-        var length = checked((uint)stream.Size);
+        var size = stream.Size;
+        if (size is 0 or > MaximumArtworkBytes) return null;
+        var length = (uint)size;
         using var reader = new DataReader(stream);
         token.ThrowIfCancellationRequested();
         if (await AwaitOwnedNativeAsync(reader.LoadAsync(length), token) != length) return null;
         token.ThrowIfCancellationRequested();
+        if (displayed?.Length == length)
+        {
+            // Avoid allocating a second large cover just to compare it. Only
+            // immutable exact-length arrays leave this native read operation.
+            var buffer = reader.DetachBuffer();
+            if (buffer.Length != length) return null;
+            var scratch = ArrayPool<byte>.Shared.Rent(displayed.Length);
+            try
+            {
+                var content = scratch.AsSpan(0, displayed.Length);
+                buffer.CopyTo(content);
+                return content.SequenceEqual(displayed) ? displayed : content.ToArray();
+            }
+            finally { ArrayPool<byte>.Shared.Return(scratch, clearArray: true); }
+        }
         var bytes = new byte[length];
         reader.ReadBytes(bytes);
         return bytes;
