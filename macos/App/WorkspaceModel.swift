@@ -244,21 +244,27 @@ import DropSpacePlatform
     private func applyAppearance(_ theme: Theme) {
         NSApp.appearance = theme == .system ? nil : NSAppearance(named: theme == .dark ? .darkAqua : .aqua)
     }
-    func registerShortcuts(_ value: AppSettings) throws {
-        // Allow exchanging two shortcuts without colliding with our other old registration.
-        hotkey.unregister()
-        musicWindowHotkey.unregister()
-        try hotkey.register(value.quickPanelHotkey)
-        if !value.musicWindowHotkey.isEmpty { try musicWindowHotkey.register(value.musicWindowHotkey) }
+    private func registerShortcuts(_ value: AppSettings, replacing old: AppSettings? = nil) throws {
+        let changes = [(hotkey, value.quickPanelHotkey, old?.quickPanelHotkey),
+                       (musicWindowHotkey, value.musicWindowHotkey, old?.musicWindowHotkey)]
+            .filter { $0.1 != $0.2 }
+        // Free both old bindings before an exchange. A conflict on startup
+        // must leave the other independently usable shortcut registered.
+        for (key, _, _) in changes { key.unregister() }
+        var firstError: Error?
+        for (key, gesture, _) in changes where !gesture.isEmpty {
+            do { try key.register(gesture) }
+            catch { firstError = firstError ?? error }
+        }
+        if let firstError { throw firstError }
     }
     private func save(_ proposed: AppSettings) async throws {
         savingSettings = true; defer { savingSettings = false }
         let old = settings
         let previousLoginStatus = SMAppService.mainApp.status
-        let changedShortcuts = proposed.quickPanelHotkey != old.quickPanelHotkey || proposed.musicWindowHotkey != old.musicWindowHotkey
         do {
             let value = try proposed.validated()
-            if changedShortcuts { try registerShortcuts(value) }
+            try registerShortcuts(value, replacing: old)
             if value.startAtLogin != old.startAtLogin || (!old.privacyChoicesCompleted && value.privacyChoicesCompleted && value.startAtLogin) {
                 if value.startAtLogin { try SMAppService.mainApp.register() }
                 else if SMAppService.mainApp.status == .enabled || SMAppService.mainApp.status == .requiresApproval { try await SMAppService.mainApp.unregister() }
@@ -286,7 +292,7 @@ import DropSpacePlatform
             try? await downloadBudget.configure(old)
             try? await clipboard?.configure(old)
             try? await devices?.configure(old)
-            if changedShortcuts { try? registerShortcuts(old) }
+            try? registerShortcuts(old, replacing: proposed)
             if SMAppService.mainApp.status != previousLoginStatus {
                 if previousLoginStatus == .enabled || previousLoginStatus == .requiresApproval { try? SMAppService.mainApp.register() }
                 else { try? await SMAppService.mainApp.unregister() }

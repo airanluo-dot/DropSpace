@@ -162,27 +162,31 @@ private struct WorkspaceCollection: View {
         .accessibilityIdentifier("workspace-items")
     }
 
-    private var empty: some View {
+    @ViewBuilder private var empty: some View {
         let page = model.section.capitalized
-        return VStack(spacing: 12) {
-            if model.loadingItems || !model.ready { ProgressView() }
-            else if model.queryFailed {
-                Image(systemName: "exclamationmark.triangle").font(.system(size: 36))
-                Text(model.ui("SearchUnavailable"))
-            } else if model.isSearching || model.hasFilters {
-                Image(systemName: "magnifyingglass").font(.system(size: 36))
-                Text(model.ui("SearchNoMatches")).font(.title3.weight(.semibold))
+        if model.loadingItems || !model.ready { ProgressView() }
+        else if model.queryFailed {
+            ContentUnavailableView(model.ui("SearchUnavailable"), systemImage: "exclamationmark.triangle")
+        } else if model.isSearching || model.hasFilters {
+            ContentUnavailableView {
+                Label(model.ui("SearchNoMatches"), systemImage: "magnifyingglass")
+            } actions: {
                 Button(model.ui("Mac.Workspace.ClearFilters")) {
                     model.search = ""
                     model.clearFilters()
                 }
-            } else {
-                Image(systemName: page == "Pinned" ? "pin" : page == "Clipboard" ? "clipboard" : "folder")
-                    .font(.system(size: 42)).foregroundStyle(.secondary)
-                Text(model.ui(page == "Recent" ? "Mac.Workspace.EmptyRecent" : "Empty" + page + "Title")).font(.system(size: 20, weight: .semibold))
-                Text(model.ui(page == "Recent" ? "Mac.Workspace.RecentDescription" : "Empty" + page + "Description")).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
-        }.frame(maxWidth: 420).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            let symbol = switch page {
+            case "Pinned": "pin"
+            case "Clipboard": "clipboard"
+            case "Recent": "clock"
+            default: "tray"
+            }
+            ContentUnavailableView(model.ui(page == "Recent" ? "ItemSourceRecent" : "Empty" + page + "Title"),
+                                   systemImage: symbol,
+                                   description: Text(model.ui(page == "Recent" ? "Mac.Workspace.RecentDescription" : "Empty" + page + "Description")))
+        }
     }
 }
 

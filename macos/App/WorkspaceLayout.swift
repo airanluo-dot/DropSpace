@@ -23,7 +23,7 @@ struct WorkspaceNavigation: View {
             }
         }
         var pages = [
-            destination("space", "NavSpace.Content", "folder"),
+            destination("space", "NavSpace.Content", "tray"),
             destination("clipboard", "NavClipboard.Content", "clipboard"),
             destination("pinned", "NavPinned.Content", "pin")
         ]

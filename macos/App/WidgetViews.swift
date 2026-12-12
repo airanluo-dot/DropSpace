@@ -141,7 +141,7 @@ private struct WidgetTile: View {
     @State private var launch: Task<Void, Never>?
     @State private var failed = false
     @State private var customDuration = false
-    @State private var seconds = 300
+    @State private var seconds = ""
     @Environment(\.locale) private var locale
     private var id: WidgetID { item.id }
     private var name: String { model.ui(id.titleKey) }
@@ -151,7 +151,7 @@ private struct WidgetTile: View {
 
     var body: some View {
         content.padding(4).font(.callout).minimumScaleFactor(0.7).buttonStyle(.plain)
-            .help(failed ? model.ui("WidgetLaunchFailed") : name)
+            .help(actionLabel)
             .accessibilityIdentifier("island-widget-" + id.rawValue)
             .onDisappear { launch?.cancel(); launch = nil; failed = false }
     }
@@ -167,7 +167,7 @@ private struct WidgetTile: View {
     }
 
     private var actionLabel: String {
-        if failed { return model.ui("WidgetLaunchFailed") }
+        if failed { return model.ui(id == .clipboardPause ? "NativeSettingsSaveFailed" : "WidgetLaunchFailed") }
         if id == .clipboardPause { return model.ui(model.settings.clipboardPaused ? "ClipboardIslandResume" : "ClipboardIslandPause") }
         return name
     }
@@ -177,7 +177,7 @@ private struct WidgetTile: View {
                 if id != .settings && !failed {
                     Text(actionLabel).font(.caption2).multilineTextAlignment(.center).lineLimit(2)
                 }
-                if failed { Text(model.ui("WidgetLaunchFailed")).font(.caption) }
+                if failed { Text(actionLabel).font(.caption) }
                 else {
                     Image(systemName: id.symbol)
                         .font(.system(size: 18, weight: .medium))
@@ -213,7 +213,8 @@ private struct WidgetTile: View {
             model.openMainWindow?()
         case .clipboardPause:
             launch = Task {
-                await model.update { $0.clipboardPaused.toggle() }.value
+                do { try await model.updateChecked { $0.clipboardPaused.toggle() } }
+                catch { if !Task.isCancelled { failed = true } }
                 if !Task.isCancelled { launch = nil }
             }
         default: break
@@ -306,7 +307,7 @@ private struct WidgetTile: View {
             HStack(spacing: 6) {
                 Menu { durationMenu } label: {
                     Text(text).monospacedDigit().lineLimit(1).frame(maxWidth: .infinity)
-                }.menuStyle(.borderlessButton).menuIndicator(.hidden)
+                }.menuStyle(.borderlessButton)
                     .help(model.ui("WidgetTimerDurationHelp"))
                     .accessibilityLabel(name + " · " + model.ui("WidgetTimerDuration")).accessibilityValue(text)
                 timerAction(timer.deadline != nil) { runtime.editTimer(id) { $0.toggle() } }
@@ -314,14 +315,27 @@ private struct WidgetTile: View {
         }
         .contextMenu { durationMenu }
         .popover(isPresented: $customDuration) {
-            HStack {
-                TextField(model.ui("Mac.Widget.Seconds"), value: $seconds, format: .number.grouping(.never)).frame(width: 100)
-                Button(model.ui("HotkeySave")) {
-                    runtime.editTimer(id) { $0 = .init(seconds: seconds) }
-                    customDuration = false
-                }.disabled(!(1...86_400).contains(seconds)).keyboardShortcut(.defaultAction)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(model.ui("Mac.Widget.Seconds"))
+                HStack {
+                    TextField(model.ui("Mac.Widget.Seconds"), text: $seconds)
+                        .textFieldStyle(.roundedBorder).frame(width: 100)
+                        .onExitCommand { customDuration = false }
+                    Button(model.ui("HotkeySave")) {
+                        guard let duration = customSeconds else { return }
+                        runtime.editTimer(id) { $0 = .init(seconds: duration) }
+                        customDuration = false
+                    }.disabled(customSeconds == nil).keyboardShortcut(.defaultAction)
+                }
+                if customSeconds == nil {
+                    Label("1…86400", systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                }
             }.padding()
         }
+    }
+    private var customSeconds: Int? {
+        guard let duration = Int(seconds.trimmingCharacters(in: .whitespaces)), (1...86_400).contains(duration) else { return nil }
+        return duration
     }
     @ViewBuilder private var durationMenu: some View {
         ForEach(WidgetCountdown.minutePresets, id: \.self) { minutes in
@@ -333,7 +347,7 @@ private struct WidgetTile: View {
                 else { Text(text) }
             }
         }
-        Button(model.ui("Mac.Widget.Custom"), systemImage: "timer") { seconds = runtime.timer(id).duration; customDuration = true }
+        Button(model.ui("Mac.Widget.Custom"), systemImage: "timer") { seconds = String(runtime.timer(id).duration); customDuration = true }
         Divider()
         Button(model.ui("WidgetTimerReset.Text"), systemImage: "arrow.counterclockwise") { runtime.editTimer(id) { $0.reset() } }
     }

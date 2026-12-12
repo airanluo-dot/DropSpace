@@ -304,7 +304,7 @@ struct IslandItems: View {
                 .overlay {
                     if items.isEmpty {
                         VStack(spacing: 10) {
-                            Image(systemName: clipboard ? "doc.on.clipboard" : "tray.and.arrow.down")
+                            Image(systemName: clipboard ? "clipboard" : "tray.and.arrow.down")
                                 .font(.system(size: 30)).accessibilityHidden(true)
                             Text(model.ui(clipboard ? "ClipboardIslandEmpty.Text" : "EmptySpaceTitle"))
                                 .multilineTextAlignment(.center)

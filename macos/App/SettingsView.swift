@@ -42,7 +42,7 @@ struct SettingsView: View {
                 }.frame(maxWidth: 780, alignment: .leading).padding(24).frame(maxWidth: .infinity, alignment: .leading)
             }.id(section)
         }
-        .onKeyPress(.tab) { press in
+        .onKeyPress(keys: [.tab]) { press in
             guard press.modifiers == .control || press.modifiers == [.control, .shift] else { return .ignored }
             model.settingsSection = SettingsNavigation.adjacent(to: section, in: categories, backwards: press.modifiers.contains(.shift))
             return .handled

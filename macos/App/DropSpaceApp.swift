@@ -213,7 +213,7 @@ struct WorkspaceCommands: Commands {
         }
         CommandMenu(model.ui("Mac.Navigate")) {
             Button(model.ui("NavSpace.Content"), systemImage: "tray") { model.navigate(to: "space") }.configuredShortcut("Space", model: model)
-            Button(model.ui("NavClipboard.Content"), systemImage: "doc.on.clipboard") { model.navigate(to: "clipboard") }.configuredShortcut("Clipboard", model: model)
+            Button(model.ui("NavClipboard.Content"), systemImage: "clipboard") { model.navigate(to: "clipboard") }.configuredShortcut("Clipboard", model: model)
             Button(model.ui("RetrievalRecent.Content"), systemImage: "clock") { model.navigate(to: "recent") }
             Button(model.ui("NavPinned.Content"), systemImage: "pin") { model.navigate(to: "pinned") }.configuredShortcut("Pinned", model: model)
             Button(model.ui("NavMusic.Content"), systemImage: "music.note") { model.navigate(to: "music") }

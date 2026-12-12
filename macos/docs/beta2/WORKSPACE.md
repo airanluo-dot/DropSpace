@@ -69,3 +69,9 @@
 - [ReviewClipboard.swift](../../scripts/ReviewClipboard.swift) 仅由手动 Debug 窗口审查编译。检查启动前验证独立资料目录、命名板、暂停状态、关闭跨设备同步及空历史。用同一命名板输入中文笔记、重复笔记与网址，预览和复制较早的笔记，验证回写后存储与岛内列表仍各有两项。命名板分支不初始化系统通用剪贴板。[eaf4004 的 Apple 窗口审查](https://github.com/airanluo-dot/DropSpace/actions/runs/48984461605) 通过了命名剪贴板原生采集、重复抑制、预览与回写检查。workspace-clipboard、clipboard-preview 和 island-clipboard 三张截图分别记录了主列表、预览和岛内历史。
 - [7f428fc 的 Apple 窗口审查](https://github.com/airanluo-dot/DropSpace/actions/runs/48985488024) 再次完成原生剪贴板检查。复核正常与窄宽度工作区、接力偏好、剪贴板列表和预览。选中行只保留 macOS 的圆角高亮，预览以整个工作区的 1024 × 640 尺寸截取。主列表中插入到顶部的网址仍有一部分被裁剪。随后改为由 ScrollViewReader 在用户处于顶部、首项发生变化时显示第一项。浏览历史或者单纯变更选择时不干预滚动位置。
 - 在 Linux 上直接使用 SettingsStore 和 SettingsMerge 向临时资料目录保存恢复采集、接力保留 17 天及 123 项的设置。用新建的 SettingsStore 读回，恢复暂停及原保留设置，再次重载后保留中文界面和偏好页可见性。
+
+## 工作区的原生控件和符号
+
+- [WorkspaceLayout.swift](../../App/WorkspaceLayout.swift) 的导航、模块入口使用 SwiftUI 侧边栏和系统选中态。传输、附近分享和加密分享的宿主独立保留。工作区的 [NSSearchField](https://developer.apple.com/documentation/appkit/nssearchfield) 由 [NativeBridges.swift](../../App/NativeBridges.swift) 接入，交给 AppKit 绘制查找、清除与焦点控件，组合输入期间保留字段编辑器中的标记文本。
+- [QuickActionLabels.swift](../../App/QuickActionLabels.swift) 统一 14 个快捷操作的符号和标签。WorkspaceItemRow 的快捷按钮、菜单，MainView、WorkspaceNotices 的关闭，NativeReferenceWindow 的缩放均使用具名系统控件。图标单独显示时保留本地化操作名与帮助。原生文件图标、Quick Look 缩略图、真实颜色样本和传输数量按各自内容显示。
+- 静态清单在 dafc785 的上述工作区文件及 NativeDragSource 中找到 54 个不同的 SF Symbols 名称，共 79 处引用。用 Swift 编译快捷操作映射，核对 14 项均有十种语言的标题。系统能否加载各个符号由 Mac 上的 [review-symbols.py](../../scripts/review-symbols.py) 检查。
