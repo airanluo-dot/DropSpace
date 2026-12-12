@@ -281,11 +281,36 @@ import DropSpacePlatform
         receipt += "Notch window \(window.frame) against display top \(top)\n"
         try await Task.sleep(for: .milliseconds(240))
         try await save(window, to: directory.appendingPathComponent("island-notch.png"))
+        // Exercise the real window display link, including ordering back in
+        // at zero opacity. The other layout checks explicitly reduce motion.
+        let savedMotion = model.settings.overlayMotion
+        defer { model.settings.overlayMotion = savedMotion }
+        model.settings.overlayMotion = .full
+        @MainActor func finishMotion(_ transition: String) async throws {
+            guard island.motion.animating else { throw Failure.window(transition + " skipped") }
+            let deadline = ContinuousClock.now + .seconds(3)
+            while island.motion.animating, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            guard !island.motion.animating else { throw Failure.window(transition + " stalled") }
+            receipt += "AppKit display link " + transition + " " + String(describing: window.frame) + "\n"
+        }
         island.openPage(.files)
-        try await Task.sleep(for: .milliseconds(300))
+        try await finishMotion("expand")
         guard bar.isVisible, abs(bar.frame.minY - window.frame.maxY) <= 1 else { throw Failure.window("notch join") }
         try await save(window, to: directory.appendingPathComponent("island-notch-expanded.png"))
+        island.collapse()
+        try await finishMotion("collapse")
+        guard island.wrapsCamera, !bar.isVisible, left.frame.maxX <= notch.camera.minX,
+              right.frame.minX >= notch.camera.maxX else { throw Failure.overlap }
+        island.dismiss()
+        try await finishMotion("dismiss")
+        guard !window.isVisible else { throw Failure.window("animated dismissal") }
         island.reviewExclusion = nil
+        island.openPage(.music)
+        try await finishMotion("reopen")
+        guard window.isVisible, window.alphaValue == 1 else { throw Failure.window("animated reopen") }
+        model.settings.overlayMotion = savedMotion
         island.dismiss()
         return receipt
     }

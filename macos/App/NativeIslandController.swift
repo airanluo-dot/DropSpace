@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import SwiftUI
 import Observation
 import DropSpaceCore
@@ -32,8 +33,8 @@ import DropSpacePlatform
     private var positionedScreenID: String?
     private(set) var directDropActive = false
     private var editingScreenID: String?
-    private var animationTimer: Timer?
-    private var lastFrame = ContinuousClock.now
+    @ObservationIgnored private var animationLink: CADisplayLink?
+    @ObservationIgnored private var lastFrame: CFTimeInterval = 0
     private(set) var compactGeometry = IslandGeometry.compact(.idle)
     private(set) var expandedGeometry = IslandGeometry.files(.expanded)
     private(set) var compactScale = 1.0
@@ -75,6 +76,7 @@ import DropSpacePlatform
         panel.onEscape = { [weak self] in self?.escape() }
         panel.onClose = { [weak self] in self?.dismiss() }
         panel.onArrow = { [weak self] x, y in self?.arrow(x: x, y: y) ?? false }
+        panel.onFrame = { [weak self] time in self?.frame(at: time) }
         panel.onPageSwipe = { [weak self] step in
             guard let self, !editingPosition, expanded, detail == nil, !experience.expandedDropActive,
                   let page = IslandPage(rawValue: self.page.rawValue + step) else { return false }
@@ -141,7 +143,7 @@ import DropSpacePlatform
         }
         if hiddenForSleep {
             model?.activities.bannerMirror.setDestination(nil)
-            animationTimer?.invalidate(); animationTimer = nil
+            stopAnimation()
             deadlineTask?.cancel()
             wings?.hide(); panel?.orderOut(nil); systemRegion.stop()
             runtime.setVisible(false); retrieval.setActive(false)
@@ -383,10 +385,11 @@ import DropSpacePlatform
         let appearance = settings.islandAppearance
         if !experience.manuallyOpen { interactionScreenID = nil }
         let changingDisplay = panel.isVisible && panel.screen != nil && panel.screen != screen
-        let reduced = changingDisplay || settings.overlayMotion == .reduced ||
+        let visible = snapshot.state != .hidden && snapshot.state != .dismissing
+        // A window off every display has no frame callbacks, including after sleep.
+        let reduced = changingDisplay || (!visible && !panel.isVisible) || settings.overlayMotion == .reduced ||
             settings.overlayMotion == .system && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let custom = settings.overlayPlacements[Self.screenKey(screen)].flatMap { $0.custom ? $0 : nil }
-        let visible = snapshot.state != .hidden && snapshot.state != .dismissing
         isVertical = appearance.orientation == .vertical
         let automatic = !editingPosition && custom == nil
         let region = systemRegion.update(screen: screen, visible: visible && automatic,
@@ -476,28 +479,35 @@ import DropSpacePlatform
                 experience.deadline(generation: generation, expected: deadline, now: Date()); apply()
             }
         }
-        if motion.animating || pages[page.rawValue] < 0.999 { startAnimation() }
+        if motion.animating || pages[page.rawValue] < 0.999 { startAnimation(panel) }
         else { settle() }
     }
-    private func startAnimation() {
-        guard animationTimer == nil else { return }; lastFrame = .now
-        let rate = max(30, min(120, display?.maximumFramesPerSecond ?? 60))
-        let timer = Timer(timeInterval: 1.0 / Double(rate), repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.frame() }
-        }
-        animationTimer = timer; RunLoop.main.add(timer, forMode: .common)
+    private func startAnimation(_ panel: IslandPanel) {
+        guard animationLink == nil else { return }
+        // AppKit follows the panel across displays and schedules frames in
+        // sync with the current display, including variable refresh rates.
+        let link = panel.displayLink(target: panel, selector: #selector(IslandPanel.displayFrame(_:)))
+        animationLink = link
+        lastFrame = CACurrentMediaTime()
+        link.add(to: .main, forMode: .common)
     }
-    private func frame() {
-        let now = ContinuousClock.now, duration = lastFrame.duration(to: now); lastFrame = now
-        let seconds = Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
+    private func stopAnimation() {
+        animationLink?.invalidate()
+        animationLink = nil
+    }
+    private func frame(at time: CFTimeInterval) {
+        let seconds = time - lastFrame
+        guard seconds > 0 else { return }
+        lastFrame = time
         motion.step(seconds: seconds)
         let blend = 1 - exp(-24 * min(seconds, 0.25))
         for index in pages.indices { pages[index] += ((index == page.rawValue ? 1 : 0) - pages[index]) * blend }
         if pages[page.rawValue] >= 0.999 { pages = IslandPage.allCases.map { $0 == page ? 1 : 0 } }
         position()
-        if !motion.animating && pages[page.rawValue] == 1 { animationTimer?.invalidate(); animationTimer = nil; settle() }
+        if !motion.animating && pages[page.rawValue] == 1 { settle() }
     }
     private func settle() {
+        stopAnimation()
         if snapshot.state == .dismissing { experience.completeDismissal(generation: experience.hideGeneration, now: Date()) }
         if snapshot.state == .hidden { panel?.orderOut(nil); wings?.hide() }
         glow?.refresh()
@@ -575,7 +585,7 @@ import DropSpacePlatform
         }
     }
     func stop() {
-        deadlineTask?.cancel(); rightHoldTask?.cancel(); animationTimer?.invalidate(); animationTimer = nil
+        deadlineTask?.cancel(); rightHoldTask?.cancel(); stopAnimation()
         retrieval.setActive(false)
         model?.activities.onOutputChange = nil
         model?.activities.bannerMirror.setDestination(nil)
@@ -604,6 +614,8 @@ final class IslandPanel: NSPanel {
     var onClose: (() -> Void)?
     var onArrow: ((Int, Int) -> Bool)?
     var onPageSwipe: ((Int) -> Bool)?
+    var onFrame: ((CFTimeInterval) -> Void)?
+    @objc func displayFrame(_ link: CADisplayLink) { onFrame?(link.targetTimestamp) }
     private var scrollDelta = CGPoint.zero
     private var acceptsPageSwipe = false
     var acceptsKeyboardFocus = false
