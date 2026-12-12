@@ -221,6 +221,9 @@ public sealed record FinalizedRemovalResult(int RemovedCount, IReadOnlyList<stri
 
 public sealed record RetentionResult(int RemovedCount, IReadOnlyList<string> PayloadPaths);
 
+/// <summary>All active members and their combined pin state from one read.</summary>
+public sealed record DropBatchSelection(IReadOnlyList<Guid> Ids, bool AllPinned);
+
 public sealed record DropBatchMetadata(
     Guid DropBatchId,
     long? DropSessionId,

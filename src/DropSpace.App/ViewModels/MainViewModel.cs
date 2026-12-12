@@ -884,8 +884,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             await TogglePinAsync(card, cancellationToken);
             return;
         }
-        var members = await _repository.QueryDropBatchAsync(batchId, cancellationToken);
-        if (members.Count == 0)
+        var members = await _repository.QueryDropBatchSelectionAsync(batchId, cancellationToken);
+        if (members.Ids.Count == 0)
         {
             return;
         }
@@ -902,13 +902,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             await RemoveAsync(card, cancellationToken);
             return;
         }
-        var members = await _repository.QueryDropBatchAsync(batchId, cancellationToken);
-        if (members.Count == 0)
+        var members = await _repository.QueryDropBatchSelectionAsync(batchId, cancellationToken);
+        if (members.Ids.Count == 0)
         {
             return;
         }
         await _workspaceMutations.BeginRemovalAsync(
-            members.Select(member => member.Id).ToArray(),
+            members.Ids,
             UndoOperationKind.RemoveBatch,
             "UndoRemovedItems",
             cancellationToken);

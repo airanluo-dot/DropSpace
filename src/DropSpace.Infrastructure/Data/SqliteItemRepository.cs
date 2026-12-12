@@ -747,18 +747,40 @@ public sealed partial class SqliteItemRepository(
         return new ItemQueryPage(items, nextCursor, hasMore);
     }
 
-    public async Task<IReadOnlyList<DropItem>> QueryDropBatchAsync(
+    private const string DropBatchFilter = """
+        WHERE i.pending_delete_token IS NULL AND i.metadata_json IS NOT NULL
+          AND CASE WHEN json_valid(i.metadata_json) THEN json_extract(i.metadata_json, '$.DropBatchId') END = @batch
+        ORDER BY i.created_at_utc, i.id
+        """;
+
+    // Pin and remove target the entire stored batch, even when the UI shows
+    // only one page. Neither operation needs the five payload joins or bodies.
+    public Task<DropBatchSelection> QueryDropBatchSelectionAsync(
         Guid dropBatchId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) => Task.Run(async () =>
     {
         await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
-        command.CommandText = $"""
-            {SelectSql}
-            WHERE i.pending_delete_token IS NULL AND i.metadata_json IS NOT NULL
-              AND CASE WHEN json_valid(i.metadata_json) THEN json_extract(i.metadata_json, '$.DropBatchId') END = @batch
-            ORDER BY i.created_at_utc, i.id;
-            """;
+        command.CommandText = $"SELECT i.id, i.is_pinned FROM items i {DropBatchFilter};";
+        command.Parameters.AddWithValue("@batch", dropBatchId.ToString());
+        var ids = new List<Guid>();
+        var allPinned = true;
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            ids.Add(ReadGuid(reader, 0));
+            allPinned = allPinned && reader.GetBoolean(1);
+        }
+        return new DropBatchSelection(ids, allPinned);
+    }, cancellationToken);
+
+    public Task<IReadOnlyList<DropItem>> QueryDropBatchAsync(
+        Guid dropBatchId,
+        CancellationToken cancellationToken = default) => Task.Run<IReadOnlyList<DropItem>>(async () =>
+    {
+        await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"{SelectSql} {DropBatchFilter};";
         command.Parameters.AddWithValue("@batch", dropBatchId.ToString());
         var items = new List<DropItem>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
@@ -767,7 +789,7 @@ public sealed partial class SqliteItemRepository(
             items.Add(ReadItem(reader));
         }
         return items;
-    }
+    }, cancellationToken);
 
     public async Task SetPinnedAsync(Guid id, bool isPinned, CancellationToken cancellationToken = default)
     {

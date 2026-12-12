@@ -88,6 +88,10 @@ public interface IItemRepository
         return new ItemQueryPage(items, null, false);
     }
 
+    Task<DropBatchSelection> QueryDropBatchSelectionAsync(
+        Guid dropBatchId,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<DropItem>> QueryDropBatchAsync(
         Guid dropBatchId,
         CancellationToken cancellationToken = default);
