@@ -8,6 +8,7 @@ internal sealed class LyricsPlaybackTimeline
 {
     private static readonly ConditionalWeakTable<IReadOnlyList<LyricsLine>, LyricsPlaybackTimeline> Cache = new();
     private readonly List<Cue> _cues = [];
+    private int _lastCue;
     internal readonly record struct Cue(TimeSpan Start, int Active, int Anchor, int Next);
 
     internal static LyricsPlaybackTimeline For(IReadOnlyList<LyricsLine> lines) =>
@@ -181,13 +182,29 @@ internal sealed class LyricsPlaybackTimeline
     {
         var low = 0;
         var high = _cues.Count;
+        if (high == 0) return new(TimeSpan.Zero, -1, -1, -1);
+        // Highlighting, preview and waiting text usually query the same
+        // interval. The shared cursor is only a hint: check both bounds,
+        // including after a seek or a read by another surface.
+        var index = Volatile.Read(ref _lastCue);
+        var last = _cues[index];
+        if (last.Start <= time)
+        {
+            low = index + 1;
+            if (low == high || time < _cues[low].Start) return last;
+        }
+        else high = index;
         while (low < high)
         {
             var middle = low + (high - low) / 2;
             if (_cues[middle].Start <= time) low = middle + 1; else high = middle;
         }
-        if (low > 0) return _cues[low - 1];
+        if (low > 0)
+        {
+            Volatile.Write(ref _lastCue, low - 1);
+            return _cues[low - 1];
+        }
         // Pre-roll previews the first foreground row and its successor.
-        return _cues.Count > 0 ? new(TimeSpan.Zero, -1, _cues[0].Active, _cues[0].Next) : new(TimeSpan.Zero, -1, -1, -1);
+        return new(TimeSpan.Zero, -1, _cues[0].Active, _cues[0].Next);
     }
 }

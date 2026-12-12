@@ -351,7 +351,7 @@ public sealed class MediaViewModel : ObservableObject
             // highlight frame. Always read from the current document.
             var frame = active is null ? LyricsHighlightFrame.Empty :
                 ReferenceEquals(Lyrics.Line, active) ? Lyrics : Lyrics with { Line = active };
-            _presentation = LyricsDisplayPolicy.Presentation(lines, frame, position, delay, index);
+            _presentation = LyricsDisplayPolicy.Presentation(lines, frame, position, delay, index, _presentation);
             _presentedLines = lines;
             _presentedPosition = position;
             _presentedDelay = delay;

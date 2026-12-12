@@ -37,7 +37,11 @@ public static class LyricsDisplayPolicy
         left + width > 0 && top + height > 0 && left < viewportWidth && top < viewportHeight;
 
     public static LyricsPresentation Presentation(IReadOnlyList<LyricsLine> lines,
-        LyricsHighlightFrame frame, TimeSpan position, int delayMilliseconds, int activeIndex = -1)
+        LyricsHighlightFrame frame, TimeSpan position, int delayMilliseconds, int activeIndex = -1) =>
+        Presentation(lines, frame, position, delayMilliseconds, activeIndex, null);
+
+    public static LyricsPresentation Presentation(IReadOnlyList<LyricsLine> lines,
+        LyricsHighlightFrame frame, TimeSpan position, int delayMilliseconds, int activeIndex, LyricsPresentation? previous)
     {
         if (lines.Count == 0) return new(false, null, false, false);
         if (frame.Line is { } active) return new(true, active, false, false, activeIndex);
@@ -45,8 +49,14 @@ public static class LyricsDisplayPolicy
         var cue = LyricsPlaybackTimeline.For(lines).At(time);
         if (cue.Anchor < 0) return new(false, null, false, false);
         var anchor = lines[cue.Anchor];
-        return new(true, anchor, true, cue.Active < 0 && (time - cue.Start).TotalSeconds >= 3,
-            cue.Anchor, time < anchor.Start);
+        var interlude = cue.Active < 0 && (time - cue.Start).TotalSeconds >= 3;
+        var before = time < anchor.Start;
+        // Clocks still drive interludes and pre-roll. An unchanged waiting
+        // state can keep its record, but a new translation owns a new line.
+        if (previous is { HasLyrics: true, IsWaiting: true } && previous.LineIndex == cue.Anchor &&
+            ReferenceEquals(previous.Line, anchor) && previous.IsInterlude == interlude && previous.BeforeLine == before)
+            return previous;
+        return new(true, anchor, true, interlude, cue.Anchor, before);
     }
 
     // The rendered original may contain untimed punctuation and whitespace between
