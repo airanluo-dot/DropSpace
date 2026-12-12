@@ -872,11 +872,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         var nextState = !previousState;
         var change = await _pinItems.SetAsync([card.Id], nextState, cancellationToken);
         if (change.AffectedCount > 0 && card.Item.Source == ItemSource.Clipboard) NotifyClipboardProjectionChanged();
-        var refreshed = await _repository.GetAsync(card.Id, cancellationToken);
+        var refreshed = await _projection.ReloadCardAsync(card.Item, cancellationToken);
         if (_disposed) return;
         if (refreshed is not null)
         {
-            refreshed = ItemProjectionService.ForActionCard(refreshed);
             if (!IsProjectedCard(card) && card.TryUpdate(refreshed)) RefreshPrimaryQuickActions(card);
             foreach (var journal in _projectionLoads) journal.RecordPin(refreshed);
             if (ApplyProjectedPin(refreshed)) ApplyProjectionChange();

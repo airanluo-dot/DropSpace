@@ -48,9 +48,9 @@ public sealed partial class MainViewModel
     internal Task<DropItem?> ValidateRetrievalItemAsync(ItemCardViewModel card, CancellationToken cancellationToken) =>
         RefreshFileAvailabilityAsync(card, cancellationToken);
 
-    internal async Task<ItemCardViewModel?> ReadRetrievalItemAsync(Guid id, CancellationToken token)
+    internal async Task<ItemCardViewModel?> ReadRetrievalItemAsync(DropItem previous, CancellationToken token)
     {
-        var item = await _repository.GetAsync(id, token);
+        var item = await _projection.ReloadCardAsync(previous, token);
         if (item is null) return null;
         var card = new ItemCardViewModel(item, _strings);
         if (item.Status != ItemStatus.Processing) await LoadThumbnailSafelyAsync(card, token);

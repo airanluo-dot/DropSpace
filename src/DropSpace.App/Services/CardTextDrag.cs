@@ -11,13 +11,19 @@ internal static class CardTextDrag
     {
         data.SetDataProvider(StandardDataFormats.Text, async request =>
         {
-            var deferral = request.GetDeferral();
+            // The receiving app can close the request before, during or
+            // after the read. Keep every native call inside the async boundary.
             try
             {
-                if (await read(snapshot) is { } body) request.SetData(body);
+                var deferral = request.GetDeferral();
+                try
+                {
+                    if (await read(snapshot) is { } body) request.SetData(body);
+                }
+                finally { deferral.Complete(); }
             }
-            catch (System.Runtime.InteropServices.COMException) { /* The target ended the drag. */ }
-            finally { deferral.Complete(); }
+            catch (Exception error) when (error is System.Runtime.InteropServices.COMException
+                or ObjectDisposedException or OperationCanceledException) { }
         });
     }
 }

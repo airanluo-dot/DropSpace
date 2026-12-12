@@ -46,7 +46,22 @@ public sealed class ItemProjectionService(IItemRepository repository)
             return await CompletePreviewsAsync(rows, token).ConfigureAwait(false);
         }, token);
 
-    // Live clipboard captures and single pin updates arrive with complete bodies.
+    // A pin change or a selected row pushed off the first page needs fresh
+    // metadata, but it does not need to materialize a multi-megabyte body.
+    internal async Task<DropItem?> ReloadCardAsync(DropItem previous, CancellationToken token)
+    {
+        if (previous.Text is { CharacterCount: > ActionTextLimit })
+        {
+            var page = await repository.GetContentPageAsync(previous.Id, new InlineContentRange(0, ActionTextLimit), token)
+                .ConfigureAwait(false);
+            if (page?.Item.Text?.InlineText is not { } prefix || !NeedsMoreText(page.Item, prefix)) return page?.Item;
+            // Leading whitespace can put the visible preview beyond the prefix.
+        }
+        var current = await repository.GetAsync(previous.Id, token).ConfigureAwait(false);
+        return current is null ? null : ForActionCard(current);
+    }
+
+    // Live clipboard captures arrive with complete bodies.
     // Only the card projection may be shortened, never the original event or store.
     internal static DropItem ForActionCard(DropItem item)
     {

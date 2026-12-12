@@ -120,7 +120,7 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
             // A passive arrival can push the selected row beyond the bounded
             // query's newest 100. Confirm its identity separately and retain it.
             if (!reset && SelectedItem is { } selected && !items.Any(card => card.Id == selected.Id) &&
-                await _main.ReadRetrievalItemAsync(selected.Id, token) is { } retained &&
+                await _main.ReadRetrievalItemAsync(selected.Item, token) is { } retained &&
                 SelectedItem?.Id == retained.Id && (Filter != 1 || retained.Item.Source == ItemSource.Recent) &&
                 (Filter != 2 || retained.IsPinned))
                 items = [.. items, retained];

@@ -495,18 +495,21 @@ public sealed partial class MainPage : Page
         {
             args.Data.SetDataProvider(StandardDataFormats.StorageItems, async request =>
             {
-                var deferral = request.GetDeferral();
                 try
                 {
-                    var batchItems = await _viewModel.GetBatchDragStorageItemsAsync(batchId);
-                    if (batchItems.Count > 0) request.SetData(batchItems);
+                    var deferral = request.GetDeferral();
+                    try
+                    {
+                        var batchItems = await _viewModel.GetBatchDragStorageItemsAsync(batchId);
+                        if (batchItems.Count > 0) request.SetData(batchItems);
+                    }
+                    finally { deferral.Complete(); }
                 }
                 catch (OperationCanceledException) { }
                 catch (Exception exception)
                 {
                     _logger.LogInformation(exception, "Batch drag preparation failed.");
                 }
-                finally { deferral.Complete(); }
             });
             args.Data.RequestedOperation = DataPackageOperation.Copy;
             return;
