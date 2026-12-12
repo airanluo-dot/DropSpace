@@ -69,7 +69,8 @@ public struct LyricsSettings: Codable, Equatable, Sendable {
 }
 public enum IslandIdleContent: String, Codable, CaseIterable, Sendable { case empty, logo, clock }
 public enum IslandOrientation: String, Codable, CaseIterable, Sendable { case horizontal, vertical }
-public enum IslandGlassStyle: String, Codable, CaseIterable, Sendable { case solid, glass, ink, invertedInk }
+public enum IslandGlassStyle: String, Codable, CaseIterable, Sendable { case solid, acrylic, glass, ink, invertedInk }
+public enum IslandGlassRefreshRate: Int, Codable, CaseIterable, Sendable { case standard, high, veryHigh, ultra }
 public struct IslandAppearanceSettings: Codable, Equatable, Sendable {
     public var theme: Theme = .system
     public var resident = false
@@ -77,6 +78,13 @@ public struct IslandAppearanceSettings: Codable, Equatable, Sendable {
     public var orientation = IslandOrientation.horizontal
     public var glassStyle = IslandGlassStyle.ink
     public var glassTint: Double = 0
+    public var opticalGlassEnabled = false
+    public var liquidGlassBlur: Double = 2
+    public var liquidGlassRefraction: Double = 100
+    public var liquidGlassRefractionWidth: Double = 200
+    public var liquidGlassDispersion: Double = 75
+    public var liquidGlassDarkOverlay: Double = 0
+    public var liquidGlassRefreshRate = IslandGlassRefreshRate.standard
     public var avoidNativeIsland = true
     public var nativeIslandPadding: Double = 0
     public var hideIslandWhenMusicWindowVisible = false
@@ -212,6 +220,11 @@ public struct AppSettings: Codable, Equatable, Sendable {
         result.islandAppearance.hideDelayMilliseconds = Int((Double(min(10000, max(0, islandAppearance.hideDelayMilliseconds))) / 1000).rounded()) * 1000
         result.islandAppearance.nativeIslandPadding = min(240, max(0, islandAppearance.nativeIslandPadding))
         result.islandAppearance.glassTint = min(1, max(0, islandAppearance.glassTint))
+        result.islandAppearance.liquidGlassBlur = min(30, max(0, islandAppearance.liquidGlassBlur))
+        result.islandAppearance.liquidGlassRefraction = min(400, max(0, islandAppearance.liquidGlassRefraction))
+        result.islandAppearance.liquidGlassRefractionWidth = min(300, max(50, islandAppearance.liquidGlassRefractionWidth))
+        result.islandAppearance.liquidGlassDispersion = min(100, max(0, islandAppearance.liquidGlassDispersion))
+        result.islandAppearance.liquidGlassDarkOverlay = min(200, max(0, islandAppearance.liquidGlassDarkOverlay))
         result.islandActivity.accessibilityPlayerIDs = MediaSourcePolicy.normalized(islandActivity.accessibilityPlayerIDs)
         result.islandAppearance.compactScale = islandAppearance.compactScale.isFinite ? min(2, max(0.5, islandAppearance.compactScale)) : 1
         result.islandAppearance.expandedScale = islandAppearance.expandedScale.isFinite ? min(2, max(0.5, islandAppearance.expandedScale)) : 1

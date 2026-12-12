@@ -83,7 +83,7 @@ public actor LyricsLookup {
     }
 
     public func query(_ requested: LyricsQuery, settings: LyricsSettings, refresh: Bool = false,
-                      preview: @escaping @Sendable (LyricsDocument) async -> Void = { _ in }) async throws -> LyricsLookupResult {
+                      providerAdmissionDelay: Duration = .zero, preview: @escaping @Sendable (LyricsDocument) async -> Void = { _ in }) async throws -> LyricsLookupResult {
         try Task.checkCancellation()
         var query = requested; query.bypassProviderResponseCache = refresh
         let primary: LyricsProvider = settings.localOnly ? .localLrc : settings.provider
@@ -130,6 +130,9 @@ public actor LyricsLookup {
                 }
             } catch is CancellationError { throw CancellationError() }
             catch { warning = error.localizedDescription }
+            // A provisional duration should not trigger a duplicate network
+            // search. Cache reads, manual refresh and local folders stay instant.
+            if !refresh && providerAdmissionDelay > .zero { try await Task.sleep(for: providerAdmissionDelay) }
         }
         try Task.checkCancellation()
         let result = try await collect(query, primary: primary, backup: backup, allowed: allowed, fallback: fallback,

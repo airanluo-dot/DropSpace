@@ -42,6 +42,7 @@ import DropSpaceInfrastructure
     private var cacheWork: Task<Void, Never>?
     private var cacheRevision = 0
     private var generation = 0
+    private var sourceFinal = false
     private var suspended = false
     private var resetCircuitPending = false
     private var resetBackendPending = false
@@ -88,6 +89,11 @@ import DropSpaceInfrastructure
                 catch { guard let self, cacheRevision == revision, !Task.isCancelled else { return }; cacheWarning = error.localizedDescription }
             }
         }
+        let provisional = query.duration <= 0 || lastQuery.map { previous in
+            previous != query && previous.duration > 0 &&
+                (previous.trackIdentity == query.trackIdentity || previous.duration == query.duration)
+        } == true
+        let admissionDelay: Duration = provisional ? .milliseconds(1500) : .milliseconds(400)
         lastQuery = query; lastSettings = settings
         guard reload, !clearingCache else { return }
         generation += 1; let run = generation
@@ -98,7 +104,7 @@ import DropSpaceInfrastructure
         work = nil; failures = []; ambiguitySources = []; usingCacheFallback = false; missingTranslation = false
         document = LyricsDocument(lines: [], provider: .localLrc)
         status = settings.enabled && !query.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .loading : .disabled
-        searching = status == .loading
+        searching = status == .loading; sourceFinal = false
         let lookup = lookup, request = query, quotaWork = cacheWork
         work = Task { [weak self] in
             defer { if let self, generation == run { searching = false } }
@@ -123,7 +129,7 @@ import DropSpaceInfrastructure
             cacheBytes = (try? await lookup.cache.usage()) ?? 0
             guard status != .disabled else { return }
             do {
-                let result = try await lookup.query(request, settings: settings, refresh: refresh) { [weak self] document in
+                let result = try await lookup.query(request, settings: settings, refresh: refresh, providerAdmissionDelay: admissionDelay) { [weak self] document in
                     await self?.receivePreview(document, generation: run)
                 }
                 try Task.checkCancellation(); guard generation == run else { return }
@@ -140,6 +146,7 @@ import DropSpaceInfrastructure
     }
     private func receiveFinal(_ incoming: LyricsDocument, generation run: Int) {
         guard generation == run, let settings = lastSettings, let query = lastQuery else { return }
+        sourceFinal = true
         guard LyricsSelection.usable(incoming) else {
             translationWork?.cancel(); translationRevision += 1; translationSource = nil; translating = false
             translationFailure = nil; translationBackend = nil; translationFromCache = false; executionStatus.current = nil
@@ -151,29 +158,27 @@ import DropSpaceInfrastructure
             }
             return
         }
+        if let preview = translationSource, nativeUpgrade(incoming, preview, query: query, settings: settings) { return }
+        present(incoming, generation: run, translate: true)
+    }
+    private func nativeUpgrade(_ original: LyricsDocument, _ value: LyricsDocument, query: LyricsQuery, settings: LyricsSettings) -> Bool {
+        guard value.translationAdmission?.decision == .providerTarget, LyricsLanguagePolicy.current(value, target: query.preferredTranslationLanguage),
+              LyricsSelection.canUpgrade(original, to: value) else { return false }
         let primary: LyricsProvider = settings.localOnly ? .localLrc : settings.provider
-        let backup = primary != .localLrc && settings.backupProvider != primary && settings.backupProvider != .localLrc ? settings.backupProvider : nil
-        // Only a late native translation of this same recording can outrank
-        // the final winner. Never let a stale cache preview settle a new search.
-        if let source = translationSource, source.translationAdmission?.decision == .providerTarget,
-           LyricsSelection.canUpgrade(incoming, to: source),
-           LyricsSelection.choose(incoming, source, query: query, primary: primary, backup: backup) != incoming { return }
-        receivePreview(incoming, generation: run)
+        return LyricsSelection.choose(original, value, query: query, primary: primary, backup: settings.backupProvider) != original
     }
     private func receivePreview(_ incoming: LyricsDocument, generation run: Int) {
-        guard generation == run, !Task.isCancelled else { return }
+        guard generation == run, !Task.isCancelled, let query = lastQuery, let settings = lastSettings else { return }
+        if sourceFinal {
+            guard let source = translationSource, nativeUpgrade(source, incoming, query: query, settings: settings) else { return }
+        }
+        // Original lyrics are visible immediately. Only the final winner may
+        // allocate a model or start inference, even on a fast primary response.
+        present(incoming, generation: run, translate: false)
+    }
+    private func present(_ incoming: LyricsDocument, generation run: Int, translate: Bool) {
         guard let settings = lastSettings, let query = lastQuery else { return }
         let target = query.preferredTranslationLanguage
-        // A later provider translation revokes the earlier AI request. Identical
-        // source revisions can retain progressively translated occurrences.
-        if let source = translationSource,
-           LyricsLanguagePolicy.sourceIdentity(source) == LyricsLanguagePolicy.sourceIdentity(incoming),
-           LyricsLanguagePolicy.originalRevision(source) == LyricsLanguagePolicy.originalRevision(incoming),
-           LyricsLanguagePolicy.translationRevision(source) == LyricsLanguagePolicy.translationRevision(incoming),
-           source.translationAdmission?.decision == incoming.translationAdmission?.decision {
-            document = PlainHyLyrics.reconcile(current: incoming, source: source, generated: document, target: target)
-            status = .found; return
-        }
         let previous = translationWork; previous?.cancel(); translationWork = nil
         translationRevision += 1; let revision = translationRevision
         translationSource = incoming; document = PlainHyLyrics.markStates(incoming, target: target); status = .found
@@ -181,8 +186,9 @@ import DropSpaceInfrastructure
         missingTranslation = (decision == .allowAI || decision == .providerTarget) &&
             LyricsLanguagePolicy.current(incoming, target: target) &&
             !incoming.lines.contains { LyricsDisplay.secondary($0, target: target, enabled: true, showAI: false) != nil }
-        translating = settings.aiTranslationEnabled && !PlainHyLyrics.eligible(incoming, target: target).isEmpty
+        translating = translate && settings.aiTranslationEnabled && !PlainHyLyrics.eligible(incoming, target: target).isEmpty
         translationFailure = nil; translationBackend = nil; translationFromCache = false; usedCPUFallback = false
+        guard translating || previous != nil else { return }
         let translator = translator, worker = translationWorker
         translationWork = Task { [weak self] in
             await previous?.value

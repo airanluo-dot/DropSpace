@@ -30,7 +30,7 @@ struct SettingsNavigation: View {
                 }
                 if count < categories.count {
                     Menu { ForEach(Array(categories.dropFirst(count)), id: \.self) { category in Button(title(category)) { selection = category } } }
-                    label: { Image(systemName: "ellipsis").frame(width: 36, height: 44) }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel(model.ui("MoreItemButton.Content"))
+                    label: { Image(systemName: "ellipsis").frame(width: 36, height: 44) }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel(model.ui("Mac.SettingsOverflow"))
                 }
                 Spacer(minLength: 0)
             }

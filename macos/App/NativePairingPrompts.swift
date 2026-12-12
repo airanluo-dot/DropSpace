@@ -12,13 +12,21 @@ import DropSpaceCore
         let continuation: CheckedContinuation<UUID?, any Error>
     }
     var language = "system"
+    var cancelPairing: (@MainActor () -> Void)?
     private var entries: [Entry] = []
     private var panel: NSPanel?
+    private var waitingForPeer: UUID?
 
     func ask(_ offer: PairingOffer, incoming: Bool) async throws -> Bool {
         let remote = incoming ? offer.remoteHello : offer.localHello
-        let prompt = DevicePrompt.pair(name: remote.displayName, code: String(format: "%06d", offer.sas))
+        let prompt = DevicePrompt.pair(name: remote.displayName, code: String(format: "%06d", offer.sas), outgoing: !incoming)
         return try await enqueue(prompt, identifier: "DropLinkPairingConfirmation") != nil
+    }
+    func finishPairing() {
+        guard waitingForPeer != nil else { return }
+        waitingForPeer = nil
+        closePanel()
+        present()
     }
     func receive(_ message: HandoffMessage, sender: String) async throws -> Bool {
         let text = message.utf8Payload
@@ -52,11 +60,12 @@ import DropSpaceCore
     func stop() {
         let pending = entries
         entries.removeAll()
+        waitingForPeer = nil
         closePanel()
         for entry in pending { entry.continuation.resume(throwing: CancellationError()) }
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if sender === panel, let first = entries.first { finish(first.id, result: .success(nil)) }
+        if sender === panel, let id = waitingForPeer ?? entries.first?.id { finish(id, result: .success(nil)) }
         return false
     }
     private func present() {
@@ -75,7 +84,7 @@ import DropSpaceCore
         panel.setContentSize(content.fittingSize)
         self.panel = panel
         panel.center()
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
     }
     private func closePanel() {
@@ -85,32 +94,45 @@ import DropSpaceCore
         panel = nil
     }
     private func finish(_ id: UUID, result: Result<UUID?, any Error>) {
+        if waitingForPeer == id {
+            cancelPairing?()
+            finishPairing()
+            return
+        }
         guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
         let entry = entries.remove(at: index)
-        if index == 0 { closePanel() }
+        if case .success(.some) = result, entry.prompt.isPairRequest {
+            // DropLink v1 asks the receiver only after the local decision.
+            // Keep this SAS on screen throughout the remote comparison.
+            waitingForPeer = id
+        } else if index == 0, waitingForPeer == nil { closePanel() }
         entry.continuation.resume(with: result)
         present()
     }
 }
 
 private enum DevicePrompt {
-    case pair(name: String, code: String)
+    case pair(name: String, code: String, outgoing: Bool)
     case handoff(sender: String, isURL: Bool, preview: String, bytes: Int64)
     case files(sender: String, manifest: TransferManifest, directory: String)
     case choose([DropLinkPeer])
     case message(title: String, content: String)
     func title(_ ui: Localizer) -> String {
         switch self {
-        case .pair(let name, _): ui("PairingSasTitleWithDevice", name)
+        case .pair(let name, _, _): ui("PairingSasTitleWithDevice", name)
         case .handoff: ui("IncomingHandoffTitle")
         case .files: ui("IncomingTransferTitle")
         case .choose: ui("SelectDeviceTitle")
         case .message(let title, _): title
         }
     }
+    var isPairRequest: Bool {
+        if case .pair(_, _, true) = self { return true }
+        return false
+    }
     var confirm: String {
         switch self {
-        case .pair: "PairingSasConfirm"
+        case .pair(_, _, let outgoing): outgoing ? "Mac.SendPairRequest" : "PairingSasConfirm"
         case .handoff, .files: "IncomingTransferAccept"
         case .choose: "SendToDeviceAction.Text"
         case .message: "CommonClose"
@@ -132,35 +154,43 @@ private struct PairingConfirmationView: View {
     let identifier: String
     let decide: (UUID?) -> Void
     @State private var selected: UUID?
+    @State private var waiting = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text(prompt.title(ui)).font(.title2.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
             details.accessibilityIdentifier(identifier + "Content")
             HStack {
+                if waiting {
+                    ProgressView().controlSize(.small)
+                    Text(ui("Mac.WaitingForPeer")).font(.callout)
+                }
                 Spacer()
                 if let key = prompt.cancel {
                     Button(ui(key)) { decide(nil) }.keyboardShortcut(.cancelAction).accessibilityIdentifier(identifier + "Cancel")
                 }
-                Button(ui(prompt.confirm)) {
-                    if case .choose(let choices) = prompt { decide(selected ?? choices.first?.id) }
-                    else { decide(acceptance) }
+                if !waiting {
+                    Button(ui(prompt.confirm)) {
+                        waiting = prompt.isPairRequest
+                        if case .choose(let choices) = prompt { decide(selected ?? choices.first?.id) }
+                        else { decide(acceptance) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier(identifier + "Confirm")
                 }
-                .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier(identifier + "Confirm")
             }
         }.padding(24).frame(width: 460)
     }
 
     @ViewBuilder private var details: some View {
         switch prompt {
-        case .pair(_, let code):
+        case .pair(_, let code, let outgoing):
             VStack(spacing: 14) {
                 Text(code).font(.system(size: 34, weight: .semibold, design: .monospaced)).tracking(6)
                     .accessibilityLabel(code.map(String.init).joined(separator: " "))
                     .frame(maxWidth: .infinity).padding(.vertical, 14)
                     .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
-                Text(ui("Mac.PairHint")).fixedSize(horizontal: false, vertical: true)
+                Text(ui(outgoing ? "Mac.PairStartHint" : "Mac.PairHint")).fixedSize(horizontal: false, vertical: true)
             }
         case .handoff(let sender, let isURL, let preview, let bytes):
             let text = ui("IncomingHandoffContent", sender, ui(isURL ? "HandoffUrlKind" : "HandoffTextKind"), preview, String(bytes))

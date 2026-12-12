@@ -10,6 +10,11 @@ extension ItemStore {
         try readPage(query, after: cursor, fullText: false)
     }
 
+    public func cards(_ query: ItemQuery, skipping offset: Int) throws -> ItemPage {
+        guard (0...100_000).contains(offset) else { throw DropSpaceError.invalid("Invalid search offset") }
+        return try readPage(query, after: nil, fullText: false, skipping: offset)
+    }
+
     public func card(_ id: UUID) throws -> DropItem? {
         try db.rows("SELECT body FROM items WHERE id=? AND hidden=0", [.text(id.uuidString)])
             .first.map { try readItem($0) }
@@ -74,7 +79,7 @@ extension ItemStore {
         return item
     }
 
-    private func readPage(_ query: ItemQuery, after cursor: ItemCursor?, fullText: Bool) throws -> ItemPage {
+    private func readPage(_ query: ItemQuery, after cursor: ItemCursor?, fullText: Bool, skipping offset: Int = 0) throws -> ItemPage {
         try Task.checkCancellation()
         let limit = min(max(0, query.limit), 100_000)
         guard limit > 0 else { return .init(items: [], nextCursor: nil) }
@@ -90,6 +95,7 @@ extension ItemStore {
         // matches are exhausted, a common short term can stop at the page limit
         // instead of sorting every matching item before returning a single row.
         var items: [DropItem] = []
+        var skip = offset
         var boundary: ItemCursor?
         let lastRank = needle.isEmpty ? 0 : 2
         let firstRank = cursor?.rank ?? 0
@@ -141,11 +147,19 @@ extension ItemStore {
             } else if query.status != nil {
                 source += " JOIN item_lookup l ON l.id=i.id"
             }
+            let predicate = clauses.joined(separator: " AND ")
+            if skip > 0, rank < lastRank {
+                let count = "SELECT COUNT(*) AS n FROM (SELECT 1 FROM " + source + " WHERE " + predicate + " LIMIT ?)"
+                let found = try db.rows(count, arguments + [.integer(Int64(skip))], cancellable: true)
+                let hits = Int(found.first?["n"] ?? "0") ?? 0
+                if hits < skip { skip -= hits; continue }
+            }
             let columns = fullText ? "i.body,t.content" : "i.body"
             if fullText { source += " LEFT JOIN item_text t ON t.id=i.id" }
-            let sql = "SELECT \(columns) FROM \(source) WHERE " + clauses.joined(separator: " AND ")
-                + " ORDER BY i.created DESC,i.id DESC LIMIT ?"
-            arguments.append(.integer(Int64(limit + 1 - items.count)))
+            let sql = "SELECT \(columns) FROM \(source) WHERE " + predicate
+                + " ORDER BY i.created DESC,i.id DESC LIMIT ? OFFSET ?"
+            arguments += [.integer(Int64(limit + 1 - items.count)), .integer(Int64(skip))]
+            skip = 0
             for row in try db.rows(sql, arguments, cancellable: true) {
                 if items.count == limit { return ItemPage(items: items, nextCursor: boundary) }
                 try Task.checkCancellation()

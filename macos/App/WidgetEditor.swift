@@ -1,4 +1,5 @@
 import SwiftUI
+import Accessibility
 import AppKit
 import DropSpaceCore
 
@@ -105,6 +106,7 @@ struct WidgetEditor: View {
     }
 
     private func grid(_ items: [WidgetPlacement], isLibrary: Bool) -> some View {
+        let coordinate = space
         let rows = max(4, items.map { $0.row + $0.size.rows }.max() ?? 0)
         return ZStack(alignment: .topLeading) {
             ForEach(0..<(8 * rows), id: \.self) { index in
@@ -130,7 +132,7 @@ struct WidgetEditor: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: yStep * CGFloat(rows) - gap, alignment: .top)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: {
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(coordinate)) } action: {
             if isLibrary { library = $0 } else { board = $0 }
         }
         .zIndex(drag?.fromLibrary == isLibrary ? 1 : 0)

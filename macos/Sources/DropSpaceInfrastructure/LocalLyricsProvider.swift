@@ -43,44 +43,65 @@ public struct LocalLyricsProvider: LyricsSource {
     private func read(_ query: LyricsQuery) throws -> LyricsDocument {
         let empty = LyricsDocument(lines: [], provider: .localLrc)
         guard let enumerator = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey], options: [.skipsSubdirectoryDescendants], errorHandler: { _, _ in true }) else { return empty }
-        var paths: [URL] = []
-        for case let file as URL in enumerator {
-            try Task.checkCancellation()
-            guard file.pathExtension.lowercased() == "lrc",
-                  let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]), values.isRegularFile == true, values.isSymbolicLink != true else { continue }
-            paths.append(file); if paths.count >= 8192 { break }
-        }
         let title = LyricsMatcher.normalize(query.title)
-        let exact = Array(paths.filter { LyricsMatcher.normalize($0.deletingPathExtension().lastPathComponent) == title }.prefix(512))
-        let seen = Set(exact.map(\.path))
-        let candidates = exact + paths.filter { !seen.contains($0.path) }.prefix(max(0, 512 - exact.count))
-        var best = empty, bestScore: Double = 0
+        var exact: [URL] = [], named: [(Int, URL)] = [], others: [(Int, URL)] = []
+        var scanned = 0
+        for case let path as URL in enumerator {
+            try Task.checkCancellation()
+            guard path.pathExtension.lowercased() == "lrc",
+                  let values = try? path.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+                  values.isRegularFile == true, values.isSymbolicLink != true else { continue }
+            let name = path.deletingPathExtension().lastPathComponent
+            if LyricsMatcher.normalize(name) == title { exact.append(path) }
+            else if named.count < 512, !title.isEmpty, let pair = Self.split(name), LyricsMatcher.normalize(pair.title) == title {
+                named.append((scanned, path))
+            } else if others.count < 512 { others.append((scanned, path)) }
+            scanned += 1
+            if scanned == 8192 || exact.count == 512 { break }
+        }
+        // Reserve space for "Artist - Title.lrc" even late in a large directory.
+        let candidates = exact + (named + others).prefix(512 - exact.count).sorted { $0.0 < $1.0 }.map { $0.1 }
+        var best = empty, bestScore: Double = 0, ambiguous = false
         for path in candidates {
             try Task.checkCancellation()
             do {
                 let text = try readBounded(path)
                 if text.isEmpty { continue }
                 let fileTitle = path.deletingPathExtension().lastPathComponent
-                var title = fileTitle, artist = "", album = "", hasTitle = false
+                var title = "", artist = "", album = ""
                 for match in Self.metadata.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
-                    let name = (text as NSString).substring(with: match.range(at: 1)).lowercased(), value = (text as NSString).substring(with: match.range(at: 2))
-                    switch name { case "ti": title = value; hasTitle = true; case "ar": artist = value; case "al": album = value; default: break }
+                    let name = (text as NSString).substring(with: match.range(at: 1)).lowercased()
+                    let value = (text as NSString).substring(with: match.range(at: 2)).trimmingCharacters(in: .whitespacesAndNewlines)
+                    switch name { case "ti": title = value; case "ar": artist = value; case "al": album = value; default: break }
                 }
-                if artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let separator = fileTitle.range(of: " - ") {
-                    let first = String(fileTitle[..<separator.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
-                    let second = String(fileTitle[separator.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !first.isEmpty && !second.isEmpty { artist = first; if !hasTitle { title = second } }
-                }
+                // A final empty tag restores just that field's filename fallback.
+                let pair = Self.split(fileTitle)
+                if title.isEmpty { title = pair?.title ?? fileTitle }
+                if artist.isEmpty { artist = pair?.artist ?? "" }
                 let score = LyricsMatcher.score(query, title: title, artist: artist, album: album, duration: 0)
-                guard score > bestScore, score >= 4 else { continue }
+                guard score >= bestScore, score >= 4 else { continue }
                 let parsed = try LyricsParser.parse(text, provider: kind)
-                if !parsed.lines.isEmpty {
-                    bestScore = score; best = parsed.binding(.init(title: title, artist: artist, album: album, duration: 0, score: score, candidateID: path.path), to: query)
+                guard !parsed.lines.isEmpty, !LyricsMatcher.originalLanguageConflicts(query, parsed) else { continue }
+                let match = LyricsMatch(title: title, artist: artist, album: album, duration: 0, score: score, candidateID: path.path)
+                if score == bestScore, let first = best.match {
+                    if LyricsMatcher.conflictingCandidates(query, first, match) { ambiguous = true }
+                    continue
                 }
+                ambiguous = false; bestScore = score; best = parsed.binding(match, to: query)
             } catch is CancellationError { throw CancellationError() }
             catch { continue } // One unreadable/malformed candidate does not hide a later match.
         }
+        if ambiguous {
+            var result = empty; result.bodyQuality = .ambiguous
+            return result
+        }
         return best
+    }
+    private static func split(_ value: String) -> (artist: String, title: String)? {
+        guard let separator = value.range(of: " - ") else { return nil }
+        let artist = String(value[..<separator.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = String(value[separator.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        return artist.isEmpty || title.isEmpty ? nil : (artist, title)
     }
     private func readBounded(_ path: URL) throws -> String {
         let fd = open(path.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)

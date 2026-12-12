@@ -62,10 +62,10 @@ extension WorkspaceModel {
     init(model: WorkspaceModel) throws {
         self.model = model
         server = try NearbyShareServer { try DropLinkNetworkInterface.preferred().address }
-        monitor.pathUpdateHandler = { [weak self] _ in Task { @MainActor in
-            guard let self, !stopped else { return }
-            if !sawInitialPath { sawInitialPath = true; return }
-            networkChanged()
+        monitor.pathUpdateHandler = { [weak self] _ in Task { @MainActor [weak self] in
+            guard let self, !self.stopped else { return }
+            if !self.sawInitialPath { self.sawInitialPath = true; return }
+            self.networkChanged()
         } }
         monitor.start(queue: DispatchQueue(label: "DropSpace.NearbyShare.Network"))
         addresses.start { [weak self] in self?.networkChanged() }

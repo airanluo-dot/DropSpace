@@ -54,6 +54,7 @@ import DropSpacePlatform
     private var observation: Task<Void, Never>?
     private let resolveReference: @MainActor (DropItem) async throws -> URL
     private var jobs: [UUID: Task<Void, Never>] = [:]
+    private var pairingTask: Task<DropLinkPeer, any Error>?
     private var operations = Set<UUID>()
     private var reconnect: Task<Void, Never>?
     private var listenerID = UUID()
@@ -83,6 +84,7 @@ import DropSpacePlatform
         self.clipboardBrowser = clipboardBrowser
         clipboard = try CrossDeviceClipboardService(capture: capture, payloads: payloads, peers: peerStore,
             discover: { seconds in try await clipboardBrowser.discover(seconds: seconds) })
+        prompts.cancelPairing = { [weak self] in self?.pairingTask?.cancel() }
         registration.onFailure = { [weak self] code in
             guard let self, enabled else { return }
             listenerFailed(id: listenerID, reason: "Bonjour (\(code))")
@@ -237,14 +239,18 @@ import DropSpacePlatform
     }
     func pair(_ device: DropLinkDevice) async throws -> DropLinkPeer {
         guard !pairing, enabled, let identity else { throw DropSpaceError.unavailable(ui("DeviceServiceStarting")) }
+        try Task.checkCancellation()
         pairing = true
-        defer { pairing = false }
+        defer { pairing = false; pairingTask = nil; prompts.finishPairing() }
         let client = DropLinkPairingClient(identity: identity, peers: peerStore)
-        let peer = try await client.pair(endpoint: device.endpoint, fingerprint: device.identityFingerprint, expectedDevice: device.id,
-                                         capabilities: capabilities) { [weak self] offer in
-            guard let self else { throw CancellationError() }
-            return try await self.prompts.ask(offer, incoming: false)
+        let task = Task { [capabilities, prompts] in
+            try await client.pair(endpoint: device.endpoint, fingerprint: device.identityFingerprint, expectedDevice: device.id,
+                                  capabilities: capabilities) { offer in
+                try await prompts.ask(offer, incoming: false)
+            }
         }
+        pairingTask = task
+        let peer = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
         try await refreshPeers()
         onPaired?(peer)
         pairedName = peer.displayName
@@ -400,6 +406,7 @@ import DropSpacePlatform
     }
     func cancelOperations() {
         for id in operations { jobs[id]?.cancel() }
+        pairingTask?.cancel()
         browser.stop()
     }
     private func startObservingTransfers() async {
@@ -469,12 +476,14 @@ import DropSpacePlatform
         defer { retiring = false }
         listenerID = UUID()
         enabled = false
+        pairingTask?.cancel()
         registration.stop(); browser.stop(); clipboardBrowser.stop(); prompts.stop()
         for job in jobs.values { job.cancel() }
         await fileTransfers.shutdown()
         await transferHost?.stop()
         await server?.stop()
         await host?.shutdown()
+        _ = await pairingTask?.result
         try? await clipboard.configure(AppSettings(), identity: nil)
         let owned = Array(jobs.values)
         for job in owned { await job.value }

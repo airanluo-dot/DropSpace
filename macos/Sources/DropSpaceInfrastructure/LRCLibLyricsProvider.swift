@@ -16,10 +16,11 @@ public struct LRCLibLyricsProvider: LyricsSource {
         // Compare all originals for this release before exposing any of them.
         var held: [LyricsDocument] = [], attempted = Set<String>()
         var best = LyricsDocument(lines: [], provider: kind), lastFailure: (any Error)?
-        func accept(_ row: LyricsJSON, _ match: LyricsMatch) async throws {
+        func accept(_ row: LyricsJSON, _ match: LyricsMatch, exact: Bool = false) async throws {
             guard let id = match.candidateID, !attempted.contains(id) else { return }
+            if !exact { attempted.insert(id) }
             let parsed = try parse(row).binding(match, to: query)
-            if !parsed.lines.isEmpty { attempted.insert(id) }
+            if exact && !parsed.lines.isEmpty { attempted.insert(id) }
             let document = try await progress.prepare(parsed, query: query, publish: !checkRelease)
             guard LyricsSelection.usable(document) else { return }
             if checkRelease { held.append(document) }
@@ -31,7 +32,7 @@ public struct LRCLibLyricsProvider: LyricsSource {
                     let row = try await http.get(LyricsHTTP.url("https://lrclib.net/api/get", [("track_name", query.title), ("artist_name", artist), ("album_name", query.album), ("duration", String(Int64(query.duration)))]))
                     guard row.isObject, !row["id"].text.isEmpty, case .string = row["trackName"] else { throw DropSpaceError.invalid("Unsupported LRCLIB exact response") }
                     let match = match(row, query)
-                    if match.score >= 4 { try await accept(row, match) }
+                    if match.score >= 4 { try await accept(row, match, exact: true) }
                 } catch let error as LyricsHTTPError where [400, 404].contains(error.status) { continue }
                 catch { if !LyricsCandidateFailure.canContinue(error) { throw error }; lastFailure = error }
             }
@@ -39,7 +40,8 @@ public struct LRCLibLyricsProvider: LyricsSource {
         for term in LyricsMatcher.searchTerms(query) {
             if attempted.count == LyricsSelection.maximumCandidates { break }
             let response = try await http.get(LyricsHTTP.url("https://lrclib.net/api/search", [("q", term)]))
-            guard case let .array(rows) = response else { throw DropSpaceError.invalid("Unsupported LRCLIB search response") }
+            guard case .array = response else { throw DropSpaceError.invalid("Unsupported LRCLIB search response") }
+            let rows = response.array
             if checkRelease, let artist = artists.first, let verified = try await compareOriginals(rows, query, artist: artist) {
                 return try await progress.prepare(verified, query: query)
             }
@@ -116,8 +118,8 @@ public struct LRCLibLyricsProvider: LyricsSource {
         guard names.count == 1 else { return ambiguous }
         let response = try await http.get(LyricsHTTP.url("https://lrclib.net/api/search",
             [("track_name", name), ("artist_name", artist), ("album_name", query.album)]))
-        guard case let .array(references) = response else { throw DropSpaceError.invalid("Unsupported LRCLIB alias response") }
-        let referenceBodies = try references.compactMap { row -> (String, Set<String>)? in
+        guard case .array = response else { throw DropSpaceError.invalid("Unsupported LRCLIB alias response") }
+        let referenceBodies = try response.array.compactMap { row -> (String, Set<String>)? in
             try Task.checkCancellation()
             let id = row["id"].text, seconds = row["duration"].number
             guard !id.isEmpty, seconds > 0, abs(seconds - query.duration) <= 3,

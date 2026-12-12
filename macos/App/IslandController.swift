@@ -302,6 +302,8 @@ private struct IslandMaterial: View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         if opaque || appearance.glassStyle == .solid {
             shape.fill(Color(nsColor: .windowBackgroundColor))
+        } else if appearance.glassStyle == .acrylic {
+            shape.fill(.regularMaterial)
         } else {
             let reversed = appearance.glassStyle == .invertedInk
             let ink = scheme == .dark ? Color.black : Color.white

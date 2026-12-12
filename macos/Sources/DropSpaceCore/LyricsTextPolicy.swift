@@ -1,6 +1,6 @@
 import Foundation
 
-// Expressions copied from the fixed Beta 7 LyricsLanguagePolicy, not a new detector.
+// Keep stage, arrangement and production credits out of language detection.
 public enum LyricsTextPolicy {
     private static let credit = try! NSRegularExpression(pattern: #"^\s*(?:作\s*词|作\s*詞|作\s*曲|编\s*曲|編\s*曲|填词|填詞|词曲|詞曲|词|詞|曲|制作人|製作人|制作|製作|监制|監製|混音|母带|母帶|录音|錄音|演唱|原唱|和声|和聲|吉他|贝斯|貝斯|鼓|钢琴|鋼琴|出品|发行|發行|版权|版權|翻译|翻譯|译者|譯者|词作者|曲作者|lyrics(?: by)?|words(?: by)?|music(?: by)?|written by|composed by|composer|arranged by|arranger|producer|produced by|mixed by|mastered by|vocal(?:s)?|guitar|bass|drums)\s*[:：/／]|^\s*(?:written|composed|arranged|produced|mixed|mastered|lyrics|words|music)\s+by\s+\S"#, options: [.caseInsensitive])
     private static let spacedCredit = try! NSRegularExpression(pattern: #"^\s*(?:作\s*词|作\s*詞|作\s*曲|编\s*曲|編\s*曲|填词|填詞|词曲|詞曲|制作人|製作人|编曲|混音|母带|母帶|录音|錄音|演唱|原唱)\s+\S"#, options: [])
@@ -21,10 +21,19 @@ public enum LyricsTextPolicy {
         }
     }
     public static func quality(_ lines: [LyricLine], confirmedInstrumental: Bool = false) -> LyricsBodyQuality {
-        let body = lines.flatMap { $0.text.components(separatedBy: .newlines) }.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty && !isCredit($0) }
-        guard !body.isEmpty else { return confirmedInstrumental ? .confirmedInstrumental : .noLyrics }
+        var placeholder = false
         let wrappers = CharacterSet(charactersIn: "[]()【】。.!！")
-        return body.allSatisfy { placeholders.contains($0.trimmingCharacters(in: wrappers).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) } ? .placeholderOnly : .usable
+        for line in lines {
+            for raw in line.text.components(separatedBy: .newlines) {
+                let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                if text.isEmpty || isCredit(text) { continue }
+                let value = text.trimmingCharacters(in: wrappers).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !placeholders.contains(value.lowercased()) { return .usable }
+                placeholder = true
+            }
+        }
+        if placeholder { return .placeholderOnly }
+        return confirmedInstrumental ? .confirmedInstrumental : .noLyrics
     }
     private static let placeholders: Set<String> = [
         "纯音乐，请欣赏", "纯音乐,请欣赏", "纯音乐请欣赏", "純音樂，請欣賞", "純音樂請欣賞",

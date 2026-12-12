@@ -51,6 +51,26 @@ final class SQLiteConnection: @unchecked Sendable {
             }
         }
     }
+    /// SQLite permits incremental BLOB reads of a TEXT column. Keep the
+    /// borrowed reader inside this synchronous actor-confined operation.
+    func inlineBody<T>(row: Int64, _ consume: (Int, (Range<Int>) throws -> Data) throws -> T) throws -> T {
+        var pointer: OpaquePointer?
+        guard sqlite3_blob_open(handle, "main", "item_text", "content", row, 0, &pointer) == SQLITE_OK,
+              let pointer else { throw failure() }
+        defer { sqlite3_blob_close(pointer) }
+        let total = Int(sqlite3_blob_bytes(pointer))
+        return try consume(total) { range in
+            guard range.lowerBound >= 0, range.upperBound <= total else { throw DropSpaceError.invalid("Invalid byte range") }
+            if range.isEmpty { return Data() }
+            var bytes = Data(count: range.count)
+            let result = bytes.withUnsafeMutableBytes { buffer in
+                sqlite3_blob_read(pointer, buffer.baseAddress, Int32(range.count), Int32(range.lowerBound))
+            }
+            guard result == SQLITE_OK else { throw failure() }
+            return bytes
+        }
+    }
+
     func transaction<T>(_ body: () throws -> T) throws -> T {
         try execute("BEGIN IMMEDIATE")
         do { let value = try body(); try execute("COMMIT"); return value }

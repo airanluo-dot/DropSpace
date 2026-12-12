@@ -346,5 +346,41 @@
     "es-ES": "Indica el dominio HTTPS y, si lo necesitas, el puerto. Omite la ruta, las credenciales, la consulta y el fragmento.",
     "pt-BR": "Informe o domínio HTTPS e, se necessário, a porta. Omita o caminho, as credenciais, a consulta e o fragmento.",
     "ru-RU": "Введите HTTPS-адрес сервера и при необходимости порт. Уберите путь, учётные данные, параметры запроса и фрагмент."
+  },
+  "Mac.SendPairRequest": {
+    "en-US": "Request pairing",
+    "zh-CN": "发起配对",
+    "zh-TW": "發起配對",
+    "ja-JP": "ペアリングを依頼",
+    "ko-KR": "페어링 요청",
+    "de-DE": "Kopplung anfordern",
+    "fr-FR": "Demander le jumelage",
+    "es-ES": "Solicitar vinculación",
+    "pt-BR": "Solicitar emparelhamento",
+    "ru-RU": "Начать сопряжение"
+  },
+  "Mac.PairStartHint": {
+    "en-US": "Request pairing to show the code on the other device. On that device, confirm only if all six digits match.",
+    "zh-CN": "发起配对后，对方设备会显示验证码。请核对两边的六位数字，完全一致后再在对方设备上确认。",
+    "zh-TW": "發起配對後，對方裝置會顯示驗證碼。請核對兩邊的六位數字，完全相同後再在對方裝置上確認。",
+    "ja-JP": "ペアリングを依頼すると相手のデバイスにもコードが表示されます。6桁すべてが一致した場合のみ相手のデバイスで承認してください。",
+    "ko-KR": "페어링을 요청하면 상대 기기에도 코드가 표시됩니다. 여섯 자리 숫자가 모두 일치할 때만 상대 기기에서 승인하세요.",
+    "de-DE": "Fordere die Kopplung an, damit der Code auf dem anderen Gerät erscheint. Bestätige dort nur, wenn alle sechs Ziffern übereinstimmen.",
+    "fr-FR": "Demandez le jumelage pour afficher le code sur l’autre appareil. Confirmez sur celui-ci uniquement si les six chiffres sont identiques.",
+    "es-ES": "Solicita la vinculación para ver el código en el otro dispositivo. Confirma allí solo si coinciden los seis dígitos.",
+    "pt-BR": "Solicite o emparelhamento para mostrar o código no outro dispositivo. Confirme nele apenas se os seis dígitos coincidirem.",
+    "ru-RU": "Начните сопряжение, чтобы увидеть код на другом устройстве. Подтвердите на нём, только если все шесть цифр совпадают."
+  },
+  "Mac.WaitingForPeer": {
+    "en-US": "Waiting for the other device…",
+    "zh-CN": "等待对方设备确认…",
+    "zh-TW": "等待對方裝置確認…",
+    "ja-JP": "相手のデバイスの確認待ち…",
+    "ko-KR": "상대 기기 승인 대기 중…",
+    "de-DE": "Warten auf das andere Gerät…",
+    "fr-FR": "En attente de l’autre appareil…",
+    "es-ES": "Esperando al otro dispositivo…",
+    "pt-BR": "Aguardando o outro dispositivo…",
+    "ru-RU": "Ожидание другого устройства…"
   }
 }

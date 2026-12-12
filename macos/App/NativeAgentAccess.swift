@@ -11,7 +11,7 @@ import DropSpacePlatform
     func start(model: WorkspaceModel) async {
         guard host == nil else { return }
         let server = LocalAgentHost(directory: model.paths.root.appendingPathComponent("Agent")) { [weak self] state in
-            guard let self, state.revision > snapshot?.revision ?? 0 else { return }
+            guard let self, state.revision > (snapshot?.revision ?? 0) else { return }
             snapshot = state
         } dispatch: { [weak model] binding, command, args in
             guard let model, model.ready, !model.isQuitting, model.settings.privacyChoicesCompleted else {

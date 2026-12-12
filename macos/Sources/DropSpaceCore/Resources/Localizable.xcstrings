@@ -73217,6 +73217,198 @@
         }
       }
     },
+    "Mac.SendPairRequest": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Request pairing"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发起配对"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "發起配對"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリングを依頼"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "페어링 요청"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopplung anfordern"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demander le jumelage"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solicitar vinculación"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solicitar emparelhamento"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начать сопряжение"
+          }
+        }
+      }
+    },
+    "Mac.PairStartHint": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Request pairing to show the code on the other device. On that device, confirm only if all six digits match."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发起配对后，对方设备会显示验证码。请核对两边的六位数字，完全一致后再在对方设备上确认。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "發起配對後，對方裝置會顯示驗證碼。請核對兩邊的六位數字，完全相同後再在對方裝置上確認。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリングを依頼すると相手のデバイスにもコードが表示されます。6桁すべてが一致した場合のみ相手のデバイスで承認してください。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "페어링을 요청하면 상대 기기에도 코드가 표시됩니다. 여섯 자리 숫자가 모두 일치할 때만 상대 기기에서 승인하세요."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fordere die Kopplung an, damit der Code auf dem anderen Gerät erscheint. Bestätige dort nur, wenn alle sechs Ziffern übereinstimmen."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demandez le jumelage pour afficher le code sur l’autre appareil. Confirmez sur celui-ci uniquement si les six chiffres sont identiques."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solicita la vinculación para ver el código en el otro dispositivo. Confirma allí solo si coinciden los seis dígitos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solicite o emparelhamento para mostrar o código no outro dispositivo. Confirme nele apenas se os seis dígitos coincidirem."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начните сопряжение, чтобы увидеть код на другом устройстве. Подтвердите на нём, только если все шесть цифр совпадают."
+          }
+        }
+      }
+    },
+    "Mac.WaitingForPeer": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for the other device…"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待对方设备确认…"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待對方裝置確認…"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相手のデバイスの確認待ち…"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "상대 기기 승인 대기 중…"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warten auf das andere Gerät…"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En attente de l’autre appareil…"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esperando al otro dispositivo…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aguardando o outro dispositivo…"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ожидание другого устройства…"
+          }
+        }
+      }
+    },
     "Mac.UpdateSecurity": {
       "localizations": {
         "en-US": {
@@ -73665,6 +73857,326 @@
         }
       }
     },
+    "Mac.ModuleRefresh": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh official module catalog"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新官方模块目录"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新整理官方模組目錄"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "公式モジュール一覧を更新"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "공식 모듈 목록 새로 고침"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offiziellen Modulkatalog aktualisieren"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualiser le catalogue officiel des modules"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualizar el catálogo oficial de módulos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizar catálogo oficial de módulos"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновить официальный каталог модулей"
+          }
+        }
+      }
+    },
+    "Mac.ModuleEmpty": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There are no official macOS modules in this catalog yet."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前目录中暂无适用于 macOS 的官方模块。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前目錄中尚無適用於 macOS 的官方模組。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この一覧には macOS 用の公式モジュールがまだありません。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 목록에는 아직 macOS용 공식 모듈이 없습니다."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Katalog enthält noch keine offiziellen macOS-Module."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce catalogue ne contient pas encore de modules officiels pour macOS."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este catálogo aún no incluye módulos oficiales para macOS."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este catálogo ainda não contém módulos oficiais para macOS."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В каталоге пока нет официальных модулей для macOS."
+          }
+        }
+      }
+    },
+    "Mac.ModuleUnknownData": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The saved data format is unknown. To reinstall, clear this module’s data first."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法识别已保存的数据格式。如需重新安装，请先清除此模块的数据。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法辨識已儲存的資料格式。若要重新安裝，請先清除此模組的資料。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存されたデータの形式が不明です。再インストールするには、先にこのモジュールのデータを消去してください。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "저장된 데이터 형식을 알 수 없습니다. 다시 설치하려면 먼저 이 모듈의 데이터를 지우세요."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das gespeicherte Datenformat ist unbekannt. Vor einer Neuinstallation die Daten dieses Moduls löschen."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Format des données enregistrées inconnu. Pour réinstaller ce module, effacez d’abord ses données."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El formato de los datos guardados es desconocido. Para volver a instalar el módulo, borra primero sus datos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Formato dos dados salvos desconhecido. Para reinstalar, apague primeiro os dados deste módulo."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Формат сохранённых данных неизвестен. Перед переустановкой удалите данные этого модуля."
+          }
+        }
+      }
+    },
+    "Mac.ModuleStateRecovered": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings were restored from a backup. Review this module before enabling it."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已从备份恢复配置，请检查此模块后再启用。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已從備份還原設定，請檢查此模組後再啟用。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "バックアップから設定を復元しました。有効にする前にモジュールを確認してください。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "백업에서 설정을 복원했습니다. 활성화하기 전에 이 모듈을 확인하세요."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Einstellungen wurden aus einer Sicherung wiederhergestellt. Das Modul vor dem Aktivieren prüfen."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les réglages ont été restaurés à partir d’une sauvegarde. Vérifiez ce module avant de l’activer."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se restauró la configuración desde una copia de seguridad. Revisa el módulo antes de activarlo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os ajustes foram restaurados de um backup. Verifique o módulo antes de ativá-lo."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настройки восстановлены из резервной копии. Проверьте модуль перед включением."
+          }
+        }
+      }
+    },
+    "Mac.ModuleDependency": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another module needs this version. Disable the dependent module first."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他模块正在使用此版本。请先停用依赖此版本的模块。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他模組正在使用此版本。請先停用相依模組。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別のモジュールにこのバージョンが必要です。先に依存するモジュールを無効にしてください。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 모듈에 이 버전이 필요합니다. 이 버전을 사용하는 모듈을 먼저 비활성화하세요."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein anderes Modul benötigt diese Version. Zuerst das abhängige Modul deaktivieren."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un autre module nécessite cette version. Désactivez d’abord le module qui en dépend."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otro módulo necesita esta versión. Desactiva primero el módulo dependiente."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outro módulo precisa desta versão. Desative primeiro o módulo dependente."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Другому модулю нужна эта версия. Сначала отключите зависимый модуль."
+          }
+        }
+      }
+    },
     "Mac.WidgetRight": {
       "localizations": {
         "en-US": {
@@ -73700,7 +74212,7 @@
         "de-DE": {
           "stringUnit": {
             "state": "translated",
-            "value": "Richtig"
+            "value": "Rechts"
           }
         },
         "fr-FR": {
@@ -73718,7 +74230,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Certo"
+            "value": "Direita"
           }
         },
         "ru-RU": {
@@ -74877,6 +75389,3206 @@
           "stringUnit": {
             "state": "translated",
             "value": "Включить системный звук"
+          }
+        }
+      }
+    },
+    "Mac.Activities.Allowed": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allowed"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已允许"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已允許"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "許可済み"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "허용됨"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erlaubt"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisées"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitidas"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitidas"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешены"
+          }
+        }
+      }
+    },
+    "Mac.Activities.Denied": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blocked in System Settings"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在系统设置中关闭"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在系統設定中關閉"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システム設定でオフ"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시스템 설정에서 차단됨"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In den Systemeinstellungen blockiert"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloquées dans Réglages Système"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloqueadas en Ajustes del Sistema"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloqueadas nos Ajustes do Sistema"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запрещены в системных настройках"
+          }
+        }
+      }
+    },
+    "Mac.Activities.NotRequested": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not requested yet"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未请求"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未要求"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未リクエスト"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "아직 요청하지 않음"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch nicht angefragt"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas encore demandée"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aún sin solicitar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda não solicitada"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешение ещё не запрошено"
+          }
+        }
+      }
+    },
+    "Mac.Activities.Notifications": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show notifications from DropSpace and its modules"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示 DropSpace 及其模块的通知"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顯示 DropSpace 及其模組的通知"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DropSpace とモジュールの通知を表示"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DropSpace 및 모듈의 알림 표시"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mitteilungen von DropSpace und seinen Modulen anzeigen"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher les notifications de DropSpace et de ses modules"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar notificaciones de DropSpace y sus módulos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar notificações do DropSpace e de seus módulos"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показывать уведомления DropSpace и его модулей"
+          }
+        }
+      }
+    },
+    "Mac.Activities.Permission": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notification permission"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通知权限"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通知權限"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通知の許可"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "알림 권한"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mitteilungsberechtigung"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisation de notification"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permiso de notificaciones"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permissão para notificações"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешение на уведомления"
+          }
+        }
+      }
+    },
+    "Mac.Activities.Quiet": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delivered quietly"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "静默推送"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "靜音傳送"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目立たない形で配信"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "조용히 전달"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Still zugestellt"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoi discret"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrega discreta"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrega silenciosa"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Без звука"
+          }
+        }
+      }
+    },
+    "Mac.SystemSettings": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open System Settings"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开系统设置"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打開系統設定"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システム設定を開く"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시스템 설정 열기"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Systemeinstellungen öffnen"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir Réglages Système"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir Ajustes del Sistema"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir Ajustes do Sistema"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть системные настройки"
+          }
+        }
+      }
+    },
+    "Mac.Agent.HelperUnavailable": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The bundled agent helper is missing. Reinstall DropSpace to pair an agent."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找不到内置的智能体助手。请重新安装 DropSpace 后再配对。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找不到內建的代理程式助手。請重新安裝 DropSpace 再配對。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "エージェント用ヘルパーがありません。DropSpace を再インストールしてからペアリングしてください。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "에이전트 도우미가 없습니다. DropSpace를 다시 설치한 후 페어링하세요."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die mitgelieferte Agentenhilfe fehlt. Installiere DropSpace vor dem Koppeln erneut."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’utilitaire de connexion est absent. Réinstallez DropSpace avant de jumeler un agent."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falta el asistente del agente. Vuelve a instalar DropSpace antes de vincular un agente."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O assistente do agente não foi encontrado. Reinstale o DropSpace antes de emparelhar."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не найден встроенный помощник. Переустановите DropSpace перед сопряжением с агентом."
+          }
+        }
+      }
+    },
+    "Mac.Clipboard.Files": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save references to files copied in Finder. Originals stay in place."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "记录在访达中复制的文件引用，原文件保留在原位。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "記錄在 Finder 中拷貝的檔案參照，原始檔案保留在原處。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finder でコピーしたファイルへの参照を保存します。元のファイルはそのまま残ります。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finder에서 복사한 파일의 참조를 저장합니다. 원본은 그대로 유지됩니다."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verweise auf im Finder kopierte Dateien sichern. Originale bleiben am selben Ort."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrez les références aux fichiers copiés dans le Finder. Les originaux restent en place."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guarda referencias a los archivos copiados en Finder. Los originales permanecen en su sitio."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salva referências aos arquivos copiados no Finder. Os originais permanecem no lugar."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранять ссылки на файлы, скопированные в Finder. Оригиналы остаются на месте."
+          }
+        }
+      }
+    },
+    "Mac.Clipboard.Skipped": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changes missed between clipboard checks: {0}"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "两次读取之间漏记了 {0} 次剪贴板变化"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "兩次讀取之間漏記了 {0} 次剪貼簿變更"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認の間に記録できなかった変更は {0} 件です"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "클립보드 확인 사이에 놓친 변경 {0}건"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zwischen Prüfungen verpasste Änderungen: {0}"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifications manquées entre deux relevés du presse-papiers : {0}"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambios omitidos entre lecturas del portapapeles: {0}"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudanças perdidas entre verificações da área de transferência: {0}"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пропущено изменений между проверками буфера обмена: {0}"
+          }
+        }
+      }
+    },
+    "Mac.Clipboard.TextLimit": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maximum characters per text item"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每条文本的最大字符数"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每筆文字的字元數上限"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "テキスト 1 件あたりの最大文字数"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "텍스트 항목당 최대 문자 수"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maximale Zeichen pro Texteintrag"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nombre maximal de caractères par texte"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Máximo de caracteres por texto"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Máximo de caracteres por texto"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Максимум символов в одной записи"
+          }
+        }
+      }
+    },
+    "Mac.KeepRunning": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep running in the menu bar"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在菜单栏中继续运行"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在選單列繼續執行"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メニューバーで実行を継続"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "메뉴 막대에서 계속 실행"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In der Menüleiste weiter ausführen"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rester dans la barre des menus"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantener en la barra de menús"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar na barra de menus"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Продолжить работу в строке меню"
+          }
+        }
+      }
+    },
+    "Mac.LaunchPage": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page at launch"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动页面"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "啟動頁面"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起動時のページ"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시작 페이지"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Startseite"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page au lancement"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Página de inicio"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Página inicial"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начальная страница"
+          }
+        }
+      }
+    },
+    "Mac.Shortcut.Placement": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Island position · Move 10 points"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "灵动岛位置 · 每次移动 10 点"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "動態島位置 · 每次移動 10 點"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アイランドの位置 · 10 ポイントずつ移動"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "아일랜드 위치 · 10포인트씩 이동"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inselposition · Um 10 Punkte bewegen"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Position de l’îlot · Déplacer de 10 points"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posición de la isla · Mover 10 puntos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posição da ilha · Mover 10 pontos"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Положение островка · Сдвиг на 10 пунктов"
+          }
+        }
+      }
+    },
+    "Mac.StartAtLogin": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open DropSpace at login"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录时打开 DropSpace"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登入時開啟 DropSpace"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ログイン時に DropSpace を開く"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "로그인 시 DropSpace 열기"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DropSpace bei der Anmeldung öffnen"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir DropSpace à la connexion"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir DropSpace al iniciar sesión"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir o DropSpace ao iniciar sessão"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открывать DropSpace при входе в систему"
+          }
+        }
+      }
+    },
+    "Mac.FirstRun.Privacy": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temporary Space works with clipboard recording off. If enabled, DropSpace saves copied text, images and file references on this Mac, even when its window is closed. You can pause recording, clear history and change retention in Settings. To stop DropSpace, choose Quit in the menu bar."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭剪贴板记录也能使用临时空间。开启后，DropSpace 会在这台 Mac 上保存复制的文本、图像和文件引用，关闭窗口后也会继续记录。你可在设置中暂停记录、清空历史或调整保留期限。要停止运行，请从菜单栏退出 DropSpace。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關閉剪貼簿記錄仍可使用暫存空間。開啟後，DropSpace 會在這部 Mac 上儲存拷貝的文字、影像和檔案參照，關閉視窗後也會繼續記錄。你可在設定中暫停記錄、清除歷史或調整保留期限。若要停止執行，請從選單列結束 DropSpace。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クリップボードの記録をオフにしても一時スペースを使えます。オンの場合、ウインドウを閉じてもコピーしたテキスト、画像、ファイルへの参照をこの Mac に保存します。設定で記録の一時停止、履歴の消去、保存期間の変更ができます。アプリを終了するには、メニューバーから「DropSpace を終了」を選択します。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "클립보드 기록을 꺼도 임시 공간을 사용할 수 있습니다. 켜면 창을 닫은 뒤에도 복사한 텍스트, 이미지, 파일 참조를 이 Mac에 저장합니다. 설정에서 기록을 일시 정지하거나 기록을 지우고 보관 기간을 바꿀 수 있습니다. 앱을 종료하려면 메뉴 막대에서 DropSpace 종료를 선택하세요."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der temporäre Bereich funktioniert auch ohne Aufzeichnung. Wenn du sie aktivierst, speichert DropSpace kopierte Texte, Bilder und Dateiverweise auf diesem Mac, auch bei geschlossenem Fenster. In den Einstellungen kannst du die Aufzeichnung pausieren, den Verlauf löschen und die Aufbewahrungsdauer ändern. Beende DropSpace über die Menüleiste."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’espace temporaire fonctionne même sans historique du presse-papiers. Si vous l’activez, DropSpace conserve le texte, les images et les références aux fichiers copiés sur ce Mac, même quand la fenêtre est fermée. Dans Réglages, vous pouvez suspendre l’enregistrement, effacer l’historique et régler sa durée de conservation. Pour arrêter DropSpace, choisissez Quitter dans la barre des menus."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El espacio temporal funciona sin registrar el portapapeles. Si lo activas, DropSpace guarda en este Mac el texto, las imágenes y las referencias de archivos que copies, incluso con la ventana cerrada. En Ajustes puedes pausar el registro, borrar el historial y elegir cuánto tiempo conservarlo. Para cerrar DropSpace, selecciona Salir en la barra de menús."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O espaço temporário funciona sem gravar a área de transferência. Se ativada, a gravação salva neste Mac textos, imagens e referências de arquivos copiados, mesmo com a janela fechada. Nos Ajustes, você pode pausar a gravação, limpar o histórico e ajustar o prazo de retenção. Para encerrar o DropSpace, escolha Sair na barra de menus."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Временное пространство работает и без записи буфера обмена. Если её включить, DropSpace будет сохранять на этом Mac скопированные тексты, изображения и ссылки на файлы даже при закрытом окне. В настройках можно приостановить запись, очистить историю и задать срок хранения. Для завершения работы выберите выход из DropSpace в строке меню."
+          }
+        }
+      }
+    },
+    "Mac.Drag.ModeHelp": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Smart detection wakes the island for files and promised files. In classic mode, drag to the top edge of a display."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智能检测会在拖动文件或待生成的文件时唤醒灵动岛。经典模式下，将内容拖到显示器顶部即可唤醒。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智慧偵測會在拖移檔案或待產生的檔案時喚醒動態島。經典模式下，請將內容拖到螢幕頂端。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スマート検出では、ファイルやドロップ時に生成されるファイルのドラッグでアイランドが表示されます。クラシックモードでは画面の上端にドラッグします。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "스마트 감지는 파일이나 드롭할 때 생성되는 파일을 드래그하면 아일랜드를 표시합니다. 클래식 모드에서는 화면 상단으로 드래그하세요."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die intelligente Erkennung zeigt die Insel beim Ziehen von Dateien an, auch wenn sie erst beim Ablegen erstellt werden. Ziehe im klassischen Modus an den oberen Bildschirmrand."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La détection intelligente affiche l’îlot pour les fichiers, y compris ceux créés au dépôt. En mode classique, faites glisser vers le haut de l’écran."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La detección inteligente muestra la isla al arrastrar archivos, incluidos los que se crean al soltarlos. En el modo clásico, arrastra al borde superior de la pantalla."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A detecção inteligente mostra a ilha para arquivos, inclusive os criados ao soltar. No modo clássico, arraste até a borda superior da tela."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Умное обнаружение показывает островок при перетаскивании файлов, в том числе создаваемых при отпускании. В классическом режиме перетащите объект к верхнему краю экрана."
+          }
+        }
+      }
+    },
+    "Mac.Drag.Exclusions": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Separate app names or bundle IDs with commas. Some source apps cannot be identified reliably."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用逗号分隔应用名称或套件 ID。某些来源应用可能无法准确识别。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用逗號分隔 App 名稱或套件識別碼。部分來源 App 可能無法準確識別。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリ名またはバンドル ID をカンマで区切ります。ドラッグ元を正しく特定できない場合があります。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "앱 이름이나 번들 ID를 쉼표로 구분하세요. 일부 출처 앱은 정확히 식별되지 않을 수 있습니다."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trenne App-Namen oder Bundle-IDs durch Kommas. Die Quell-App lässt sich manchmal nicht eindeutig erkennen."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Séparez les noms d’app ou identifiants de paquet par des virgules. Certaines apps sources sont difficiles à identifier."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Separa los nombres de apps o sus identificadores de paquete con comas. Algunas apps de origen son difíciles de identificar."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Separe nomes de apps ou IDs de pacote com vírgulas. Alguns apps de origem podem não ser identificados corretamente."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Укажите имена приложений или идентификаторы пакетов через запятую. Иногда приложение-источник определить не удаётся."
+          }
+        }
+      }
+    },
+    "Mac.Island.Avoidance": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camera and system activity"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "摄像头与系统活动"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "相機與系統活動"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カメラとシステムのアクティビティ"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "카메라 및 시스템 활동"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kamera und Systemaktivität"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caméra et activité du système"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cámara y actividad del sistema"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Câmera e atividade do sistema"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Камера и системная активность"
+          }
+        }
+      }
+    },
+    "Mac.Island.AutoAvoidance": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Make room for the camera and system content"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动避让摄像头和系统内容"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動避開相機和系統內容"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カメラとシステム表示の領域を自動で確保"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "카메라와 시스템 표시 영역 자동 확보"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Platz für Kamera und Systeminhalte lassen"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réserver de l’espace à la caméra et au système"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reservar espacio para la cámara y el contenido del sistema"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reservar espaço para a câmera e o conteúdo do sistema"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оставлять место для камеры и системных элементов"
+          }
+        }
+      }
+    },
+    "Mac.Island.AvoidanceHelp": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In automatic horizontal mode, content stays on either side of the camera. The gap widens for detected system activity. Add space if macOS does not report its full width."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "横向自动定位时，内容分列摄像头两侧。检测到系统活动时，中间会自动加宽。若 macOS 未提供完整宽度，可手动增加间距。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "橫向自動定位時，內容會分列相機兩側。偵測到系統活動時，中間會自動加寬。若 macOS 未提供完整寬度，可手動增加間距。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "横向きで自動配置すると、カメラの両側に情報が表示されます。システムの表示を検出すると間隔が広がります。macOS が全幅を通知しない場合は余白を追加できます。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "가로 자동 배치에서는 카메라 양쪽에 콘텐츠가 표시됩니다. 시스템 활동이 감지되면 간격이 넓어집니다. macOS가 전체 너비를 알리지 않으면 여백을 추가하세요."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei automatischer horizontaler Platzierung erscheinen Inhalte auf beiden Seiten der Kamera. Erkannte Systemaktivität vergrößert die Lücke. Füge Platz hinzu, falls macOS die Breite nur teilweise meldet."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En position horizontale automatique, le contenu apparaît de chaque côté de la caméra. L’espace s’élargit en cas d’activité système détectée. Ajustez la marge si macOS ne signale pas toute la largeur."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con la posición horizontal automática, el contenido aparece a ambos lados de la cámara. El espacio se amplía al detectar actividad del sistema. Añade margen si macOS no indica todo el ancho."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Na posição horizontal automática, o conteúdo aparece nos dois lados da câmera. O espaço aumenta ao detectar atividade do sistema. Adicione margem se o macOS não informar a largura total."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "При автоматическом горизонтальном размещении содержимое отображается с обеих сторон камеры. При обнаружении системной активности промежуток увеличивается. Добавьте отступ, если macOS сообщает неполную ширину."
+          }
+        }
+      }
+    },
+    "Mac.Island.ExtraSpace": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extra space on each side"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "两侧额外间距（每侧）"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "兩側額外間距（每側）"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "片側ごとの追加余白"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "양쪽에 추가할 여백"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zusätzlicher Platz je Seite"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marge supplémentaire de chaque côté"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espacio adicional a cada lado"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espaço extra de cada lado"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дополнительный отступ с каждой стороны"
+          }
+        }
+      }
+    },
+    "Mac.Island.Coordinates": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "X measures the island’s center from the left edge. Y measures its top from the top edge. Values are in points."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "X 为灵动岛中心到屏幕左缘的距离，Y 为岛顶到屏幕上缘的距离，单位为点。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "X 為動態島中心到螢幕左緣的距離，Y 為島頂到螢幕上緣的距離，單位為點。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "X は画面左端から中央まで、Y は画面上端からアイランド上部までの距離です。単位はポイントです。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "X는 화면 왼쪽에서 아일랜드 중심까지, Y는 화면 위쪽에서 아일랜드 상단까지의 거리입니다. 단위는 포인트입니다."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "X misst von links bis zur Inselmitte, Y vom oberen Bildschirmrand bis zur Oberkante der Insel. Angaben in Punkten."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "X indique la distance entre le bord gauche et le centre de l’îlot. Y relie le haut de l’écran au haut de l’îlot. Valeurs en points."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "X mide la distancia del borde izquierdo al centro de la isla. Y va desde arriba de la pantalla hasta arriba de la isla. Valores en puntos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "X mede a distância da borda esquerda ao centro da ilha. Y mede a distância do topo da tela ao topo da ilha. Valores em pontos."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "X — расстояние от левого края до центра островка, Y — от верхнего края экрана до верха островка. Значения в пунктах."
+          }
+        }
+      }
+    },
+    "Mac.Island.Solid": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solid"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "纯色"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "純色"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "単色"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "단색"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einfarbig"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uni"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sólido"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sólido"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сплошной цвет"
+          }
+        }
+      }
+    },
+    "Mac.Island.Tint": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Glass tint"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "玻璃着色强度"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "玻璃著色強度"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ガラスの色の濃さ"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "유리 색상 강도"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Glastönung"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teinte du verre"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tinte del vidrio"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tonalidade do vidro"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Тонировка стекла"
+          }
+        }
+      }
+    },
+    "Mac.Widget.Custom": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom duration…"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义时长…"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自訂時間…"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "時間を指定…"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시간 직접 설정…"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eigene Dauer …"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durée personnalisée…"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duración personalizada…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duração personalizada…"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Задать длительность…"
+          }
+        }
+      }
+    },
+    "Mac.Widget.Seconds": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duration in seconds"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "时长（秒）"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "時間（秒）"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "時間（秒）"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시간(초)"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dauer in Sekunden"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durée en secondes"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duración en segundos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duração em segundos"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Длительность в секундах"
+          }
+        }
+      }
+    },
+    "Mac.Widget.TimeUp": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Time’s up"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "计时结束"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "計時結束"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "時間になりました"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시간이 다 되었습니다"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeit abgelaufen"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temps écoulé"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se acabó el tiempo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tempo esgotado"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Время вышло"
+          }
+        }
+      }
+    },
+    "Mac.Widget.EditHelp": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drag a widget into the grid or click to add it. Drag it back to the library to remove it. Widgets of the same size can swap. Select a widget to resize it or move it with the arrow keys."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将小组件拖到网格中或点按添加，拖回组件库即可移除。同尺寸的组件可以互换。选中后可调整大小，也可用方向键移动。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將小工具拖入格線或點按加入，拖回工具庫即可移除。同尺寸的小工具可以互換。選取後可調整大小或用方向鍵移動。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ウィジェットをグリッドにドラッグするか、クリックして追加します。ライブラリに戻すと削除できます。同じサイズなら入れ替えられます。選択するとサイズ変更や矢印キーでの移動ができます。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "위젯을 격자로 드래그하거나 클릭해서 추가하세요. 보관함으로 다시 드래그하면 제거됩니다. 크기가 같으면 위치를 바꿀 수 있습니다. 선택한 위젯은 크기를 조절하거나 방향키로 이동할 수 있습니다."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ziehe ein Widget ins Raster oder klicke es zum Hinzufügen an. Ziehe es zum Entfernen zurück in die Mediathek. Gleich große Widgets können Plätze tauschen. Wähle ein Widget, um seine Größe zu ändern oder es mit den Pfeiltasten zu bewegen."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faites glisser un widget sur la grille ou cliquez pour l’ajouter. Ramenez-le dans la bibliothèque pour le retirer. Les widgets de même taille peuvent permuter. Sélectionnez un widget pour le redimensionner ou le déplacer avec les flèches."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrastra un widget a la cuadrícula o haz clic para añadirlo. Devuélvelo a la biblioteca para quitarlo. Los del mismo tamaño pueden intercambiarse. Selecciona uno para cambiar su tamaño o moverlo con las flechas."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arraste o widget para a grade ou clique para adicioná-lo. Arraste de volta à biblioteca para removê-lo. Widgets de mesmo tamanho podem trocar de lugar. Selecione um widget para redimensioná-lo ou movê-lo com as setas."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы добавить виджет, перетащите его на сетку или нажмите на него. Для удаления верните его в библиотеку. Виджеты одного размера можно менять местами. Выберите виджет, чтобы изменить его размер или переместить стрелками."
+          }
+        }
+      }
+    },
+    "Mac.SettingsOverflow": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More settings pages"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更多设置页面"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更多設定頁面"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "その他の設定ページ"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "설정 페이지 더 보기"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weitere Einstellungsseiten"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autres pages de réglages"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Más páginas de ajustes"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mais páginas de ajustes"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Другие страницы настроек"
+          }
+        }
+      }
+    },
+    "Mac.OpenData": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open data folder"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开数据文件夹"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打開資料夾"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "データフォルダを開く"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "데이터 폴더 열기"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datenordner öffnen"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir le dossier de données"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir carpeta de datos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir pasta de dados"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть папку данных"
+          }
+        }
+      }
+    },
+    "Mac.Glass.Optical": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Advanced Liquid Glass effects"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高级液态玻璃效果"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "進階液態玻璃效果"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高度な Liquid Glass エフェクト"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "고급 Liquid Glass 효과"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erweiterte Liquid-Glass-Effekte"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Effets Liquid Glass avancés"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Efectos avanzados de Liquid Glass"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Efeitos avançados de Liquid Glass"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Расширенные эффекты Liquid Glass"
+          }
+        }
+      }
+    },
+    "Mac.Glass.CaptureHelp": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For adjustable refraction and blur, ScreenCaptureKit samples the area behind the floating island. Processing stays on this Mac. Enabling this option may prompt for Screen Recording access."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为了调节折射和模糊效果，ScreenCaptureKit 会对悬浮灵动岛后方的画面取样。画面仅在这台 Mac 上处理。启用时，系统可能会请求屏幕录制权限。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "為了調整折射和模糊效果，ScreenCaptureKit 會對浮動動態島後方的畫面取樣。畫面僅在這部 Mac 上處理。啟用時，系統可能會要求螢幕錄製權限。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "屈折とぼかしを調整するため、ScreenCaptureKit でフローティングアイランドの背後をサンプリングします。処理はこの Mac で行われます。有効にすると画面収録の許可を求められる場合があります。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "굴절과 흐림을 조절하기 위해 ScreenCaptureKit이 떠 있는 아일랜드 뒤쪽 화면을 샘플링합니다. 처리는 이 Mac에서만 이루어집니다. 활성화 시 화면 기록 권한을 요청할 수 있습니다."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für einstellbare Brechung und Unschärfe erfasst ScreenCaptureKit den Bereich hinter der schwebenden Insel. Die Verarbeitung erfolgt auf diesem Mac. Beim Aktivieren kann macOS um Erlaubnis zur Bildschirmaufnahme bitten."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour ajuster la réfraction et le flou, ScreenCaptureKit échantillonne la zone derrière l’îlot flottant. Le traitement reste sur ce Mac. L’activation peut demander l’autorisation d’enregistrer l’écran."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para ajustar la refracción y el desenfoque, ScreenCaptureKit toma muestras del área detrás de la isla flotante. El procesamiento se realiza en este Mac. Al activar esta opción se puede solicitar permiso para grabar la pantalla."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para ajustar a refração e o desfoque, o ScreenCaptureKit captura amostras da área atrás da ilha flutuante. O processamento ocorre neste Mac. A ativação pode solicitar permissão para gravar a tela."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для настройки преломления и размытия ScreenCaptureKit считывает область за плавающим островком. Обработка выполняется на этом Mac. При включении система может запросить разрешение на запись экрана."
+          }
+        }
+      }
+    },
+    "Mac.Glass.AccessMissing": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Using native glass until Screen Recording access is granted. After granting access, reopen DropSpace if prompted and enable the effects again."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未获得屏幕录制权限时使用原生玻璃效果。授权后，请按系统提示重新打开 DropSpace，再启用高级效果。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未取得螢幕錄製權限時會使用原生玻璃效果。授權後，請依系統提示重新開啟 DropSpace，再啟用進階效果。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画面収録が許可されるまでは標準のガラス表示を使います。許可後、必要に応じて DropSpace を開き直し、エフェクトを有効にしてください。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "화면 기록이 허용될 때까지 기본 유리 효과를 사용합니다. 권한을 허용한 후 안내에 따라 DropSpace를 다시 열고 효과를 켜세요."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ohne Bildschirmaufnahme bleibt der native Glaseffekt aktiv. Erlaube die Aufnahme, öffne DropSpace bei Aufforderung erneut und aktiviere die Effekte wieder."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le verre natif reste actif tant que l’enregistrement de l’écran est refusé. Après autorisation, rouvrez DropSpace si nécessaire et réactivez les effets."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se usa el vidrio nativo hasta que se permita grabar la pantalla. Después de conceder acceso, vuelve a abrir DropSpace si se solicita y activa los efectos de nuevo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O vidro nativo fica ativo até a gravação da tela ser permitida. Após conceder acesso, reabra o DropSpace se solicitado e ative os efeitos novamente."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "До разрешения записи экрана используется системный эффект стекла. После выдачи разрешения перезапустите DropSpace по запросу системы и снова включите эффекты."
+          }
+        }
+      }
+    },
+    "Mac.Workspace.ClearFilters": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear filters"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除筛选"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除篩選"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フィルタを解除"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "필터 지우기"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter löschen"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Effacer les filtres"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Borrar filtros"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpar filtros"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сбросить фильтры"
+          }
+        }
+      }
+    },
+    "Mac.Workspace.ClipboardDenied": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow clipboard access in System Settings."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在系统设置中允许访问剪贴板。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請在系統設定中允許取用剪貼板。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システム設定でクリップボードへのアクセスを許可してください。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시스템 설정에서 클립보드 접근을 허용하세요."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zwischenablage in den Systemeinstellungen freigeben."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisez l’accès au presse-papiers dans Réglages Système."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permite el acceso al portapapeles en Ajustes del Sistema."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permita o acesso à área de transferência nos Ajustes do Sistema."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешите доступ к буферу обмена в Системных настройках."
+          }
+        }
+      }
+    },
+    "Mac.Workspace.DefaultSource": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current view"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前视图"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前檢視"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在の表示"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "현재 보기"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktuelle Ansicht"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vue actuelle"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vista actual"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visualização atual"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текущий раздел"
+          }
+        }
+      }
+    },
+    "Mac.Workspace.EmptyRecent": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No recent files"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无最近文件"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前沒有最近的檔案"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近のファイルはありません"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "최근 파일 없음"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine letzten Dateien"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun fichier récent"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay archivos recientes"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum arquivo recente"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет недавних файлов"
+          }
+        }
+      }
+    },
+    "Mac.Workspace.Filters": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filters"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "筛选"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "篩選"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フィルタ"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "필터"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filtres"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filtros"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filtros"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Фильтры"
+          }
+        }
+      }
+    },
+    "Mac.Workspace.RecentDescription": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New files from selected folders, completed downloads and exports."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所选文件夹中的新文件，以及已完成的下载和导出结果。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所選檔案夾中的新檔案，以及已完成的下載和輸出結果。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選択したフォルダの新規ファイル、完了したダウンロードと書き出し結果。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선택한 폴더의 새 파일과 완료된 다운로드 및 내보내기 결과입니다."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neue Dateien aus ausgewählten Ordnern, abgeschlossene Downloads und Exporte."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouveaux fichiers des dossiers choisis, téléchargements et exportations terminés."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuevos archivos de las carpetas seleccionadas, descargas y exportaciones completadas."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Novos arquivos das pastas selecionadas, downloads e exportações concluídos."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новые файлы в выбранных папках, завершённые загрузки и экспорт."
+          }
+        }
+      }
+    },
+    "Mac.Workspace.RelayAccessDenied": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS denied access to this folder."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 拒绝了访问此文件夹的请求。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 拒絕取用此檔案夾。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS がこのフォルダへのアクセスを拒否しました。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS에서 이 폴더에 대한 접근을 거부했습니다."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS hat den Zugriff auf diesen Ordner verweigert."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS a refusé l’accès à ce dossier."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS ha denegado el acceso a esta carpeta."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O macOS negou acesso a esta pasta."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS запретила доступ к этой папке."
+          }
+        }
+      }
+    },
+    "Mac.Workspace.RemoveMany": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove {0} items and their local copies from DropSpace? Original files stay in place."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从 DropSpace 移除 {0} 个项目及其本地副本？原始文件会保留在原处。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "從 DropSpace 移除 {0} 個項目及其本機副本？原始檔案會保留在原處。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DropSpace から {0} 件の項目とそのローカルコピーを削除しますか？元のファイルは残ります。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DropSpace에서 항목 {0}개와 로컬 사본을 삭제할까요? 원본 파일은 유지됩니다."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} Einträge und ihre lokalen Kopien aus DropSpace entfernen? Originaldateien bleiben erhalten."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirer {0} éléments et leurs copies locales de DropSpace ? Les fichiers originaux seront conservés."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Eliminar {0} elementos y sus copias locales de DropSpace? Los archivos originales se conservarán."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover {0} itens e suas cópias locais do DropSpace? Os arquivos originais serão mantidos."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить из DropSpace элементы ({0}) и их локальные копии? Исходные файлы останутся на месте."
+          }
+        }
+      }
+    },
+    "Mac.Workspace.Retry": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重试"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重試"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再試行"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다시 시도"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erneut versuchen"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réessayer"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reintentar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tentar novamente"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Повторить"
+          }
+        }
+      }
+    },
+    "Mac.Workspace.Reveal": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show in Finder"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在访达中显示"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Finder 中顯示"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finder で表示"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finder에서 보기"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im Finder zeigen"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher dans le Finder"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar en el Finder"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar no Finder"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показать в Finder"
+          }
+        }
+      }
+    },
+    "Mac.Workspace.Selected": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} selected"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已选 {0} 项"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已選取 {0} 項"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} 件を選択中"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0}개 선택됨"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} ausgewählt"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sélection : {0}"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selección de {0}"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{0} selecionados"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выбрано {0}"
+          }
+        }
+      }
+    },
+    "Mac.Workspace.Source": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "来源"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "來源"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ソース"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "출처"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quelle"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Origen"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Origem"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Источник"
+          }
+        }
+      }
+    },
+    "Mac.Workspace.Status": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "状态"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "狀態"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "状態"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "상태"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "État"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estado"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estado"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Статус"
+          }
+        }
+      }
+    },
+    "Mac.Workspace.ToggleNav": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toggle navigation sidebar"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展开或收起导航栏"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展開或收合導覽列"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サイドバーの表示切替"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사이드바 전환"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seitenleiste umschalten"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher ou masquer la barre latérale"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alternar barra lateral"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alternar barra lateral"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показать или скрыть боковую панель"
+          }
+        }
+      }
+    },
+    "Mac.Workspace.Truncated": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview limited to the first 2 MB."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅预览前 2 MB。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅預覽前 2 MB。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最初の 2 MB のみを表示します。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "처음 2MB만 미리 봅니다."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorschau der ersten 2 MB."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aperçu limité aux 2 premiers Mo."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vista previa de los primeros 2 MB."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prévia limitada aos primeiros 2 MB."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показаны первые 2 МБ."
+          }
+        }
+      }
+    },
+    "Mac.Workspace.Type": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "类型"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "類型"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "種類"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "유형"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Typ"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tipo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tipo"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Тип"
           }
         }
       }

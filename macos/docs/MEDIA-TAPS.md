@@ -1,5 +1,7 @@
 # Native process audio and spectrum
 
+> This page records earlier runtime evidence. See [0.1.0 Beta 2 music](beta2/MEDIA.md) for current code, player support and verification limits.
+
 Windows baseline: `v0.3.2-beta.7`, `1cd4620dd58a67b0963b73487743137813b8864a`.
 Status: native process capture and display implemented; selected live paths verified.
 This is not full media, permission, performance or minimum-OS acceptance.

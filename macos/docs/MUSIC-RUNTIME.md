@@ -1,5 +1,7 @@
 # Music runtime recovery
 
+> This page records earlier runtime evidence. See [0.1.0 Beta 2 music](beta2/MEDIA.md) for current code, player support and verification limits.
+
 Fixed source: Windows `v0.3.2-beta.7`, commit
 `1cd4620dd58a67b0963b73487743137813b8864a`.
 

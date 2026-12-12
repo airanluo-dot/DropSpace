@@ -82,5 +82,65 @@
     "es-ES": "Se produjo un error al iniciar. Se restauró la versión anterior.",
     "pt-BR": "Falha ao iniciar. A versão anterior foi restaurada.",
     "ru-RU": "Не удалось запустить приложение. Восстановлена предыдущая версия."
+  },
+  "Mac.ModuleRefresh": {
+    "en-US": "Refresh official module catalog",
+    "zh-CN": "刷新官方模块目录",
+    "zh-TW": "重新整理官方模組目錄",
+    "ja-JP": "公式モジュール一覧を更新",
+    "ko-KR": "공식 모듈 목록 새로 고침",
+    "de-DE": "Offiziellen Modulkatalog aktualisieren",
+    "fr-FR": "Actualiser le catalogue officiel des modules",
+    "es-ES": "Actualizar el catálogo oficial de módulos",
+    "pt-BR": "Atualizar catálogo oficial de módulos",
+    "ru-RU": "Обновить официальный каталог модулей"
+  },
+  "Mac.ModuleEmpty": {
+    "en-US": "There are no official macOS modules in this catalog yet.",
+    "zh-CN": "当前目录中暂无适用于 macOS 的官方模块。",
+    "zh-TW": "目前目錄中尚無適用於 macOS 的官方模組。",
+    "ja-JP": "この一覧には macOS 用の公式モジュールがまだありません。",
+    "ko-KR": "이 목록에는 아직 macOS용 공식 모듈이 없습니다.",
+    "de-DE": "Dieser Katalog enthält noch keine offiziellen macOS-Module.",
+    "fr-FR": "Ce catalogue ne contient pas encore de modules officiels pour macOS.",
+    "es-ES": "Este catálogo aún no incluye módulos oficiales para macOS.",
+    "pt-BR": "Este catálogo ainda não contém módulos oficiais para macOS.",
+    "ru-RU": "В каталоге пока нет официальных модулей для macOS."
+  },
+  "Mac.ModuleUnknownData": {
+    "en-US": "The saved data format is unknown. To reinstall, clear this module’s data first.",
+    "zh-CN": "无法识别已保存的数据格式。如需重新安装，请先清除此模块的数据。",
+    "zh-TW": "無法辨識已儲存的資料格式。若要重新安裝，請先清除此模組的資料。",
+    "ja-JP": "保存されたデータの形式が不明です。再インストールするには、先にこのモジュールのデータを消去してください。",
+    "ko-KR": "저장된 데이터 형식을 알 수 없습니다. 다시 설치하려면 먼저 이 모듈의 데이터를 지우세요.",
+    "de-DE": "Das gespeicherte Datenformat ist unbekannt. Vor einer Neuinstallation die Daten dieses Moduls löschen.",
+    "fr-FR": "Format des données enregistrées inconnu. Pour réinstaller ce module, effacez d’abord ses données.",
+    "es-ES": "El formato de los datos guardados es desconocido. Para volver a instalar el módulo, borra primero sus datos.",
+    "pt-BR": "Formato dos dados salvos desconhecido. Para reinstalar, apague primeiro os dados deste módulo.",
+    "ru-RU": "Формат сохранённых данных неизвестен. Перед переустановкой удалите данные этого модуля."
+  },
+  "Mac.ModuleStateRecovered": {
+    "en-US": "Settings were restored from a backup. Review this module before enabling it.",
+    "zh-CN": "已从备份恢复配置，请检查此模块后再启用。",
+    "zh-TW": "已從備份還原設定，請檢查此模組後再啟用。",
+    "ja-JP": "バックアップから設定を復元しました。有効にする前にモジュールを確認してください。",
+    "ko-KR": "백업에서 설정을 복원했습니다. 활성화하기 전에 이 모듈을 확인하세요.",
+    "de-DE": "Die Einstellungen wurden aus einer Sicherung wiederhergestellt. Das Modul vor dem Aktivieren prüfen.",
+    "fr-FR": "Les réglages ont été restaurés à partir d’une sauvegarde. Vérifiez ce module avant de l’activer.",
+    "es-ES": "Se restauró la configuración desde una copia de seguridad. Revisa el módulo antes de activarlo.",
+    "pt-BR": "Os ajustes foram restaurados de um backup. Verifique o módulo antes de ativá-lo.",
+    "ru-RU": "Настройки восстановлены из резервной копии. Проверьте модуль перед включением."
+  },
+  "Mac.ModuleDependency": {
+    "en-US": "Another module needs this version. Disable the dependent module first.",
+    "zh-CN": "其他模块正在使用此版本。请先停用依赖此版本的模块。",
+    "zh-TW": "其他模組正在使用此版本。請先停用相依模組。",
+    "ja-JP": "別のモジュールにこのバージョンが必要です。先に依存するモジュールを無効にしてください。",
+    "ko-KR": "다른 모듈에 이 버전이 필요합니다. 이 버전을 사용하는 모듈을 먼저 비활성화하세요.",
+    "de-DE": "Ein anderes Modul benötigt diese Version. Zuerst das abhängige Modul deaktivieren.",
+    "fr-FR": "Un autre module nécessite cette version. Désactivez d’abord le module qui en dépend.",
+    "es-ES": "Otro módulo necesita esta versión. Desactiva primero el módulo dependiente.",
+    "pt-BR": "Outro módulo precisa desta versão. Desative primeiro o módulo dependente.",
+    "ru-RU": "Другому модулю нужна эта версия. Сначала отключите зависимый модуль."
   }
 }

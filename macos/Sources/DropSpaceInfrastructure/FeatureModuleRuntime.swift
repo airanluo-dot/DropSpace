@@ -22,6 +22,7 @@ public actor FeatureModuleRuntime {
         var pendingManifest: ModuleManifest?
         var removing = false
         var progress: DownloadMetrics?
+        var transfer: UUID?
         var worker: ModuleWorkerClient?
         var workerID: UUID?
         var state: ModuleRunState = .stopped
@@ -94,10 +95,13 @@ public actor FeatureModuleRuntime {
         if slot.state == .running || slot.state == .starting { slot.state = .stopping }
         for cancel in slot.calls.values { cancel() }; scheduleExpiry(); notify(); return slot.generation
     }
-    private func call<T: Sendable>(_ slot: Slot, generation: Int, _ operation: @escaping @Sendable () async throws -> T) async throws -> T {
+    private func call<T: Sendable>(_ slot: Slot, generation: Int, transfer: Bool = false,
+                                   _ operation: @escaping @Sendable () async throws -> T) async throws -> T {
         try current(slot, generation)
         let id = UUID(), task = Task { try await operation() }
-        slot.calls[id] = { task.cancel() }; defer { slot.calls[id] = nil }
+        slot.calls[id] = { task.cancel() }
+        if transfer { slot.transfer = id }
+        defer { slot.calls[id] = nil; if transfer { slot.transfer = nil } }
         let value = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
         try current(slot, generation); return value
     }
@@ -205,6 +209,10 @@ public actor FeatureModuleRuntime {
         guard id != "dropspace.sample", let package = packages.first(where: { $0.id == id }) else { throw DropSpaceError.unavailable("ModuleCatalogUnavailable") }
         try await installPackage(package)
     }
+    public func cancelInstall(_ id: String) {
+        guard let slot = slots[id], let token = slot.transfer else { return }
+        slot.calls[token]?()
+    }
     // Internal so deterministic tests can exercise the actual transaction with
     // preverified local ZIP bytes without adding the sample to the public catalog.
     func installPackage(_ package: OfficialModulePackage) async throws {
@@ -231,7 +239,7 @@ public actor FeatureModuleRuntime {
         try await publish(slot, transaction)
         do {
             let store = store, installed = verifiedInstallations(), transfer = generation
-            let manifest = try await call(slot, generation: generation) { [weak self] in
+            let manifest = try await call(slot, generation: generation, transfer: true) { [weak self] in
                 try await store.prepare(package, installed: installed) { [weak self] sample in
                     await self?.report(sample, id: package.id, generation: transfer)
                 }

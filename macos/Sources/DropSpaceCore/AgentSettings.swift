@@ -46,8 +46,8 @@ public enum AgentSettings {
         var result = try base.fields()
         for (name, value) in fields {
             let property = path.isEmpty ? name : path + "." + name
-            guard property != "islandActivity.accessibilityPlayerIDs" else {
-                throw AgentError.invalid("Player access must be chosen locally.")
+            guard property != "islandActivity.accessibilityPlayerIDs", property != "islandAppearance.opticalGlassEnabled" else {
+                throw AgentError.invalid("System access must be chosen locally.")
             }
             switch path {
             case "keyboardShortcuts", "clipboardPeerModes":

@@ -127,7 +127,7 @@ private struct StoragePreferences: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(summary.isEmpty ? model.ui("StorageCalculating") : summary)
                     Text(model.paths.root.path).font(.caption).textSelection(.enabled)
-                    Button(model.ui("StorageLocationTitle.Text")) { NSWorkspace.shared.open(model.paths.root) }
+                    Button(model.ui("Mac.OpenData")) { NSWorkspace.shared.open(model.paths.root) }
                 }
             }
             Text(model.ui("ClearHistoryDescription.Text")).foregroundStyle(.secondary)

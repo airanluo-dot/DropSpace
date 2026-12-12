@@ -90,25 +90,32 @@ import DropSpacePlatform
     }
     private func observe(_ name: Notification.Name, center: NotificationCenter) {
         observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                switch name {
-                case NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification:
-                    hiddenForSleep = true
-                    wings?.hide(); panel?.orderOut(nil); systemRegion.stop(); runtime.setVisible(false)
-                    return
-                case NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification:
-                    hiddenForSleep = false
-                case NSApplication.didChangeScreenParametersNotification:
-                    if let editingScreenID, !NSScreen.screens.contains(where: { Self.screenKey($0) == editingScreenID }) {
-                        cancelPosition()
-                    }
-                default: break
-                }
-                fullscreenChecked = .distantPast
-                refresh()
-            }
+            MainActor.assumeIsolated { self?.screenChanged(name) }
         })
+    }
+    private func screenChanged(_ name: Notification.Name) {
+        switch name {
+        case NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification:
+            hiddenForSleep = true
+            animationTimer?.invalidate(); animationTimer = nil
+            deadlineTask?.cancel()
+            wings?.hide(); panel?.orderOut(nil); systemRegion.stop()
+            runtime.setVisible(false); retrieval.setActive(false)
+            glow?.refresh()
+            return
+        case NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification:
+            hiddenForSleep = false
+        case NSApplication.didChangeScreenParametersNotification:
+            if let editingScreenID, !NSScreen.screens.contains(where: { Self.screenKey($0) == editingScreenID }) {
+                cancelPosition()
+            }
+        default: break
+        }
+        fullscreenChecked = .distantPast
+        refresh()
+    }
+    var isPresented: Bool {
+        !hiddenForSleep && !wrapsCamera && snapshot.state != .hidden && snapshot.state != .dismissing
     }
     func refresh(musicWindowActivated: Bool = false) {
         guard let model, let panel, !hiddenForSleep else { return }
