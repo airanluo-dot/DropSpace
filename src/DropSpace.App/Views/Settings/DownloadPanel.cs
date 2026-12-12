@@ -69,8 +69,16 @@ public sealed class DownloadPanel : UserControl
         var buttons = new DownloadActionPanel();
         var start = Button("DownloadStart", async () =>
         {
-            await editor.Downloads.EnqueueAsync(_url.Text, _directory.Text, _name.Text);
-            _url.Text = ""; _name.Text = ""; _directory.Text = editor.DefaultDownloadDirectory;
+            var url = _url.Text;
+            var directory = _directory.Text;
+            var name = _name.Text;
+            await editor.Downloads.EnqueueAsync(url, directory, name);
+            if (_url.Text == url && _directory.Text == directory && _name.Text == name)
+            {
+                _url.Text = "";
+                _name.Text = "";
+                _directory.Text = editor.DefaultDownloadDirectory;
+            }
             Render();
         });
         buttons.Children.Add(start);

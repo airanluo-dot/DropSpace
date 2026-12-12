@@ -38,7 +38,7 @@ public sealed class OutputReservationService : IOutputReservationService
             var candidateName = index == 0 ? fileName : $"{baseName} ({index}){extension}";
             var outputPath = Path.Combine(directory, candidateName);
             DownloadStorage.Safe(directory, outputPath);
-            if (PathExists(outputPath)) continue;
+            if (Path.Exists(outputPath)) continue;
 
             var markerPath = outputPath + MarkerSuffix;
             DownloadStorage.Safe(directory, markerPath);
@@ -53,13 +53,13 @@ public sealed class OutputReservationService : IOutputReservationService
                 marker.Flush(true);
                 return Task.FromResult(new OutputReservation(taskId, outputPath, markerPath));
             }
-            catch (IOException) when (!ownsMarker && (IsMarkerCollision(markerPath) || PathExists(outputPath)))
+            catch (IOException) when (!ownsMarker && (Path.Exists(markerPath) || Path.Exists(outputPath)))
             {
                 // Another task may own the marker. Reclaim only markers whose owner process is gone.
                 // Retry the same candidate after a stale marker is removed.
                 if (TryReclaimStaleMarker(markerPath)) index--;
             }
-            catch (UnauthorizedAccessException) when (!ownsMarker && (IsMarkerCollision(markerPath) || PathExists(outputPath)))
+            catch (UnauthorizedAccessException) when (!ownsMarker && (Path.Exists(markerPath) || Path.Exists(outputPath)))
             {
                 // A concurrent commit may remove its marker between CreateNew failing and
                 // this filter running. Its committed output is also collision evidence.
@@ -96,7 +96,7 @@ public sealed class OutputReservationService : IOutputReservationService
         {
             cancellationToken.ThrowIfCancellationRequested();
             EnsureOwnership(current);
-            if (PathExists(current.OutputPath))
+            if (Path.Exists(current.OutputPath))
             {
                 await ReleaseAsync(current, cancellationToken).ConfigureAwait(false);
                 current = await ReserveAsync(current.TaskId, Path.GetDirectoryName(current.OutputPath)!, Path.GetFileName(current.OutputPath), cancellationToken).ConfigureAwait(false);
@@ -116,7 +116,7 @@ public sealed class OutputReservationService : IOutputReservationService
                 File.Move(stagingPath, current.OutputPath, overwrite: false);
                 return current with { CleanupPending = !TryDeleteMarker(current.MarkerPath) };
             }
-            catch (IOException) when (PathExists(current.OutputPath))
+            catch (IOException) when (Path.Exists(current.OutputPath))
             {
                 await ReleaseAsync(current, cancellationToken).ConfigureAwait(false);
                 current = await ReserveAsync(current.TaskId, Path.GetDirectoryName(current.OutputPath)!, Path.GetFileName(current.OutputPath), cancellationToken).ConfigureAwait(false);
@@ -206,10 +206,6 @@ public sealed class OutputReservationService : IOutputReservationService
             return true;
         }
     }
-
-    private static bool IsMarkerCollision(string path) => File.Exists(path) || Directory.Exists(path);
-
-    private static bool PathExists(string path) => File.Exists(path) || Directory.Exists(path);
 
     private static bool TryDeleteMarker(string path)
     {

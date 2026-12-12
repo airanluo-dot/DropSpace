@@ -111,7 +111,11 @@ public sealed class DownloadManager : IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(_stopping, this);
-            var reservation = await _reservations.ReserveAsync(request.TaskId, directory, request.OutputFileName).ConfigureAwait(false);
+            // An uncontended admission can still run on the window thread.
+            // Directory probes, collision handling and the durable marker are synchronous.
+            var token = _lifetime.Token;
+            var reservation = await Task.Run(() => _reservations.ReserveAsync(
+                request.TaskId, request.OutputDirectory, request.OutputFileName, token), token).ConfigureAwait(false);
             var item = new Work(new() { Id = request.TaskId, Request = request, OutputPath = reservation.OutputPath, State = DownloadTaskState.Queued });
             item.Reservation = reservation;
             try { await _persistence.EnqueueCriticalAsync(item.Snapshot).ConfigureAwait(false); }
