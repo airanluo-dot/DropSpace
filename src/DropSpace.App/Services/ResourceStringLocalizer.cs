@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Globalization;
-using System.Text;
 using DropSpace.Core.Abstractions;
 using DropSpace.Core.Policies;
 using Microsoft.Windows.ApplicationModel.Resources;
@@ -88,24 +87,19 @@ public sealed class ResourceStringLocalizer : IAppStringLocalizer
     private static string ToResourceMapPath(string key)
     {
         if (!key.Contains('.')) return key;
-        if (!key.Contains('[')) return key.Replace('.', '/');
-        var path = new StringBuilder(key.Length);
-        var bracketDepth = 0;
-        foreach (var character in key)
+        // Only separators outside an attached property's type qualifier form path segments.
+        return string.Create(key.Length, key, static (path, source) =>
         {
-            if (character == '[')
+            var bracketDepth = 0;
+            for (var index = 0; index < source.Length; index++)
             {
-                bracketDepth++;
-            }
-            else if (character == ']')
-            {
-                bracketDepth = Math.Max(0, bracketDepth - 1);
-            }
+                var character = source[index];
+                if (character == '[') bracketDepth++;
+                else if (character == ']' && bracketDepth > 0) bracketDepth--;
 
-            path.Append(character == '.' && bracketDepth == 0 ? '/' : character);
-        }
-
-        return path.ToString();
+                path[index] = character == '.' && bracketDepth == 0 ? '/' : character;
+            }
+        });
     }
 
     private static string ResolveResourceIndexPath()
