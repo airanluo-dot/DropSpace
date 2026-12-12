@@ -106,7 +106,9 @@ public static class ActionOutputPolicy
 
         if (sanitized.Length > MaximumStemLength)
         {
-            sanitized = sanitized[..MaximumStemLength].TrimEnd(' ', '.');
+            var length = MaximumStemLength;
+            if (char.IsHighSurrogate(sanitized[length - 1]) && char.IsLowSurrogate(sanitized[length])) length--;
+            sanitized = sanitized[..length].TrimEnd(' ', '.');
         }
 
         return string.IsNullOrWhiteSpace(sanitized) ? "DropSpace export" : sanitized;
