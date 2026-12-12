@@ -4,12 +4,15 @@ using DropSpace.App.ViewModels;
 using DropSpace.Core.Abstractions;
 using DropSpace.Core.Models;
 using DropSpace.Core.Widgets;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Input;
+using Windows.System;
+using Windows.UI.Core;
 
 namespace DropSpace.App.Views.Settings;
 
@@ -158,10 +161,31 @@ public sealed partial class WidgetEditorView : UserControl
                 button = CreateDragButton(placement.Id, WidgetName(placement.Id));
                 button.HorizontalAlignment = HorizontalAlignment.Stretch; button.VerticalAlignment = VerticalAlignment.Stretch;
                 button.Click += (_, _) => { if (_suppressClicks.Remove(placement.Id)) return; _selectedId = placement.Id; RefreshSelection(); };
+                var moveHint = _strings.Get("WidgetMove") + " ← ↑ → ↓";
+                ToolTipService.SetToolTip(button, WidgetName(placement.Id) + " · " + moveHint);
+                AutomationProperties.SetHelpText(button, moveHint);
+                button.PreviewKeyDown += async (_, args) =>
+                {
+                    var (dx, dy) = args.Key switch
+                    {
+                        VirtualKey.Left => (-1, 0),
+                        VirtualKey.Right => (1, 0),
+                        VirtualKey.Up => (0, -1),
+                        VirtualKey.Down => (0, 1),
+                        _ => (0, 0),
+                    };
+                    static bool Down(VirtualKey key) =>
+                        InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
+                    if (args.Handled || (dx == 0 && dy == 0) || Down(VirtualKey.Control) ||
+                        Down(VirtualKey.Menu) || Down(VirtualKey.Shift) || Down(VirtualKey.LeftWindows) || Down(VirtualKey.RightWindows)) return;
+                    args.Handled = true;
+                    await MoveByAsync(placement.Id, dx, dy);
+                };
                 _placedButtons[placement.Id] = button;
                 button.Style = ThemeStyle("DropSpaceWidgetEditorButtonStyle");
                 _grid.Children.Add(button);
             }
+            AutomationProperties.SetName(button, $"{WidgetName(placement.Id)}, {_strings.Get("WidgetColumn")} {placement.Column + 1}, {_strings.Get("WidgetRow")} {placement.Row + 1}");
             Grid.SetColumn(button, placement.Column); Grid.SetRow(button, placement.Row); Grid.SetColumnSpan(button, placement.ColumnSpan); Grid.SetRowSpan(button, placement.RowSpan);
         }
         var available = Enum.GetValues<NativeWidgetId>().Where(id => !placements.Any(item => item.Id == id)).ToArray();
