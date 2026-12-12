@@ -45,7 +45,7 @@ public actor HTTPDownloader {
         guard trusted(source), source.user == nil, source.password == nil else { throw DropSpaceError.invalid("Untrusted download source") }
         if let maximum, maximum <= 0 || (expected ?? 0) > maximum { throw DropSpaceError.invalid("Download size limit") }
         if let expected, expected < 0 { throw DropSpaceError.invalid("Download expected size") }
-        if let sha256, !ModuleCatalogRules.validHash(sha256) { throw DropSpaceError.invalid("Download SHA-256") }
+        if let sha256, !DownloadIntegrity.validSHA256(sha256) { throw DropSpaceError.invalid("Download SHA-256") }
         try FileManager.default.createDirectory(at: staging.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let files = try DownloadFiles(staging: staging)
         try files.write(DownloadIntent(identity: Digests.sha256(Data(source.absoluteString.utf8)), expectedBytes: expected,

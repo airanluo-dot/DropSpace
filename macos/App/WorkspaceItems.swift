@@ -11,13 +11,14 @@ extension WorkspaceModel {
 
     /// A committed result is a real user file even if the originating sheet was
     /// just dismissed. Complete its registration before returning to its owner.
-    func registerOutput(_ url: URL, operation: String, partial: Bool = false) async {
-        guard let recentFiles else { return }
-        await Task {
+    @discardableResult func registerOutput(_ url: URL, operation: String, partial: Bool = false) async -> UUID? {
+        guard let recentFiles else { return nil }
+        return await Task<UUID?, Never> {
             do {
                 let item = try await recentFiles.registerOutput(url, operation: operation, partial: partial)
                 if item == nil { self.error = ui("ActionOutputRegistrationFailed") }
-            } catch { self.error = ui("ActionOutputRegistrationFailed") }
+                return item?.id
+            } catch { self.error = ui("ActionOutputRegistrationFailed"); return nil }
         }.value
     }
 

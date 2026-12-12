@@ -8,7 +8,7 @@ public enum ModuleCatalogRules {
         "https://github.com/airanluo-dot/DropSpace/releases/download/macos-dlc-\(id)-\(version)/\(id)-\(version)-macos-arm64.zip"
     }
     public static func validHash(_ value: String) -> Bool {
-        value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) }
+        DownloadIntegrity.validSHA256(value)
     }
     @discardableResult public static func require(_ package: OfficialModulePackage) throws -> OfficialModulePackage {
         guard ModuleContract.validID(package.id), ModuleContract.version(package.version) != nil,

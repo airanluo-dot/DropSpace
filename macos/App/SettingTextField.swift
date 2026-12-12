@@ -16,7 +16,7 @@ struct SettingTextField: View {
             .onAppear { draft = current }
             .onChange(of: current) { _, value in if !focused && submitted == nil { draft = value } }
             .onChange(of: focused) { _, value in if !value { commit() } }
-            .onSubmit(perform: commit)
+            .onSubmit { commit() }
             .onExitCommand { draft = current; focused = false }
             .onDisappear(perform: commit)
     }
@@ -48,7 +48,7 @@ struct SettingsNumber: View {
             TextField(title, text: $draft).multilineTextAlignment(.trailing)
                 .focused($focus).frame(width: 112).textFieldStyle(.roundedBorder)
                 .help("\(range.lowerBound)…\(range.upperBound)")
-                .onSubmit(perform: commit)
+                .onSubmit { commit() }
                 .onExitCommand { draft = String(current); focus = false }
                 .onChange(of: focus) { _, value in if !value { commit() } }
             Stepper(title, value: Binding(get: { Int(draft) ?? current }, set: { draft = String($0); commit() }), in: range)

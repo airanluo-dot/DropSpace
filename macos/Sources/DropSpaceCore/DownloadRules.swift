@@ -1,5 +1,11 @@
 import Foundation
 
+public enum DownloadIntegrity {
+    public static func validSHA256(_ value: String) -> Bool {
+        value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) }
+    }
+}
+
 public struct HTTPByteRange: Codable,Equatable,Sendable {
     public let from: Int64; public let to: Int64
     public init(from: Int64, to: Int64) { self.from = from; self.to = to }

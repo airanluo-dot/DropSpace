@@ -168,7 +168,7 @@ extension WorkspaceModel {
         }
     }
 
-    func exportAction(_ action: QuickAction, _ values: [DropItem], directory: URL) async throws -> (output: URL, digest: String?) {
+    func exportAction(_ action: QuickAction, _ values: [DropItem], directory: URL) async throws -> (output: URL, digest: String?, id: UUID?) {
         guard let first = values.first, QuickActionRules.localCapabilities(values).contains(action) else {
             throw DropSpaceError.unavailable(ui("ActionUnavailable"))
         }
@@ -191,7 +191,7 @@ extension WorkspaceModel {
                                              outputSuffix: "clean", directory: directory)
         default: throw DropSpaceError.unavailable(ui("ActionUnavailable"))
         }
-        await registerOutput(output, operation: action.rawValue)
-        return (output, digest)
+        let id = await registerOutput(output, operation: action.rawValue)
+        return (output, digest, id)
     }
 }

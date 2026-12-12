@@ -62,7 +62,11 @@ struct IslandView: View {
                     }.frame(maxWidth: .infinity, maxHeight: .infinity).background(.regularMaterial)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background { IslandMaterial(appearance: appearance, radius: controller.motion.radius, opaque: reduceTransparency || contrast == .increased) }
+                .background {
+                    IslandMaterial(appearance: appearance, radius: controller.motion.radius,
+                        opaque: reduceTransparency || contrast == .increased, visible: controller.isPresented,
+                        expanded: controller.motion.expanded)
+                }
                 .overlay { if controller.hovered && controller.snapshot.state == .compact { Color.primary.opacity(0.035).allowsHitTesting(false) } }
                 .clipShape(RoundedRectangle(cornerRadius: controller.motion.radius))
                 .overlay { if contrast == .increased { RoundedRectangle(cornerRadius: controller.motion.radius).stroke(.primary, lineWidth: 1) } }
@@ -296,6 +300,8 @@ private struct IslandMaterial: View {
     let appearance: IslandAppearanceSettings
     let radius: CGFloat
     let opaque: Bool
+    let visible: Bool
+    let expanded: CGFloat
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -315,6 +321,12 @@ private struct IslandMaterial: View {
                         shape.fill(LinearGradient(colors: [ink.opacity(0.38), ink.opacity(0.07), edge.opacity(0.08)],
                                                   startPoint: reversed ? .bottomTrailing : .topLeading,
                                                   endPoint: reversed ? .topLeading : .bottomTrailing))
+                    }
+                }
+                .overlay {
+                    if appearance.opticalGlassEnabled {
+                        OpticalGlass(appearance: appearance, radius: radius, visible: visible,
+                                     expandedProgress: expanded).allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
                 .overlay { shape.strokeBorder(edge.opacity(0.13), lineWidth: 0.7) }

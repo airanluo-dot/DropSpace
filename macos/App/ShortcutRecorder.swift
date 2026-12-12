@@ -189,11 +189,9 @@ private struct ShortcutKeyMonitor: NSViewRepresentable {
             remove()
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                MainActor.assumeIsolated {
-                    guard let self, let window = self.window, window.isKeyWindow, event.window === window,
-                          self.record?(event) == true else { return event }
-                    return nil
-                }
+                guard let self, let window = self.window, window.isKeyWindow, event.window === window,
+                      self.record?(event) == true else { return event }
+                return nil
             }
         }
         func remove() {

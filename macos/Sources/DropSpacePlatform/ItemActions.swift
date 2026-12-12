@@ -35,7 +35,7 @@ public actor ItemActions {
     public func exportText(_ text: String, name: String, directory: URL) throws -> URL {
         try reserveAndWrite(Data(text.utf8),name: name,extension: "txt",directory: directory)
     }
-    public func exportOwnedImage(_ item: DropItem, to destination: URL) async throws {
+    public func exportOwnedImage(_ item: DropItem, to destination: URL, replaceExisting: Bool = true) async throws {
         guard item.kind == .image, let path = item.payloadPath else { throw DropSpaceError.invalid("Only owned clipboard images can be exported") }
         let source = try await payloads.url(path)
         try Task.checkCancellation()
@@ -52,7 +52,9 @@ public actor ItemActions {
             let handle = try FileHandle(forWritingTo: staging)
             do { try handle.synchronize(); try handle.close() } catch { try? handle.close(); throw error }
             try Task.checkCancellation()
-            guard rename(staging.path, destination.path) == 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+            let published = replaceExisting ? rename(staging.path, destination.path)
+                : renamex_np(staging.path, destination.path, UInt32(RENAME_EXCL))
+            guard published == 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
         }
         try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
     }

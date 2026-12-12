@@ -118,7 +118,7 @@ import DropSpacePlatform
                                                  stripMetadata: true, keepAspectRatio: $0.keepAspect,
                                                  outputSuffix: $0.action == .resizeImage ? "resized" : "converted", directory: $0.directory) })
         imageExport.onCommit = { [weak self] url, action in
-            await self?.registerOutput(url, operation: action.rawValue)
+            _ = await self?.registerOutput(url, operation: action.rawValue)
         }
         imageExport.onOutput = { [weak self] in self?.lastOutput = $0 }
     }

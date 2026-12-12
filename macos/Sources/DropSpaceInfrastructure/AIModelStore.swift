@@ -27,7 +27,7 @@ public actor AIModelStore {
     public nonisolated let catalog: AIModelCatalog
     private let root: URL
     private let downloader: HTTPDownloader
-    private let gate = DownloadPermitPool(limit: 1)
+    private let gates: [String: DownloadPermitPool]
     private var leases: [UUID: String] = [:]
     private struct State: Codable {
         var disabled: Set<String> = []
@@ -36,7 +36,10 @@ public actor AIModelStore {
     }
     private var state: State
     public init(directory: URL, budget: DownloadBudget) throws {
-        catalog = try AIModelCatalog(); root = directory; downloader = HTTPDownloader(budget: budget)
+        let catalog = try AIModelCatalog()
+        self.catalog = catalog
+        gates = Dictionary(uniqueKeysWithValues: catalog.models.map { ($0.id, DownloadPermitPool(limit: 1)) })
+        root = directory; downloader = HTTPDownloader(budget: budget)
         try Self.validateRoot(directory)
         let file = directory.appendingPathComponent("models-state.json")
         if let bytes = try Self.readSmall(file, maximum: 16384) { state = try JSONDecoder().decode(State.self, from: bytes) }
@@ -48,7 +51,7 @@ public actor AIModelStore {
         let model = try catalog.model(id); try Self.validateRoot(root)
         var bytes: Int64 = 0
         for url in owned(model) {
-            let sum = bytes.addingReportingOverflow(try Self.size(url) ?? 0)
+            let sum = bytes.addingReportingOverflow(try Self.size(url, allocated: url == assembly(model)) ?? 0)
             guard !sum.overflow else { throw DropSpaceError.limit("Model inventory size overflow") }; bytes = sum.partialValue
         }
         for url in [assembly(model)] + model.parts.map({ partURL(model, $0) }) {
@@ -61,9 +64,9 @@ public actor AIModelStore {
         return AIModelInspection(installed: installed, artifactBytes: bytes, enabled: !state.disabled.contains(id), pendingCleanup: state.pendingRemoval.contains(id) || state.pendingFragments?.contains(id) == true)
     }
     public func setEnabled(_ id: String, _ enabled: Bool) async throws {
+        guard let gate = gates[id] else { throw DropSpaceError.invalid("Unknown model") }
         let permit = try await gate.acquire()
         do {
-            _ = try catalog.model(id)
             guard !leases.values.contains(id) else { throw DropSpaceError.unavailable("Stop translation before changing this component") }
             var next = state
             if enabled { next.disabled.remove(id) } else { next.disabled.insert(id) }
@@ -80,6 +83,7 @@ public actor AIModelStore {
         try await acquireLease(id, verifyModel: false)
     }
     private func acquireLease(_ id: String, verifyModel: Bool) async throws -> AIModelLease {
+        guard let gate = gates[id] else { throw DropSpaceError.invalid("Unknown model") }
         let permit = try await gate.acquire()
         do {
             let model = try catalog.model(id)
@@ -99,6 +103,8 @@ public actor AIModelStore {
 
     public func install(_ id: String, consent: Bool, progress: @escaping @Sendable (AIModelProgress) async -> Void = { _ in }) async throws {
         guard consent else { throw DropSpaceError.invalid("Explicit model download consent is required") }
+        // Installing one model must not block lyric translation with another.
+        guard let gate = gates[id] else { throw DropSpaceError.invalid("Unknown model") }
         let model = try catalog.model(id), permit = try await gate.acquire()
         do {
             try await withThrowingTaskGroup(of: Void.self) { group in
@@ -160,6 +166,7 @@ public actor AIModelStore {
         await progress(.init(phase: .completed, received: model.fullsize, total: model.fullsize))
     }
     public func remove(_ id: String) async throws {
+        guard let gate = gates[id] else { throw DropSpaceError.invalid("Unknown model") }
         let permit = try await gate.acquire()
         do {
             let model = try catalog.model(id)
@@ -174,7 +181,7 @@ public actor AIModelStore {
     public func retryPendingCleanup() async {
         for id in state.pendingRemoval { try? await remove(id) }
         for id in state.pendingFragments ?? [] {
-            guard let permit = try? await gate.acquire() else { return }
+            guard let gate = gates[id], let permit = try? await gate.acquire() else { continue }
             if let model = try? catalog.model(id) { try? clearFragments(model) }
             await gate.release(permit)
         }
@@ -247,10 +254,13 @@ public actor AIModelStore {
         let fd = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { throw posix() }; close(fd)
     }
-    private static func size(_ url: URL) throws -> Int64? {
+    private static func size(_ url: URL, allocated: Bool = false) throws -> Int64? {
         var value = stat()
         guard lstat(url.path, &value) == 0 else { if errno == ENOENT { return nil }; throw posix() }
         guard value.st_mode & S_IFMT == S_IFREG, value.st_nlink == 1, value.st_size >= 0 else { throw DropSpaceError.invalid("Unsafe model artifact") }
+        // A range writer reserves the logical length up front. Sparse holes
+        // do not count as installed model bytes in the storage readout.
+        if allocated { return min(Int64(value.st_size), Int64(value.st_blocks) * 512) }
         return value.st_size
     }
     private static func openRead(_ url: URL) throws -> FileHandle {

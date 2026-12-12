@@ -145,7 +145,7 @@
   },
   "Mac.PairInstructions": {
     "en-US": "Enable Device Handoff on both devices and join the same private network. To pair with Windows, start on this Mac.",
-    "zh-CN": "请在两台设备上开启设备接力，并连接同一专用网络。与 Windows 配对时，请从这台 Mac 发起。",
+    "zh-CN": "请在两台设备上开启设备交接，并连接同一专用网络。与 Windows 配对时，请从这台 Mac 发起。",
     "zh-TW": "請在兩台裝置上開啟裝置接力，並連上同一個私人網路。與 Windows 配對時，請從這台 Mac 發起。",
     "ja-JP": "両方のデバイスでデバイス間転送を有効にし、同じプライベートネットワークに接続してください。Windows とペアリングする場合はこの Mac から開始してください。",
     "ko-KR": "두 기기에서 기기 간 전송을 켜고 같은 개인 네트워크에 연결하세요. Windows와 페어링하려면 이 Mac에서 시작하세요.",
@@ -382,5 +382,17 @@
     "es-ES": "Esperando al otro dispositivo…",
     "pt-BR": "Aguardando o outro dispositivo…",
     "ru-RU": "Ожидание другого устройства…"
+  },
+  "Mac.Revoking": {
+    "en-US": "Revoking secure link…",
+    "zh-CN": "正在撤销加密分享链接…",
+    "zh-TW": "正在撤銷加密分享連結…",
+    "ja-JP": "暗号化共有リンクを取り消し中…",
+    "ko-KR": "암호화된 공유 링크 취소 중…",
+    "de-DE": "Sicherer Link wird widerrufen…",
+    "fr-FR": "Révocation du lien sécurisé…",
+    "es-ES": "Revocando enlace seguro…",
+    "pt-BR": "Revogando link seguro…",
+    "ru-RU": "Отзыв защищённой ссылки…"
   }
 }

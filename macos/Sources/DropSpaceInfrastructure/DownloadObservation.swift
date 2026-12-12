@@ -12,7 +12,7 @@ actor DownloadObservation {
     init(sink: @escaping @Sendable (DownloadMetrics) async -> Void) { self.sink = sink }
     func begin(bytes: Int64, total: Int64?) async {
         origin = .now; retained = bytes; value.received = bytes; value.total = total
-        value.bytesPerSecond = 0; value.lastByteAt = nil; await emit()
+        value.stage = .transferring; value.bytesPerSecond = 0; value.lastByteAt = nil; await emit()
     }
     func stage(_ stage: DownloadStage, attempt: Int? = nil) async {
         value.stage = stage; if let attempt { value.attempt = attempt }; await emit()

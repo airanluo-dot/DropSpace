@@ -24,6 +24,7 @@ import DropSpaceInfrastructure
     private(set) var active = false
     private var searching = false
     private var pendingReset = false
+    var canAct: Bool { active && selection != nil && !busy && !pendingReset && !composing && !dragging }
     private var pendingRefresh = false
     private var reading: Task<Void, Never>?
     private var previewRead: Task<Void, Never>?
@@ -104,10 +105,16 @@ import DropSpaceInfrastructure
                 searching = false
                 var results = try await store.cards(request).items
                 try Task.checkCancellation()
-                if !pendingReset, let current = selected, !results.contains(where: { $0.id == current.id }),
-                   let retained = try await store.card(current.id), retained.source == current.source,
-                   (!request.pinnedOnly || retained.isPinned), selection == current.id {
-                    results.append(retained)
+                if !pendingReset, let current = selected, !results.contains(where: { $0.id == current.id }) {
+                    let retained = try await store.card(current.id)
+                    try Task.checkCancellation()
+                    if let selected, selected.id != current.id, !results.contains(where: { $0.id == selected.id }) {
+                        // An arrow key moved the selection to another overflow row during the read.
+                        refresh()
+                        return
+                    }
+                    if let retained, selection == current.id, (request.source == nil || retained.source == request.source),
+                       !request.pinnedOnly || retained.isPinned { results.append(retained) }
                 }
                 try Task.checkCancellation()
                 apply(results)
@@ -166,7 +173,7 @@ import DropSpaceInfrastructure
         model?.island?.updateLayout()
     }
     func showPreview() {
-        guard let model, let item = selected, active else { return }
+        guard let model, let item = selected, canAct else { return }
         previewRead?.cancel(); preview = nil; showingPreview = true
         interaction &+= 1
         model.island?.updateLayout()
@@ -189,7 +196,7 @@ import DropSpaceInfrastructure
         }
     }
     func copy(path: Bool = false) {
-        guard active, let model, let item = selected, !composing, !busy, !pendingReset else { return }
+        guard canAct, let model, let item = selected else { return }
         busy = true
         let run = interaction
         copyJob = Task { [weak self] in
@@ -295,7 +302,7 @@ struct IslandRetrievalView: View {
             ScrollView(.horizontal) { HStack(spacing: 6) { actionButtons(selected) } }.scrollIndicators(.hidden)
         }
         .controlSize(.small)
-        .disabled(selected == nil || state.busy)
+        .disabled(!state.canAct)
     }
     @ViewBuilder private func actionButtons(_ item: DropItem?) -> some View {
         Button(model.ui("RetrievalCopy.Content")) { state.copy() }.buttonStyle(.borderedProminent)

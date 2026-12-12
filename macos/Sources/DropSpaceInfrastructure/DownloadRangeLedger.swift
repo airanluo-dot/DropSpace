@@ -53,6 +53,7 @@ actor DownloadRangeLedger {
         guard var slice = slices[id] else { return }
         slice.reader = task; slice.sample = .now; slice.sampleOffset = slice.next
         slices[id] = slice
+        if slice.expanding { task?.cancel() }
     }
     func replacing(_ id: Int) -> Bool { (slices[id]?.slots ?? 0) > 0 }
     func write(_ id: Int, bytes: Data) throws {
@@ -88,10 +89,10 @@ actor DownloadRangeLedger {
             try redistribute(id, slots: count, replacement: slice.replacement)
         }
         for id in active {
-            guard var slice = slices[id], !slice.replacement, slice.slots == 0, let reader = slice.reader else { continue }
+            guard var slice = slices[id], !slice.replacement, slice.slots == 0 else { continue }
             let count = min(slots, Int(slice.remaining / (512 * 1024)))
             guard count > 1 else { continue }
-            slice.expanding = true; slice.slots = count; slices[id] = slice; reader.cancel()
+            slice.expanding = true; slice.slots = count; slices[id] = slice; slice.reader?.cancel()
         }
     }
     /// Only retire live network reads. Disk writes, budget waits and sleeping

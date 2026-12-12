@@ -11,26 +11,25 @@ import DropSpacePlatform
 extension WorkspaceModel {
     /// Resolve all selected objects before creating either type of share.
     /// An unavailable item must never silently reduce a multi-item selection.
-    func shareSources(_ items: [DropItem], encrypted: Bool) async throws -> [ShareSource] {
+    func shareSources(_ items: [DropItem]) async throws -> [ShareSource] {
         var inputs: [ShareSourceInput] = []
         for item in items {
             try Task.checkCancellation()
             if item.file != nil {
                 let url = try await checkedContentURL(item)
                 inputs.append(item.kind == .folder ? .folder(url) : .file(url))
-            } else if let payload = item.payloadPath {
-                let url = try await payloads.url(payload)
+            } else if item.payloadPath != nil {
+                let url = try await checkedContentURL(item)
                 let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
                 inputs.append(.payload(url, name: item.title, mime: mime))
             } else if item.text != nil {
-                let full: DropItem
-                if item.deferredTextLength != nil, let store { full = try await store.expanded(item) }
-                else { full = item }
-                guard full.deferredTextLength == nil, let text = full.text else { throw DropSpaceError.unavailable(ui("ActionUnavailable")) }
+                guard let text = try await fullItem(item).text else { throw DropSpaceError.unavailable(ui("ActionUnavailable")) }
                 inputs.append(.text(text, name: item.title, isURL: item.kind == .url))
             } else { throw DropSpaceError.unavailable(ui("ActionUnavailable")) }
         }
-        return try await ShareSourcePreparation().prepare(inputs, includeHash: encrypted)
+        // Nearby serves the checked reference. Internet Share computes the
+        // manifest hash while copying that same snapshot into private staging.
+        return try await ShareSourcePreparation().prepare(inputs, includeHash: false)
     }
     func copyShare(_ value: ShareDescriptor) async throws {
         let title = ui(value.isEncrypted ? "InternetSharingTitle.Text" : "NearbyLinkLabel")
@@ -123,7 +122,7 @@ extension WorkspaceModel {
         guard model.settings.enableNearbySharing else { throw DropSpaceError.unavailable(model.ui("NearbyLinksDisabled")) }
         creating = true
         defer { creating = false }
-        let sources = try await model.shareSources(items, encrypted: false)
+        let sources = try await model.shareSources(items)
         try Task.checkCancellation()
         guard !stopped, model.settings.enableNearbySharing else { throw CancellationError() }
         let value = try await server.create(sources)
@@ -257,7 +256,7 @@ struct ShareSheet<Content: View>: View {
             Label(title, systemImage: symbol).font(.title2.bold())
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) { content() }.frame(maxWidth: .infinity, alignment: .leading)
-            }.frame(minHeight: 160, maxHeight: min(480, (NSScreen.main?.visibleFrame.height ?? 800) - 220))
+            }.frame(minHeight: 160, maxHeight: max(160, min(480, (NSScreen.main?.visibleFrame.height ?? 800) - 220)))
             if let error { Text(verbatim: error).foregroundStyle(.red).textSelection(.enabled).lineLimit(3).help(error) }
             HStack {
                 if let feedback {
@@ -309,6 +308,7 @@ struct ShareLinkActions: View {
             }
             if showsQR {
                 NearbyShareQR(value: descriptor.url.absoluteString, failureText: ui("Mac.ShareQRFailed"))
+                    .id(descriptor.id)
                     .frame(width: 240, height: 240).frame(maxWidth: .infinity)
                     .accessibilityLabel(ui(descriptor.isEncrypted ? "Mac.SecureQR" : "NearbyLinkQrAutomationName"))
             }
@@ -319,19 +319,32 @@ struct ShareLinkActions: View {
 struct NearbyShareQR: View {
     let value: String
     let failureText: String
-    @State private var image: CGImage?
+    @State private var image: NSImage?
+    @State private var rendering = true
     var body: some View {
         Group {
             if let image {
-                Image(image, scale: 1, label: Text("QR")).interpolation(.none).resizable().scaledToFit().padding(16).background(.white)
+                Image(nsImage: image).interpolation(.none).resizable().scaledToFit().padding(16).background(.white)
+            } else if rendering {
+                ProgressView().controlSize(.small)
             } else { Text(failureText).foregroundStyle(.red) }
-        }.onChange(of: value, initial: true) { _, link in image = qr(link) }
+        }.task(id: value) {
+            let bytes = await ShareQRRenderer.shared.render(value)
+            guard !Task.isCancelled else { return }
+            image = bytes.flatMap { NSImage(data: $0) }
+            rendering = false
+        }
     }
-    private func qr(_ link: String) -> CGImage? {
-        guard let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
+}
+
+private actor ShareQRRenderer {
+    static let shared = ShareQRRenderer()
+    private lazy var context = CIContext(options: [.cacheIntermediates: false])
+    func render(_ link: String) -> Data? {
+        guard !Task.isCancelled, let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
         filter.setValue(Data(link.utf8), forKey: "inputMessage")
         filter.setValue("Q", forKey: "inputCorrectionLevel")
-        guard let output = filter.outputImage else { return nil }
-        return CIContext().createCGImage(output, from: output.extent)
+        guard let output = filter.outputImage, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        return context.pngRepresentation(of: output, format: .RGBA8, colorSpace: space, options: [:])
     }
 }

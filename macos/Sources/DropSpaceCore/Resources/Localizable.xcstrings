@@ -72140,7 +72140,7 @@
         "zh-CN": {
           "stringUnit": {
             "state": "translated",
-            "value": "请在两台设备上开启设备接力，并连接同一专用网络。与 Windows 配对时，请从这台 Mac 发起。"
+            "value": "请在两台设备上开启设备交接，并连接同一专用网络。与 Windows 配对时，请从这台 Mac 发起。"
           }
         },
         "zh-TW": {
@@ -73405,6 +73405,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ожидание другого устройства…"
+          }
+        }
+      }
+    },
+    "Mac.Revoking": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revoking secure link…"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在撤销加密分享链接…"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在撤銷加密分享連結…"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暗号化共有リンクを取り消し中…"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "암호화된 공유 링크 취소 중…"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sicherer Link wird widerrufen…"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Révocation du lien sécurisé…"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revocando enlace seguro…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revogando link seguro…"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отзыв защищённой ссылки…"
           }
         }
       }

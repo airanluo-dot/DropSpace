@@ -26,7 +26,12 @@ struct DownloadHistoryView: View {
                     VStack(alignment: .leading, spacing: 8) { start; openFolder(directory) }
                 }
                 if failed { Text(model.ui("DownloadError")).foregroundStyle(.red).textSelection(.enabled) }
-                if recoveryError { Text(model.ui("DownloadRecoveryWarning")).foregroundStyle(.orange).textSelection(.enabled) }
+                if recoveryError {
+                    Text(model.ui("DownloadRecoveryWarning")).foregroundStyle(.orange).textSelection(.enabled)
+                    Button(model.ui("DownloadRetry")) {
+                        change("recover") { await model.downloads?.retryRecovery() }
+                    }.disabled(busy.contains("recover")).accessibilityIdentifier("DownloadRetryRecovery")
+                }
                 if !history.isEmpty {
                     ScrollView { LazyVStack(spacing: 10) { ForEach(history) { task($0) } } }
                         .frame(maxHeight: 600).fixedSize(horizontal: false, vertical: true)

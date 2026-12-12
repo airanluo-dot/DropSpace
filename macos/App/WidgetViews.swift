@@ -75,25 +75,57 @@ struct WidgetGrid: View {
     let model: WorkspaceModel
     let runtime: WidgetRuntime
     var body: some View {
-        let placements = model.settings.widgets.layout.expanded
-        if placements.isEmpty {
-            Button(model.ui("WidgetsEmpty.Text")) { model.settingsSection = "Widgets"; model.openSettings?() }
-                .buttonStyle(.borderless)
-        } else {
-            GeometryReader { geometry in
-                let stepX = max(8, (geometry.size.width + 8) / 8)
-                let stepY = max(8, (geometry.size.height + 8) / 4)
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    ZStack(alignment: .topLeading) {
-                        ForEach(placements) { item in
-                            WidgetTile(item: item, model: model, runtime: runtime, date: context.date)
-                                .frame(width: CGFloat(item.size.columns) * stepX - 8, height: CGFloat(item.size.rows) * stepY - 8)
-                                .background(.quaternary.opacity(0.75), in: RoundedRectangle(cornerRadius: 14))
-                                .offset(x: CGFloat(item.column) * stepX, y: CGFloat(item.row) * stepY)
-                        }
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        let layout = model.settings.widgets.layout
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            Group {
+                if layout.expanded.isEmpty {
+                    Button(model.ui("WidgetsEmpty.Text")) { model.settingsSection = "Widgets"; model.openSettings?() }
+                        .buttonStyle(.borderless)
+                } else {
+                    grid(layout.expanded, date: context.date)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .top) {
+                // Compact slots belong to the explicitly opened widget surface.
+                // Keep the upper-right search and collapse buttons clear.
+                HStack(spacing: 0) {
+                    ForEach(layout.compact.indices, id: \.self) { index in
+                        compact(layout.compact[index], date: context.date)
+                            .frame(maxWidth: .infinity, alignment: index == 0 ? .leading : index == 1 ? .center : .trailing)
+                            .accessibilityIdentifier("island-compact-\(index)")
+                    }
+                }
+                .padding(.trailing, 52).frame(height: 20)
+                .font(.caption).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+                .offset(y: -27).allowsHitTesting(false)
+            }
+        }
+    }
+    private func grid(_ placements: [WidgetPlacement], date: Date) -> some View {
+        GeometryReader { geometry in
+            let stepX = max(8, (geometry.size.width + 8) / 8)
+            let stepY = max(8, (geometry.size.height + 8) / 4)
+            ZStack(alignment: .topLeading) {
+                ForEach(placements) { item in
+                    WidgetTile(item: item, model: model, runtime: runtime, date: date)
+                        .frame(width: CGFloat(item.size.columns) * stepX - 8, height: CGFloat(item.size.rows) * stepY - 8)
+                        .background(.quaternary.opacity(0.75), in: RoundedRectangle(cornerRadius: 14))
+                        .offset(x: CGFloat(item.column) * stepX, y: CGFloat(item.row) * stepY)
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+    @ViewBuilder private func compact(_ item: WidgetID?, date: Date) -> some View {
+        switch item {
+        case .clock:
+            Text(date, style: .time)
+        case .resourceUsage:
+            let cpu = runtime.metrics.cpuPercent.map { "\(Int($0.rounded()))%" } ?? "—"
+            let ram = runtime.metrics.memoryPercent.map { "\(Int($0.rounded()))%" } ?? "—"
+            Text("CPU \(cpu) · RAM \(ram)")
+        default:
+            Color.clear.accessibilityHidden(true)
         }
     }
 }
@@ -165,8 +197,7 @@ private struct WidgetTile: View {
         case .musicWindow: model.musicWindow.show(model)
         case .pinnedItems:
             model.search = ""
-            model.kindFilter = nil
-            model.statusFilter = nil
+            model.clearFilters()
             model.section = "pinned"
             model.resetQuery()
             model.openMainWindow?()
@@ -195,7 +226,7 @@ private struct WidgetTile: View {
                     if tall { Text(date, format: .dateTime.month().day().weekday()).font(.caption) }
                 }
             }
-        }.lineLimit(1).monospacedDigit().accessibilityElement(children: .combine).accessibilityLabel(name)
+        }.lineLimit(1).monospacedDigit().accessibilityElement(children: .combine)
     }
     private var caption: some View {
         Label(name, systemImage: id.symbol).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
@@ -278,14 +309,13 @@ private struct WidgetTile: View {
         }
     }
     @ViewBuilder private var durationMenu: some View {
-        Picker(model.ui("WidgetTimerDuration"), selection: Binding(get: { runtime.timer(id).duration }, set: { value in
-            runtime.editTimer(id) { $0 = .init(seconds: value) }
-        })) {
-            ForEach(WidgetCountdown.minutePresets, id: \.self) { minutes in
-                Text(model.ui("WidgetTimerMinutesFormat", String(minutes))).tag(minutes * 60)
-            }
-            if !WidgetCountdown.minutePresets.contains(where: { $0 * 60 == runtime.timer(id).duration }) {
-                Text(digits(runtime.timer(id).duration)).tag(runtime.timer(id).duration)
+        ForEach(WidgetCountdown.minutePresets, id: \.self) { minutes in
+            Button {
+                runtime.editTimer(id) { $0 = .init(seconds: minutes * 60) }
+            } label: {
+                let text = model.ui("WidgetTimerMinutesFormat", String(minutes))
+                if runtime.timer(id).duration == minutes * 60 { Label(text, systemImage: "checkmark") }
+                else { Text(text) }
             }
         }
         Button(model.ui("Mac.Widget.Custom")) { seconds = runtime.timer(id).duration; customDuration = true }

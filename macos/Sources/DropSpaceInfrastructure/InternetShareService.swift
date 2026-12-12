@@ -3,7 +3,7 @@ import CryptoKit
 import DropSpaceCore
 
 public enum InternetShareProgress: Sendable, Equatable {
-    case staging, waiting, creating, uploading(sent: Int64, total: Int64), cleaning
+    case staging(sent: Int64, total: Int64), waiting, creating, uploading(sent: Int64, total: Int64), cleaning
 }
 
 public actor InternetShareService {
@@ -49,11 +49,8 @@ public actor InternetShareService {
         let call = UUID(); calls.insert(call); defer { finishCall(call) }
         guard lifetime.isFinite, lifetime > 0, lifetime <= 7 * 86400, (1...100).contains(sources.count) else { throw DropSpaceError.invalid("Internet share lifetime or item count") }
         var total: Int64 = 0
-        var digests: [String] = []
         for source in sources {
             try source.validate()
-            guard let hash = source.sha256 else { throw DropSpaceError.invalid("Encrypted share requires file hashes") }
-            digests.append(hash)
             guard source.length <= 2_147_483_648 - total else { throw DropSpaceError.limit("Internet share total bytes") }; total += source.length
         }
         guard total > 0 else { throw DropSpaceError.invalid("Internet share must contain at least one byte") }
@@ -62,21 +59,23 @@ public actor InternetShareService {
         let record = try await store.reserve(endpoint: endpoint, expires: Date().addingTimeInterval(lifetime), count: sources.count, bytes: total, name: sources[0].name)
         // Register the owned task before its first suspension. Shutdown and
         // caller cancellation retire this same task; no detached upload remains.
-        let task = Task { try await self.perform(record, sources: sources, digests: digests, lifetime: lifetime, progress: progress) }
+        let task = Task { try await self.perform(record, sources: sources, lifetime: lifetime, progress: progress) }
         uploads[record.id] = task
         defer { uploads[record.id] = nil }
         if stopped { task.cancel() }
         return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
     }
-    private func perform(_ reservation: InternetShareRecord, sources: [ShareSource], digests: [String], lifetime: TimeInterval,
+    private func perform(_ reservation: InternetShareRecord, sources: [ShareSource], lifetime: TimeInterval,
                          progress: @escaping Progress) async throws -> ShareDescriptor {
         var record = reservation
         var remoteAttempted = false
         do {
             try Task.checkCancellation()
-            await progress(.staging)
+            await progress(.staging(sent: 0, total: reservation.totalBytes))
             let staging = try InternetShareStaging(root: stagingRoot, id: record.id, count: sources.count)
-            try await staging.stage(sources)
+            let digests = try await staging.stage(sources) { sent in
+                await progress(.staging(sent: sent, total: reservation.totalBytes))
+            }
             await progress(.waiting)
             let permit = try await budget.transfers.acquire(deadline: .now.advanced(by: .seconds(1800)))
             let result: ShareDescriptor
@@ -118,6 +117,7 @@ public actor InternetShareService {
                     guard digest.finalize().map({ String(format: "%02x", $0) }).joined() == item.sha256 else { throw DropSpaceError.invalid("Staged share bytes changed during upload") }
                 }
                 try Task.checkCancellation()
+                guard record.expiresAt > Date() else { throw URLError(.timedOut) }
                 let base = session.downloadBaseUrl.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
                 guard let url = URL(string: base + "/s/" + record.id.dropLinkN + "#k=" + (try ShareCrypto.fragment(key))) else { throw DropSpaceError.invalid("Secure share URL") }
                 try await store.transition(record.id, to: .completed)
@@ -130,6 +130,7 @@ public actor InternetShareService {
             if Task.isCancelled || stopped {
                 throw CancellationError()
             }
+            guard result.expiresAt > Date() else { throw URLError(.timedOut) }
             retainedSessions[record.id] = nil
             return result
         } catch {

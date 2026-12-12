@@ -112,7 +112,7 @@ import DropSpacePlatform
         creating = true
         defer { creating = false; progress = nil; creation = nil }
         let task = Task { [self] in
-            let sources = try await model.shareSources(items, encrypted: true)
+            let sources = try await model.shareSources(items)
             try Task.checkCancellation()
             guard !stopped, self.backendURL == backendURL, model.settings.enableInternetSharing else { throw CancellationError() }
             let result = try await service.create(sources, enabled: true, lifetime: lifetime, using: backendURL) {
@@ -209,7 +209,6 @@ private struct InternetSharesView: View {
     var body: some View {
         ShareSheet(ui: ui, title: ui("InternetSharingTitle.Text"), symbol: "lock.shield", feedback: shares.feedbackKey,
                    error: shares.error, close: { shares.showsPanel = false }) {
-            Text(ui("EncryptedShareReady")).font(.callout)
             if !shares.isConfigured {
                 Text(ui(shares.externallyConfigured ? "Mac.InternetBackendMissing" : "Mac.ShareSetup"))
                     .accessibilityIdentifier("InternetBackendUnavailable")
@@ -231,6 +230,7 @@ private struct InternetSharesView: View {
             }
             if let record = shares.records.first(where: { $0.id == shares.selected }) {
                 if let descriptor = shares.descriptor {
+                    Text(ui("EncryptedShareReady")).font(.callout)
                     ShareLinkActions(ui: ui, descriptor: descriptor, showsQR: shares.showsQR, copy: shares.copy,
                                      toggleQR: shares.toggleQR, revoke: { revokeTarget = record })
                         .disabled(shares.creating || shares.revoking)
@@ -255,12 +255,13 @@ private struct InternetSharesView: View {
     }
     private var activity: some View {
         HStack(spacing: 12) {
-            if case let .uploading(sent, total) = shares.progress {
+            switch shares.progress {
+            case let .uploading(sent, total), let .staging(sent, total):
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(ui("Mac.InternetState.uploading"))
+                    Text(ui(progressKey))
                     TransferProgress(ui: ui, current: sent, total: total, pending: true)
                 }
-            } else {
+            default:
                 ProgressView().controlSize(.small)
                 Text(ui(progressKey))
                 Spacer()
@@ -269,7 +270,7 @@ private struct InternetSharesView: View {
         }
     }
     private var progressKey: String {
-        if shares.revoking { return "Mac.InternetState.revokePending" }
+        if shares.revoking { return "Mac.Revoking" }
         switch shares.progress {
         case .staging, .none: return "FileTransferPreparing"
         case .waiting: return "Mac.WaitingForSlot"

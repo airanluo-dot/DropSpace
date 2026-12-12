@@ -49,11 +49,13 @@ import DropSpaceCore
 struct WidgetEditor: View {
     let model: WorkspaceModel
     @State private var edits = WidgetEdits()
-    @State private var board = CGRect.zero, library = CGRect.zero
+    @State private var board = CGRect.zero
+    @State private var library = CGRect.zero
     @State private var width: CGFloat = 640
     @FocusState private var focused: WidgetID?
     @GestureState private var drag: Drag?
     @Namespace private var space
+    init(model: WorkspaceModel) { self.model = model }
     private let gap: CGFloat = 6
     private var layout: WidgetLayout { model.settings.widgets.layout }
     private var xStep: CGFloat { max(24, (width + gap) / 8) }

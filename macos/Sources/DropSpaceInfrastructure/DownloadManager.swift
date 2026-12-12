@@ -14,6 +14,7 @@ public actor DownloadManager {
     private var stopping = false
     private var cleanupTimer: Task<Void, Never>?
     private var metricSequence: [UUID: UInt64] = [:]
+    private var checkpointed: [UUID: ContinuousClock.Instant] = [:]
     private var completion: (@Sendable (URL) async -> Void)?
     private var listeners: [UUID: AsyncStream<Void>.Continuation] = [:]
     private var notification: Task<Void, Never>?
@@ -34,11 +35,16 @@ public actor DownloadManager {
             await self?.restore(result.records, incomplete: result.incomplete)
         }
     }
-    private func restore(_ entries: [DownloadRecord], incomplete: Bool) {
+    private func restore(_ entries: [DownloadRecord], incomplete: Bool) async {
         recoveryError = incomplete
-        for var record in entries {
+        var recovered: [URL] = []
+        for var record in entries where records[record.id] == nil {
             record.activeConnections = 0; record.bytesPerSecond = 0
-            if !record.terminal {
+            if record.terminal {
+                if let error = record.error {
+                    record.cleanupPending = true; record.cleanupError = error; record.error = nil
+                }
+            } else {
                 record.historyRemovalPending = nil; record.cleanupPending = nil
                 if record.phase != .failed { record.phase = .paused }
                 do {
@@ -46,15 +52,29 @@ public actor DownloadManager {
                         record.phase = .completed; record.stage = .completed
                         record.error = nil; record.cleanupPending = true
                         try journal.save(record)
+                        recovered.append(record.destination)
                     }
-                } catch { recoveryError = true; record.error = Self.code(error) }
+                } catch {
+                    recoveryError = true
+                    if record.terminal { record.cleanupError = Self.code(error) }
+                    else { record.phase = .failed; record.error = Self.code(error) }
+                }
             }
             order.append(record.id); records[record.id] = record
             if record.terminal && (record.cleanupPending == true || record.historyRemovalPending == true) {
                 try? finishCleanup(record.id)
             }
         }
+        order.sort { (records[$0]?.created ?? .distantPast) < (records[$1]?.created ?? .distantPast) }
         scheduleCleanup(); notify()
+        for output in recovered { await completion?(output) }
+    }
+    public func retryRecovery() async {
+        await restoration?.value
+        guard recoveryError, !stopping else { return }
+        restoration = nil
+        activate()
+        await restoration?.value
     }
     private static func didPublish(_ record: DownloadRecord) throws -> Bool {
         guard let fingerprint = record.publication, record.reservedOutput == true else { return false }
@@ -125,7 +145,10 @@ public actor DownloadManager {
             guard var record = owner.records[id], owner.running[id] == nil, [.paused, .failed].contains(record.phase) else { return }
             if try Self.didPublish(record) {
                 record.phase = .completed; record.stage = .completed; record.error = nil; record.cleanupPending = true
-                try owner.store(record); try owner.finishCleanup(id); return
+                try owner.store(record)
+                try? owner.finishCleanup(id)
+                await owner.completion?(record.destination)
+                return
             }
             record.phase = .queued; record.stage = .queued; record.error = nil
             try owner.store(record); owner.start(id)
@@ -219,14 +242,20 @@ public actor DownloadManager {
     }
     private func legacyStaging(_ id: UUID) -> URL { directory.appendingPathComponent(id.uuidString + ".part") }
     private func run(_ id: UUID) async {
-        defer { running[id] = nil; metricSequence[id] = nil; scheduleCleanup(); notify() }
+        defer { running[id] = nil; metricSequence[id] = nil; checkpointed[id] = nil; scheduleCleanup(); notify() }
         metricSequence[id] = 0
+        checkpointed[id] = .now
         guard let record = records[id] else { return }
         do {
             let output = DownloadOutput(id: id, destination: record.destination)
             let file = record.reservedOutput == true ? output.staging : legacyStaging(id)
             if record.reservedOutput == true { try output.validateWorkspace() }
             if try record.publication == nil || DownloadOutput.fingerprint(file) != record.publication {
+                if record.publication != nil {
+                    // A changed file cannot be resumed against its former validator.
+                    try DownloadStaging.clean(file)
+                    records[id]?.publication = nil
+                }
                 try await engine.download(source: record.source, staging: file, sha256: record.expectedSHA256, userFile: true,
                     metrics: { [weak self] metrics in await self?.progress(id, metrics: metrics) })
             }
@@ -265,14 +294,19 @@ public actor DownloadManager {
             ready.reservedOutput = true
         }
         guard let fingerprint = try DownloadOutput.fingerprint(output.staging) else { throw DropSpaceError.storage("Missing download output") }
+        guard record.received == fingerprint.bytes else { throw DropSpaceError.invalid("Download length changed before publication") }
         ready.received = fingerprint.bytes; ready.total = fingerprint.bytes; ready.publication = fingerprint
         var collisions = 0
         while true {
             ready.destination = output.destination
             do { try store(ready) }
-            catch { try? output.releaseName(); throw error }
+            catch {
+                if records[record.id]?.reservedOutput != true { try? output.clean() }
+                else if records[record.id]?.destination != output.destination { try? output.releaseName() }
+                throw error
+            }
             try Task.checkCancellation()
-            if try output.publish() { break }
+            if try output.publish(expected: fingerprint) { break }
             try output.releaseName()
             collisions += 1
             guard collisions < 100_000 else { throw DropSpaceError.storage("No available download filename") }
@@ -284,7 +318,9 @@ public actor DownloadManager {
     private func progress(_ id: UUID, metrics: DownloadMetrics) {
         guard var record = records[id], let sequence = metricSequence[id], metrics.sequence > sequence else { return }
         metricSequence[id] = metrics.sequence
-        record.received = metrics.received; record.total = metrics.total
+        if ![.queued, .waitingConnection, .probing, .connecting, .retryWaiting].contains(metrics.stage) {
+            record.received = metrics.received; record.total = metrics.total
+        }
         record.bytesPerSecond = metrics.bytesPerSecond; record.activeConnections = metrics.activeConnections
         record.stage = metrics.stage; record.attempt = metrics.attempt
         switch metrics.stage {
@@ -294,6 +330,10 @@ public actor DownloadManager {
         case .merging, .verifying, .publishing, .completed: record.phase = .verifying
         }
         records[id] = record; notify(progress: true)
+        if metrics.stage == .transferring, let last = checkpointed[id], last.duration(to: .now) >= .seconds(3) {
+            checkpointed[id] = .now
+            do { try journal.save(record) } catch { recoveryError = true }
+        }
     }
 }
 

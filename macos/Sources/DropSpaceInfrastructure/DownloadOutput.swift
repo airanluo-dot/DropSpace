@@ -95,9 +95,10 @@ struct DownloadOutput {
 
     /// RENAME_EXCL preserves a file placed at the reserved name by another
     /// application. The caller journals each new destination before retrying.
-    func publish() throws -> Bool {
+    func publish(expected: DownloadPublication) throws -> Bool {
         try validateWorkspace()
         guard try owns(marker) else { return false }
+        guard try Self.fingerprint(staging) == expected else { throw DropSpaceError.invalid("Download changed during publication") }
         if renamex_np(staging.path, destination.path, UInt32(RENAME_EXCL)) == 0 { return true }
         if errno == EEXIST { return false }
         throw Self.posix()
