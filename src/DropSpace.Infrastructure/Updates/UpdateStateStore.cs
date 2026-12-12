@@ -100,9 +100,9 @@ public sealed class UpdateStateStore(AppStoragePaths paths)
         DeploymentMode currentMode,
         CancellationToken cancellationToken = default)
     {
-        if (!Directory.Exists(paths.Updates)) return null;
+        if (currentMode == DeploymentMode.Packaged || !Directory.Exists(paths.Updates)) return null;
         if (File.GetAttributes(paths.Updates).HasFlag(FileAttributes.ReparsePoint)) return null;
-        var candidates = new List<(DownloadedUpdate Update, string State)>();
+        (DownloadedUpdate Update, string State)? highest = null;
         // Do not truncate enumeration before parsing. Filesystem enumeration order is not
         // version order, so an invalid/old first twenty entries could hide the highest valid
         // downloaded update.
@@ -118,12 +118,13 @@ public sealed class UpdateStateStore(AppStoragePaths paths)
             try
             {
                 _ = ResolveOwnedPath(statePath);
-                if (new FileInfo(statePath).Length > 64 * 1024) continue;
-                await using var stream = File.OpenRead(statePath);
+                await using var stream = ReparseSafeFileOpen.OpenRead(statePath, bufferSize: 1);
+                if (stream.Length > UpdateManifestParser.MaximumManifestBytes) continue;
                 var state = await JsonSerializer.DeserializeAsync<PersistedUpdateState>(stream, Options, cancellationToken)
                     .ConfigureAwait(false);
                 if (state is null || state.SchemaVersion != 1 ||
                     !ReleaseVersion.TryParse(state.Version, out var version) || version <= currentVersion ||
+                    highest is { } prior && version <= prior.Update.Candidate.Manifest.Version ||
                     !ReleaseVersion.TryParse(state.TagName, out var tagVersion) || tagVersion != version ||
                     !UpdateChannelJsonConverter.TryParse(state.Channel, out var channel) ||
                     channel != (version.IsPrerelease ? UpdateChannel.Beta : UpdateChannel.Stable) ||
@@ -131,12 +132,13 @@ public sealed class UpdateStateStore(AppStoragePaths paths)
                     !Enum.TryParse<DeploymentMode>(state.DeploymentMode, out var mode) || mode != currentMode ||
                     state.VersionCode != version.ToVersionCode() ||
                     !WindowsCompatibilityPolicy.IsSupportedBuild(state.MinimumWindowsBuild) ||
-                    state.Installer is null || state.Portable is null ||
+                    state.Installer is null || state.Portable is null || state.Summary is { Length: > 500 } ||
+                    !UpdateManifestParser.IsValidAsset(state.Installer, UpdateManifestParser.InstallerName) ||
+                    !UpdateManifestParser.IsValidAsset(state.Portable, UpdateManifestParser.PortableName) ||
                     !Uri.TryCreate(state.ReleaseUrl, UriKind.Absolute, out var releaseUrl) ||
                     !Uri.TryCreate(state.DownloadUrl, UriKind.Absolute, out var downloadUrl) ||
                     state.State is not ("ReadyToInstall" or "Installing") ||
-                    releaseUrl.Scheme != Uri.UriSchemeHttps ||
-                    !string.Equals(releaseUrl.Host, "github.com", StringComparison.OrdinalIgnoreCase))
+                    !UpdateManifestParser.IsOfficialReleaseUri(releaseUrl, state.TagName))
                 {
                     continue;
                 }
@@ -166,16 +168,14 @@ public sealed class UpdateStateStore(AppStoragePaths paths)
                 var logPath = ResolveOwnedPath(GetContainedPath(directory, state.LogFileName));
                 var expected = mode == DeploymentMode.Installer ? manifest.Installer : manifest.Portable;
                 if (!string.Equals(expected.AssetName, state.SelectedAssetName, StringComparison.Ordinal) ||
-                    expected.Size != state.SelectedAssetSize || expected.Size <= 0 ||
-                    string.IsNullOrWhiteSpace(expected.Sha256) || expected.Sha256.Length != 64 ||
-                    !expected.Sha256.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f') ||
+                    expected.Size != state.SelectedAssetSize ||
                     !UpdateManifestParser.IsOfficialDownloadUri(downloadUrl, state.TagName, expected.AssetName) ||
                     !string.Equals(state.FileName, expected.AssetName, StringComparison.Ordinal) ||
                     !string.Equals(state.LogFileName, "update-install.log", StringComparison.Ordinal))
                 {
                     continue;
                 }
-                candidates.Add((new DownloadedUpdate(candidate, filePath, expected.Size, expected.Sha256, logPath), state.State));
+                highest = (new DownloadedUpdate(candidate, filePath, expected.Size, expected.Sha256, logPath), state.State);
             }
             catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
             {
@@ -183,9 +183,7 @@ public sealed class UpdateStateStore(AppStoragePaths paths)
             }
         }
 
-        return candidates.Count == 0
-            ? null
-            : candidates.OrderByDescending(candidate => candidate.Update.Candidate.Manifest.Version).First();
+        return highest;
     }
 
     private string ResolveOwnedPath(string path) =>

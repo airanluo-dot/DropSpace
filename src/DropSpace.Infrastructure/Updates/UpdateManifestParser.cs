@@ -8,6 +8,8 @@ namespace DropSpace.Infrastructure.Updates;
 public sealed class UpdateManifestParser
 {
     public const int MaximumManifestBytes = 64 * 1024;
+    internal const string InstallerName = "DropSpaceSetup.exe";
+    internal const string PortableName = "DropSpace.exe";
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
     {
         PropertyNameCaseInsensitive = false,
@@ -69,8 +71,8 @@ public sealed class UpdateManifestParser
             throw new InvalidDataException("The update summary exceeds the supported length.");
         }
 
-        var installer = ValidateAsset(dto.Installer, "DropSpaceSetup.exe", release);
-        var portable = ValidateAsset(dto.Portable, "DropSpace.exe", release);
+        var installer = ValidateAsset(dto.Installer, InstallerName, release);
+        var portable = ValidateAsset(dto.Portable, PortableName, release);
         var manifestAssets = release.Assets.Count(asset =>
             string.Equals(asset.Name, "update-manifest.json", StringComparison.Ordinal));
         if (manifestAssets != 1)
@@ -78,17 +80,15 @@ public sealed class UpdateManifestParser
             throw new InvalidDataException("The release must contain exactly one update-manifest.json asset.");
         }
 
-        var unexpectedExecutables = release.Assets.Where(asset =>
+        if (release.Assets.Any(asset =>
             asset.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(asset.Name, installer.AssetName, StringComparison.Ordinal) &&
-            !string.Equals(asset.Name, portable.AssetName, StringComparison.Ordinal)).ToArray();
-        if (unexpectedExecutables.Length != 0)
+            !string.Equals(asset.Name, portable.AssetName, StringComparison.Ordinal)))
         {
             throw new InvalidDataException("The release contains an unexpected executable asset.");
         }
 
-        if (release.HtmlUri.Scheme != Uri.UriSchemeHttps ||
-            !string.Equals(release.HtmlUri.Host, "github.com", StringComparison.OrdinalIgnoreCase))
+        if (!IsOfficialReleaseUri(release.HtmlUri, release.TagName))
         {
             throw new InvalidDataException("The release notes URL is not an official HTTPS GitHub URL.");
         }
@@ -107,13 +107,11 @@ public sealed class UpdateManifestParser
     }
 
     private static UpdateManifestAsset ValidateAsset(
-        ManifestAssetDto? dto,
+        UpdateManifestAsset? dto,
         string requiredName,
         UpdateRelease release)
     {
-        if (dto is null || !string.Equals(dto.AssetName, requiredName, StringComparison.Ordinal) || dto.Size <= 0 ||
-            string.IsNullOrWhiteSpace(dto.Sha256) || dto.Sha256.Length != 64 ||
-            !dto.Sha256.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f'))
+        if (dto is null || !IsValidAsset(dto, requiredName))
         {
             throw new InvalidDataException($"The {requiredName} manifest descriptor is invalid.");
         }
@@ -124,21 +122,26 @@ public sealed class UpdateManifestParser
             throw new InvalidDataException($"The release asset metadata for {requiredName} does not match the manifest.");
         }
 
-        return new UpdateManifestAsset(requiredName, dto.Size, dto.Sha256);
+        return dto;
     }
 
-    public static bool IsOfficialDownloadUri(Uri uri, string tagName, string assetName)
-    {
-        if (!uri.IsAbsoluteUri || uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort ||
-            !string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment) ||
-            !string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
+    internal static bool IsValidAsset(UpdateManifestAsset asset, string requiredName) =>
+        string.Equals(asset.AssetName, requiredName, StringComparison.Ordinal) && asset.Size > 0 &&
+        asset.Sha256 is { Length: 64 } && asset.Sha256.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f');
 
-        var expected = $"/airanluo-dot/DropSpace/releases/download/{Uri.EscapeDataString(tagName)}/{Uri.EscapeDataString(assetName)}";
-        return string.Equals(uri.AbsolutePath, expected, StringComparison.Ordinal);
-    }
+    internal static bool IsOfficialReleaseUri(Uri uri, string tagName) =>
+        IsOfficialGitHubUri(uri) && string.Equals(uri.AbsolutePath,
+            $"/airanluo-dot/DropSpace/releases/tag/{Uri.EscapeDataString(tagName)}", StringComparison.Ordinal);
+
+    public static bool IsOfficialDownloadUri(Uri uri, string tagName, string assetName) =>
+        IsOfficialGitHubUri(uri) && string.Equals(uri.AbsolutePath,
+            $"/airanluo-dot/DropSpace/releases/download/{Uri.EscapeDataString(tagName)}/{Uri.EscapeDataString(assetName)}",
+            StringComparison.Ordinal);
+
+    private static bool IsOfficialGitHubUri(Uri uri) =>
+        uri.IsAbsoluteUri && uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort &&
+        uri.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0 &&
+        string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase);
 
     private sealed record ManifestDto
     {
@@ -158,17 +161,8 @@ public sealed class UpdateManifestParser
 
         public string? Summary { get; init; }
 
-        public ManifestAssetDto? Installer { get; init; }
+        public UpdateManifestAsset? Installer { get; init; }
 
-        public ManifestAssetDto? Portable { get; init; }
-    }
-
-    private sealed record ManifestAssetDto
-    {
-        public string AssetName { get; init; } = string.Empty;
-
-        public long Size { get; init; }
-
-        public string Sha256 { get; init; } = string.Empty;
+        public UpdateManifestAsset? Portable { get; init; }
     }
 }
