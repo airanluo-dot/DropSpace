@@ -52,6 +52,7 @@ if (!staticShowcase) await mkdir(path.join(dist, "api", "v1"), { recursive: true
 const assetSources = {
   css: "styles.css",
   requirementsJs: "release-requirements.js",
+  navigationJs: "navigation.js",
   ...(showMacWebsite ? { platformJs: "platform.js" } : {}),
   localizationJs: "localization-runtime.js",
   js: "script.js",
@@ -65,10 +66,15 @@ const assetSources = {
 const assetUrls = {};
 for (const [key, relative] of Object.entries(assetSources)) {
   let contents = await readFile(path.join(src, relative));
-  if (key === "css") contents = Buffer.concat([contents, Buffer.from("\n" + inkStyles)]);
+  if (key === "css") {
+    const navigation = await readFile(path.join(src, "navigation.css"));
+    contents = Buffer.concat([contents, navigation, Buffer.from("\n" + inkStyles)]);
+  }
   if (key === "localizationJs") contents = Buffer.from(contents.toString().replace("__LOCALIZATION_PAYLOAD__", JSON.stringify({ catalog: languageCatalog, resources })));
   if (staticShowcase && key === "js") contents = Buffer.from(contents.toString().replace(/\/\/ BEGIN LIVE RELEASE RUNTIME[\s\S]*?\/\/ END LIVE RELEASE RUNTIME/g, ""));
-  if (key === "js") contents = Buffer.from(contents.toString().replace('"./release-requirements.js"', JSON.stringify(assetUrls.requirementsJs)));
+  if (key === "js") contents = Buffer.from(contents.toString()
+    .replace('"./release-requirements.js"', JSON.stringify(assetUrls.requirementsJs))
+    .replace('"./navigation.js"', JSON.stringify(assetUrls.navigationJs)));
   const extension = path.extname(relative);
   const stem = path.basename(relative, extension);
   const outputName = `${stem}.${hash(contents)}${extension}`;

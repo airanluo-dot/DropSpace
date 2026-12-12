@@ -1,4 +1,5 @@
 import { stableRequirements } from "./release-requirements.js";
+import { mountNavigation } from "./navigation.js";
 
 const i18n = window.DropSpaceI18n;
 if (!document.documentElement.dataset.language) i18n.apply();
@@ -25,28 +26,54 @@ const releaseArtifacts = Object.freeze({
 });
 
 const navigation = document.querySelector("[data-navigation]");
-const toggle = navigation?.querySelector("[data-nav-toggle]");
-if (toggle) {
-  const closeMenu = () => {
-    if (toggle.getAttribute("aria-expanded") === "true") toggle.setAttribute("aria-expanded", "false");
-  };
-  toggle.addEventListener("click", () => {
-    toggle.setAttribute("aria-expanded", String(toggle.getAttribute("aria-expanded") !== "true"));
+if (navigation) mountNavigation(navigation, i18n);
+
+// HOYOPRO public/app.js — mountSectionHeadings. This site is static, so a single
+// observer can retire each title, control group and set of cards after entry.
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+function mountSectionHeadings() {
+  if (reducedMotion.matches || !window.IntersectionObserver || !Element.prototype.animate) return;
+  const targets = document.querySelectorAll(
+    'main > section h2, .native-tabs, .lyrics-demo-controls, .filter-row, .download-options, .reference-flow'
+  );
+  if (!targets.length) return;
+  const frames = Array.from({length: 33}, (_, i) => {
+    const x = i / 32;
+    return x < .5 ? 2 * x * x : 1 - 2 * (1 - x) * (1 - x);
   });
-  document.addEventListener("click", event => {
-    if (!toggle.contains(event.target)) closeMenu();
-  });
-  navigation.addEventListener("focusout", event => {
-    if (event.relatedTarget && !navigation.contains(event.relatedTarget)) closeMenu();
-  });
-  navigation.addEventListener("keydown", event => {
-    if (event.key !== "Escape" || toggle.getAttribute("aria-expanded") !== "true") return;
-    closeMenu();
-    toggle.focus();
-  });
-  matchMedia("(max-width: 980px)").addEventListener("change", closeMenu);
-  navigation.setAttribute("data-interactive", "");
+  const fade = frames.map(value => ({opacity: value}));
+  const rise = frames.map(value => ({transform: 'translateY(' + ((1 - value) * 30) + 'px)'}));
+  const observer = new IntersectionObserver(entries => {
+    for (const {target, isIntersecting} of entries) {
+      if (!isIntersecting || !target.isConnected) continue;
+      observer.unobserve(target);
+      target.classList.remove('heading-pending');
+      if (reducedMotion.matches || target.matches(':focus-within')) continue;
+      if (target.matches('h2')) {
+        target.animate(fade, {duration: 900});
+        target.animate(rise, {duration: 700});
+      } else {
+        target.setAttribute('data-gallery-visible', 'true');
+      }
+    }
+  }, {rootMargin: '0px 0px -' + Math.min(150, Math.round(innerHeight * .15)) + 'px 0px'});
+  // Collect layout first, before applying any entry transforms. Controls that are
+  // still awaiting their script have a zero rect and should also be observed.
+  const pending = [...targets].filter(target => target.getBoundingClientRect().bottom >= 0);
+  for (const target of pending) {
+    target.classList.add('heading-pending');
+    observer.observe(target);
+  }
+  reducedMotion.addEventListener('change', () => {
+    observer.disconnect();
+    for (const target of targets) {
+      target.classList.remove('heading-pending');
+      target.getAnimations().forEach(animation => animation.cancel());
+    }
+  }, {once: true});
 }
+// Both showcase modules have mounted by DOMContentLoaded, including on deep links.
+addEventListener('DOMContentLoaded', mountSectionHeadings, {once: true});
 
 // A single CSS timeline keeps the file, Island and preview in sync, even when the
 // tab is backgrounded. The static frame also works without script or animation.
@@ -69,6 +96,10 @@ if (walkthrough) {
     if (!walkthrough.open) video.pause();
     else video.play().catch(() => { /* Native controls remain available. */ });
   });
+  new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting) video.pause();
+  }).observe(video);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) video.pause(); });
 }
 
 const showLinkedDetail = () => {
@@ -255,18 +286,89 @@ function applyCurrentReleases(releases) {
 
 // END LIVE RELEASE RUNTIME
 
+// HOYOPRO public/gallery.mjs travel(). The two halves follow t² and 1 − (1 − t)².
+// Only the two changing panels move. No clones, page-wide animation loop or automatic rotation.
+function travelFrames(start, middle, end) {
+  return [
+    {transform: start, easing: 'cubic-bezier(.333333333,0,.666666667,.333333333)'},
+    {transform: middle, easing: 'cubic-bezier(.333333333,.666666667,.666666667,1)'},
+    {transform: end}
+  ];
+}
+
+// Attach the highlight to the selected button. After travel it follows font changes,
+// wrapped rows and window resizes entirely through layout.
+for (const group of document.querySelectorAll('.segments, .filter-row')) {
+  const current = () => group.querySelector('button:is([aria-selected="true"], [aria-pressed="true"])');
+  const marker = document.createElement('i');
+  marker.className = 'selection-marker';
+  marker.setAttribute('aria-hidden', 'true');
+  current().append(marker);
+  group.setAttribute('data-glide', '');
+  const observer = new MutationObserver(() => {
+    const next = current();
+    if (!next || marker.parentElement === next) return;
+    const from = marker.getBoundingClientRect();
+    marker.getAnimations().forEach(animation => animation.cancel());
+    next.append(marker);
+    if (reducedMotion.matches || !from.width) return;
+    const to = marker.getBoundingClientRect();
+    if (!to.width || !to.height) return;
+    const offset = fraction => {
+      const x = (from.left - to.left) * fraction;
+      const y = (from.top - to.top) * fraction;
+      const w = 1 + (from.width / to.width - 1) * fraction;
+      const h = 1 + (from.height / to.height - 1) * fraction;
+      return `translate(${x}px, ${y}px) scale(${w}, ${h})`;
+    };
+    marker.animate(travelFrames(offset(1), offset(.5), 'none'), {duration: 280});
+  });
+  observer.observe(group, {subtree: true, attributeFilter: ['aria-selected', 'aria-pressed']});
+  reducedMotion.addEventListener('change', () => marker.getAnimations().forEach(animation => animation.cancel()));
+}
+
 // Explicit, keyboard-accessible exploration; never auto-rotate or play audio.
 for (const showcase of document.querySelectorAll('[data-native-showcase]')) {
   const tabs = [...showcase.querySelectorAll('[role="tab"]')];
-  const select = (tab, focus = false) => {
-    for (const item of tabs) {
-      const active = item === tab;
-      item.setAttribute('aria-selected', String(active));
-      item.tabIndex = active ? 0 : -1;
-      document.getElementById(item.getAttribute('aria-controls')).hidden = !active;
+  const panels = tabs.map(tab => document.getElementById(tab.getAttribute('aria-controls')));
+  let active = -1;
+  let motion = [];
+  function finishTravel() {
+    for (const animation of motion) {
+      animation.onfinish = null;
+      animation.cancel();
     }
+    motion = [];
+    panels.forEach((panel, i) => {
+      panel.hidden = i !== active;
+      panel.inert = i !== active;
+    });
+  }
+  const select = (tab, focus = false) => {
+    const next = tabs.indexOf(tab);
+    if (next === active) return;
+    const previous = active;
+    active = next;
+    finishTravel();
+    tabs.forEach((item, i) => {
+      item.setAttribute('aria-selected', String(i === active));
+      item.tabIndex = i === active ? 0 : -1;
+    });
     if (focus) tab.focus();
+    if (previous < 0 || reducedMotion.matches) return;
+    const outgoing = panels[previous];
+    const incoming = panels[active];
+    const step = Math.sign(active - previous);
+    const shift = amount => 'translateX(' + (step * amount) + '%)';
+    // Both panels share one clipped grid cell. The leaving panel is already inert.
+    outgoing.hidden = false;
+    motion = [
+      outgoing.animate(travelFrames('none', shift(-50), shift(-100)), {duration: 460, fill: 'both'}),
+      incoming.animate(travelFrames(shift(100), shift(50), 'none'), {duration: 460, fill: 'both'})
+    ];
+    motion[1].onfinish = finishTravel;
   };
+  reducedMotion.addEventListener('change', finishTravel);
   // Keep existing links to the former standalone stories useful after merging them.
   const selectLinkedPanel = () => {
     const target = document.getElementById(location.hash.slice(1));
