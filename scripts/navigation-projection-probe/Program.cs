@@ -13,6 +13,7 @@ ProbeDispatcher.Run(async () =>
 #if NAVIGATION_OWNERSHIP
         await RunScenario("reserved-navigation-retirement", ReservedNavigationRetirement);
         await RunScenario("navigation-ticket-identity", NavigationTicketIdentity);
+        await RunScenario("late-page-during-preflight", LatePageDuringPreflight);
         return;
 #else
         throw new InvalidOperationException("Ownership scenarios require the current default navigation source.");
@@ -153,6 +154,21 @@ static async Task LateFailure(Checks check)
 }
 
 #if NAVIGATION_OWNERSHIP
+static async Task LatePageDuringPreflight(Checks check)
+{
+    var (repository, control) = ScriptedRepository.Create();
+    using var view = new MainViewModel(repository);
+    await Seed(view, control);
+    var older = view.NavigateAsync("Clipboard");
+    using var query = await control.NextAsync();
+    var reserved = view.ReserveNavigation();
+    query.Reply(new([Item(ItemSource.Clipboard, "retired")], null, false));
+    await older;
+    check.That(view.IsNavigationCurrent(reserved) && !view.IsBusy, "retired reload retained ownership");
+    check.That(view.Items.Count == 0 && view.ItemCount == 0 && !view.HasMoreItems && !view.IsEmpty,
+        "retired reload published rows or an empty state during preflight");
+}
+
 static async Task ReservedNavigationRetirement(Checks check)
 {
     var (repository, control) = ScriptedRepository.Create();

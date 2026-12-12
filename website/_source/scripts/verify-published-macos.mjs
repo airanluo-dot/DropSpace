@@ -27,21 +27,42 @@ async function fetchBytes(url, limit) {
   return { size, sha256: hash.digest("hex"), text: chunks.length ? Buffer.concat(chunks).toString("utf8") : null };
 }
 
-export async function verifyPublishedMac(tag) {
-  if (!MAC_TAG.test(tag ?? "")) throw Error("An exact macos-v… release tag is required");
-  const data = validateMacReleaseData(JSON.parse((await fetchBytes(base + "api/macos/v1/releases.json", 4 * 1024 ** 2)).text));
+async function verifyPages(manifest, attempt) {
+  const tag = manifest.tag;
+  const site = path => `${base}${path}?verify=${Date.now()}-${attempt}`;
+  const data = validateMacReleaseData(JSON.parse((await fetchBytes(site("api/macos/v1/releases.json"), 4 * 1024 ** 2)).text));
   const entry = data.releases.find(item => item.manifest.tag === tag);
   if (!entry) throw Error("Published Mac release is absent from the Mac API");
-  const manifest = validateMacManifest(JSON.parse((await fetchBytes(`https://github.com/airanluo-dot/DropSpace/releases/download/${tag}/update-manifest-macos.json`, 131072)).text));
   if (JSON.stringify(entry.manifest) !== JSON.stringify(manifest)) throw Error("Website and release manifests differ");
-  const windows = JSON.parse((await fetchBytes(base + "api/v1/releases.json", 4 * 1024 ** 2)).text);
+  const windows = JSON.parse((await fetchBytes(site("api/v1/releases.json"), 4 * 1024 ** 2)).text);
   if (windows.releases.some(item => item.tagName?.startsWith("macos-"))) throw Error("Mac release leaked into the Windows update feed");
-  const page = (await fetchBytes(base + "macos/", 4 * 1024 ** 2)).text;
+  const page = (await fetchBytes(site("macos/"), 4 * 1024 ** 2)).text;
   if (!page.includes(manifest.installer.url) || !page.includes("No Developer ID signature")) throw Error("Mac page lacks the download or required signature disclosure");
   for (const channel of ["stable", "beta"]) {
-    const feed = JSON.parse((await fetchBytes(base + `api/macos/v1/${channel}.json`, 131072)).text);
+    const feed = JSON.parse((await fetchBytes(site(`api/macos/v1/${channel}.json`), 131072)).text);
     if (feed.platform !== "macos" || feed.channel !== channel ||
         JSON.stringify(feed.release) !== JSON.stringify(data[channel]?.manifest ?? null)) throw Error("Mac channel feed mismatch");
+  }
+  return entry;
+}
+
+export async function verifyPublishedMac(tag, waitSeconds = 0) {
+  if (!MAC_TAG.test(tag ?? "")) throw Error("An exact macos-v… release tag is required");
+  if (!Number.isInteger(waitSeconds) || waitSeconds < 0 || waitSeconds > 1200) throw Error("Invalid verification wait");
+  const manifest = validateMacManifest(JSON.parse((await fetchBytes(`https://github.com/airanluo-dot/DropSpace/releases/download/${tag}/update-manifest-macos.json`, 131072)).text));
+  // Only Pages can lag this deployment. Never retry a mismatched release artifact.
+  const deadline = Date.now() + waitSeconds * 1000;
+  let entry;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      entry = await verifyPages(manifest, attempt);
+      break;
+    } catch (error) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw error;
+      console.warn("Waiting for Mac Pages deployment:", error.message);
+      await new Promise(resolve => setTimeout(resolve, Math.min(15000, remaining)));
+    }
   }
   const downloaded = [];
   const checksumText = (await fetchBytes(entry.checksumsURL, 16384)).text;
@@ -60,5 +81,5 @@ export async function verifyPublishedMac(tag) {
 }
 
 if (process.argv[1] && new URL(import.meta.url).pathname === process.argv[1]) {
-  console.log(JSON.stringify(await verifyPublishedMac(process.argv[2]), null, 2));
+  console.log(JSON.stringify(await verifyPublishedMac(process.argv[2], Number(process.argv[3] ?? 0)), null, 2));
 }

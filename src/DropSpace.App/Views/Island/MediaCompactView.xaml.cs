@@ -358,7 +358,8 @@ public sealed partial class MediaCompactView : UserControl
         var presentation = _view.LyricPresentation;
         var effectivePosition = (_view.Position - _view.Session.Timeline.Start).TotalMilliseconds +
             Math.Clamp(_view.Settings.Lyrics.DelayMilliseconds, -30_000, 30_000);
-        if (presentation.IsWaiting && presentation.Line is { } waiting && effectivePosition < waiting.Start.TotalMilliseconds)
+        var beforeStart = presentation.IsWaiting && presentation.Line is { } waiting && effectivePosition < waiting.Start.TotalMilliseconds;
+        if (beforeStart)
             highlight = 0;
         if (_view.Settings.Lyrics.Enabled && _view.Settings.Lyrics.WordSyncedHighlighting && frame.Line is { Words.Count: > 0 } line && _view.Settings.IslandActivity.ShowLyricsInCompact)
         {
@@ -371,7 +372,7 @@ public sealed partial class MediaCompactView : UserControl
             }
         }
         HighlightClip.Rect = new Rect(0, 0, Math.Max(0, highlight), Math.Max(28, BaseLine.ActualHeight));
-        if (!CanRender || !_view.Settings.Lyrics.Enabled || !_view.Settings.IslandActivity.ShowLyricsInCompact ||
+        if (beforeStart || !CanRender || !_view.Settings.Lyrics.Enabled || !_view.Settings.IslandActivity.ShowLyricsInCompact ||
             !_view.Settings.Lyrics.Scrolling || _view.IsReducedMotion)
         {
             ResetScroll();
@@ -381,11 +382,16 @@ public sealed partial class MediaCompactView : UserControl
         // row has already reset only its own offset; translated updates cannot
         // send the original row back to its beginning.
         if (_layoutPending) return;
-        if (!_geometrySettled)
+        if (!_geometrySettled || presentation.IsWaiting)
         {
-            if (_textWidth <= ScrollViewport(_textWidth, LyricViewport.ActualWidth)) LyricTranslation.TranslateX = 0;
-            if (_secondaryTextWidth <= ScrollViewport(_secondaryTextWidth, SecondaryViewport.ActualWidth)) SecondaryTranslation.TranslateX = 0;
-            return;
+            double ClampTranslation(double x, double width, double viewport) =>
+                Math.Clamp(x, Math.Min(0, ScrollViewport(width, viewport) - width), 0);
+            LyricTranslation.TranslateX = ClampTranslation(LyricTranslation.TranslateX, _textWidth, LyricViewport.ActualWidth);
+            if (!_geometrySettled)
+            {
+                SecondaryTranslation.TranslateX = ClampTranslation(SecondaryTranslation.TranslateX, _secondaryTextWidth, SecondaryViewport.ActualWidth);
+                return;
+            }
         }
         // Presentation retains the last line during a timed gap. A missing active
         // frame is not a new line: retain its offset instead of jumping right.

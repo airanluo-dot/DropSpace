@@ -10,12 +10,13 @@ using DropSpace.Infrastructure.Downloads;
 using Microsoft.Extensions.Logging.Abstractions;
 using NavigationProjectionProbe;
 
-if (args.Length != 0) throw new ArgumentException("This probe runs exactly the two widget layout intent scenarios; no arguments are accepted.");
+if (args.Length != 0) throw new ArgumentException("This probe runs the widget layout intent scenarios; no arguments are accepted.");
 
 ProbeDispatcher.Run(async () =>
 {
     var results = new List<ScenarioResult>();
-    // Do not short-circuit: run both focused drag/resize scenarios.
+    results.Add(await RunScenarioAsync("keyboard-nudge-then-resize", 1,
+        [new(NativeWidgetId.Clock, 0, 0, 2, 1)], expectedColumn: 1, keyboard: true));
     results.Add(await RunScenarioAsync("pending-drag-then-resize", 4,
         [new(NativeWidgetId.Clock, 0, 0, 2, 1)], expectedColumn: 4));
     results.Add(await RunScenarioAsync("queued-blocked-drag-then-resize", 4,
@@ -32,7 +33,7 @@ ProbeDispatcher.Run(async () =>
 });
 
 static async Task<ScenarioResult> RunScenarioAsync(string name, int column,
-    WidgetPlacement[] placements, int expectedColumn, bool queueObstruction = false)
+    WidgetPlacement[] placements, int expectedColumn, bool queueObstruction = false, bool keyboard = false)
 {
     var result = new ScenarioResult(name, column, placements);
     var layout = new WidgetLayout(placements, new(null, null, null));
@@ -40,7 +41,8 @@ static async Task<ScenarioResult> RunScenarioAsync(string name, int column,
     var main = new MainViewModel(settings);
     var strings = IdentityAppStringLocalizer.Instance;
     var editor = new NativeSettingsEditor(main, strings, NullLogger<NativeSettingsEditor>.Instance,
-        new NativeFolderPickerService(), new WindowsNotificationActivityService(), new DownloadManager());
+        new NativeFolderPickerService(), new WindowsNotificationActivityService(), new DownloadManager(),
+        recent: null!, agents: new(() => throw new NotSupportedException()), agentSkill: new());
     using var view = new WidgetEditorView(editor, strings);
     view.Select(NativeWidgetId.Clock);
     Task? obstruction = null;
@@ -60,7 +62,7 @@ static async Task<ScenarioResult> RunScenarioAsync(string name, int column,
                         current.Widgets.Layout.Compact)
                 }
             });
-        else move = view.MoveToAsync(column, 0);
+        else move = keyboard ? view.NudgeRightAsync() : view.MoveToAsync(column, 0);
         try
         {
             await main.FirstSaveEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));

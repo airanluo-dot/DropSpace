@@ -46,3 +46,58 @@ test("Mac release truncation retains Stable behind a long Beta sequence", () => 
   assert.equal(data.stable.manifest.tag, "macos-v0.1.0");
   assert.equal(data.beta.manifest.tag, "macos-v0.2.0-beta.25");
 });
+
+test("Mac verification retries stale Pages metadata without retrying release assets", async t => {
+  const { verifyPublishedMac } = await import("./verify-published-macos.mjs");
+  const { createHash } = await import("node:crypto");
+  const bytes = "x".repeat(42);
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const current = { ...manifest, archive: { ...manifest.archive, sha256 }, installer: { ...manifest.installer, sha256 } };
+  const data = createMacReleaseData([release], new Map([[tag, current]]));
+  const attempts = new Set();
+  let downloads = 0;
+  let now = 0;
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(globalThis, "setTimeout", (callback, ms) => { now += ms; queueMicrotask(callback); });
+  t.mock.method(globalThis, "fetch", async url => {
+    const parsed = new URL(url);
+    if (parsed.hostname === "airanluo-dot.github.io") {
+      assert.ok(parsed.searchParams.has("verify"));
+      switch (parsed.pathname) {
+        case "/DropSpace/api/macos/v1/releases.json":
+          attempts.add(parsed.search);
+          return Response.json(attempts.size === 1 ? createMacReleaseData([]) : data);
+        case "/DropSpace/api/v1/releases.json": return Response.json({ releases: [] });
+        case "/DropSpace/macos/": return new Response(current.installer.url + " No Developer ID signature");
+        case "/DropSpace/api/macos/v1/stable.json": return Response.json(macChannelFeed(data, "stable"));
+        case "/DropSpace/api/macos/v1/beta.json": return Response.json(macChannelFeed(data, "beta"));
+        default: throw Error("Unexpected Pages URL");
+      }
+    }
+    assert.equal(parsed.search, "");
+    if (url.endsWith(MAC_ASSETS.manifest)) return Response.json(current);
+    if (url.endsWith(MAC_ASSETS.checksums)) return new Response([current.archive, current.installer].map(a => sha256 + "  " + a.name).join("\n"));
+    downloads++;
+    return new Response(bytes);
+  });
+  const result = await verifyPublishedMac(tag, 180);
+  assert.equal(attempts.size, 2);
+  assert.equal(downloads, 2);
+  assert.equal(result.downloaded.length, 2);
+});
+
+test("Mac verification stops at the deadline if the release never arrives", async t => {
+  const { verifyPublishedMac } = await import("./verify-published-macos.mjs");
+  let now = 0;
+  let requests = 0;
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(globalThis, "setTimeout", (callback, ms) => { now += ms; queueMicrotask(callback); });
+  t.mock.method(globalThis, "fetch", async url => {
+    if (url.endsWith(MAC_ASSETS.manifest)) return Response.json(manifest);
+    requests++;
+    return Response.json(createMacReleaseData([]));
+  });
+  await assert.rejects(verifyPublishedMac(tag, 16), /absent from the Mac API/);
+  assert.equal(now, 16000);
+  assert.equal(requests, 3);
+});

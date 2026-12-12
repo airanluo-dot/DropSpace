@@ -56,7 +56,10 @@ public sealed class FeatureModuleInventoryView : UserControl
         foreach (var snapshot in _runtime.Snapshots)
         {
             var installation = snapshot.Installation;
-            if (installation.Id == "dropspace.sample") continue;
+            var retirementOnly = installation.Id == "dropspace.sample";
+            if (retirementOnly && installation.Version is null && !installation.Enabled &&
+                snapshot.RunState == ModuleRunState.Stopped && installation.Transaction == ModuleTransactionState.None &&
+                installation.DataVersion == 0 && installation.ErrorCode != "ModuleStateInvalid") continue;
             var manifest = snapshot.Manifest;
             var body = new StackPanel { Spacing = 8 };
             var name = manifest is null ? installation.Id : ModuleContract.Text(manifest, manifest.Name, _strings.Culture.Name);
@@ -96,9 +99,9 @@ public sealed class FeatureModuleInventoryView : UserControl
             // Retirement cancels the runtime generation synchronously before waiting for its
             // transaction gate. A cleanup receipt must never trap a running or failed worker.
             var canRetire = !_retiring.Contains(installation.Id);
-            if (installation.Version is null || package?.Version is { } available && Version.Parse(available) > Version.Parse(installation.Version))
+            if (!retirementOnly && (installation.Version is null || package?.Version is { } available && Version.Parse(available) > Version.Parse(installation.Version)))
                 AddButton(buttons, "DlcDownload", installation.Id, canAct, () => _runtime.InstallAsync(installation.Id));
-            if (installation.Version is not null)
+            if (!retirementOnly && installation.Version is not null)
             {
                 if (!installation.Enabled || snapshot.RunState == ModuleRunState.Faulted)
                     AddButton(buttons, snapshot.RunState == ModuleRunState.Faulted ? "DlcRetry" : "ModuleEnable", installation.Id,

@@ -19,17 +19,18 @@ Assertions accumulate within each scenario; a baseline failure does not skip the
 operation. All five scenarios execute, and the process exits nonzero if any fails. An optional
 single positional argument writes the results as JSON. No sleeps or native UI are required.
 
-Run only the two navigation-ownership scenarios, without the five scenarios above:
+Run only the three navigation-ownership scenarios, without the five scenarios above:
 
 ```sh
 dotnet run --project scripts/navigation-projection-probe/NavigationProjectionProbe.csproj -- --ownership-only
-# An optional path after --ownership-only writes those two results as JSON.
+# An optional path after --ownership-only writes those three results as JSON.
 ```
 
 These scenarios call the actual navigation ticket API to check that an external public
 navigation retires an earlier reserved request before it can publish a destination or query;
 same-section navigation and a round trip through another section each replace ownership,
-while ordinary and explicit search reloads preserve it. Reservation represents the boundary
+while ordinary and explicit search reloads preserve it. A late page must also stay hidden
+when a newer ticket is reserved before its preflight finishes. Reservation represents the boundary
 before settings preflight; the actual MainPage preflight, Settings deep link, Widget/Clipboard
 Island caller, search setter/debounce, and native focus guards are not source-linked or executed.
 Only the selected scenario group runs. The default invocation retains the original five.

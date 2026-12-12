@@ -97,10 +97,14 @@ public sealed class OfficialModuleCatalog : IAsyncDisposable
             "DropSpace.Infrastructure.Dlc.official-modules.json") ?? throw new InvalidDataException("OfficialModuleCatalogMissing");
         if (input.Length > MaximumCatalogBytes) throw new InvalidDataException("OfficialModuleCatalogTooLarge");
         using var output = new MemoryStream(); input.CopyTo(output);
+#if MODULE_PROBE_FIXTURE_CATALOG
+        return ReadCatalog(output.ToArray(), includeFixture: true);
+#else
         return ReadCatalog(output.ToArray());
+#endif
     }
 
-    private static IReadOnlyList<OfficialModulePackage> ReadCatalog(ReadOnlyMemory<byte> bytes)
+    private static IReadOnlyList<OfficialModulePackage> ReadCatalog(ReadOnlyMemory<byte> bytes, bool includeFixture = false)
     {
         using var document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 8 });
         ExactProperties(document.RootElement, ["schemaVersion", "packages"]);
@@ -115,8 +119,8 @@ public sealed class OfficialModuleCatalog : IAsyncDisposable
             var package = record.Deserialize<OfficialModulePackage>(ModulePackageStore.JsonOptions) ?? throw new InvalidDataException("OfficialModuleCatalogInvalid");
             Require(package);
             if (!identities.Add(package.Id)) throw new InvalidDataException("OfficialModuleCatalogDuplicateId");
-            // Never expose internal fixtures, including stale remote catalog records.
-            if (package.Id != "dropspace.sample") packages.Add(package);
+            // Only the embedded probe catalog can opt in. Remote records stay filtered.
+            if (includeFixture || package.Id != "dropspace.sample") packages.Add(package);
         }
         return packages.AsReadOnly();
     }

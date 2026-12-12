@@ -13,6 +13,23 @@ import Foundation
     invalid = defaults; invalid.keyboardShortcuts["Clipboard"] = "Cmd+1"
     #expect(throws: (any Error).self) { try invalid.validated() }
 }
+@Test func classifiedURLsCanBeOpenedWithoutChangingClipboardText() {
+    let text = " \nHTTPS://example.org/a?b=42\t"
+    #expect(ContentRules.classify(text) == .url)
+    #expect(ContentRules.actionableURL(text)?.host == "example.org")
+    #expect(ContentRules.actionableURL("https://example.org/a b") == nil)
+    #expect(ContentRules.actionableURL("file:///tmp/file") == nil)
+}
+
+@Test func updateChannelDefaultsFollowBuildAndPreserveExplicitChoice() throws {
+    var settings = AppSettings()
+    let version = try MacVersion("macos-" + Baseline.version)
+    #expect(settings.updateChannel == (version.beta == nil ? .stable : .beta))
+    settings.updateChannel = .stable
+    let stored = try JSONEncoder().encode(settings)
+    #expect(try JSONDecoder().decode(AppSettings.self, from: stored).updateChannel == .stable)
+}
+
 @Test func retentionProtectsPinnedAndSpace() {
     let old = Date(timeIntervalSince1970: 0)
     let space = DropItem(source: .space,kind: .file,title: "source",createdAt: old)

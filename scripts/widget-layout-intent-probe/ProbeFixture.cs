@@ -64,6 +64,12 @@ namespace DropSpace.App.Views.Settings
 
         internal void Select(NativeWidgetId id) => _selectedId = id;
 
+        internal Task NudgeRightAsync()
+        {
+            ++MoveCalls;
+            return MoveByAsync(_selectedId!.Value, 1, 0);
+        }
+
         internal Task MoveToAsync(int column, int row)
         {
             ++MoveCalls;
@@ -123,6 +129,11 @@ namespace DropSpace.App.Services.Notifications
         public Task<DropSpace.Core.SystemActivities.NotificationAccessState> RequestAccessAsync(CancellationToken cancellationToken)
             => throw new NotSupportedException();
     }
+}
+
+namespace DropSpace.App.Services.Agent
+{
+    public sealed class AgentSkillPackageService { }
 }
 
 namespace DropSpace.Infrastructure.Downloads

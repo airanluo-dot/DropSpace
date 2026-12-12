@@ -74,13 +74,13 @@ public sealed partial class MainViewModel
                 break;
         }
 
-        await ReloadProjectionAsync(reportNavigationFailure: destinationChanged, cancellationToken);
+        await ReloadProjectionAsync(reportNavigationFailure: destinationChanged, cancellationToken, navigationRevision);
     }
 
     public Task ReloadAsync(CancellationToken cancellationToken = default) =>
-        ReloadProjectionAsync(reportNavigationFailure: false, cancellationToken);
+        ReloadProjectionAsync(reportNavigationFailure: false, cancellationToken, NavigationRevision);
 
-    private async Task ReloadProjectionAsync(bool reportNavigationFailure, CancellationToken cancellationToken)
+    private async Task ReloadProjectionAsync(bool reportNavigationFailure, CancellationToken cancellationToken, long navigationRevision)
     {
         if (!IsCollectionVisible) return;
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -97,7 +97,7 @@ public sealed partial class MainViewModel
         {
             var page = await _projection.LoadPageAsync(request, null, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
-            if (_disposed || revision != Volatile.Read(ref _reloadRevision) || IsSettingsVisible ||
+            if (!IsNavigationCurrent(navigationRevision) || revision != Volatile.Read(ref _reloadRevision) || IsSettingsVisible ||
                 !ProjectionRequestStillCurrent(request))
             {
                 return;
@@ -137,7 +137,7 @@ public sealed partial class MainViewModel
         catch (Exception exception) when (reportNavigationFailure)
         {
             // Late failures belong to the retired request, just like late successful pages.
-            if (!_disposed && revision == Volatile.Read(ref _reloadRevision) &&
+            if (IsNavigationCurrent(navigationRevision) && revision == Volatile.Read(ref _reloadRevision) &&
                 ProjectionRequestStillCurrent(request))
             {
                 Status = AppUiMessage.Resource(exception is OperationCanceledException
@@ -165,6 +165,7 @@ public sealed partial class MainViewModel
             return;
         }
 
+        var navigationRevision = NavigationRevision;
         if (!await _projectionLoadGate.WaitAsync(0, cancellationToken))
         {
             return;
@@ -181,7 +182,7 @@ public sealed partial class MainViewModel
 
             var page = await _projection.LoadPageAsync(request, cursor, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
-            if (_disposed || revision != Volatile.Read(ref _reloadRevision) || IsSettingsVisible ||
+            if (!IsNavigationCurrent(navigationRevision) || revision != Volatile.Read(ref _reloadRevision) || IsSettingsVisible ||
                 !ProjectionRequestStillCurrent(request))
             {
                 return;

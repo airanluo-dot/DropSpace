@@ -7,8 +7,8 @@ public enum ContentRules {
         guard !value.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { throw DropSpaceError.invalid("Clipboard text cannot be empty") }; return value
     }
     public static func classify(_ value: String) -> ItemKind {
-        let value = value.trimmingCharacters(in:.whitespacesAndNewlines)
         if actionableURL(value) != nil { return .url }
+        let value = value.trimmingCharacters(in:.whitespacesAndNewlines)
         let component = #"(?:25[0-5]|2[0-4]\d|1?\d?\d)"#
         if value.range(of:#"^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"#,options:.regularExpression) != nil || value.range(of:"^rgba?\\(\\s*"+component+"\\s*,\\s*"+component+"\\s*,\\s*"+component+#"(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)$"#,options:[.regularExpression,.caseInsensitive]) != nil { return .color }
         if (value.hasPrefix("{") && value.hasSuffix("}") || value.hasPrefix("[") && value.hasSuffix("]")),let data = value.data(using:.utf8),(try? JSONSerialization.jsonObject(with:data)) != nil { return .code }
@@ -17,10 +17,11 @@ public enum ContentRules {
         return .text
     }
     public static func actionableURL(_ value: String) -> URL? {
+        let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.contains(where: { $0.isWhitespace }),let url = URL(string:value),["http","https"].contains(url.scheme?.lowercased() ?? ""),url.host != nil else { return nil }; return url
     }
     public static func title(_ normalized: String) -> String {
-        if let host = actionableURL(normalized.trimmingCharacters(in:.whitespacesAndNewlines))?.host { return utf16Prefix(host,maximum:160) }
+        if let host = actionableURL(normalized)?.host { return utf16Prefix(host,maximum:160) }
         let first = String(normalized.prefix { $0 != "\n" }).trimmingCharacters(in:.whitespacesAndNewlines)
         if first.isEmpty { return "Text" }; if first.utf16.count <= 160 { return first }
         return utf16Prefix(first,maximum:159) + "…"

@@ -21,9 +21,9 @@ Each invocation requires `--case` plus the fresh root/evidence arguments:
 
 1. No installed modules: read-only initialization, no storage directory, unchanged worker count.
 2. Actual sample install/handshake/action/settings/disable/reenable/uninstall, repeated lifecycle
-   calls and retained scoped data. Without `--package`, this uses the real anonymous downloader
-   and the production embedded official package identity/source/hash. With `--package`, it is
-   an independently catalog-verified local cache run; it does not claim a fresh public download.
+   calls and retained scoped data. Cases 2, 3 and 5 require `--package <local pinned ZIP>`
+   because the sample is withdrawn. The probe verifies local bytes against the pinned
+   descriptor before use. Production and remote catalogs continue to exclude the sample.
 3. Journal interruption recovery followed by real locked-file cleanup, truthful PendingCleanup,
    another startup and preserved scoped data. This deliberately edits only a fresh probe state.
 4. Actual pathological subprocess/session isolation. Select exactly one `--failure-mode` of

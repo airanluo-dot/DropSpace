@@ -100,7 +100,7 @@ public sealed class DownloadManager : IAsyncDisposable
     private void TryHideStaging(string directory)
     {
         try { DownloadStorage.HideStagingDirectory(directory); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         { _logger?.LogWarning("Download working-directory visibility could not be updated: {Reason}", error.GetType().Name); }
     }
 

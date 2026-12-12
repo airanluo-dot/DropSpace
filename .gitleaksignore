@@ -24,3 +24,15 @@ b0f6fbf42b580165306844bc55f782798073357d:docs/dev/evidence/beta4-release-2026-10
 70e9cd1767ca831176bc9ad1dfff73da50a9f534:macos/Tests/DropSpaceInfrastructureTests/Fixtures/droplink-v1.json:generic-api-key:30
 70e9cd1767ca831176bc9ad1dfff73da50a9f534:macos/Tests/DropSpaceInfrastructureTests/Fixtures/droplink-v1.json:generic-api-key:34
 70e9cd1767ca831176bc9ad1dfff73da50a9f534:macos/Tests/DropSpaceInfrastructureTests/Fixtures/share-crypto-baseline.json:generic-api-key:2
+
+# Scheduled scans 39225374343 and 40295073766. GGUF array_sha256 fields for
+# tokens, token_type and merges in hy18-q8, hy18-q4 and hy7-q8 metadata.
+923b72476173195498a570ad9074d85ec63f0728:evidence/translation-quality-20261005/provenance/gguf-metadata.json:generic-api-key:31
+923b72476173195498a570ad9074d85ec63f0728:evidence/translation-quality-20261005/provenance/gguf-metadata.json:generic-api-key:32
+923b72476173195498a570ad9074d85ec63f0728:evidence/translation-quality-20261005/provenance/gguf-metadata.json:generic-api-key:33
+923b72476173195498a570ad9074d85ec63f0728:evidence/translation-quality-20261005/provenance/gguf-metadata.json:generic-api-key:2769
+923b72476173195498a570ad9074d85ec63f0728:evidence/translation-quality-20261005/provenance/gguf-metadata.json:generic-api-key:2770
+923b72476173195498a570ad9074d85ec63f0728:evidence/translation-quality-20261005/provenance/gguf-metadata.json:generic-api-key:2771
+923b72476173195498a570ad9074d85ec63f0728:evidence/translation-quality-20261005/provenance/gguf-metadata.json:generic-api-key:5508
+923b72476173195498a570ad9074d85ec63f0728:evidence/translation-quality-20261005/provenance/gguf-metadata.json:generic-api-key:5509
+923b72476173195498a570ad9074d85ec63f0728:evidence/translation-quality-20261005/provenance/gguf-metadata.json:generic-api-key:5510

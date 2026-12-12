@@ -390,7 +390,7 @@ import DropSpacePlatform
     }
     func open(_ item: DropItem) {
         Task { do {
-            if item.kind == .url, let text = item.text, let url = URL(string: text), ["https","http"].contains(url.scheme ?? "") {
+            if item.kind == .url, let text = item.text, let url = ContentRules.actionableURL(text) {
                 guard NSWorkspace.shared.open(url) else { throw DropSpaceError.unavailable("The URL could not be opened") }
             } else if item.text != nil { selection = [item.id]; return }
             else {

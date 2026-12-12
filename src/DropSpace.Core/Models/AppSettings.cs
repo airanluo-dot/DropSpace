@@ -201,6 +201,7 @@ public sealed record AppSettings
         OverlayPlacementMode = OverlayPlacementMode.Automatic,
         CustomOverlayPlacements = [],
         OverlayPlacements = [],
+        KeyboardShortcuts = [],
         QuickActionPreferences = QuickActionPreferencePolicy.CreateAutomaticPreferences(),
     };
 

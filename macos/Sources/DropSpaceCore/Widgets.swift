@@ -36,7 +36,11 @@ public struct WidgetLayout: Codable, Equatable, Sendable {
     public func normalized() -> Self {
         var result = Self(expanded: [], compact: [nil,nil,nil])
         for item in expanded where !result.expanded.contains(where: { $0.id == item.id }) {
-            let size = item.id.sizes.min { abs(Double($0.columns) - Double(item.size.columns)) + abs(Double($0.rows) - Double(item.size.rows)) < abs(Double($1.columns) - Double(item.size.columns)) + abs(Double($1.rows) - Double(item.size.rows)) }!
+            func distance(_ size: WidgetSize) -> Double {
+                abs(Double(size.columns) - Double(item.size.columns)) +
+                    abs(Double(size.rows) - Double(item.size.rows))
+            }
+            let size = item.id.sizes.min { distance($0) < distance($1) }!
             if let slot = result.slot(item.id, size: size, preferredColumn: item.column, preferredRow: item.row) { result.expanded.append(slot) }
         }
         for (i,id) in compact.prefix(3).enumerated() where id == .clock || id == .resourceUsage {

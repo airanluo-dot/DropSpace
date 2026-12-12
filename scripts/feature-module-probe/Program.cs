@@ -17,6 +17,12 @@ string? Option(string name)
     return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
 }
 var selected = Option("--case");
+var packageFile = Option("--package");
+if (selected is ("2" or "3" or "5") && !File.Exists(packageFile))
+{
+    Console.Error.WriteLine("Cases 2, 3 and 5 require --package <local pinned ZIP>. The sample download has been withdrawn.");
+    return 2;
+}
 // Case 6 never starts a worker: only managed inventory and journal recovery are exercised.
 if (selected != "6" && !OperatingSystem.IsWindows())
     throw new PlatformNotSupportedException("The worker lifecycle probe requires Windows.");
@@ -71,7 +77,7 @@ async Task SeedArchiveAsync(OfficialModulePackage package, string file)
 }
 async Task PreparePinnedAsync(OfficialModulePackage package)
 {
-    if (Option("--package") is { } cached) await SeedArchiveAsync(package, cached);
+    await SeedArchiveAsync(package, packageFile!);
     await store.PrepareAsync(package, new Dictionary<string, ModuleInstallation>());
 }
 ModuleSnapshot One(FeatureModuleRuntime runtime, string id) => runtime.Snapshots.Single(snapshot => snapshot.Installation.Id == id);
@@ -92,7 +98,7 @@ try
         case "2":
         {
             var package = catalog.Packages.Single(package => package.Id == "dropspace.sample" && package.Version == "1.0.0");
-            if (Option("--package") is { } cached) await SeedArchiveAsync(package, cached);
+            await SeedArchiveAsync(package, packageFile!);
             await using var runtime = new FeatureModuleRuntime(store, catalog, NullLogger<FeatureModuleRuntime>.Instance);
             await runtime.InitializeAsync();
             await runtime.InstallAsync(package.Id);
@@ -310,7 +316,7 @@ finally
         passed, errorCategory, actualFunctionalScenarios = 1, provenance,
         packageSource = selected == "6" ? "locally generated inert inventory files; no downloader or installer invoked" :
             selected is "1" or "4" ? "not used in this process-only scenario" :
-            Option("--package") is null ? "anonymous official downloader" : "locally cached ZIP verified against independent embedded catalog",
+            "locally cached ZIP verified against independent embedded catalog",
         assertions,
     }, new JsonSerializerOptions { WriteIndented = true });
 }

@@ -183,6 +183,26 @@ public sealed class StorageAndRepositoryTests
     }
 
     [TestMethod]
+    public async Task Settings_InvalidShortcutPreservesNonUiPreferences()
+    {
+        _paths.EnsureCreated();
+        var invalid = new AppSettings
+        {
+            KeyboardShortcuts = new() { ["Search"] = "Ctrl+1" },
+            ClipboardPaused = true, RetentionDays = 42,
+        };
+        await File.WriteAllTextAsync(_paths.Settings, JsonSerializer.Serialize(invalid));
+
+        var service = new JsonSettingsService(_paths);
+        var actual = await service.LoadAsync();
+
+        Assert.IsTrue(service.LastLoadRecovery.PreservedNonUiPreferences);
+        Assert.IsEmpty(actual.KeyboardShortcuts);
+        Assert.IsTrue(actual.ClipboardPaused);
+        Assert.AreEqual(42, actual.RetentionDays);
+    }
+
+    [TestMethod]
     public async Task Settings_InvalidDragWakeModeIsQuarantinedToSafeSmartDefault()
     {
         _paths.EnsureCreated();
