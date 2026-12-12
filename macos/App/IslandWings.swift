@@ -196,8 +196,9 @@ private struct IslandWing: View {
                 }
             }
         default:
-            if !leading, let contribution = model.modules?.contributions.first, let manifest = contribution.manifest, let value = contribution.island {
-                Text(ModuleContract.text(manifest, value.compact, language: model.ui.language)).font(.callout).lineLimit(1)
+            let module = model.idleModuleLabel
+            if !leading, let module {
+                Text(module).font(.callout).lineLimit(1).help(module)
             } else {
                 switch model.settings.islandAppearance.idleContent {
                 case .empty: Color.clear
@@ -206,8 +207,11 @@ private struct IslandWing: View {
                     else { Image(systemName: "chevron.down").font(.caption) }
                 case .clock:
                     TimelineView(.everyMinute) { context in
-                        Text(context.date, format: leading ? .dateTime.hour(.twoDigits(amPM: .omitted)) : .dateTime.minute(.twoDigits))
-                            .monospacedDigit().font(.headline)
+                        Group {
+                            if module != nil { Text(context.date, style: .time) }
+                            else { Text(context.date, format: leading ? .dateTime.hour(.twoDigits(amPM: .omitted)) : .dateTime.minute(.twoDigits)) }
+                        }
+                        .monospacedDigit().font(.headline).lineLimit(1).minimumScaleFactor(0.75)
                     }
                 }
             }

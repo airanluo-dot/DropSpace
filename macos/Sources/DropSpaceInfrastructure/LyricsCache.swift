@@ -84,7 +84,10 @@ public actor LyricsCache {
             }
         }
         guard fsync(fd) == 0 else { throw Self.posix() }
-        try trim(directory, to: quota - Int64(bytes.count), replacing: final, preserving: temporary)
+        // Budget for the state after publication. Keep the old-key entry
+        // readable if the replacement is cancelled or fails before rename.
+        let retiring = oldIdentity.flatMap { $0 == identity ? nil : Self.name(.source, $0) }
+        try trim(directory, to: quota - Int64(bytes.count), replacing: final, retiring: retiring, preserving: temporary)
         try Task.checkCancellation()
         var previous = stat()
         if fstatat(directory, final, &previous, AT_SYMLINK_NOFOLLOW) == 0 {
@@ -94,8 +97,7 @@ public actor LyricsCache {
         guard fsync(directory) == 0 else { throw Self.posix() }
         // Only retire a Beta 1 entry after its replacement is durable. A failed
         // refresh or a skipped write must leave the offline copy available.
-        if let oldIdentity, oldIdentity != identity {
-            let old = Self.name(.source, oldIdentity)
+        if let old = retiring {
             var info = stat()
             if fstatat(directory, old, &info, AT_SYMLINK_NOFOLLOW) == 0 {
                 if info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
@@ -144,12 +146,13 @@ public actor LyricsCache {
         }
         return result
     }
-    private func trim(_ directory: Int32, to maximum: Int64, replacing: String? = nil, preserving: String? = nil) throws {
+    private func trim(_ directory: Int32, to maximum: Int64, replacing: String? = nil,
+                      retiring: String? = nil, preserving: String? = nil) throws {
         let entries = try files(directory)
         for item in entries where item.name.hasSuffix(".tmp") && item.name != preserving {
             guard unlinkat(directory, item.name, 0) == 0 || errno == ENOENT else { throw Self.posix() }
         }
-        let retained = entries.filter { !$0.name.hasSuffix(".tmp") && $0.name != replacing }.sorted {
+        let retained = entries.filter { !$0.name.hasSuffix(".tmp") && $0.name != replacing && $0.name != retiring }.sorted {
             if $0.modified.tv_sec != $1.modified.tv_sec { return $0.modified.tv_sec < $1.modified.tv_sec }
             if $0.modified.tv_nsec != $1.modified.tv_nsec { return $0.modified.tv_nsec < $1.modified.tv_nsec }
             return $0.name < $1.name

@@ -4,6 +4,12 @@ import DropSpaceCore
 import DropSpacePlatform
 
 extension WorkspaceModel {
+    var idleModuleLabel: String? {
+        guard settings.islandAppearance.resident, let module = modules?.contributions.first,
+              let manifest = module.manifest, let content = module.island else { return nil }
+        return ModuleContract.text(manifest, content.compact, language: ui.language)
+    }
+
     func islandActivityTitle(_ activity: NativeActivity) -> String {
         activity.volume.map { ui($0.muted ? "ActivityMuted" : "ActivityVolume") } ?? activity.title
     }
@@ -24,7 +30,11 @@ extension WorkspaceModel {
             return [song, line.text, secondary ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
         case .notification, .volume:
             return activities.current.map { self.islandActivityTitle($0) + "\n" + $0.body } ?? ""
-        default:
+        case .none:
+            let time = settings.islandAppearance.idleContent == .clock
+                ? Date.now.formatted(date: .omitted, time: .shortened) : nil
+            return [time, idleModuleLabel].compactMap { $0 }.joined(separator: " · ")
+        case .files:
             return islandSpaceCount == 1 ? islandSpace.first?.title ?? "" :
                 islandSpaceCount > 1 ? ui("OverlayItemCount", String(islandSpaceCount)) : ""
         }
@@ -35,8 +45,14 @@ struct IslandView: View {
     let controller: IslandController
     let model: WorkspaceModel
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.colorSchemeContrast) private var contrast
     private var appearance: IslandAppearanceSettings { model.settings.islandAppearance }
+    private var compactHeight: CGFloat {
+        let target = controller.compactGeometry.height
+        guard controller.isVertical, controller.snapshot.state == .compact else { return target }
+        return min(target, controller.motion.height / controller.compactScale)
+    }
     private var material: some View {
         IslandMaterial(appearance: appearance, radius: controller.motion.radius,
                        opaque: reduceTransparency || contrast == .increased, visible: controller.isPresented,
@@ -78,7 +94,7 @@ struct IslandView: View {
                         compact.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
                     }
                         .buttonStyle(.plain)
-                        .frame(width: controller.compactGeometry.width, height: controller.compactGeometry.height)
+                        .frame(width: controller.compactGeometry.width, height: compactHeight)
                         .scaleEffect(controller.compactScale).opacity(controller.motion.compact)
                         .allowsHitTesting(controller.snapshot.state == .compact)
                         .accessibilityLabel(model.ui("OverlayTitle")).accessibilityValue(model.islandAccessibleValue(controller.snapshot.content))
@@ -146,11 +162,10 @@ struct IslandView: View {
                     Text(model.islandSpaceCount == 1 ? model.islandSpace.first?.title ?? "" : model.ui("OverlayItemCount", String(model.islandSpaceCount))).fontWeight(.semibold).lineLimit(1).frame(maxWidth: .infinity)
                     Image(systemName: "chevron.down").font(.system(size: 16)).foregroundStyle(.secondary)
                 }.padding(.horizontal, 18)
-            } else if controller.snapshot.variant == .idle, model.settings.islandAppearance.resident,
-                      let contribution = model.modules?.contributions.first, let manifest = contribution.manifest, let content = contribution.island {
+            } else if controller.snapshot.variant == .idle, let module = model.idleModuleLabel {
                 HStack(spacing: 8) {
-                    if appearance.idleContent == .logo { IslandLogo().frame(width: 24, height: 24) }
-                    Text(ModuleContract.text(manifest, content.compact, language: model.ui.language)).lineLimit(1)
+                    if appearance.idleContent != .empty { idle.fixedSize().layoutPriority(1) }
+                    Text(module).lineLimit(1).help(module)
                 }.padding(.horizontal, 14)
             } else { idle }
         }
@@ -194,9 +209,9 @@ struct IslandView: View {
                 IslandColumnLabel(text: model.islandAccessibleValue(controller.snapshot.content))
                 Image(systemName: "chevron.down").font(.caption)
             default:
-                if let module = model.modules?.contributions.first, let manifest = module.manifest, let content = module.island {
-                    if appearance.idleContent == .logo { IslandLogo().frame(width: 24, height: 24) }
-                    IslandColumnLabel(text: ModuleContract.text(manifest, content.compact, language: model.ui.language))
+                if let module = model.idleModuleLabel {
+                    if appearance.idleContent != .empty { idle.fixedSize().layoutPriority(1) }
+                    IslandColumnLabel(text: module)
                 } else { idle }
             }
         }.padding(.vertical, 14)
@@ -217,7 +232,9 @@ struct IslandView: View {
             }
             if controller.page != .widgets { rail(previous: true).frame(maxWidth: .infinity, alignment: .leading) }
             if controller.page != .clipboard { rail(previous: false).frame(maxWidth: .infinity, alignment: .trailing) }
-            if controller.cameraHeader == nil { pageActions }
+            // Camera-side panels never steal keyboard focus from the main
+            // panel. Keep the commands in its tab order when needed.
+            if controller.cameraHeader == nil || NSApp.isFullKeyboardAccessEnabled || voiceOver { pageActions }
         }
     }
     private var pageActions: some View {

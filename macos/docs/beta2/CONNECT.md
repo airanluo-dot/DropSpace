@@ -33,11 +33,15 @@
 
 ## 按需验证本机双端交接
 
-2026 年 12 月 12 日，提交 7f428fc 的[本机双端验收](https://github.com/airanluo-dot/DropSpace/actions/runs/48985488024)在 macOS 26.7.3 arm64、Xcode 26.6、Swift 6.3.3 上通过。两套原生服务在 127.0.0.1 上用各自的真实 TLS 证书通信，错误指纹被拒绝，两端配对码与派生的 256 位密钥一致。长文本与带片段的网址双向交接并经 SQLite 重开核对，最后双方信任记录和测试密钥均已移除。
+2026 年 12 月 12 日，提交 8391ff8 的[本机双端验收](https://github.com/airanluo-dot/DropSpace/actions/runs/48989376905)在 macOS 26.7.3 arm64、Xcode 26.6、Swift 6.3.3 上通过。
 
-在 Apple Silicon Mac 上用 macOS 26 SDK 运行过同一版本的 `macos/scripts/check-native.sh` 后，可从仓库根目录运行 `python3 macos/scripts/review-droplink.py`。该命令复用刚构建的原生库，在独立临时目录内创建两个身份和两个工作区。两个 HTTPS 服务只监听 127.0.0.1 的动态端口，不执行 Bonjour 发现。
+- 两端使用各自的 TLS 证书，拒绝错误指纹，配对码与派生的 256 位密钥一致。结束时双方信任记录和测试密钥均已移除。
+- A 向 B 发送超过 64 KiB 的文本和 4 MiB 加 6 字节的中文名文件。B 向 A 回传带片段的网址和 1 × 1 PNG。重开 SQLite 核对文本、网址和两个分块的记录。清理暂存后，文件仍与原件逐字节一致。
+- PNG 经剪贴板协议接收并写入临时目录，尺寸、格式、内容和 SHA-256 均已核对。未读写系统剪贴板。
 
-文本超过 64 KiB。接收端经 FileIntake 保存，由新打开的 ItemStore 从卡片读取全文。审批由脚本作出，密钥保存在各自的进程内存储中，临时资料在退出时删除。结果仅覆盖同一进程内的两套 Mac 协议服务，不覆盖真实钥匙串提示、系统剪贴板、Bonjour、独立设备或 Windows 互通。
+两端位于同一进程，只监听 127.0.0.1。审批由脚本完成，密钥仅存于内存。此项未验证钥匙串、Bonjour、真实断网续传或 Windows 双机互通。
+
+在 Apple Silicon Mac 上用 macOS 26 SDK 执行同一版本的 `macos/scripts/check-native.sh` 后，从仓库根目录运行 `python3 macos/scripts/review-droplink.py` 即可复现。
 
 ## 本轮检查
 

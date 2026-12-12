@@ -114,6 +114,7 @@ struct IslandColumnLabel: NSViewRepresentable {
     func updateNSView(_ view: ColumnView, context: Context) {
         view.value = text
         view.size = size
+        view.toolTip = text
         view.setAccessibilityLabel(text)
         view.needsDisplay = true
     }

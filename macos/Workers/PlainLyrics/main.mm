@@ -13,6 +13,7 @@
 #include <unistd.h>
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <memory>
@@ -175,16 +176,34 @@ static uint64_t reclaimable_host_bytes() {
     return (uint64_t(vm.free_count) + uint64_t(vm.inactive_count)) * uint64_t(page);
 }
 
+// In pinned ggml 7fe450e, the registry constructs one Metal device by
+// default, even with -ngl 0. A zero device count skips device creation and
+// shader compilation. Set it before any common/llama call in a CPU process.
+static bool select_cpu() {
+    return setenv("GGML_METAL_DEVICES", "0", 1) == 0;
+}
+
 int main(int argc, char ** argv) {
     try {
         if (argc == 2 && std::string(argv[1]) == "--capabilities") {
-            common_init(); llama_backend_init();
+            // Query the OS only. Initializing ggml here would compile every
+            // embedded Metal library before the user has selected a backend.
             id<MTLDevice> device = MTLCreateSystemDefaultDevice();
             send({{"protocol", 1}, {"platform", "macos"}, {"architecture", "arm64"},
-                {"metalAvailable", device != nil && ggml_backend_reg_by_name("MTL") != nullptr},
+                {"metalAvailable", device != nil},
                 {"unifiedMemory", device ? bool(device.hasUnifiedMemory) : false},
                 {"recommendedWorkingSetBytes", device ? uint64_t(device.recommendedMaxWorkingSetSize) : 0},
                 {"reclaimableHostBytesEstimate", reclaimable_host_bytes()}});
+            return 0;
+        }
+        if (argc == 2 && std::string(argv[1]) == "--check-cpu") {
+            if (!select_cpu()) return 65;
+            common_init(); llama_backend_init();
+            auto metal = ggml_backend_reg_by_name("MTL");
+            auto cpu = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
+            send({{"protocol", 1}, {"backend", "cpu"}, {"cpuAvailable", cpu != nullptr},
+                {"metalLinked", metal != nullptr},
+                {"metalDeviceCount", metal ? ggml_backend_reg_dev_count(metal) : 0}});
             llama_backend_free(); return 0;
         }
         if (argc == 2 && std::string(argv[1]) == "--version") {
@@ -207,11 +226,23 @@ int main(int argc, char ** argv) {
         const std::string mode = argv[4];
         if (mode != "cpu" && mode != "metal") return 64;
 
-        // Verification may activate the exact file-backed pages that inference
-        // will map. Take admission before reading them, rather than charging the
-        // same model again after its hash pass. The host monitors live pressure
-        // and resident bytes throughout startup and generation.
-        const uint64_t admitted_available = reclaimable_host_bytes();
+        // Reject unavailable Metal before model I/O and ggml initialization.
+        // The host can then retry CPU within this request's original deadline.
+        json selected_device;
+        if (mode == "cpu") {
+            if (!select_cpu()) return 65;
+        } else {
+            id<MTLDevice> metal = MTLCreateSystemDefaultDevice();
+            if (!metal) return 65;
+            const auto policy = dropspace::policy_for(model_profile);
+            const uint64_t available = reclaimable_host_bytes();
+            const uint64_t recommended = metal.recommendedMaxWorkingSetSize;
+            const uint64_t reserve = std::max(dropspace::gib, recommended / 5);
+            if (!policy || available < policy->bytes + policy->host_allowance ||
+                recommended < policy->bytes + policy->gpu_allowance + reserve) return 66;
+            selected_device = {{"name", std::string(metal.name.UTF8String)}, {"unifiedMemory", bool(metal.hasUnifiedMemory)},
+                {"reclaimableHostBytesEstimate", available}, {"recommendedWorkingSetBytes", recommended}};
+        }
         std::unique_ptr<verified_translation_model> verified;
         try { verified = std::make_unique<verified_translation_model>(argv[2], model_profile); }
         catch (const std::exception &) { return 67; }
@@ -237,22 +268,10 @@ int main(int argc, char ** argv) {
         params.split_mode = LLAMA_SPLIT_MODE_NONE;
         params.devices = {nullptr};
         llama_backend_init();
-        json selected_device;
         if (mode == "metal") {
-            id<MTLDevice> metal = MTLCreateSystemDefaultDevice();
-            if (!metal) return 65;
-            const auto policy = dropspace::policy_for(model_profile);
-            const uint64_t available = admitted_available;
-            const uint64_t recommended = metal.recommendedMaxWorkingSetSize;
-            const uint64_t reserve = std::max(dropspace::gib, recommended / 5);
-            if (!policy || available < policy->bytes + policy->host_allowance ||
-                recommended < policy->bytes + policy->gpu_allowance + reserve) return 66;
             auto reg = ggml_backend_reg_by_name("MTL");
             if (!reg || ggml_backend_reg_dev_count(reg) == 0) return 65;
-            auto device = ggml_backend_reg_dev_get(reg, 0);
-            params.devices = {device, nullptr}; params.n_gpu_layers = 999;
-            selected_device = {{"name", std::string(metal.name.UTF8String)}, {"unifiedMemory", bool(metal.hasUnifiedMemory)},
-                {"reclaimableHostBytesEstimate", available}, {"recommendedWorkingSetBytes", recommended}};
+            params.devices = {ggml_backend_reg_dev_get(reg, 0), nullptr}; params.n_gpu_layers = 999;
         }
         auto loaded = common_init_from_params(params);
         auto model = loaded->model(); auto ctx = loaded->context();

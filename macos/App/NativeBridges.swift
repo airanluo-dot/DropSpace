@@ -149,7 +149,10 @@ final class NativeDropView<Content: View>: NSView {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        if let source = sender.draggingSource as? NSView, source is WorkspaceDragOrigin, source.window === window { return [] }
+        // The camera controls and the list have separate AppKit windows but
+        // belong to one drop destination. Never reimport a row onto itself.
+        if let source = sender.draggingSource as? NSView, source is WorkspaceDragOrigin,
+           source.window === window || (source.window is IslandPanel && window is IslandPanel) { return [] }
         var acceptedTypes: [NSPasteboard.PasteboardType] = [.fileURL, .URL, .string]
         if onImage != nil { acceptedTypes += ClipboardCapture.imageTypes }
         let accepts = sender.draggingPasteboard.availableType(from: acceptedTypes + NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) }) != nil

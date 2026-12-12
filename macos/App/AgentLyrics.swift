@@ -29,11 +29,11 @@ extension AgentCommandHandler {
             let id = try args.string("id", max: 128)
             guard let models = model.aiModels, models.catalog.contains(where: { $0.id == id }) else { throw AgentError.invalid("Unknown model ID.") }
             let value = try await models.store.inspect(id)
-            return .object(["isInstalled": .bool(value.installed), "hasArtifacts": .bool(value.artifactBytes > 0),
+            return .object(["isInstalled": .bool(value.installed), "hasArtifacts": .bool(value.hasArtifacts),
                             "installedBytes": .int(value.artifactBytes),
                             "canDownload": .bool(!models.running.contains(id) && !models.removing.contains(id) && !models.cancelling.contains(id) && !value.pendingCleanup),
                             "unavailableReasonResourceKey": value.pendingCleanup ? .string("DlcDeleteFailed") : .null,
-                            "canDelete": .bool(!models.removing.contains(id) && (value.artifactBytes > 0 || value.pendingCleanup)),
+                            "canDelete": .bool(!models.removing.contains(id) && (value.hasArtifacts || value.pendingCleanup)),
                             "enabled": .bool(value.enabled), "pendingCleanup": .bool(value.pendingCleanup)])
         case "music.qq_login":
             model.qqMusicLogin.open(model)

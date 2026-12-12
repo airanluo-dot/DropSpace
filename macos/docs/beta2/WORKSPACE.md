@@ -36,7 +36,8 @@
 - [第一次在 Apple Silicon 安装候选包](https://github.com/airanluo-dot/DropSpace/actions/runs/48983653173) 已完成只读挂载、复制推出、首次升级、两次传入文件和正常退出。第二次检查时，文件路径的原始字符串集合不一致。该次日志没有记录两个实际路径，无法据此认定具体别名或文件身份。
 - 复核发现，书签解析结果原先会直接覆盖用户指定路径。现在仅当解析路径改变时，用 [Apple 的 fileResourceIdentifier](https://developer.apple.com/documentation/foundation/urlresourcekey/fileresourceidentifierkey) 比较本次解析的两个对象。若为同一对象则保留选用的路径。若原件移动而原处已由另一文件占用，跟随通过卷和类型检查的书签并更新过期书签。不会跨重启保存该标识符。手动导入位于同一挂载点、同名但不同卷的文件时，保留两份独立引用。
 - Linux 上用临时文件的设备号和 inode 代替系统文件标识，用路径样本代替原生书签，验证了父目录别名、书签过期、原件移动后原位有同名替代、类型与卷不符。另用实际 SQLite 存储验证相同路径在两个卷分别导入、重拖和撤销期间恢复，保留接力时原始卷失联的状态。并发导入 13 个临时路径的样本按原顺序保留 12 条，去除重复项，保留 Unicode 名称大小写不同的两个文件。
-- [cd7977d 的 Apple Silicon 安装迁移检查](https://github.com/airanluo-dot/DropSpace/actions/runs/48987911625) 已通过。只读挂载并复制到独立临时目录，推出映像后两次启动 Release 应用。每次通过 NSWorkspace 向刚启动的实例传递不同的中文文件名，确认进程、入库和正常退出。两次退出后均通过规范路径与 samefile 文件身份检查。原始 5 条记录和 2 份新文件均有索引，完整文本、URL 片段、批次、固定数、PNG 数据与旧设置保留。第二次启动未新增或替换版本 1 快照，文件名和 SHA-256 保持一致。
+- [cd7977d 的 Apple Silicon 安装迁移检查](https://github.com/airanluo-dot/DropSpace/actions/runs/48987911625) 已通过。只读挂载并复制到独立临时目录，推出映像后两次启动 Release 应用。每次通过 NSWorkspace 向刚启动的实例传递不同的中文文件名，确认进程、入库和正常退出。两次退出后均通过规范路径与 samefile 文件身份检查。日志显示，测试文档从 /private/var/folders 提交，应用保存的 /var/folders 路径实际对应同一文件。第一次退出检查一项，第二次同时检查新旧两项。原始 5 条记录和 2 份新文件均有索引，完整文本、URL 片段、批次、固定数、PNG 数据与旧设置保留。第二次启动未新增或替换版本 1 快照，文件名和 SHA-256 保持一致。
+- 同一轮的更新与回滚检查均通过。候选应用正常启动并完成迁移时保留 Beta 1 备份。模拟新版本启动超时后，更新程序终止该实例并恢复 Beta 1 启动，版本 1 工作区仍完好。该轮最后的语言检查因 plain-lyrics-worker 请求能力清单超过 20 秒而失败。
 
 ## 5 万个合成外部引用
 
@@ -75,6 +76,7 @@
 - [f3eb73c 的 Apple 窗口审查](https://github.com/airanluo-dot/DropSpace/actions/runs/48988012575) 通过。先让焦点离开搜索框，再通过应用内查找命令恢复焦点。在原生字段编辑器中插入「灯塔」，模型同步后唯一命中手记。触发 Esc 对应的系统命令后，字段和查询清空，剪贴板恢复两条。此次同时通过偏好保存、重载、恢复，以及命名板采集、去重、原生预览和自复制。没有模拟全局按键或拼音输入法选词。
 - 复核 f3eb73c 的 space、space-narrow、workspace-clipboard、clipboard-preview 四张原生窗口截图。1024 和 810 点宽的窗口均完整显示首个文件、查找框和带图标的操作名，窄窗口列表可滚动。剪贴板列表的两项完整可见，只有单层原生选中底色，预览保留原文分段。
 - 该次截图中，多行笔记已显示的标题仍占用列表摘要。随后在 [ItemPresentation.swift](../../Sources/DropSpaceCore/ItemPresentation.swift) 中分开处理卡片副标题和已存储的预览。在 Linux Swift 6.2.3 验证中文、代码、单行、非完整单词、延迟读取的长文本、移除凭证和片段的网址。列表省略完整首行，保留原文供预览和复制。
+- [8391ff8 的 Apple 窗口审查](https://github.com/airanluo-dot/DropSpace/actions/runs/48989376905) 再次通过偏好、中文查找、Esc 和命名剪贴板检查。对照 workspace-clipboard、island-clipboard 与 clipboard-preview 确认主列表和岛内的手记摘要均从「沿着木栈道」开始，预览正文仍从「旅行手记」开始，换行完整。
 
 ## 工作区的原生控件和符号
 

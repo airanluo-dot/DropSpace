@@ -135,6 +135,7 @@ public actor PlainHyTranslationWorker {
                 let eligible: Bool
                 switch error as? PlainHyWorkerFailure {
                 case .runtimeLoad, .pipeFailure, .decodeFailure: eligible = true
+                case .requestDeadline: eligible = runtimeStatus.current?.phase == .starting
                 default: eligible = false
                 }
                 let fallback = metal && attempt == 0 && eligible && ContinuousClock.now < deadline
@@ -327,7 +328,11 @@ private final class PlainHyEngine: @unchecked Sendable {
             for fd in [input!.fileDescriptor, output!.fileDescriptor] {
                 guard fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK) == 0, fcntl(fd, F_SETNOSIGPIPE, 1) == 0 else { throw PlainHyWorkerFailure.pipeFailure }
             }
-            let ready = try read(cancellation, deadline: deadline)
+            // Cold shader compilation can stall before the first frame. Reserve
+            // the final 20 s for teardown and CPU fallback. A ready worker still
+            // uses the full request deadline for decoding.
+            let readyBy = backend == "metal" ? deadline.advanced(by: .seconds(-20)) : deadline
+            let ready = try read(cancellation, deadline: readyBy)
             guard ready.protocol == 1, ready.ready == true, ready.selectionProtocol == 2, ready.backend == backend,
                   ready.modelProfile == lease.model.workerProfile, ready.engineCommit == PlainHyTranslationWorker.engineCommit else { throw PlainHyWorkerFailure.invalidRuntime }
             sessionKey = key

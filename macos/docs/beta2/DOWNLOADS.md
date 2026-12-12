@@ -37,21 +37,19 @@
 
 ## 定向检查
 
-### Apple Silicon
+### Apple Silicon 实测
 
-- [9c51a0e 打包](https://github.com/airanluo-dot/DropSpace/actions/runs/48981996091)通过 DMG 和 `DropSpaceUpdateHelper --verify-release` 检查，覆盖清单、摘要、系统解压与签名。校验过程没有替换应用。
-- [6015a4d 窗口](https://github.com/airanluo-dot/DropSpace/actions/runs/48982722437)核对下载、DLC 和更新页面，用于调整网址提示、并发数对齐、限速刻度与重复状态。后续构建的验证范围见[验证记录](VERIFICATION.md)。
+[构建 `cd7977d`](https://github.com/airanluo-dot/DropSpace/actions/runs/48987911625) 的打包、资料迁移和应用替换检查均通过。最后的语言程序检查因 `--capabilities` 超过 20 秒而失败，尚未开始下载 1.8B 模型。该次记录不包含真实翻译结果。
 
-### 隔离的替换与回滚
+| 检查 | 结果 |
+|---|---|
+| Release 包 | ZIP、DMG 和更新清单通过 SHA-256 校验。正式助手验证了清单、磁盘映像和解压后的签名应用。 |
+| [DMG 安装与资料迁移](../../scripts/review-upgrade.py) | 从 DMG 复制应用并推出映像。使用模拟的 Beta 1 资料连续启动两次，分别接收访达文件并正常退出。旧设置、SQLite 快照、全文和附件均核对通过。 |
+| 正式更新入口 | 取回[公开 Beta 1](../evidence/beta1-public-release-2026-10-21.json) 的原始 ZIP。旧助手拒绝新基线，Beta 2 助手拒绝同版本安装，符合上面的手动升级说明。 |
+| [隔离替换](../../scripts/review-swap.py) | 独立程序调用正式助手的[交换事务](../../Sources/DropSpaceUpdateHelper/UpdateSwap.swift)。父进程退出后，两个真实应用包完成交换，Beta 2 迁移工作区并写入启动回执，旧应用保留为备份。 |
+| 启动失败回滚 | 在另一份临时设置中写入类型错误的新增字段，让 Beta 2 在打开数据库前中断。等待 45 秒未收到回执后，助手确认新进程已停止，恢复并启动 Beta 1。原配置、五条记录和附件保持完整。 |
 
-[review-swap.py](../../scripts/review-swap.py) 仅在 GitHub 托管的 Apple Silicon 构建机上按需运行。打包成功后，将公开 Beta 1 ZIP 放入 `RUNNER_TEMP`，执行 `python3 macos/scripts/review-swap.py --beta1-zip "$RUNNER_TEMP/DropSpace-macOS-beta1.zip"`。
-
-脚本按[原始发布记录](../evidence/beta1-public-release-2026-10-21.json)验证旧包，检查两个正式助手各自拒绝此次更新。独立程序使用临时父进程和两份合成的旧资料，直接调用助手的[交换事务](../../Sources/DropSpaceUpdateHelper/UpdateSwap.swift)。
-
-- 成功场景检查新应用启动回执、旧包备份、数据库迁移、文本和附件。
-- 失败场景把 Beta 2 新增的布尔字段写成字符串，让启动在打开数据库前中断。等待 45 秒无回执后，助手须先确认新进程已停止，再恢复并启动旧应用。脚本核对原始配置、五条记录和附件。
-
-这两个场景不经过公开更新源，不验证迁移后自动降级或浏览器下载后的 Gatekeeper 弹窗。
+实测范围限于临时目录，未经过公开更新源，也未验证迁移后自动降级或浏览器下载后的 Gatekeeper 提示。窗口及后续构建见[验证记录](VERIFICATION.md)。
 
 ### Linux 隔离检查
 

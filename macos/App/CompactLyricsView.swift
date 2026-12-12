@@ -48,8 +48,6 @@ struct CompactLyricsView: View {
                 geometrySettled: model.island?.motion.animating != true, active: active, vertical: vertical))
                 .frame(maxWidth: vertical ? nil : .infinity, maxHeight: vertical ? .infinity : nil)
                 .frame(width: vertical ? height : nil, height: vertical ? nil : height)
-                .help(model.ui(model.settings.lyrics.translationScrollMode == .adaptive ?
-                    "Mac.LyricsAdaptiveScrollHelp" : "Mac.LyricsScrollBaseline"))
         }
     }
 }
@@ -223,6 +221,9 @@ private final class CompactLyricTextView: NSView {
             self.interludeLabel = interludeLabel
             let spoken = value.interlude ? interludeLabel :
                 [value.primary, value.secondary].filter { !$0.isEmpty }.joined(separator: "\n")
+            // Keep the complete lines available when either the vertical
+            // viewport or the camera shoulder displays only part of a row.
+            toolTip = spoken.isEmpty ? nil : spoken
             setAccessibilityValue(spoken)
         }
         if input?.primary != value.primary || input?.secondary != value.secondary ||

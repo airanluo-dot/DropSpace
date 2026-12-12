@@ -12,7 +12,9 @@ import platform
 import plistlib
 import shutil
 import subprocess
+import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 ARCHIVE = ROOT / "dist/candidate/DropSpace-macOS-arm64.zip"
@@ -23,6 +25,13 @@ DRIVER = r'''
 import Foundation
 import DropSpaceCore
 import DropSpaceInfrastructure
+
+actor Progress {
+    var counts: [Int] = []
+    func report(_ document: LyricsDocument) {
+        counts.append(document.lines.filter { $0.translationOrigin == .localAI }.count)
+    }
+}
 
 @main @MainActor struct Review {
     struct Failure: Error { let message: String; init(_ message: String) { self.message = message } }
@@ -77,7 +86,9 @@ import DropSpaceInfrastructure
             try FileManager.default.copyItem(at: input, to: directory.appendingPathComponent(model.fullsha + ".gguf"))
         }
         let worker = PlainHyTranslationWorker(executable: app.appendingPathComponent("Helpers/plain-lyrics-worker"), models: store)
-        let translator = PlainHyLyricsTranslator(cache: LyricsCache(directory: root.appendingPathComponent("Cache")), worker: worker)
+        let cache = root.appendingPathComponent("Cache")
+        let translator = PlainHyLyricsTranslator(cache: LyricsCache(directory: cache), worker: worker)
+        let progress = Progress()
         var settings = LyricsSettings()
         settings.aiTranslationEnabled = true
         settings.aiModelID = model.id
@@ -85,7 +96,8 @@ import DropSpaceInfrastructure
         settings.gpuBackend = "cpu"
         let result: PlainHyTranslationResult
         do {
-            result = try await translator.translate(query: query, document: source, target: "en", settings: settings)
+            result = try await translator.translate(query: query, document: source, target: "en", settings: settings,
+                progress: { await progress.report($0) })
         } catch { await worker.stop(); throw error }
         let execution = await worker.lastExecution
         await worker.stop()
@@ -96,8 +108,23 @@ import DropSpaceInfrastructure
         let lines = result.document.lines.compactMap {
             $0.translationOrigin == .localAI ? LyricsDisplay.secondary($0, target: "en", enabled: true, showAI: false) : nil
         }
-        guard !result.fromCache, result.outcome == .translated, execution?.backend == "cpu", lines.count == 2 else {
-            throw Failure(result.reason ?? "Incomplete CPU translation")
+        let counts = await progress.counts
+        guard !result.fromCache, result.outcome == .translated, execution?.backend == "cpu",
+              execution?.usedCPUFallback == false, lines.count == 2, counts == [1, 2] else {
+            throw Failure(result.reason ?? "Incomplete CPU translation or row progress")
+        }
+        // Read the finished result through a fresh disk-cache owner. A stopped
+        // worker must remain stopped on the second pass.
+        let replay = PlainHyLyricsTranslator(cache: LyricsCache(directory: cache), worker: worker)
+        let hit: PlainHyTranslationResult
+        do {
+            hit = try await replay.translate(query: query, document: source, target: "en", settings: settings)
+        } catch { await worker.stop(); throw error }
+        let repeated = await worker.lastExecution
+        guard hit.fromCache, hit.outcome == .translated, repeated == nil,
+              hit.document.lines.map(\.secondary) == result.document.lines.map(\.secondary) else {
+            await worker.stop()
+            throw Failure(result.cacheWarning ?? "CPU translation disk cache replay")
         }
         let output = lines.joined(separator: " ")
         let prediction = try await identifier.predict(output, role: .original)
@@ -105,6 +132,7 @@ import DropSpaceInfrastructure
             throw Failure("Translated lines did not meet the English language threshold")
         }
         receipt["translation"] = ["status": "passed", "backend": "cpu", "lines": lines,
+            "progressRows": counts, "diskCacheHit": true,
             "modelSHA256": model.fullsha, "licenseSHA256": license.sha256]
         return receipt
     }
@@ -137,6 +165,18 @@ def build_driver(work):
     return executable
 
 
+def probe(worker, option):
+    started = time.monotonic()
+    try:
+        data = subprocess.check_output([worker, option], timeout=10)
+    except subprocess.TimeoutExpired as error:
+        stage = "after output" if error.output else "before output"
+        raise SystemExit(f"{option} exceeded 10 s {stage}") from None
+    elapsed = round((time.monotonic() - started) * 1000)
+    print(f"{option} completed in {elapsed} ms", file=sys.stderr, flush=True)
+    return json.loads(data), elapsed
+
+
 def review(args, work):
     subprocess.run(["/usr/bin/ditto", "-x", "-k", args.archive, work], check=True)
     app = work / "DropSpace.app"
@@ -145,8 +185,12 @@ def review(args, work):
     bundle = "DropSpaceMac_DropSpaceCore.bundle"
     (work / bundle).symlink_to(app / "Contents/Resources" / bundle, target_is_directory=True)
     worker = app / "Contents/Helpers/plain-lyrics-worker"
-    version = json.loads(subprocess.check_output([worker, "--version"], timeout=10))
-    capabilities = json.loads(subprocess.check_output([worker, "--capabilities"], timeout=20))
+    version, version_ms = probe(worker, "--version")
+    cpu, cpu_ms = probe(worker, "--check-cpu")
+    if (cpu["protocol"] != 1 or cpu["backend"] != "cpu" or not cpu["cpuAvailable"]
+            or not cpu["metalLinked"] or cpu["metalDeviceCount"] != 0):
+        raise SystemExit(f"Unexpected CPU backend registration: {cpu}")
+    capabilities, capabilities_ms = probe(worker, "--capabilities")
     if (version["profile"] != "hy-q8-plain-resident-v1" or version["protocol"] != 1 or
             (capabilities["protocol"], capabilities["platform"], capabilities["architecture"]) != (1, "macos", "arm64")):
         raise SystemExit("Unexpected translation worker protocol")
@@ -161,13 +205,16 @@ def review(args, work):
             mode = ["fetch"]
         else:
             mode = ["local", args.model.resolve()] + ([args.license.resolve()] if args.license else [])
+    print(f"Verified CPU registry. Translation input: {mode[0]}", file=sys.stderr, flush=True)
     result = subprocess.run([driver, *mode], cwd=work, stdout=subprocess.PIPE, text=True, timeout=2100)
     if result.returncode:
         raise SystemExit(result.stdout.strip() or f"Language review exited with {result.returncode}")
     receipt = json.loads(result.stdout)
     if skip:
         receipt["translation"] = {"status": "skipped", "reason": skip}
-    receipt.update(version=info["DropSpaceVersionLabel"], translationEngine=version["engineCommit"], capabilities=capabilities)
+    receipt.update(version=info["DropSpaceVersionLabel"], translationEngine=version["engineCommit"],
+                   capabilities=capabilities, cpuProbe=cpu,
+                   probeMs={"version": version_ms, "cpu": cpu_ms, "capabilities": capabilities_ms})
     return receipt
 
 

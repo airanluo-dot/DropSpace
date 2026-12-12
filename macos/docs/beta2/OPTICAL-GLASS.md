@@ -25,4 +25,4 @@ Swift 6.2.3 使用实际裁剪和参数代码验证副屏负坐标、Retina 比�
 
 在临时 CPU 数值检查中，将着色器的明暗映射用于全部 16,777,216 种 8 位 RGB 颜色。假设不透明底色、无额外暗色覆盖、白色文字以 sRGB 混合，纯白和 55% 不透明度白字的最低对比度分别约为 11.48:1 和 4.68:1。计算只覆盖文字区域的底色，未计入外缘高光、字体抗锯齿和显示器色彩管理。
 
-[96fdab3 的原生打包任务](https://github.com/airanluo-dot/DropSpace/actions/runs/48986140885)使用 Apple Metal 编译器编译包含两侧裁剪和亮度调整的 `OpticalGlass.metal` 并链接到 Release 应用包内的 `Contents/Resources/default.metallib`。这次 Xcode 编译成功，随后在创建 DMG 时失败。数值检查使用合成数据，未读取用户屏幕。实机仍需验证录屏授权、HDR、不同缩放比例、多屏切换和帧率。
+[96fdab3 的原生打包任务](https://github.com/airanluo-dot/DropSpace/actions/runs/48986140885)使用 Apple Metal 编译器编译包含两侧裁剪和亮度调整的 `OpticalGlass.metal` 并链接到 Release 应用包内的 `Contents/Resources/default.metallib`。这次 Xcode 编译成功，随后在创建 DMG 时失败。[cd7977d 的后续构建](https://github.com/airanluo-dot/DropSpace/actions/runs/48987911625)确认着色器库存在，DMG 创建、挂载和复制启动成功。数值检查使用合成数据，未读取用户屏幕。实机仍需验证录屏授权、HDR、不同缩放比例、多屏切换和帧率。

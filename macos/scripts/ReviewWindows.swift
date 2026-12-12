@@ -237,13 +237,22 @@ import DropSpacePlatform
             throw Failure.window("expanded activity")
         }
         receipt += "Expanded window \(window.frame) below \(card.minY), header \(bar.frame), controls \(left.frame) \(right.frame)\n"
-        try await save(bar, to: directory.appendingPathComponent("island-header.png"))
         try await save(window, to: directory.appendingPathComponent("island-with-header.png"))
         island.showFromHotkey()
         guard island.detail == .retrieval, island.cameraHeader != nil else { throw Failure.window("header search") }
         island.returnFromDetail()
         guard island.detail == nil, island.cameraHeader != nil else { throw Failure.window("header back") }
         island.collapse()
+        island.drag.onWake?(CGPoint(x: frame.midX, y: frame.midY))
+        guard island.snapshot.state == .dragApproaching, bar.isVisible else { throw Failure.window("drag approach") }
+        island.dragPresence(true)
+        guard island.snapshot.state == .dragReady, window.frame.maxY <= card.minY + 0.5,
+              left.frame.maxX <= card.minX, right.frame.minX >= card.maxX else { throw Failure.window("drag ready") }
+        receipt += "Drag target \(window.frame), controls \(left.frame) \(right.frame)\n"
+        try await Task.sleep(for: .milliseconds(300))
+        try await save(window, to: directory.appendingPathComponent("island-drag.png"))
+        island.drag.onEnd?()
+        guard island.snapshot.state == .compact, !bar.isVisible else { throw Failure.window("drag cancelled") }
         model.settings.islandAppearance.orientation = .vertical
         island.updateLayout()
         guard !island.wrapsCamera, bar.isVisible, island.cameraHeader != nil, abs(window.frame.maxY - card.minY) <= 1,
@@ -262,6 +271,10 @@ import DropSpacePlatform
         receipt += "Notch window \(window.frame) against display top \(top)\n"
         try await Task.sleep(for: .milliseconds(240))
         try await save(window, to: directory.appendingPathComponent("island-notch.png"))
+        island.openPage(.files)
+        try await Task.sleep(for: .milliseconds(300))
+        guard bar.isVisible, abs(bar.frame.minY - window.frame.maxY) <= 1 else { throw Failure.window("notch join") }
+        try await save(window, to: directory.appendingPathComponent("island-notch-expanded.png"))
         island.reviewExclusion = nil
         island.dismiss()
         return receipt
@@ -333,8 +346,14 @@ import DropSpacePlatform
             options.showsCursor = false
             options.ignoreShadowsSingleWindow = true
             options.includeChildWindows = true
-            options.width = Int(window.frame.width * window.backingScaleFactor)
-            options.height = Int(window.frame.height * window.backingScaleFactor)
+            // ScreenCaptureKit includes the outlying child panel in the
+            // captured surface. Request its native bounds to avoid scaling.
+            var area = window.frame
+            for child in window.childWindows ?? [] where child.isVisible && child.identifier?.rawValue == "dropspace-island-header" {
+                area = area.union(child.frame)
+            }
+            options.width = Int(area.width * window.backingScaleFactor)
+            options.height = Int(area.height * window.backingScaleFactor)
             if let frame = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: options) {
                 image = NSBitmapImageRep(cgImage: frame)
             }
