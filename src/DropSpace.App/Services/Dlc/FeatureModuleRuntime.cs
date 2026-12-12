@@ -13,6 +13,8 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
     {
         public ModuleInstallation Installation = installation;
         public ModuleManifest? Manifest;
+        public ModuleManifest? PendingManifest;
+        public bool Removing;
         public ModuleWorkerClient? Worker;
         public ModuleRunState State;
         public long Generation;
@@ -288,7 +290,7 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
     {
         Dictionary<string, ModuleInstallation> installed;
         lock (_sync) installed = _slots.Where(pair => pair.Value.Manifest is { } verified &&
-                verified.Version == pair.Value.Installation.Version && !IsPendingUninstall(pair.Value.Installation))
+                verified.Version == pair.Value.Installation.Version && !pair.Value.Removing && !IsPendingUninstall(pair.Value.Installation))
             .ToDictionary(pair => pair.Key, pair => pair.Value.Installation);
         ValidateManifest(manifest, dataVersion, installed, Environment.OSVersion.Version.Build);
     }
@@ -299,21 +301,56 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
         if (dataVersion > 0 && (dataVersion < manifest.Data.MinimumReadableVersion || dataVersion > manifest.Data.MaximumReadableVersion ||
             dataVersion != manifest.Data.Version)) throw new InvalidDataException("ModuleDataMigrationUnsupported");
     }
+    // Called under _sync. Keep both possible versions available to the
+    // dependency check until activation commits or its rollback completes.
+    private static bool Supports(ModuleDependency dependency, string version)
+    {
+        var parsed = Version.Parse(version);
+        return parsed >= Version.Parse(dependency.MinimumVersion) && parsed < Version.Parse(dependency.MaximumVersionExclusive);
+    }
+
+    private bool DependencyInUse(string id, string? replacement = null)
+    {
+        bool Conflicts(ModuleManifest? manifest) => manifest is not null && manifest.Dependencies.Any(dependency =>
+            dependency.Id == id && (replacement is null || !Supports(dependency, replacement)));
+        foreach (var other in _slots.Values)
+            if (other.Installation.Enabled && Conflicts(other.Manifest) || Conflicts(other.PendingManifest)) return true;
+        return false;
+    }
+
+    private void ReserveDependencies(Slot slot, ModuleManifest manifest, long generation)
+    {
+        if (!IsCurrent(slot, generation) || slot.Removing) throw new OperationCanceledException("ModuleOperationRetired");
+        if (ReferenceEquals(slot.PendingManifest, manifest)) return;
+        foreach (var dependency in manifest.Dependencies)
+        {
+            if (!_slots.TryGetValue(dependency.Id, out var target) || target.Removing || IsPendingUninstall(target.Installation) ||
+                target.Manifest is not { } installed || installed.Version != target.Installation.Version ||
+                !Supports(dependency, installed.Version) ||
+                target.PendingManifest is { } pending && !Supports(dependency, pending.Version))
+                throw new InvalidDataException("DependencyUnavailable:" + dependency.Id);
+        }
+        if (manifest.Version != slot.Installation.Version && DependencyInUse(manifest.Id, manifest.Version))
+            throw new InvalidOperationException("ModuleDependencyInUse");
+        slot.PendingManifest = manifest;
+    }
+
     public async Task InstallAsync(string id)
     {
         await InitializeAsync().ConfigureAwait(false);
         var slot = GetSlot(id);
+        long generation;
+        lock (_sync) generation = slot.Generation;
         await RunAsync(slot, async () =>
         {
+            if (!IsCurrent(slot, generation)) throw new OperationCanceledException("ModuleOperationRetired");
             var package = GetPackage(id) ?? throw new IOException("ModuleCatalogUnavailable");
             var old = slot.Installation;
             if (old.Version is { } installedVersion && Version.Parse(package.Version) < Version.Parse(installedVersion))
                 throw new InvalidDataException("ModuleDowngradeRejected");
             if (old.Version == package.Version && old.Transaction == ModuleTransactionState.None)
-            { if (!old.Enabled || slot.State != ModuleRunState.Running) await EnableCoreAsync(slot).ConfigureAwait(false); return; }
+            { if (!old.Enabled || slot.State != ModuleRunState.Running) await EnableCoreAsync(slot, generation).ConfigureAwait(false); return; }
             if (old.Transaction != ModuleTransactionState.None) throw new IOException("ModuleCleanupPending");
-            long generation;
-            lock (_sync) generation = slot.Generation;
             var transaction = old with { Transaction = ModuleTransactionState.Downloading, CandidateVersion = package.Version,
                 PreviousVersion = old.Version, ErrorCode = null };
             await PublishInstallationAsync(slot, transaction).ConfigureAwait(false);
@@ -328,6 +365,7 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
                     manifest = await store.PrepareAsync(package, installed, preparation.Token).ConfigureAwait(false);
                 ValidateManifest(manifest, old.DataVersion);
                 candidateManifest = manifest;
+                lock (_sync) ReserveDependencies(slot, manifest, generation);
                 generation = Retire(slot, generation);
                 switched = true;
                 if (!await StopWorkerAsync(slot).ConfigureAwait(false)) throw new IOException("ModuleStopUnconfirmed");
@@ -370,16 +408,18 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
     {
         await InitializeAsync().ConfigureAwait(false);
         var slot = GetSlot(id);
-        await RunAsync(slot, () => EnableCoreAsync(slot)).ConfigureAwait(false);
+        long generation;
+        lock (_sync) generation = slot.Generation;
+        await RunAsync(slot, () => EnableCoreAsync(slot, generation)).ConfigureAwait(false);
     }
-    private async Task EnableCoreAsync(Slot slot)
+    private async Task EnableCoreAsync(Slot slot, long expectedGeneration)
     {
         if (IsRetirementOnly(slot.Installation.Id)) throw new InvalidDataException("ModuleNotOfficial");
         if (slot.Installation.Version is not { } version) throw new IOException("ModuleNotInstalled");
         if (slot.State == ModuleRunState.Running && slot.Installation.Enabled) return;
         if (IsPendingUninstall(slot.Installation) ||
             slot.Installation.Transaction is not (ModuleTransactionState.None or ModuleTransactionState.PendingCleanup)) throw new IOException("ModuleCleanupPending");
-        var generation = Retire(slot);
+        var generation = Retire(slot, expectedGeneration);
         if (!await StopWorkerAsync(slot).ConfigureAwait(false)) throw new IOException("ModuleStopUnconfirmed");
         var manifest = await store.ReadManifestAsync(slot.Installation.Id, version, _lifetime.Token).ConfigureAwait(false);
         ValidateManifest(manifest, slot.Installation.DataVersion);
@@ -432,29 +472,31 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
         await InitializeAsync().ConfigureAwait(false);
         var slot = GetSlot(id);
         lock (_sync)
-            if (_slots.Values.Any(other => other.Installation.Enabled && other.Manifest?.Dependencies.Any(d => d.Id == id) == true))
-                throw new InvalidOperationException("ModuleDependencyInUse");
-        Retire(slot);
-        await RunAsync(slot, async () =>
         {
-            // A dependent module must be disabled explicitly before removing its dependency.
-            lock (_sync)
-                if (_slots.Values.Any(other => other.Installation.Enabled && other.Manifest?.Dependencies.Any(d => d.Id == id) == true))
-                    throw new InvalidOperationException("ModuleDependencyInUse");
-            var version = slot.Installation.Version;
-            await DisableCoreAsync(slot).ConfigureAwait(false);
-            // Keep any earlier cleanup obligation until it really completes; do not overwrite its journal.
-            if (slot.Installation.CandidateVersion is { } prior && prior != version &&
-                !await store.RemoveVersionAsync(id, prior).ConfigureAwait(false))
-                throw new IOException("ModuleCleanupPending");
-            await PublishInstallationAsync(slot, slot.Installation with { Transaction = ModuleTransactionState.Cleaning, CandidateVersion = version }).ConfigureAwait(false);
-            var clean = version is null || await store.RemoveVersionAsync(id, version).ConfigureAwait(false);
-            clean = await store.RemoveStagingAsync(id).ConfigureAwait(false) && clean;
-            await PublishInstallationAsync(slot, slot.Installation with { Version = null, Enabled = false,
-                Transaction = clean ? ModuleTransactionState.None : ModuleTransactionState.PendingCleanup,
-                CandidateVersion = clean ? null : version, ErrorCode = clean ? null : "ModuleCleanupPending" }).ConfigureAwait(false);
-            if (clean) lock (_sync) slot.Manifest = null;
-        }).ConfigureAwait(false);
+            if (slot.Removing || DependencyInUse(id)) throw new InvalidOperationException("ModuleDependencyInUse");
+            slot.Removing = true;
+        }
+        try
+        {
+            Retire(slot);
+            await RunAsync(slot, async () =>
+            {
+                var version = slot.Installation.Version;
+                await DisableCoreAsync(slot).ConfigureAwait(false);
+                // Keep any earlier cleanup obligation until it really completes; do not overwrite its journal.
+                if (slot.Installation.CandidateVersion is { } prior && prior != version &&
+                    !await store.RemoveVersionAsync(id, prior).ConfigureAwait(false))
+                    throw new IOException("ModuleCleanupPending");
+                await PublishInstallationAsync(slot, slot.Installation with { Transaction = ModuleTransactionState.Cleaning, CandidateVersion = version }).ConfigureAwait(false);
+                var clean = version is null || await store.RemoveVersionAsync(id, version).ConfigureAwait(false);
+                clean = await store.RemoveStagingAsync(id).ConfigureAwait(false) && clean;
+                await PublishInstallationAsync(slot, slot.Installation with { Version = null, Enabled = false,
+                    Transaction = clean ? ModuleTransactionState.None : ModuleTransactionState.PendingCleanup,
+                    CandidateVersion = clean ? null : version, ErrorCode = clean ? null : "ModuleCleanupPending" }).ConfigureAwait(false);
+                if (clean) lock (_sync) slot.Manifest = null;
+            }).ConfigureAwait(false);
+        }
+        finally { lock (_sync) slot.Removing = false; }
     }
     private bool IsCurrent(Slot slot, long generation) { lock (_sync) return !_disposed && slot.Generation == generation; }
     private long Retire(Slot slot, long? expectedGeneration = null)
@@ -487,7 +529,7 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
     {
         lock (_sync)
         {
-            if (!IsCurrent(slot, generation)) throw new OperationCanceledException("ModuleOperationRetired");
+            ReserveDependencies(slot, manifest, generation);
             slot.State = ModuleRunState.Starting;
         }
         Notify();
@@ -570,10 +612,16 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
         }
         Notify();
     }
-    private Task RunAsync(Slot slot, Func<Task> operation) => Task.Run(async () =>
+    private async Task RunAsync(Slot slot, Func<Task> operation)
     {
+        // Join the per-module queue before dispatching work. A later disable
+        // must not overtake a queued activation and allow it to revive a worker.
         await slot.Gate.WaitAsync(_lifetime.Token).ConfigureAwait(false);
-        try { ObjectDisposedException.ThrowIf(_disposed, this); await operation().ConfigureAwait(false); }
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            await Task.Run(operation, _lifetime.Token).ConfigureAwait(false);
+        }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             logger.LogWarning("Feature module {Id} operation failed: {Category}", slot.Installation.Id, error.GetType().Name);
@@ -592,8 +640,12 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
             }
             Notify(); throw;
         }
-        finally { slot.Gate.Release(); }
-    });
+        finally
+        {
+            lock (_sync) slot.PendingManifest = null;
+            slot.Gate.Release();
+        }
+    }
     private static string OperationErrorCode(Exception error) =>
         error.Message.Length <= 256 && (error.Message.StartsWith("Module", StringComparison.Ordinal) ||
             error.Message.StartsWith("HostInterfaceRequired:", StringComparison.Ordinal) ||
@@ -751,6 +803,8 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
     {
         await InitializeAsync().ConfigureAwait(false);
         var slot = GetSlot(id);
+        long generation;
+        lock (_sync) generation = slot.Generation;
         await RunAsync(slot, async () =>
         {
             var current = slot.Installation;
@@ -767,8 +821,8 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
             var completed = CompleteRecoveredCleanup(current);
             await PublishInstallationAsync(slot, completed).ConfigureAwait(false);
             if (completed.Version is null) lock (_sync) slot.Manifest = null;
-            if (!runningCurrent && completed.Enabled && completed.Version is not null)
-                await EnableCoreAsync(slot).ConfigureAwait(false);
+            if (!runningCurrent && completed.Enabled && completed.Version is not null && IsCurrent(slot, generation))
+                await EnableCoreAsync(slot, generation).ConfigureAwait(false);
         }).ConfigureAwait(false);
     }
     private CallLifetime BeginCall(Slot slot, CancellationToken token, long expectedGeneration)
