@@ -198,6 +198,7 @@ struct WorkspaceItemRow: View {
     private func controls(_ values: [DropItem]) -> some View {
         HStack(spacing: 8) {
             ViewThatFits(in: .horizontal) {
+                primaryControls(values).labelStyle(.titleAndIcon).fixedSize()
                 primaryControls(values).labelStyle(.titleOnly).fixedSize()
                 primaryControls(values).labelStyle(.iconOnly).fixedSize()
             }

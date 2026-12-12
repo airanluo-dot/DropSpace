@@ -27,9 +27,7 @@ struct WorkspaceSearchField: NSViewRepresentable {
         let title = model.ui("SearchBox.PlaceholderText")
         field.placeholderString = title
         field.setAccessibilityLabel(title)
-        if field.stringValue != model.search, (field.currentEditor() as? NSTextView)?.hasMarkedText() != true {
-            field.stringValue = model.search
-        }
+        context.coordinator.apply(model.search, to: field)
         if requestFocus {
             Task { @MainActor [weak field] in
                 guard requestFocus, let field, let window = field.window else { return }
@@ -42,11 +40,30 @@ struct WorkspaceSearchField: NSViewRepresentable {
 
     @MainActor final class Delegate: NSObject, NSSearchFieldDelegate {
         let model: WorkspaceModel
+        private var lastValue: String?
         init(model: WorkspaceModel) { self.model = model }
 
+        func apply(_ value: String, to field: NSSearchField) {
+            // A focus or list update may arrive before AppKit dispatches the
+            // field's action. Never replace an edit with an unchanged model.
+            guard lastValue != value, (field.currentEditor() as? NSTextView)?.hasMarkedText() != true else { return }
+            lastValue = value
+            if field.stringValue != value { field.stringValue = value }
+        }
+
+        func controlTextDidChange(_ notification: Notification) {
+            guard let field = notification.object as? NSSearchField else { return }
+            searchChanged(field)
+        }
+
+        // Read edits from the live field editor. Native clear and history
+        // actions can also arrive after that editor has been released.
         @objc func searchChanged(_ field: NSSearchField) {
-            guard (field.currentEditor() as? NSTextView)?.hasMarkedText() != true else { return }
-            model.search = field.stringValue
+            let editor = field.currentEditor() as? NSTextView
+            guard editor?.hasMarkedText() != true else { return }
+            let value = editor?.string ?? field.stringValue
+            lastValue = value
+            if model.search != value { model.search = value }
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
@@ -56,8 +73,9 @@ struct WorkspaceSearchField: NSViewRepresentable {
                 guard !model.loadingItems, let item = model.batchProjection.visible.first else { return true }
                 model.selection = [item.id]
             case #selector(NSResponder.cancelOperation(_:)):
-                if !control.stringValue.isEmpty {
+                if !textView.string.isEmpty {
                     control.stringValue = ""
+                    lastValue = ""
                     model.search = ""
                     return true
                 }

@@ -86,12 +86,18 @@ import DropSpacePlatform
                 model.settingsSection = page
                 try await snapshot("preferences-" + page.lowercased(), "settings")
             }
-            if let preferences = NSApp.windows.first(where: { $0.identifier?.rawValue == "settings" }) {
+            if let preferences = NSApp.windows.first(where: { $0.isVisible &&
+                ($0.identifier?.rawValue == "settings" || $0.title.contains(model.ui("NavSettings.Content"))) }) {
                 preferences.setContentSize(.init(width: 720, height: 560))
                 model.settingsSection = "Shortcuts"
                 try await snapshot("preferences-compact-shortcuts", "settings")
                 model.settingsSection = "About"
                 try await snapshot("preferences-compact-about", "settings")
+                let language = model.settings.language
+                model.settings.language = "de-DE"
+                model.settingsSection = "Island"
+                try await snapshot("preferences-compact-de", "settings")
+                model.settings.language = language
                 preferences.setContentSize(.init(width: 820, height: 660))
             }
             model.musicWindow.show(model)
@@ -223,6 +229,12 @@ import DropSpacePlatform
         }
         receipt += "Expanded window \(window.frame) below \(card.minY)\n"
         island.collapse()
+        model.settings.islandAppearance.orientation = .vertical
+        island.updateLayout()
+        guard !island.wrapsCamera, abs(window.frame.maxY - card.minY) <= 1,
+              abs(window.frame.midX - card.midX) <= 1 else { throw Failure.window("vertical activity") }
+        receipt += "Vertical window \(window.frame) below activity\n"
+        model.settings.islandAppearance.orientation = .horizontal
         let cutout = top - 33
         let shoulder = (frame.width - 200) / 2
         guard let notch = IslandHousing(screen: frame, topInset: 33,
