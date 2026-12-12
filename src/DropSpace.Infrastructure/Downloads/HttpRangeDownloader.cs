@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 // File-only adaptation of NovaClip Beta8 HttpRangeDownloader. No media/authentication dependencies.
 using System.Diagnostics;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using DropSpace.Infrastructure.Storage;
 using System.Text.Json;
@@ -132,11 +133,15 @@ public sealed class HttpRangeDownloader(ILogger<HttpRangeDownloader>? logger = n
         DownloadStorage.Safe(Path.GetDirectoryName(path)!, metadataPath);
         try
         {
-            if (File.Exists(metadataPath) && new FileInfo(metadataPath).Length < 16384)
+            if (new FileInfo(metadataPath) is { Exists: true, Length: < 16384 })
                 metadata = JsonSerializer.Deserialize<ResumeMetadata>(await File.ReadAllTextAsync(metadataPath, token).ConfigureAwait(false));
         }
         catch (JsonException) { }
-        var offset = File.Exists(path) && metadata?.Identity == DownloadStorage.Identity(uri) && metadata.ETag is not null ? new FileInfo(path).Length : 0;
+        // A corrupted or weak validator must not reach If-Range. Restart the
+        // sequential body rather than associating the partial with another file.
+        var offset = metadata is not null && metadata.Identity == DownloadStorage.Identity(uri) &&
+            EntityTagHeaderValue.TryParse(metadata.ETag, out var tag) && !tag.IsWeak && tag.Tag != "*" &&
+            new FileInfo(path) is { Exists: true } partial ? partial.Length : 0;
         if (metadata?.Length is { } previousLength && offset >= previousLength) offset = 0;
         progress?.Report(new(TrackType.File, offset, expected, Stage: DownloadStage.WaitingConnection));
         using var lease = await Connections.AcquireAsync(token).ConfigureAwait(false);
@@ -173,7 +178,7 @@ public sealed class HttpRangeDownloader(ILogger<HttpRangeDownloader>? logger = n
         if (maximumBytes is { } maximum && (total > maximum || offset > maximum))
             throw new InvalidDataException("Download exceeded the allowed size.");
         if (total is { } budget) DownloadStorage.CheckSpace(path, Math.Max(0, budget - offset));
-        var tag = response.Headers.ETag is { IsWeak: false } strong ? strong.ToString() : null;
+        var tag = response.Headers.ETag is { IsWeak: false, Tag: not "*" } strong ? strong.ToString() : null;
         // Truncate the old body before installing a new identity: a crash cannot associate
         // bytes from an old representation with a newly fetched validator.
         await using var output = new FileStream(path, offset > 0 ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.Read, 131072, true);

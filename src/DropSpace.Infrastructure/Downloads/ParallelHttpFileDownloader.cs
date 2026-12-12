@@ -57,7 +57,7 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
         var tag = head.Headers.ETag;
         if (head.StatusCode != HttpStatusCode.PartialContent || range?.Unit != "bytes" ||
             range.From != 0 || range.To != 0 || range.Length is not > 0 ||
-            tag is null || tag.IsWeak || HasEncoding(head)) return null;
+            tag is null || tag.IsWeak || tag.Tag == "*" || HasEncoding(head)) return null;
         if (head.Content.Headers.ContentLength is { } probeLength && probeLength != 1) return null;
         await using (var probeBody = await head.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -77,34 +77,35 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
         Identity? previous = null;
         try
         {
-            if (File.Exists(metadataPath) && new FileInfo(metadataPath).Length < 16384)
+            if (new FileInfo(metadataPath) is { Exists: true, Length: < 16384 })
                 previous = JsonSerializer.Deserialize<Identity>(await File.ReadAllTextAsync(metadataPath, cancellationToken).ConfigureAwait(false));
         }
         catch (JsonException) { }
-        var sameIdentity = previous is { Parts: >= 1 and <= 256 } && previous.Url == DownloadStorage.Identity(uri) &&
-            previous.ETag == tag.ToString() && previous.Length == length;
+        var url = DownloadStorage.Identity(uri);
+        var validator = tag.ToString();
+        var sameIdentity = previous is { Parts: >= 2 and <= DownloadConnectionBudget.Maximum } &&
+            previous.Parts <= length / HttpByteRangePlanner.MinimumPartSize &&
+            previous.Url == url && previous.ETag == validator && previous.Length == length;
         // Preserve the persisted partition even when the live connection ceiling changes.
         var ranges = HttpByteRangePlanner.Create(length, sameIdentity ? previous!.Parts : connections);
         if (ranges.Count <= 1) return null;
-        var identity = new Identity(DownloadStorage.Identity(uri), tag.ToString(), length, ranges.Count);
         if (!sameIdentity)
         {
-            // Only known part files in this task's private staging directory are touched.
-            if (Directory.EnumerateFileSystemEntries(cache).Any())
-            {
-                for (var index = 0; index < DownloadConnectionBudget.Maximum; index++) File.Delete(PartPath(cache, index));
-            }
-            await DownloadStorage.WriteAsync(metadataPath, identity, cancellationToken).ConfigureAwait(false);
+            DownloadStorage.RemoveRangeParts(stagingPath);
+            await DownloadStorage.WriteAsync(metadataPath, new Identity(url, validator, length, ranges.Count),
+                cancellationToken).ConfigureAwait(false);
         }
         var completed = new long[ranges.Count];
         var gate = new object();
-        for (var index = 0; index < ranges.Count; index++)
+        if (sameIdentity)
         {
-            var file = PartPath(cache, index);
-            if (!File.Exists(file)) continue;
-            var size = new FileInfo(file).Length;
-            if (size > ranges[index].Length) File.Delete(file);
-            else completed[index] = size;
+            for (var index = 0; index < ranges.Count; index++)
+            {
+                var file = new FileInfo(PartPath(cache, index));
+                if (!file.Exists) continue;
+                if (file.Length > ranges[index].Length) file.Delete();
+                else completed[index] = file.Length;
+            }
         }
         var resumedBytes = completed.Sum();
         var transferred = resumedBytes;
@@ -122,8 +123,13 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
         long CompletedBytes() { lock (gate) return transferred; }
         try
         {
-            await AdaptiveDownloadScheduler.RunAsync(ranges.Count, connections,
-                index => DownloadPartWithRetryAsync(ranges[index], index), CompletedBytes, stop.Token).ConfigureAwait(false);
+            if (resumedBytes < length)
+            {
+                await AdaptiveDownloadScheduler.RunAsync(ranges.Count, connections,
+                    index => completed[index] == ranges[index].Length
+                        ? Task.CompletedTask : DownloadPartWithRetryAsync(ranges[index], index),
+                    CompletedBytes, stop.Token).ConfigureAwait(false);
+            }
         }
         catch when (Volatile.Read(ref rejected) != 0 && !cancellationToken.IsCancellationRequested)
         {
@@ -154,13 +160,13 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
                 await _retry.ExecuteAsync(async token =>
                 {
                     var file = PartPath(cache, index);
-                    var existing = File.Exists(file) ? new FileInfo(file).Length : 0;
+                    var existing = new FileInfo(file) is { Exists: true } partial ? partial.Length : 0;
                     if (existing == part.Length) return existing;
                     using var lease = await _connections.AcquireAsync(token).ConfigureAwait(false);
                     Interlocked.Increment(ref active);
                     try
                     {
-                    using var response = await _deadline.RunAsync(readToken => policy.SendAsync(uri, part.From + existing, part.To, identity.ETag, readToken), token).ConfigureAwait(false);
+                    using var response = await _deadline.RunAsync(readToken => policy.SendAsync(uri, part.From + existing, part.To, validator, readToken), token).ConfigureAwait(false);
                     if (response.StatusCode is HttpStatusCode.OK or HttpStatusCode.RequestedRangeNotSatisfiable)
                         throw new RangeRejectedException();
                     RetryExecutor.EnsureSuccess(response);
@@ -168,7 +174,7 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
                     if (response.StatusCode != HttpStatusCode.PartialContent || HasEncoding(response) ||
                         receivedRange?.Unit != "bytes" || receivedRange.From != part.From + existing ||
                         receivedRange.To != part.To || receivedRange.Length != length ||
-                        response.Headers.ETag?.ToString() != identity.ETag ||
+                        response.Headers.ETag?.ToString() != validator ||
                         response.Content.Headers.ContentLength is { } declared && declared != part.Length - existing)
                         throw new RangeRejectedException();
                     await using var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
