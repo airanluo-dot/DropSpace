@@ -217,23 +217,16 @@ struct IslandView: View {
             }
             if controller.page != .widgets { rail(previous: true).frame(maxWidth: .infinity, alignment: .leading) }
             if controller.page != .clipboard { rail(previous: false).frame(maxWidth: .infinity, alignment: .trailing) }
-            HStack(spacing: 3) {
-                Button { controller.showFromHotkey() } label: {
-                    Label(model.ui("RetrievalOpen.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"), systemImage: "magnifyingglass")
-                        .labelStyle(.iconOnly).frame(width: 30, height: 30).contentShape(Rectangle())
-                }
-                    .accessibilityIdentifier("island-retrieval-open")
-                    .help(model.ui("RetrievalOpen.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"))
-                Button(action: controller.collapse) {
-                    Label(model.ui("OverlayCollapseButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"), systemImage: "chevron.up")
-                        .labelStyle(.iconOnly).frame(width: 30, height: 30).contentShape(Rectangle())
-                }
-                    .accessibilityIdentifier("island-collapse")
-                    .help(model.ui("OverlayCollapseButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"))
-            }
-            .buttonStyle(.plain).font(.body.weight(.medium))
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(.top, 6).padding(.trailing, 20)
+            if controller.cameraHeader == nil { pageActions }
         }
+    }
+    private var pageActions: some View {
+        HStack(spacing: 3) {
+            IslandPageButton(controller: controller, model: model, leading: true).frame(width: 30, height: 30)
+            IslandPageButton(controller: controller, model: model, leading: false).frame(width: 30, height: 30)
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(.top, 6).padding(.trailing, 20)
     }
     @ViewBuilder private func pageView(_ page: IslandPage) -> some View {
         switch page {
@@ -259,6 +252,31 @@ struct IslandView: View {
         .accessibilityIdentifier(previous ? "island-previous-page" : "island-next-page")
     }
 }
+struct IslandPageButton: View {
+    let controller: IslandController
+    let model: WorkspaceModel
+    let leading: Bool
+
+    var body: some View {
+        let detail = controller.detail != nil
+        let title = model.ui(leading
+            ? detail ? "RetrievalBack.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"
+                     : "RetrievalOpen.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"
+            : "OverlayCollapseButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name")
+        return Button {
+            if !leading { controller.collapse() }
+            else if detail { controller.returnFromDetail() }
+            else { controller.showFromHotkey() }
+        } label: {
+            Label(title, systemImage: leading ? detail ? "chevron.backward" : "magnifyingglass" : "chevron.up")
+                .labelStyle(.iconOnly).font(.body.weight(.medium))
+                .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+        }
+        .accessibilityIdentifier(leading ? detail ? "island-detail-back" : "island-retrieval-open" : "island-collapse")
+        .help(title)
+    }
+}
+
 struct IslandLogo: View {
     private static let image: NSImage = Bundle.main.url(forResource: "DropSpaceLogo", withExtension: "png")
         .flatMap(NSImage.init(contentsOf:)) ?? NSApp.applicationIconImage
@@ -332,8 +350,8 @@ struct IslandItemRow: View {
             ItemThumbnail(item: item, model: model, side: clipboard ? 30 : 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
-                let preview = item.previewText
-                if !preview.isEmpty, preview != item.title {
+                let preview = item.cardSubtitle()
+                if !preview.isEmpty {
                     Text(preview).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
                 if let status = item.statusResource {
@@ -379,7 +397,7 @@ struct IslandQuickActions: View {
     }
 }
 
-private struct IslandMaterial: View {
+struct IslandMaterial: View {
     let appearance: IslandAppearanceSettings
     let radius: CGFloat
     let opaque: Bool
@@ -431,7 +449,7 @@ private struct IslandMaterial: View {
                 }
             }
             .overlay {
-                if appearance.opticalGlassEnabled {
+                if visible && appearance.opticalGlassEnabled {
                     OpticalGlass(appearance: appearance, radius: radius, visible: visible,
                                  expandedProgress: expanded, cameraGap: cameraGap).allowsHitTesting(false).accessibilityHidden(true)
                 }

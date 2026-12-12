@@ -22,6 +22,15 @@ public struct UpdateInstallPlan: Codable, Sendable {
         return nil
     }
 
+    /// Before the swap or after a completed rollback, the candidate is the
+    /// unused update. While the transaction is live it may be the old app.
+    public var uninstalledCandidate: URL? {
+        guard phase == "failed" || phase == "rolledBack",
+              let values = try? candidate.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+              values.isDirectory == true, values.isSymbolicLink != true else { return nil }
+        return candidate
+    }
+
     public func save(to url: URL) throws {
         try JSONEncoder().encode(self).write(to: url, options: .atomic)
     }

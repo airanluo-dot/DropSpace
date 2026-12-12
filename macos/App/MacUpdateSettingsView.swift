@@ -126,6 +126,11 @@ struct MacUpdateSettingsView: View {
                     Button(ui("Mac.UpdateBackup"), systemImage: "folder") { NSWorkspace.shared.activateFileViewerSelecting([backup]) }
                         .accessibilityIdentifier("OpenUpdateBackup-" + plan.id.uuidString)
                 }
+                if let candidate = plan.uninstalledCandidate {
+                    Button(ui("Mac.UpdateUninstalledCandidate"), systemImage: "folder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([candidate])
+                    }.accessibilityIdentifier("OpenUninstalledUpdate-" + plan.id.uuidString)
+                }
             }
         }
     }

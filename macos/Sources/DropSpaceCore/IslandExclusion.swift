@@ -107,6 +107,13 @@ public struct IslandExclusion: Equatable, Sendable {
     public var availableSide: CGFloat {
         max(0, min(reserved.minX - screen.minX, screen.maxX - reserved.maxX) - bandHeight / 3)
     }
+    /// Expanded and vertical content continues below the system area. Keep
+    /// one control on each shoulder using the very same hit boundaries.
+    public var header: IslandWingFrames? {
+        guard availableSide >= 42 else { return nil }
+        let side = min(availableSide, max(42, bandHeight * 1.5))
+        return frames(contentWidth: side * 2, height: bandHeight)
+    }
     public func compact(_ content: IslandGeometry, scale: Double) -> IslandGeometry? {
         // If macOS expands a card all the way across the usable area, move
         // below it. Never squeeze an actionable control into the camera gap.

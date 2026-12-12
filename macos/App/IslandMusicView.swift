@@ -49,8 +49,10 @@ struct IslandMusicView: View {
                 if model.settings.islandActivity.showArtwork { IslandArtwork(model: model, side: 100, radius: 16) }
                 VStack(alignment: .leading, spacing: 6) {
                     Text(media.displayTitle).font(.system(size: 22, weight: .semibold)).lineLimit(1)
-                    Text([media.artist, media.album].filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(.secondary).lineLimit(1)
-                    Text(media.sourceName).font(.system(size: 12)).foregroundStyle(.tertiary).lineLimit(1)
+                    Text([media.artist, media.album].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .foregroundStyle(Color.primary.opacity(0.82)).lineLimit(1)
+                    Text(media.sourceName).font(.system(size: 12))
+                        .foregroundStyle(Color.primary.opacity(0.7)).lineLimit(1)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 SpectrumView(model: model, active: active, island: isIsland)
                     .padding(.top, isIsland ? 12 : 0)

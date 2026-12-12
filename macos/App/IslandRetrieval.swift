@@ -237,7 +237,7 @@ struct IslandRetrievalView: View {
                 RetrievalSearchField(state: state, prompt: model.ui("RetrievalSearch.PlaceholderText"))
                     .frame(height: 32)
                 Button {
-                    if state.showingPreview { state.closePreview() } else { model.island?.closeDetail() }
+                    model.island?.returnFromDetail()
                 } label: { Image(systemName: "chevron.backward").frame(width: 24, height: 24) }
                     .accessibilityLabel(model.ui("RetrievalBack.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"))
             }
@@ -278,8 +278,8 @@ struct IslandRetrievalView: View {
                                     ItemThumbnail(item: item, model: model, side: 32)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(item.title).lineLimit(1).fontWeight(.medium)
-                                        let preview = item.previewText
-                                        if !preview.isEmpty, preview != item.title {
+                                        let preview = item.cardSubtitle()
+                                        if !preview.isEmpty {
                                             Text(preview).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).font(.caption)
                                         }
                                     }.frame(maxWidth: .infinity, alignment: .leading)

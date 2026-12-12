@@ -74113,6 +74113,70 @@
         }
       }
     },
+    "Mac.UpdateUninstalledCandidate": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show the uninstalled update package in Finder"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在访达中显示未安装的候选包"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 Finder 中顯示未安裝的候選套件"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未インストールのアップデートパッケージを Finder に表示"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finder에서 설치되지 않은 업데이트 패키지 보기"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht installiertes Updatepaket im Finder anzeigen"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher le paquet de mise à jour non installé dans le Finder"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar en Finder el paquete de actualización sin instalar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar no Finder o pacote de atualização não instalado"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показать неустановленный пакет обновления в Finder"
+          }
+        }
+      }
+    },
     "Mac.UpdateCompleted": {
       "localizations": {
         "en-US": {

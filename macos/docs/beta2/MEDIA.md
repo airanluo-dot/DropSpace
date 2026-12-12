@@ -42,6 +42,12 @@ Apple Silicon 任务 `48981131297` 和 `48982722437` 在独立配置中启动应
 - 横向（224 × 40）与竖向（40 × 248）紧凑岛均完整显示同一句歌词和封面。
 - `NSAppleScript.compileAndReturnError` 编译通过八份实际生成的 Apple Music 脚本，覆盖观察、封面、播放、上一首、下一首、定位到 66.5 秒、暂停和电台标题匹配。检查仅在 `DEBUG && DROPSPACE_WINDOW_REVIEW` 下启用，未执行这些脚本。
 
-此后读取脚本改为直接比较播放器的播放和暂停枚举值，避免依赖系统将枚举转换为英文文本。上述编译记录对应改动前的构建。这三次检查均未连接用户播放器。真实 Apple Event 返回、五个播放器的权限恢复和曲目信息、切换输出设备、进程音频捕获、全屏与竖屏窗口交互、VoiceOver 和减少动态效果仍待实机确认。
+[构建 `f3eb73c` 的隔离窗口检查](https://github.com/airanluo-dot/DropSpace/actions/runs/48988012575)在 macOS 26.7.3 上使用纯黑岛、浅色主窗口和“减少透明度”。读取脚本已改为直接比较播放和暂停枚举值。八份 Apple Music 脚本再次编译通过。AppKit 解析全应用的 366 处符号引用，141 个不同的 SF Symbols 均可用。
+
+- 独立音乐窗口的空闲画面可见占位唱片、Apple Music 启用和音乐设置入口。播放画面可见封面、同步歌词、上一首、暂停、下一首、进度、音量、歌词及翻译开关。音乐页和展开岛使用同一组原生播放按钮。未连接时的展开岛提供打开音乐窗口和音乐设置两项操作。
+- 三张播放截图按顺序显示已播放和剩余时间 1:06 与 2:42、1:07 与 2:41、1:08 与 2:40，均合计 3:48。横竖紧凑岛完整显示“六月的海风穿过窗台”。模拟系统活动将中间预留宽度从 192 点增至 391 点，左右两侧分别显示封面与歌手、当前歌词。
+- 该构建中两个窗口开关的蓝色图标与底色对比度约为 2.2:1 和 2.4:1，来源名称在浅色音乐页和纯黑岛上约为 1.9:1 和 2.0:1。数值按截图中图标、文字和相邻底色的 sRGB 像素估算。之后将开关改用白色系统着色和选中勾号，提高了播放器来源与歌手文字对比度。这些调整通过 Swift 语法解析和静态符号扫描，待原生窗口复核。
+
+以上窗口检查使用合成曲目和本机歌词，未执行 Apple Music 脚本或连接用户播放器。真实 Apple Event 返回、五个播放器的权限恢复和曲目信息、切换输出设备、进程音频捕获、全屏与竖屏窗口交互、VoiceOver 和减少动态效果仍待实机确认。
 
 系统接口参考 [Core Audio 进程采样](https://developer.apple.com/documentation/coreaudio/capturing-system-audio-with-core-audio-taps)、[NSAppleScript](https://developer.apple.com/documentation/foundation/nsapplescript)、[Electron 辅助功能](https://www.electronjs.org/docs/latest/tutorial/accessibility/) 与 [Chromium 辅助功能](https://www.chromium.org/developers/design-documents/accessibility/)。

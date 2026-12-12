@@ -117,14 +117,22 @@ struct MusicWindowControls: View {
 
     private func action(title: String, icon: String, identifier: String, selected: Binding<Bool>) -> some View {
         Toggle(isOn: selected) {
-            Label(title, systemImage: icon)
-                .labelStyle(.iconOnly)
-                .font(.system(size: 21, weight: .medium))
+            HStack(spacing: 6) {
+                Label(title, systemImage: icon)
+                    .labelStyle(.iconOnly)
+                    .font(.system(size: 21, weight: .medium))
+                if selected.wrappedValue {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(width: 56)
         }
         .toggleStyle(.button)
-        .buttonBorderShape(.circle)
+        .buttonBorderShape(.capsule)
         .controlSize(.extraLarge)
-        .tint(.accentColor)
+        .tint(.white)
         .accessibilityLabel(title)
         .accessibilityIdentifier(identifier)
         .help(title).frame(maxWidth: .infinity)

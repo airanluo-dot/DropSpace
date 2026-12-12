@@ -8,6 +8,15 @@ import DropSpacePlatform
 
 private enum ReviewFailure: Error {
     case isolation, identities, certificatePin, approvals, trust, handoff, persistedContent, cleanup
+    case fileTransfer, chunkHistory, savedFile, imageTransfer, savedImage
+}
+
+private enum ReviewContent {
+    static let filename = "接力.bin"
+    static let file = Data(repeating: 0x66, count: 4 * 1024 * 1024) + Data("尾块".utf8)
+    static let fileHash = Digests.sha256(file)
+    // The one-pixel PNG fixture also used by review-upgrade.py.
+    static let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
 }
 
 // Keep the app's SQLite trust transitions, but never access a login Keychain.
@@ -43,12 +52,13 @@ private actor ReviewConsent {
 }
 
 private struct ReviewEndpoint: Sendable {
-    static let capabilities: PeerCapabilities = [.handoffText, .handoffURL]
+    static let capabilities: PeerCapabilities = [.handoffText, .handoffURL, .handoffFiles, .clipboardImage]
     let identity: DropLinkIdentity
     let peers: DropLinkPeerStore
     private let folder: URL
     private let secrets: ReviewSecrets
     private let pairing: DropLinkPairingHost
+    private let transfers: DropLinkTransferHost
     private let server: DropLinkHTTPServer
 
     init(_ identity: DropLinkIdentity, root: URL, sender: DropLinkIdentity,
@@ -65,12 +75,39 @@ private struct ReviewEndpoint: Sendable {
             try await workspace.insert([item])
             return true
         }
+        let transfers = try DropLinkTransferHost(directory: folder, destination: folder.appendingPathComponent("Received")) { offer in
+            guard offer.peerID == sender.deviceID, offer.manifest.items.count == 1,
+                  let item = offer.manifest.items.first else { return false }
+            return item.relativePath == ReviewContent.filename && item.size == Int64(ReviewContent.file.count)
+                && item.chunkCount == 2 && item.sha256 == ReviewContent.fileHash
+        }
+        // Use the authenticated clipboard route and image decoder, but stop
+        // at this profile's payload store. No system pasteboard is opened.
+        let payloads = PayloadStore(directory: folder.appendingPathComponent("Payloads"))
+        let clipboard = DropLinkClipboardHost { admitted in
+            let event = admitted.envelope
+            guard event.originDeviceId == sender.deviceID, event.kind == ClipboardPayloadKind.image.rawValue,
+                  let bytes = event.imageBytes, bytes == ReviewContent.png else { throw ReviewFailure.imageTransfer }
+            let info = try FileIntake.imageInfo(bytes, settings: AppSettings())
+            guard info.width == 1, info.height == 1, info.mime == "image/png", event.mime == info.mime else {
+                throw ReviewFailure.imageTransfer
+            }
+            let name = try await payloads.write(bytes, extension: info.suffix)
+            let path = try await payloads.url(name)
+            let saved = try Data(contentsOf: path)
+            guard saved == bytes, Digests.sha256(saved) == event.sha256 else { throw ReviewFailure.savedImage }
+        }
         self.identity = identity
         self.folder = folder
         self.secrets = secrets
         self.peers = peers
         self.pairing = pairing
+        self.transfers = transfers
         server = DropLinkHTTPServer(identity: identity, admit: { try await auth.admit($0, address: $1) }, handler: { request in
+            if request.head.path.hasPrefix("/v1/transfers/") { return try await transfers.handle(request) }
+            if request.head.method == "POST", request.head.path == DropLinkRoute.clipboard {
+                return try await clipboard.handle(request)
+            }
             if request.head.method == "POST", request.head.path == DropLinkRoute.handoffText {
                 return try await handoff.handle(request)
             }
@@ -79,6 +116,7 @@ private struct ReviewEndpoint: Sendable {
     }
 
     func start() async throws -> URL {
+        try await transfers.start()
         let url = try await server.start(address: "127.0.0.1")
         guard url.scheme == "https", url.host == "127.0.0.1", url.port != nil else { throw ReviewFailure.isolation }
         await pairing.setEndpoint(url)
@@ -87,7 +125,34 @@ private struct ReviewEndpoint: Sendable {
 
     func stop() async {
         await server.stop()
+        await transfers.stop()
         await pairing.shutdown()
+    }
+
+    func sendFile(to peer: DropLinkPeer, endpoint: URL) async throws -> UUID {
+        let source = folder.appendingPathComponent(ReviewContent.filename)
+        try ReviewContent.file.write(to: source, options: .withoutOverwriting)
+        let client = DropLinkTransferClient(identity: identity, peers: peers)
+        let result = try await client.send(peer: peer, endpoint: endpoint, sources: [source])
+        guard result.state == .completed, result.completedRelativePaths == [ReviewContent.filename] else {
+            throw ReviewFailure.fileTransfer
+        }
+        return result.sessionId
+    }
+
+    func verifyFile(_ session: UUID, from peer: UUID) async throws {
+        // Reopen after both hosts stop. Retiring the session must only
+        // remove its fragments, leaving the published file intact.
+        let history = try await DropLinkTransferRepository(directory: folder).history()
+        guard history.count == 1, let record = history.first, record.id == session, record.peer == peer,
+              record.state == .completed, record.transferredBytes == Int64(ReviewContent.file.count),
+              let item = record.manifest.items.first, record.chunks == [item.id.dropLinkD: [0, 1]],
+              record.completedPaths == [ReviewContent.filename] else { throw ReviewFailure.chunkHistory }
+        let lease = folder.appendingPathComponent("transfers").appendingPathComponent(session.dropLinkN)
+        guard !record.pendingCleanup, record.cleanupError == nil,
+              !FileManager.default.fileExists(atPath: lease.path) else { throw ReviewFailure.cleanup }
+        let target = folder.appendingPathComponent("Received").appendingPathComponent(ReviewContent.filename)
+        guard try Data(contentsOf: target) == ReviewContent.file else { throw ReviewFailure.savedFile }
     }
 
     func verifySaved(_ expected: String, kind: ItemKind) async throws {
@@ -117,7 +182,8 @@ private struct ReviewEndpoint: Sendable {
             let consent = ReviewConsent()
             let left = try ReviewEndpoint(a, root: root, sender: b) { _ in false }
             let right = try ReviewEndpoint(b, root: root, sender: a) { await consent.accept($0, from: a) }
-            do { try await exchange(left, right, consent) }
+            let session: UUID
+            do { session = try await exchange(left, right, consent) }
             catch {
                 await left.stop()
                 await right.stop()
@@ -125,7 +191,8 @@ private struct ReviewEndpoint: Sendable {
             }
             await left.stop()
             await right.stop()
-            print("OK DropLink on 127.0.0.1, two pinned TLS identities, matching SAS and keys, text and URL saved, both peers removed")
+            try await right.verifyFile(session, from: a.deviceID)
+            print("OK DropLink on 127.0.0.1, pinned TLS, matching SAS and keys, text/URL saved, two file chunks verified and retired, PNG stored privately, both peers removed")
         } catch let failure as ReviewFailure {
             print("DropLink review failed at \(failure)")
             exit(1)
@@ -135,7 +202,7 @@ private struct ReviewEndpoint: Sendable {
         }
     }
 
-    private static func exchange(_ left: ReviewEndpoint, _ right: ReviewEndpoint, _ consent: ReviewConsent) async throws {
+    private static func exchange(_ left: ReviewEndpoint, _ right: ReviewEndpoint, _ consent: ReviewConsent) async throws -> UUID {
         let leftURL = try await left.start()
         let rightURL = try await right.start()
         let client = DropLinkPairingClient(identity: left.identity, peers: left.peers)
@@ -170,7 +237,15 @@ private struct ReviewEndpoint: Sendable {
             .send(peer: peerA, endpoint: leftURL, kind: .url, payload: link)
         guard reply.accepted else { throw ReviewFailure.handoff }
         try await left.verifySaved(link, kind: .url)
+
+        let session = try await left.sendFile(to: peerB, endpoint: rightURL)
+        let image = try ClipboardEnvelopePolicy.image(origin: right.identity.deviceID, sequence: 1,
+                                                       bytes: ReviewContent.png, mime: "image/png")
+        let receipt = try await DropLinkClipboardClient(identity: right.identity, peers: right.peers)
+            .send(peer: peerA, endpoint: leftURL, envelope: image)
+        guard receipt.accepted else { throw ReviewFailure.imageTransfer }
         try await left.unpair(peerB.id)
         try await right.unpair(peerA.id)
+        return session
     }
 }

@@ -17,10 +17,10 @@
 
 ## 可选模型和会话权限
 
-| 组件 | 安装与启用 | 本次状态 |
+| 组件 | 模型与许可合计 | 按需检查范围 |
 |---|---|---|
-| Hy-MT2 1.8B Q8_0 | 清单 `hy-mt2-18-q8-plain-beta`，1 份模型文件，含许可共 1,908,539,831 字节 | 可选下载，未随本次检查下载或启动 |
-| Hy-MT2 7B Q8_0 | 清单 `hy-mt2-7b-q8-plain-beta`，4 个分片，含许可共 7,981,940,531 字节 | 可选下载，需要更多内存，未随本次检查下载或启动 |
+| Hy-MT2 1.8B Q8_0 | 清单 `hy-mt2-18-q8-plain-beta`，1 份模型文件，含许可共 1,908,539,831 字节 | 可用已有文件或明确请求下载，执行两句中译英 CPU 推理 |
+| Hy-MT2 7B Q8_0 | 清单 `hy-mt2-7b-q8-plain-beta`，4 个分片，含许可共 7,981,940,531 字节 | 需另行安装和验收，脚本不会下载或运行 7B |
 
 两档模型可以共存。安装前显示来源、含许可文件的总大小及确认。移除正在使用的模型前会提示推理将停止、翻译偏好保留。下载与校验共用[组件管理](DOWNLOADS.md)。选中模型缺失或停用时，尝试打开 AI 会转到组件管理。单独更改 GPU 偏好、发光或浏览歌词不会自动下载。安装状态与推理结果分开显示。缓存命中不进入“正在翻译”，实际启动推理后才显示执行状态。内存不足可以重试，连续的推理失败才会触发暂停。重试 GPU 保留已有译文缓存，下一次未命中时才能观察新后端。旧版原文缓存按曲目逐步接替，新记录发布后再清理已读取的旧记录。遇到清理错误，音乐页和 `ai.status` 会提示。
 
@@ -28,7 +28,9 @@ QQ 音乐登录与播放器的“自动化”“辅助功能”控制权限分�
 
 本机接口要求[已配对的智能体](SETTINGS.md)。登录、验证和退出均标为变更命令，读取状态只返回会话状态和是否已有保存记录。登录命令不会代替用户完成登录或确认保存。播放器的只读广播只用于本机展示，不触发歌词查询，也不作为智能体曲目返回。
 
-## 本次检查
+## 已完成的检查
+
+在 [f3eb73c 的 Apple Silicon 窗口检查](https://github.com/airanluo-dot/DropSpace/actions/runs/48988012575)中，[调试程序](../../scripts/ReviewWindows.swift)启动独立音乐窗口，用合成曲目读取临时目录中的十行本地 LRC。程序确认歌词非空，记录音乐窗口、音乐页、展开和紧凑灵动岛画面，并编译八段播放器控制脚本。这次检查关闭了 AI 翻译，没有连接真实播放器或在线来源。[原生验证记录](VERIFICATION.md)列出其他构建范围。
 
 Linux Swift 6.2.3 对实际 Core、来源、缓存、翻译、服务和命令处理的相关代码进行了定向类型检查，App 界面进行了语法解析。为兼容 Linux，在临时目录替换了 Darwin 文件接口、网络流、散列、钥匙串、模型进程和界面依赖。以下为本地合成数据检查，均通过。
 
@@ -41,16 +43,35 @@ Linux Swift 6.2.3 对实际 Core、来源、缓存、翻译、服务和命令处
 
 ## 按需检查安装包
 
-在 Apple Silicon 上完成同一提交的 `macos/scripts/package.py` 后，从仓库根目录运行 `python3 macos/scripts/review-language.py`。参数 `--archive` 可指定对应的本机 ZIP。脚本验证解压后应用的签名，使用包内两个 worker、语言模型和组件清单，并链接同次构建的 Release Swift 模块。Windows `LyricsLanguageSmoke.cs` 中的原文同语判定、目标切换、预测缓存和模型复用都由实际 Swift 宿主检查。仅执行默认命令不会下载翻译模型。
+在 Apple Silicon Mac 上，从同一提交构建 Release 并运行[语言检查脚本](../../scripts/review-language.py)。从仓库根目录执行以下命令，打包时指定一个尚未创建的输出目录。
 
-- 已有本地 1.8B 模型时附加 `--model /path/to/model.gguf`。脚本使用模型旁边的原始许可或应用保存的许可，单独存放时加 `--license /path/to/LICENSE.txt`。
-- 只有显式指定 `--fetch-18b` 才会从[公开组件镜像](https://github.com/airanluo-dot/DropSpace/releases/tag/models-hy-mt2-q8-v1)读取模型与许可。脚本要求已设置 `RUNNER_TEMP`，使用应用的下载器和校验逻辑，退出时清理临时目录。上游 [Tencent 许可](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/blob/a0c709d9fac510f2c807aa3af52872340dc37a4a/LICENSE.txt)为 Apache 2.0，保留版权声明和随附许可。包内独立的 fastText 模型适用 CC BY-SA 3.0，详见[第三方说明](../THIRD-PARTY.md)。
-- 两种模型输入都用 CPU 翻译两句自拟中文，再用 fastText 判定结果语言。翻译进程沿用 3 GiB 常驻内存上限和 1 GiB 启动余量。只有 JSON 中 `translation.status` 为 `passed` 表示真实 CPU 翻译已完成。`not_requested` 表示未请求，`skipped` 说明资源不足。该流程未覆盖 Metal、7B、人工译文质量评价或登录。
+```sh
+python3 macos/scripts/package.py --output macos/dist/candidate
+python3 macos/scripts/review-language.py
+```
+
+如果已按默认路径打包，直接运行 `python3 macos/scripts/review-language.py --archive macos/dist/development/DropSpace-macOS-arm64.zip`。仅有 ZIP 时还需同次构建的 SwiftPM Release 模块及目标文件。脚本从 ZIP 解出应用并验证本地签名，链接 `DropSpaceCore` 和 `DropSpaceInfrastructure`，单独启动包内的两个辅助程序。这个过程不启动应用主窗口或 `NativeLyricsService`。
+
+默认检查使用内置 fastText 模型识别中英文，验证原文与目标同语时跳过翻译、切换目标后允许翻译并复用预测。首轮应只加载一次模型，实际预测两次。另检查翻译程序的版本和能力协议。默认不下载翻译模型。
+
+### 可选的 1.8B 推理
+
+- 已有模型时，附加 `--model /path/to/model.gguf`。脚本在同目录找 `Hy-MT2-1.8B-GGUF-LICENSE.txt` 或应用保存的摘要文件名。许可在其他位置时附加 `--license /path/to/LICENSE.txt`。脚本复制两份文件到独立目录，保留原文件。
+- 附加 `--fetch-18b` 时，脚本要求设置 `RUNNER_TEMP`，使用应用下载器从[公开镜像](https://github.com/airanluo-dot/DropSpace/releases/tag/models-hy-mt2-q8-v1)获取模型和许可。[macOS 工作流](../../../.github/workflows/macos-beta.yml)在提交明确带有 `[language]` 且候选 ZIP 已生成时传入此参数。临时目录位于候选发布目录之外，脚本退出时清理。应用安装包不含 Hy-MT2 模型。
+- 两种方式均按[固定清单](../../Sources/DropSpaceCore/Resources/models-hy-mt2-q8-v1.json)核对许可和模型。启动前检查至少 2 GiB 可用磁盘空间和 4 GiB 可回收内存估计值。推理沿用应用的 3 GiB 常驻上限及 1 GiB 启动余量。1.8B 的 [Tencent 许可](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/blob/a0c709d9fac510f2c807aa3af52872340dc37a4a/LICENSE.txt)为 Apache 2.0。随包提供的 fastText 语言模型适用 CC BY-SA 3.0，详见[第三方说明](../THIRD-PARTY.md)。
+
+| 结果 | 可以确认的内容 |
+|---|---|
+| `translation.status = passed` | 真实 CPU 推理完成。两句自拟中文均有本地 AI 译文，未命中旧译文缓存。两句合并后的 fastText 结果达到英文阈值。报告列出译文、后端及模型和许可摘要。 |
+| `not_requested` | 语言识别和翻译程序的基础协议通过，未请求模型推理。 |
+| `skipped` | 资源检查未通过或推理时收到内存压力信号，具体见 `reason`。此时脚本可正常退出，不能计作翻译通过。 |
+| 非零退出 | 查看对应的下载、完整性、协议、内存上限或输出错误。工作流中语言步骤未执行时也没有推理结论。 |
 
 ## Mac 验收边界
 
-Linux 检查未覆盖 Apple SDK，原生编译以仓库 macOS 构建记录为准。实际登录及钥匙串持久化、在线来源可用性、真实模型推理和硬件回退均待设备验收。请在 Mac 上验证以下场景。
+两句译文合并后的语言识别无法判断逐句准确性。窗口检查和安装包推理分别验证了界面路径与辅助程序路径，仍需在同一台 Mac 上用安装后的应用走完以下操作。
 
-1. 在原生登录窗口完成官方验证，分别取消和明确保存，重启后验证会话，再退出。确认旧请求不会恢复已注销会话，第三方弹窗、文件选择和媒体采集无法绕过限制。
-2. 用真实播放器播放带重叠人声、长换行和从右到左文本的歌词，在岛、音乐页和独立窗口核对延迟、逐字遮罩、手动定位、切歌以及 VoiceOver、减少动态效果和降低透明度。
-3. 验证五个在线来源、无网络回退和缓存清理，再分别用两档模型检查安装恢复、首句出现、连续切歌、目标语言切换、Metal 执行、CPU 回退与重试。记录实际执行后端。
+1. 用真实播放器和本地歌词确认当前行优先、逐句回填、滚动定位、切换曲目及更换翻译目标。核对音乐页、灵动岛和独立窗口在重叠人声、长行换行、从右到左文本、VoiceOver、减少动态效果及降低透明度下的表现。
+2. 验证五个在线来源、原文同语免翻、已有目标译文、断网回退和清理缓存。核对重复播放的缓存命中与推理中的切歌，确保旧译文不会覆盖新曲目。
+3. 分别验证两档模型的安装确认、取消续传、校验修复、停用与移除。用没有译文缓存的曲目检查 Metal、CPU 回退和重试。记录模型、实际后端及缓存状态。已配对智能体可查看 `ai.status` 的 `execution.last`、`execution.failure` 和 `execution.fromCache`。
+4. 在 QQ 音乐登录窗口完成官方验证，分别取消和明确保存，重启后验证钥匙串会话，再退出。确认旧请求不会恢复已注销会话，第三方弹窗、文件选择和媒体采集无法绕过限制。

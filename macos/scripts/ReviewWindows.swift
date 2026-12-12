@@ -1,6 +1,7 @@
 // Compiled only by check-native.sh --review-windows. Inspects synthetic content
 // in the review process. Never captures the desktop or a third-party window.
 import AppKit
+import SwiftUI
 import DropSpaceCore
 import DropSpacePlatform
 @preconcurrency import ScreenCaptureKit
@@ -136,6 +137,7 @@ import DropSpacePlatform
             let glass = try Data(contentsOf: directory.appendingPathComponent("island-liquid-glass.png"))
             let ink = try Data(contentsOf: directory.appendingPathComponent("island-ink.png"))
             receipt += "Rendered Liquid Glass differs from black \(glass != black), ink differs from Liquid Glass \(ink != glass)\n"
+            try await reviewMaterials(model, directory)
             model.settings.islandAppearance.glassStyle = .solid
             model.settings.islandAppearance.orientation = .vertical
             island.refresh()
@@ -224,14 +226,27 @@ import DropSpacePlatform
         }
         receipt += "restored \(window.frame)\n"
         island.openPage(.music)
-        guard window.frame.maxY <= card.minY + 0.5, !island.wrapsCamera, !window.ignoresMouseEvents else {
+        try await Task.sleep(for: .milliseconds(320))
+        guard window.frame.maxY <= card.minY + 0.5, !island.wrapsCamera, !window.ignoresMouseEvents,
+              let bar = window.childWindows?.first(where: { $0.identifier?.rawValue == "dropspace-island-header" }),
+              let left = bar.childWindows?.first(where: { $0.identifier?.rawValue == "dropspace-island-left" }),
+              let right = bar.childWindows?.first(where: { $0.identifier?.rawValue == "dropspace-island-right" }),
+              bar.isVisible, bar.ignoresMouseEvents, left.isVisible, !left.ignoresMouseEvents,
+              right.isVisible, !right.ignoresMouseEvents, abs(bar.frame.maxY - housing.top) <= 1,
+              left.frame.maxX <= card.minX, right.frame.minX >= card.maxX else {
             throw Failure.window("expanded activity")
         }
-        receipt += "Expanded window \(window.frame) below \(card.minY)\n"
+        receipt += "Expanded window \(window.frame) below \(card.minY), header \(bar.frame), controls \(left.frame) \(right.frame)\n"
+        try await save(bar, to: directory.appendingPathComponent("island-header.png"))
+        try await save(window, to: directory.appendingPathComponent("island-with-header.png"))
+        island.showFromHotkey()
+        guard island.detail == .retrieval, island.cameraHeader != nil else { throw Failure.window("header search") }
+        island.returnFromDetail()
+        guard island.detail == nil, island.cameraHeader != nil else { throw Failure.window("header back") }
         island.collapse()
         model.settings.islandAppearance.orientation = .vertical
         island.updateLayout()
-        guard !island.wrapsCamera, abs(window.frame.maxY - card.minY) <= 1,
+        guard !island.wrapsCamera, bar.isVisible, island.cameraHeader != nil, abs(window.frame.maxY - card.minY) <= 1,
               abs(window.frame.midX - card.midX) <= 1 else { throw Failure.window("vertical activity") }
         receipt += "Vertical window \(window.frame) below activity\n"
         model.settings.islandAppearance.orientation = .horizontal
@@ -242,13 +257,68 @@ import DropSpacePlatform
             right: .init(x: frame.midX + 100, y: cutout, width: shoulder, height: 33)) else { throw Failure.overlap }
         island.reviewExclusion = notch.exclusion(systemFrames: [], playing: true, receivingInput: false, powerBanner: false, extra: 0)
         island.updateLayout()
-        guard island.wrapsCamera, abs(window.frame.maxY - top) <= 1 else { throw Failure.window("notch") }
+        guard island.wrapsCamera, !bar.isVisible, left.parent === window, right.parent === window,
+              abs(window.frame.maxY - top) <= 1 else { throw Failure.window("notch") }
         receipt += "Notch window \(window.frame) against display top \(top)\n"
         try await Task.sleep(for: .milliseconds(240))
         try await save(window, to: directory.appendingPathComponent("island-notch.png"))
         island.reviewExclusion = nil
         island.dismiss()
         return receipt
+    }
+
+    // Show the five production materials on one synthetic background, without
+    // changing the Mac's accessibility preferences or opening a capture stream.
+    private static func reviewMaterials(_ model: WorkspaceModel, _ directory: URL) async throws {
+        let panel = IslandPanel.make()
+        panel.isReleasedWhenClosed = false
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.ignoresMouseEvents = true
+        panel.hasShadow = false
+        panel.level = .statusBar
+        let view = NSHostingView(rootView: MaterialSheet(model: model))
+        view.sizingOptions = []
+        panel.contentView = view
+        panel.setContentSize(.init(width: 600, height: 352))
+        panel.center()
+        panel.orderFrontRegardless()
+        defer { panel.orderOut(nil); panel.close() }
+        try await Task.sleep(for: .milliseconds(460))
+        try await save(panel, to: directory.appendingPathComponent("island-materials.png"))
+    }
+
+    private struct MaterialSheet: View {
+        let model: WorkspaceModel
+        var body: some View {
+            VStack(spacing: 14) {
+                row(.solid, "Mac.Island.Solid")
+                row(.glass, "Mac.Island.LiquidGlass")
+                row(.acrylic, "IslandMaterialAcrylic")
+                row(.ink, "IslandGlassBlackGradient")
+                row(.invertedInk, "IslandGlassInkReversed")
+            }
+            .padding(28)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(LinearGradient(colors: [.indigo, .cyan, .white, .orange, .purple],
+                                       startPoint: .leading, endPoint: .trailing))
+        }
+        private func row(_ style: IslandGlassStyle, _ name: String) -> some View {
+            var sample = IslandAppearanceSettings()
+            sample.glassStyle = style
+            return HStack {
+                Label(model.ui(name), systemImage: "music.note").font(.headline)
+                Spacer()
+                Image(systemName: "pause.fill")
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 18)
+            .frame(height: 48)
+            .background {
+                IslandMaterial(appearance: sample, radius: 24, opaque: false,
+                               visible: false, expanded: 0, cameraGap: 120)
+            }
+        }
     }
 
     private static func save(_ window: NSWindow, to destination: URL) async throws {

@@ -59,6 +59,18 @@
     "pt-BR": "Mostrar versão anterior no Finder",
     "ru-RU": "Показать предыдущую версию в Finder"
   },
+  "Mac.UpdateUninstalledCandidate": {
+    "en-US": "Show the uninstalled update package in Finder",
+    "zh-CN": "在访达中显示未安装的候选包",
+    "zh-TW": "在 Finder 中顯示未安裝的候選套件",
+    "ja-JP": "未インストールのアップデートパッケージを Finder に表示",
+    "ko-KR": "Finder에서 설치되지 않은 업데이트 패키지 보기",
+    "de-DE": "Nicht installiertes Updatepaket im Finder anzeigen",
+    "fr-FR": "Afficher le paquet de mise à jour non installé dans le Finder",
+    "es-ES": "Mostrar en Finder el paquete de actualización sin instalar",
+    "pt-BR": "Mostrar no Finder o pacote de atualização não instalado",
+    "ru-RU": "Показать неустановленный пакет обновления в Finder"
+  },
   "Mac.UpdateCompleted": {
     "en-US": "Installed successfully",
     "zh-CN": "安装成功",

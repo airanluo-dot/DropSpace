@@ -9,45 +9,73 @@ import DropSpacePlatform
 @MainActor final class IslandWings {
     private let left: IslandPanel
     private let right: IslandPanel
+    private let band: IslandPanel
 
     init(controller: IslandController, model: WorkspaceModel) {
-        func make(_ leading: Bool) -> IslandPanel {
+        func make<Content: View>(_ part: String, content: Content) -> IslandPanel {
             let panel = IslandPanel.make()
-            panel.identifier = .init(leading ? "dropspace-island-left" : "dropspace-island-right")
+            panel.identifier = .init("dropspace-island-" + part)
             panel.title = "DropSpace"
             panel.backgroundColor = .clear
             panel.isOpaque = false; panel.hasShadow = false
             panel.isExcludedFromWindowsMenu = true
             panel.isFloatingPanel = true; panel.hidesOnDeactivate = false
             panel.level = .statusBar
-            let host = NSHostingView(rootView: IslandWing(controller: controller, model: model, leading: leading))
+            let host = NSHostingView(rootView: content)
             host.sizingOptions = []; host.safeAreaRegions = []
             panel.contentView = host
             return panel
         }
-        left = make(true); right = make(false)
+        left = make("left", content: IslandWing(controller: controller, model: model, leading: true))
+        right = make("right", content: IslandWing(controller: controller, model: model, leading: false))
+        band = make("header", content: IslandBand(controller: controller, model: model))
+        band.ignoresMouseEvents = true
     }
     func owns(_ window: NSWindow?) -> Bool { window === left || window === right }
-    func present(_ layout: IslandWingFrames, owner: NSPanel, alpha: CGFloat) {
+    func present(_ layout: IslandWingFrames, owner: NSPanel, alpha: CGFloat, header: Bool) {
         guard layout.left.width >= 8, alpha > 0.002, owner.isVisible else { hide(); return }
-        for (panel, frame) in [(left, layout.left), (right, layout.right)] {
+        func place(_ panel: IslandPanel, in frame: CGRect, above parent: NSPanel) {
+            if let previous = panel.parent, previous !== parent { previous.removeChildWindow(panel) }
             if panel.collectionBehavior != owner.collectionBehavior { panel.collectionBehavior = owner.collectionBehavior }
             if panel.frame != frame { panel.setFrame(frame, display: true) }
             panel.alphaValue = alpha
-            if panel.parent == nil { owner.addChildWindow(panel, ordered: .above) }
-            if !panel.isVisible { panel.order(.above, relativeTo: owner.windowNumber) }
+            if panel.parent == nil { parent.addChildWindow(panel, ordered: .above) }
+            if !panel.isVisible { panel.order(.above, relativeTo: parent.windowNumber) }
         }
+        if header { place(band, in: layout.body, above: owner) }
+        let parent = header ? band : owner
+        place(left, in: layout.left, above: parent)
+        place(right, in: layout.right, above: parent)
+        if !header { hide(band) }
+    }
+    private func hide(_ panel: IslandPanel) {
+        if let parent = panel.parent { parent.removeChildWindow(panel) }
+        if panel.isVisible { panel.orderOut(nil) }
     }
     func hide() {
-        for panel in [left, right] {
-            if let parent = panel.parent { parent.removeChildWindow(panel) }
-            if panel.isVisible { panel.orderOut(nil) }
-        }
+        hide(left); hide(right); hide(band)
     }
     func stop() {
         hide()
-        left.contentView = nil; right.contentView = nil
-        left.close(); right.close()
+        for panel in [left, right, band] { panel.contentView = nil; panel.close() }
+    }
+}
+
+/// When the main panel continues below the camera it cannot handle clicks in
+/// the status bar. Its shoulders keep the same two input windows as before.
+private struct IslandBand: View {
+    let controller: IslandController
+    let model: WorkspaceModel
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        if let header = controller.cameraHeader {
+            IslandMaterial(appearance: model.settings.islandAppearance, radius: header.body.height / 2,
+                           opaque: reduceTransparency || contrast == .increased, visible: false, expanded: 0,
+                           cameraGap: header.right.minX - header.left.maxX)
+                .accessibilityHidden(true)
+        }
     }
 }
 
@@ -57,21 +85,35 @@ private struct IslandWing: View {
     let leading: Bool
 
     var body: some View {
-        if controller.wrapsCamera {
+        if controller.wrapsCamera || controller.cameraHeader != nil {
             DropContainer(onFiles: model.intake, onText: model.addText, onImage: model.addImage, onPromised: model.intakePromised,
                           onFailure: { model.error = $0 }, onDragPresence: controller.dragPresence, onDropAccepted: controller.dropAccepted) {
-                Button(action: controller.open) {
-                    GeometryReader { geometry in
-                        let scale = controller.compactScale
-                        content
-                            .frame(width: max(0, geometry.size.width / scale - 18),
-                                   height: geometry.size.height / scale)
-                            .scaleEffect(scale)
-                            .frame(width: geometry.size.width, height: geometry.size.height)
-                            .offset(x: (leading ? 3 : -3) * scale)
-                            .clipped()
+                Group {
+                    if controller.expanded {
+                        IslandPageButton(controller: controller, model: model, leading: leading)
+                    } else {
+                        Button(action: controller.open) {
+                            GeometryReader { geometry in
+                                if controller.wrapsCamera {
+                                    let scale = controller.compactScale
+                                    content
+                                        .frame(width: max(0, geometry.size.width / scale - 18),
+                                               height: geometry.size.height / scale)
+                                        .scaleEffect(scale)
+                                        .frame(width: geometry.size.width, height: geometry.size.height)
+                                        .offset(x: (leading ? 3 : -3) * scale)
+                                        .clipped()
+                                } else {
+                                    headerIcon.font(.body.weight(.medium))
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel(model.ui("OverlayTitle"))
+                        .accessibilityValue(model.islandAccessibleValue(controller.snapshot.content))
+                        .accessibilityIdentifier(leading ? "island-compact-leading" : "island-compact-trailing")
                     }
-                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .clipShape(outline)
@@ -80,21 +122,36 @@ private struct IslandWing: View {
                         outline.strokeBorder(.tint, lineWidth: 3).allowsHitTesting(false)
                     }
                 }
-                .accessibilityLabel(model.ui("OverlayTitle"))
-                .accessibilityValue(model.islandAccessibleValue(controller.snapshot.content))
-                .accessibilityIdentifier(leading ? "island-compact-leading" : "island-compact-trailing")
                 .environment(\.locale, Locale(identifier: model.ui.language))
             }
         }
     }
 
     private var outline: UnevenRoundedRectangle {
-        let radius = controller.motion.radius
+        let radius = controller.cameraHeader.map { $0.body.height / 2 } ?? controller.motion.radius
         return UnevenRoundedRectangle(topLeadingRadius: leading ? radius : 0,
                                       bottomLeadingRadius: leading ? radius : 0,
                                       bottomTrailingRadius: leading ? 0 : radius,
                                       topTrailingRadius: leading ? 0 : radius,
                                       style: .continuous)
+    }
+
+    @ViewBuilder private var headerIcon: some View {
+        if controller.snapshot.state == .dragApproaching || controller.snapshot.state == .dragReady {
+            Image(systemName: leading ? "doc" : "tray.and.arrow.down")
+        } else if leading {
+            let content = controller.snapshot.content
+            let symbol = switch content {
+            case .music: "music.note"
+            case .files: "tray"
+            case .notification: "bell"
+            case .volume: "speaker.wave.2"
+            case .none: "clock"
+            }
+            Image(systemName: symbol)
+        } else {
+            Image(systemName: "chevron.down")
+        }
     }
 
     @ViewBuilder private var content: some View {

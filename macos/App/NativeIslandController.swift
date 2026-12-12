@@ -39,6 +39,7 @@ import DropSpacePlatform
     private(set) var expandedScale = 1.0
     private(set) var isVertical = false
     private(set) var wrapsCamera = false
+    private(set) var cameraHeader: IslandWingFrames?
     private let systemRegion: IslandSystemRegion
     private var exclusion: IslandExclusion?
     private var anchor = CGPoint.zero
@@ -210,6 +211,10 @@ import DropSpacePlatform
         selectedScreen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
     }
     func closeDetail() { detail = nil; apply() }
+    func returnFromDetail() {
+        if detail == .retrieval && retrieval.showingPreview { retrieval.closePreview() }
+        else { closeDetail() }
+    }
     func updateLayout() { apply() }
     func open() { openPage(nil) }
     func openPage(_ value: IslandPage?) {
@@ -307,7 +312,8 @@ import DropSpacePlatform
         model?.update { $0.overlayPlacements.removeValue(forKey: key) }
     }
     private func rightPointer(_ event: NSEvent) -> Bool {
-        let header = expanded && detail == nil && event.locationInWindow.y >= (panel?.frame.height ?? 0) - 34
+        let header = expanded && detail == nil &&
+            (wings?.owns(event.window) == true || event.locationInWindow.y >= (panel?.frame.height ?? 0) - 34)
         if event.type == .rightMouseDown, snapshot.state == .compact || header,
            model?.settings.islandAppearance.rightClickHoldToMove == true, !editingPosition {
             rightOrigin = NSEvent.mouseLocation; rightHoldTask?.cancel()
@@ -408,20 +414,24 @@ import DropSpacePlatform
         else { geometry = .files(snapshot.state) }
         let scale = expanded && !editingPosition ? expandedScale : snapshot.state == .compact ? compactScale : fit(1, geometry)
         geometry.width *= scale; geometry.height *= scale; geometry.radius *= scale
+        let wasWrapping = wrapsCamera
         if snapshot.state == .compact, !isVertical, let exclusion, let attached = exclusion.compact(compact, scale: compactScale) {
             geometry = attached
             geometry.width -= exclusion.reserved.width
-            if wings == nil { wings = IslandWings(controller: self, model: model) }
             wrapsCamera = true
         } else if snapshot.state != .dismissing || exclusion == nil {
             wrapsCamera = false
-            wings?.hide()
         }
-        let level: NSWindow.Level = wrapsCamera ? .statusBar : .floating
+        cameraHeader = visible && !wrapsCamera ? exclusion?.header : nil
+        let attached = wrapsCamera || cameraHeader != nil
+        if attached && wings == nil { wings = IslandWings(controller: self, model: model) }
+        if !attached { wings?.hide() }
+        let level: NSWindow.Level = attached ? .statusBar : .floating
         if panel.level != level { panel.level = level }
         panel.ignoresMouseEvents = wrapsCamera || !visible
         panel.hasShadow = !wrapsCamera
-        motion.target(geometry, state: snapshot.state, reduced: reduced || editingPosition)
+        let startWidth = wasWrapping != wrapsCamera && panel.isVisible ? panel.frame.width - cameraGap : nil
+        motion.target(geometry, state: snapshot.state, reduced: reduced || editingPosition, startWidth: startWidth)
         if reduced || !expanded || motion.expanded < 0.01 { pages = IslandPage.allCases.map { $0 == page ? 1 : 0 } }
         panel.collectionBehavior = appearance.forceShowOverFullscreen || experience.manuallyOpen
             ? [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary] : [.canJoinAllSpaces, .stationary]
@@ -486,13 +496,16 @@ import DropSpacePlatform
             let layout = exclusion.frames(contentWidth: size.width, height: size.height)
             frame = layout.body
             if panel.frame != frame { panel.setFrame(frame, display: true) }
-            wings?.present(layout, owner: panel, alpha: motion.opacity * motion.compact)
+            wings?.present(layout, owner: panel, alpha: motion.opacity * motion.compact, header: false)
             return
         } else {
             frame = Self.clamped(.init(x: anchor.x - size.width / 2, y: anchor.y - size.height,
                                        width: size.width, height: size.height), to: workArea)
         }
         if panel.frame != frame { panel.setFrame(frame, display: true) }
+        if let cameraHeader {
+            wings?.present(cameraHeader, owner: panel, alpha: motion.opacity, header: true)
+        }
     }
     private func musicGeometry(_ model: WorkspaceModel, screen: NSScreen, availableSize: CGSize) -> IslandGeometry {
         let media = model.media.snapshot, settings = model.settings

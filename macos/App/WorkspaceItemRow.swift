@@ -120,8 +120,8 @@ struct WorkspaceItemRow: View {
                     Spacer(minLength: 0)
                     actionIcons(values)
                 }
-                let preview = item.previewText(in: locale)
-                if !preview.isEmpty, preview != item.title {
+                let preview = item.cardSubtitle(in: locale)
+                if !preview.isEmpty {
                     Text(preview).font(.system(size: 13, design: item.kind == .code ? .monospaced : .default))
                         .foregroundStyle(.secondary).lineLimit(1).truncationMode(item.file == nil ? .tail : .middle)
                 }

@@ -69,9 +69,15 @@
 - [ReviewClipboard.swift](../../scripts/ReviewClipboard.swift) 仅由手动 Debug 窗口审查编译。检查启动前验证独立资料目录、命名板、暂停状态、关闭跨设备同步及空历史。用同一命名板输入中文笔记、重复笔记与网址，预览和复制较早的笔记，验证回写后存储与岛内列表仍各有两项。命名板分支不初始化系统通用剪贴板。[eaf4004 的 Apple 窗口审查](https://github.com/airanluo-dot/DropSpace/actions/runs/48984461605) 通过了命名剪贴板原生采集、重复抑制、预览与回写检查。workspace-clipboard、clipboard-preview 和 island-clipboard 三张截图分别记录了主列表、预览和岛内历史。
 - [7f428fc 的 Apple 窗口审查](https://github.com/airanluo-dot/DropSpace/actions/runs/48985488024) 再次完成原生剪贴板检查。复核正常与窄宽度工作区、接力偏好、剪贴板列表和预览。选中行只保留 macOS 的圆角高亮，预览以整个工作区的 1024 × 640 尺寸截取。主列表中插入到顶部的网址仍有一部分被裁剪。随后改为由 ScrollViewReader 在用户处于顶部、首项发生变化时显示第一项。浏览历史或者单纯变更选择时不干预滚动位置。
 - 在 Linux 上直接使用 SettingsStore 和 SettingsMerge 向临时资料目录保存恢复采集、接力保留 17 天及 123 项的设置。用新建的 SettingsStore 读回，恢复暂停及原保留设置，再次重载后保留中文界面和偏好页可见性。
+- [5e7f916 的 Apple 窗口审查](https://github.com/airanluo-dot/DropSpace/actions/runs/48987340318) 确认工作区为 1024 × 674、窄窗口为 810 × 512。剪贴板列表的原生可见区域从 (0, 0) 开始，大小为 927 × 443，与文档区域一致。两个条目和第一行的网址都完整可见。脚本通过采集、预览、复制回写以及剪贴板与接力偏好的保存、读盘、还原检查，随后在输入中文查询的步骤超时。
+- 用相同四个临时空间样本与两条剪贴板样本，在 Linux 的实际 ItemStore 验证「灯塔」跨来源查询恰好命中手记，返回剪贴板后仍有两条。修正了搜索框只依赖目标动作、字段更新可能覆盖编辑器内容的问题。窗口审查会从未聚焦状态请求焦点，再分别验证字段、查询、匹配条目与 Esc 清除。
+- [f3eb73c 的 Apple 窗口审查](https://github.com/airanluo-dot/DropSpace/actions/runs/48988012575) 通过。先让焦点离开搜索框，再通过应用内查找命令恢复焦点。在原生字段编辑器中插入「灯塔」，模型同步后唯一命中手记。触发 Esc 对应的系统命令后，字段和查询清空，剪贴板恢复两条。此次同时通过偏好保存、重载、恢复，以及命名板采集、去重、原生预览和自复制。没有模拟全局按键或拼音输入法选词。
+- 复核 f3eb73c 的 space、space-narrow、workspace-clipboard、clipboard-preview 四张原生窗口截图。1024 和 810 点宽的窗口均完整显示首个文件、查找框和带图标的操作名，窄窗口列表可滚动。剪贴板列表的两项完整可见，只有单层原生选中底色，预览保留原文分段。
+- 该次截图中，多行笔记已显示的标题仍占用列表摘要。随后在 [ItemPresentation.swift](../../Sources/DropSpaceCore/ItemPresentation.swift) 中分开处理卡片副标题和已存储的预览。在 Linux Swift 6.2.3 验证中文、代码、单行、非完整单词、延迟读取的长文本、移除凭证和片段的网址。列表省略完整首行，保留原文供预览和复制。
 
 ## 工作区的原生控件和符号
 
 - [WorkspaceLayout.swift](../../App/WorkspaceLayout.swift) 的导航、模块入口使用 SwiftUI 侧边栏和系统选中态。传输、附近分享和加密分享的宿主独立保留。工作区的 [NSSearchField](https://developer.apple.com/documentation/appkit/nssearchfield) 由 [NativeBridges.swift](../../App/NativeBridges.swift) 接入，交给 AppKit 绘制查找、清除与焦点控件，组合输入期间保留字段编辑器中的标记文本。
 - [QuickActionLabels.swift](../../App/QuickActionLabels.swift) 统一 14 个快捷操作的符号和标签。WorkspaceItemRow 的快捷按钮、菜单，MainView、WorkspaceNotices 的关闭，NativeReferenceWindow 的缩放均使用具名系统控件。图标单独显示时保留本地化操作名与帮助。原生文件图标、Quick Look 缩略图、真实颜色样本和传输数量按各自内容显示。
 - 静态清单在 dafc785 的上述工作区文件及 NativeDragSource 中找到 54 个不同的 SF Symbols 名称，共 79 处引用。用 Swift 编译快捷操作映射，核对 14 项均有十种语言的标题。[该次独立执行的 Mac 符号检查](https://github.com/airanluo-dot/DropSpace/actions/runs/48987054128) 使用 [review-symbols.py](../../scripts/review-symbols.py) 确认全应用 142 个名称均可在 AppKit 加载。同次窗口编译因设置页键盘重载失败，后续另行核验。导航和空白状态统一使用 tray、clipboard、pin、clock，空白、无匹配和查询失败使用系统 ContentUnavailableView。
+- f3eb73c 中的工作区使用 55 个不同系统符号，共 80 处引用。上述 Apple 审查在 AppKit 中成功加载全应用 366 处引用对应的 141 个符号。工作区条目优先显示图标与操作名，空间不足时依次切换至仅文字或仅图标。

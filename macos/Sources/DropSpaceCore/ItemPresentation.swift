@@ -98,6 +98,17 @@ extension DropItem {
         return ContentRules.preview(text, isURL: kind == .url)
     }
 
+    /// The first line is already visible as the card title. Keep the stored
+    /// preview intact for actions and views that display it on its own.
+    public func cardSubtitle(in locale: Locale = .autoupdatingCurrent) -> String {
+        let preview = previewText(in: locale)
+        guard preview != title else { return "" }
+        guard kind == .text || kind == .code, preview.hasPrefix(title) else { return preview }
+        let body = preview.dropFirst(title.count)
+        guard body.first?.isWhitespace == true else { return preview }
+        return String(body.drop(while: \.isWhitespace))
+    }
+
     /// Cards keep every QR-eligible string intact. Larger bodies are stored once
     /// outside the card so scrolling, pinning and list refresh never copy them.
     public func asCard() -> Self {
