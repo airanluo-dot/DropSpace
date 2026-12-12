@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -31,20 +32,22 @@ public sealed class FilePreviewCache(AppStoragePaths paths) : IPreviewCache
         int targetPixelWidth,
         CancellationToken cancellationToken = default)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         var path = GetPath(itemId, revision, kind, page, targetPixelWidth);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (_clearPending || !File.Exists(path)) return null;
-            ReparseSafePathPolicy.ResolveExistingContainedPath(paths.Root, path);
+            if (_clearPending) return null;
             var info = new FileInfo(path);
+            if (!info.Exists) return null;
+            ReparseSafePathPolicy.ResolveExistingContainedPath(paths.Root, path);
             if (info.Length > MaximumEntryBytes || DateTime.UtcNow - info.LastWriteTimeUtc > MaximumAge)
             {
                 TryDelete(path);
                 return null;
             }
             PreviewDescriptor? descriptor;
-            await using (var stream = ReparseSafeFileOpen.OpenRead(path))
+            // JsonSerializer already buffers both reads and writes.
+            await using (var stream = ReparseSafeFileOpen.OpenRead(path, bufferSize: 1))
             {
                 if (stream.Length > MaximumEntryBytes) return null;
                 descriptor = await JsonSerializer.DeserializeAsync<PreviewDescriptor>(stream, JsonOptions, cancellationToken).ConfigureAwait(false);
@@ -78,9 +81,9 @@ public sealed class FilePreviewCache(AppStoragePaths paths) : IPreviewCache
 
     private async Task PutCoreAsync(PreviewRequest request, PreviewDescriptor descriptor, CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         var path = GetPath(request.Item.Id, request.Item.Revision, descriptor.Kind, request.Page, request.TargetPixelWidth);
-        var temporary = string.Concat(path, ".", Guid.NewGuid().ToString("N"), ".tmp");
+        string? temporary = null;
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (descriptor.CacheGeneration != Generation) return;
@@ -89,9 +92,10 @@ public sealed class FilePreviewCache(AppStoragePaths paths) : IPreviewCache
                 ClearOwnedFiles(cancellationToken);
                 _clearPending = false;
             }
+            temporary = string.Concat(path, ".", Guid.NewGuid().ToString("N"), ".tmp");
             ReparseSafePathPolicy.PrepareContainedFileDestination(paths.Root, Path.GetRelativePath(paths.Root, path));
             ReparseSafePathPolicy.PrepareContainedFileDestination(paths.Root, Path.GetRelativePath(paths.Root, temporary));
-            await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous))
+            await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.Asynchronous))
             {
                 await JsonSerializer.SerializeAsync(stream, descriptor, JsonOptions, cancellationToken).ConfigureAwait(false);
                 await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
@@ -101,11 +105,12 @@ public sealed class FilePreviewCache(AppStoragePaths paths) : IPreviewCache
             ReparseSafePathPolicy.RevalidatePreparedDestination(paths.Root, temporary);
             ReparseSafePathPolicy.RevalidatePreparedDestination(paths.Root, path);
             File.Move(temporary, path, true);
+            temporary = null;
             Trim(cancellationToken);
         }
         finally
         {
-            TryDelete(temporary);
+            if (temporary is not null) TryDelete(temporary);
             _gate.Release();
         }
     }
@@ -127,14 +132,14 @@ public sealed class FilePreviewCache(AppStoragePaths paths) : IPreviewCache
     {
         var entries = new List<FileInfo>();
         ReparseSafePathPolicy.ResolveExistingContainedPath(paths.Root, paths.Previews);
-        foreach (var path in Directory.EnumerateFiles(paths.Previews))
+        var cutoff = DateTime.UtcNow - MaximumAge;
+        foreach (var info in new DirectoryInfo(paths.Previews).EnumerateFiles())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!IsOwnedFileName(Path.GetFileName(path))) continue;
-            ReparseSafePathPolicy.ResolveExistingContainedPath(paths.Root, path);
-            var info = new FileInfo(path);
-            if (info.Extension != ".json" || info.Length > MaximumEntryBytes || DateTime.UtcNow - info.LastWriteTimeUtc > MaximumAge)
-                TryDelete(path);
+            if (!IsOwnedFileName(info.Name)) continue;
+            ReparseSafePathPolicy.ResolveExistingContainedPath(paths.Root, info.FullName);
+            if (info.Extension != ".json" || info.Length > MaximumEntryBytes || info.LastWriteTimeUtc < cutoff)
+                TryDelete(info.FullName);
             else entries.Add(info);
         }
         long retainedBytes = 0;
@@ -150,19 +155,22 @@ public sealed class FilePreviewCache(AppStoragePaths paths) : IPreviewCache
 
     private string GetPath(Guid itemId, int revision, PreviewKind kind, int page, int targetPixelWidth)
     {
-        var key = string.Concat(itemId.ToString("N"), "|", revision, "|", (int)kind, "|", page, "|", targetPixelWidth);
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))).ToLowerInvariant();
-        return Path.Combine(paths.Previews, string.Concat(hash, ".json"));
+        var key = $"{itemId:N}|{revision}|{(int)kind}|{page}|{targetPixelWidth}";
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        SHA256.HashData(Encoding.UTF8.GetBytes(key), hash);
+        return Path.Combine(paths.Previews, string.Concat(Convert.ToHexStringLower(hash), ".json"));
     }
 
     private void ClearOwnedFiles(CancellationToken token)
     {
-        if (!Directory.Exists(paths.Previews)) return;
-        ReparseSafePathPolicy.ResolveExistingContainedPath(paths.Root, paths.Previews);
+        // Directory.Exists also returns false for access denied. Only an absent
+        // cache counts as an already completed clear.
+        try { ReparseSafePathPolicy.ResolveExistingContainedPath(paths.Root, paths.Previews); }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { return; }
         foreach (var path in Directory.EnumerateFiles(paths.Previews))
         {
             token.ThrowIfCancellationRequested();
-            if (!IsOwnedFileName(Path.GetFileName(path))) continue;
+            if (!IsOwnedFileName(Path.GetFileName(path.AsSpan()))) continue;
             // A failed clear must keep the cache invalidated. Best-effort eviction is
             // appropriate for Trim, but swallowing errors here can revive stale entries.
             ReparseSafePathPolicy.ResolveExistingContainedPath(paths.Root, path);
@@ -172,18 +180,25 @@ public sealed class FilePreviewCache(AppStoragePaths paths) : IPreviewCache
         if (!Directory.EnumerateFileSystemEntries(paths.Previews).Any()) Directory.Delete(paths.Previews);
     }
 
-    private static bool IsOwnedFileName(string name)
+    private static readonly SearchValues<char> HexDigits = SearchValues.Create("0123456789abcdefABCDEF");
+
+    private static bool IsOwnedFileName(ReadOnlySpan<char> name)
     {
-        var parts = name.Split('.');
-        return parts.Length is 2 or 4 && parts[0].Length == 64 && parts[0].All(Uri.IsHexDigit) &&
-            parts[1] == "json" && (parts.Length == 2 || (parts[2].Length == 32 && parts[2].All(Uri.IsHexDigit) && parts[3] == "tmp"));
+        // <64 hex>.json or its <32 hex>.tmp sibling only.
+        const int hashLength = 64;
+        if (name.Length < hashLength || name[..hashLength].ContainsAnyExcept(HexDigits)) return false;
+        var suffix = name[hashLength..];
+        if (suffix.SequenceEqual(".json")) return true;
+        return suffix.Length == ".json.".Length + 32 + ".tmp".Length &&
+            suffix.StartsWith(".json.", StringComparison.Ordinal) && suffix.EndsWith(".tmp", StringComparison.Ordinal) &&
+            !suffix.Slice(".json.".Length, 32).ContainsAnyExcept(HexDigits);
     }
 
     private void TryDelete(string path)
     {
         try
         {
-            if (!IsOwnedFileName(Path.GetFileName(path)) || !File.Exists(path)) return;
+            if (!IsOwnedFileName(Path.GetFileName(path.AsSpan())) || !File.Exists(path)) return;
             ReparseSafePathPolicy.ResolveExistingContainedPath(paths.Root, path);
             File.Delete(path);
         }
