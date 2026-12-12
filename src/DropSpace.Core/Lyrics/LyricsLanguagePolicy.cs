@@ -144,13 +144,16 @@ public static class LyricsLanguagePolicy
     {
         var result = document with { Lines = lines };
         if (lines.Count != document.Lines.Count) return result;
+        var sameTimeline = true;
         for (var index = 0; index < lines.Count; index++)
         {
             var before = document.Lines[index]; var after = lines[index];
             if (ReferenceEquals(before, after)) continue;
+            sameTimeline &= before.IsBackground == after.IsBackground && ReferenceEquals(before.Words, after.Words);
             if (before.Text != after.Text || before.Start != after.Start || before.End != after.End ||
                 before.SourceLanguage != after.SourceLanguage || !SameProviderData(before, after)) return result;
         }
+        if (sameTimeline) LyricsPlaybackTimeline.ShareIfPrepared(document.Lines, lines);
         ShareSourceData(document, result);
         return result;
     }

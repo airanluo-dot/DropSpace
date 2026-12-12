@@ -13,6 +13,14 @@ internal sealed class LyricsPlaybackTimeline
     internal static LyricsPlaybackTimeline For(IReadOnlyList<LyricsLine> lines) =>
         Cache.GetValue(lines, static list => new(list));
 
+    // The caller has verified the full ordered text, timing, role and word
+    // references. Cues contain indices only, never the old display strings.
+    internal static void ShareIfPrepared(IReadOnlyList<LyricsLine> source, IReadOnlyList<LyricsLine> display)
+    {
+        if (!ReferenceEquals(source, display) && Cache.TryGetValue(source, out var timeline))
+            Cache.TryAdd(display, timeline);
+    }
+
     private LyricsPlaybackTimeline(IReadOnlyList<LyricsLine> lines)
     {
         var edges = new List<(TimeSpan At, int Index, bool Begins, bool Vocal)>(lines.Count * 2);

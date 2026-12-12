@@ -614,6 +614,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
             {
                 var query = LyricsQuery.FromSession(session);
                 var partialApplied = false;
+                LyricsTranslationOutput.ProgressReconciler? reconciler = null;
                 var progress = new LyricsTranslationProgressContext(
                     () => TimeSpan.FromTicks(Interlocked.Read(ref _lyricPositionTicks)),
                     () => IsLyricsRequestCurrent(session, settings, generation, token) && AiLyrics.IsSourceCurrent(result.Document),
@@ -625,8 +626,8 @@ public sealed class MediaExperienceService : IAsyncDisposable
                             IsLyricsRequestCurrent(session, settings, generation, token) && AiLyrics.IsSourceCurrent(result.Document))
                         {
                             partialApplied = true;
-                            _document = LyricsTranslationOutput.Reconcile(_sourceDocument, result.Document,
-                                update.Document, targetLanguage);
+                            reconciler ??= new(result.Document, targetLanguage);
+                            _document = reconciler.Apply(_sourceDocument, update.Document);
                             _view.SetLyricsDocument(_document);
                             trace?.Write("ui-ai-progress", LyricsRequestTrace.Describe(_document));
                             RenderFrame();
