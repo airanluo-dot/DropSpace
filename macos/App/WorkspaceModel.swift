@@ -159,12 +159,14 @@ import DropSpacePlatform
             promisedFiles?.onChange = { [weak self] in self?.refresh() }
             await promisedFiles?.activate()
             undoReceipt = try await store.pendingUndo(); scheduleUndo()
-            var captureBoard = NSPasteboard.general
+            let captureBoard: NSPasteboard
             #if DEBUG
             if ProcessInfo.processInfo.environment["DROPSPACE_DATA_DIRECTORY"] != nil,
                let name = ProcessInfo.processInfo.environment["DROPSPACE_VALIDATION_PASTEBOARD"], name.hasPrefix("DropSpace.Validation.") {
                 captureBoard = NSPasteboard(name: .init(name))
-            }
+            } else { captureBoard = .general }
+            #else
+            captureBoard = .general
             #endif
             clipboard = ClipboardCapture(store: store,payloads: payloads,pasteboard: captureBoard,references: fileReferences)
             clipboard?.onChange = { [weak self] in self?.refresh(affectedSource: .clipboard) }

@@ -36,7 +36,7 @@ import DropSpaceCore
     private init(_ text: String, font: NSFont) {
         self.font = font
         let segments = VerticalText.segments(text)
-        reversed = segments.count == 1 && segments.first?.upright == false && VerticalText.rightToLeft(text)
+        reversed = VerticalText.rightToLeft(text)
         fragments.reserveCapacity(segments.count)
         for segment in segments {
             let value = NSAttributedString(string: segment.text, attributes: [.font: font])
@@ -79,9 +79,17 @@ import DropSpaceCore
         }
         let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
         for fragment in fragments {
-            let y = origin + fragment.top
-            if y >= rect.maxY { break }
-            if y + fragment.length < rect.minY { continue }
+            // Keep an RTL run anchored at its logical beginning even when
+            // emoji or upright glyphs divide it into several fragments.
+            let y = origin + (reversed ? length - fragment.top - fragment.length : fragment.top)
+            if y >= rect.maxY {
+                if reversed { continue }
+                break
+            }
+            if y + fragment.length < rect.minY {
+                if reversed { break }
+                continue
+            }
             let text = fragment.segment.text as NSString
             if fragment.segment.upright {
                 text.draw(at: CGPoint(x: rect.midX - fragment.cross / 2, y: y), withAttributes: attributes)

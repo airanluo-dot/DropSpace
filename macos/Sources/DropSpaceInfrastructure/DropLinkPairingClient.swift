@@ -30,7 +30,9 @@ public struct DropLinkPairingClient: Sendable {
             guard sas == offer.sas else { throw DropSpaceError.invalid("Pairing security codes do not match") }
             guard offer.expiresAtUtc > Date() else { throw DropSpaceError.unavailable("Pairing offer expired") }
             let accepted = try await dropLinkDeadline(seconds: max(0, offer.expiresAtUtc.timeIntervalSinceNow)) { try await approve(offer) }
-            guard accepted else { throw DropSpaceError.unavailable("Pairing confirmation was declined") }
+            // Cancelling the local panel is a user decision. The catch below
+            // still sends a rejection so the other side releases its offer.
+            guard accepted else { throw CancellationError() }
             let result = try await Self.decide(client, offer: offer, sas: sas, decision: .confirm)
             guard result.trusted, result.state == .trusted, result.peerId == offer.localHello.deviceId else {
                 throw DropSpaceError.unavailable("The other device did not complete pairing: \(result.errorCategory ?? String(result.state.rawValue))")

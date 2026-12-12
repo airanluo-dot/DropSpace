@@ -169,7 +169,11 @@ private struct PairingConfirmationView: View {
                 if let key = prompt.cancel {
                     Button(ui(key)) { decide(nil) }.keyboardShortcut(.cancelAction).accessibilityIdentifier(identifier + "Cancel")
                 }
-                if !waiting {
+                if prompt.cancel == nil {
+                    Button(ui(prompt.confirm)) { decide(nil) }
+                        .keyboardShortcut(.cancelAction)
+                        .accessibilityIdentifier(identifier + "Confirm")
+                } else if !waiting {
                     Button(ui(prompt.confirm)) {
                         waiting = prompt.isPairRequest
                         if case .choose(let choices, _) = prompt { decide(selected ?? choices.first?.id) }
@@ -187,7 +191,9 @@ private struct PairingConfirmationView: View {
         case .pair(_, let code, let outgoing):
             VStack(spacing: 14) {
                 Text(code).font(.system(size: 34, weight: .semibold, design: .monospaced)).tracking(6)
-                    .accessibilityLabel(code.map(String.init).joined(separator: " "))
+                    .accessibilityLabel(ui("PairingSasTitle"))
+                    .accessibilityValue(code.map(String.init).joined(separator: " "))
+                    .accessibilityIdentifier("DropLinkPairingCode")
                     .frame(maxWidth: .infinity).padding(.vertical, 14)
                     .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
                 Text(ui(outgoing ? "Mac.PairStartHint" : "Mac.PairHint")).fixedSize(horizontal: false, vertical: true)
@@ -211,7 +217,7 @@ private struct PairingConfirmationView: View {
         case .choose(let choices, _):
             Picker(ui("SelectDeviceTitle"), selection: controlBinding(get: { selected ?? choices[0].id }, set: { selected = $0 })) {
                 ForEach(choices) { peer in
-                    Text(peer.displayName + " · " + peer.platform.deviceName).tag(peer.id)
+                    Text(peer.selectionLabel).tag(peer.id)
                 }
             }.labelsHidden().accessibilityIdentifier("HandoffPeerChoice")
         case .message(_, let content):
@@ -223,6 +229,13 @@ private struct PairingConfirmationView: View {
             Text(verbatim: text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
         }.frame(height: text.utf16.count > 300 ? 220 : 112)
     }
+}
+
+extension DropLinkPeer {
+    // Two computers may advertise the same display name. Use a short part of
+    // their public fingerprints consistently in Settings and the send picker.
+    var identitySummary: String { platform.deviceName + " · " + identityFingerprint.prefix(8) }
+    var selectionLabel: String { displayName + " · " + identitySummary }
 }
 
 extension DevicePlatform {

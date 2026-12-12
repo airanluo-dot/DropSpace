@@ -11,13 +11,17 @@ extension WorkspaceModel {
         switch content {
         case .music:
             let media = self.media.snapshot
+            let song = [media.displayTitle, media.artist].filter { !$0.isEmpty }.joined(separator: " · ")
+            if media.isBroadcastOnly { return song + "\n" + ui("Mac.PlayerReadOnly") }
             guard settings.lyrics.enabled, settings.islandActivity.showLyricsInCompact,
-                  let document = lyrics?.document, document.match?.trackIdentity == media.trackID else { return media.displayTitle }
-            let display = LyricsDisplay.presentation(document, position: media.position, delay: settings.lyrics.delayMilliseconds)
-            guard !display.interlude, let index = display.lineIndex else { return media.displayTitle }
+                  let document = lyrics?.document, document.match?.trackIdentity == media.trackID else { return song }
+            let display = LyricsDisplay.presentation(document, position: media.interpolatedPosition(), delay: settings.lyrics.delayMilliseconds)
+            if display.interlude { return song + "\n" + ui("Mac.Interlude") }
+            guard let index = display.lineIndex else { return song }
             let line = document.lines[index]
-            return media.displayTitle + "\n" + line.text + (LyricsDisplay.secondary(line, target: settings.lyricsTranslationTarget.rawValue,
-                enabled: settings.lyrics.secondaryLyrics, showAI: settings.lyrics.showAiLyricsLabel).map { "\n" + $0 } ?? "")
+            let secondary = LyricsDisplay.secondary(line, target: settings.lyricsTranslationTarget.rawValue,
+                enabled: settings.lyrics.secondaryLyrics, showAI: settings.lyrics.showAiLyricsLabel)
+            return [song, line.text, secondary ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
         case .notification, .volume:
             return activities.current.map { self.islandActivityTitle($0) + "\n" + $0.body } ?? ""
         default:
@@ -106,7 +110,14 @@ struct IslandView: View {
                         expanded: controller.motion.expanded)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: controller.motion.radius))
-                .overlay { if contrast == .increased { RoundedRectangle(cornerRadius: controller.motion.radius).stroke(.primary, lineWidth: 1) } }
+                .overlay {
+                    if controller.directDropActive {
+                        RoundedRectangle(cornerRadius: controller.motion.radius)
+                            .strokeBorder(.tint, lineWidth: 3).allowsHitTesting(false)
+                    } else if contrast == .increased {
+                        RoundedRectangle(cornerRadius: controller.motion.radius).stroke(.primary, lineWidth: 1)
+                    }
+                }
         }.accessibilityIdentifier("island-surface").environment(\.locale, Locale(identifier: model.ui.language))
     }
     @ViewBuilder private var compact: some View {
@@ -173,7 +184,7 @@ struct IslandView: View {
             case .music:
                 if model.settings.islandActivity.showArtwork { IslandArtwork(model: model, side: 24, radius: 6) }
                 CompactLyricsView(model: model, vertical: true)
-                if model.settings.islandActivity.showSpectrum && model.spectrum.hasPresentation {
+                if model.settings.islandActivity.showSpectrum {
                     SpectrumView(model: model, active: controller.snapshot.state == .compact, height: 22, width: 30)
                 }
             case .notification, .volume:

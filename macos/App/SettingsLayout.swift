@@ -138,8 +138,11 @@ struct SettingsValueSlider: View {
                     Slider(value: controlBinding(get: { logarithmic ? log2(max(1, draft)) : draft },
                                                  set: { queue(logarithmic ? exp2($0) : $0) }),
                            in: sliderRange, onEditingChanged: edit)
-                        .onKeyPress(.leftArrow) { queue(draft - step); return .handled }
-                        .onKeyPress(.rightArrow) { queue(draft + step); return .handled }
+                        .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow], phases: [.down, .repeat]) { press in
+                            let increment = press.key == .rightArrow || press.key == .upArrow
+                            queue(draft + (increment ? step : -step))
+                            return .handled
+                        }
                         .focused($focused)
                         .accessibilityLabel(title).accessibilityValue(format(draft))
                         .accessibilityAdjustableAction { direction in
@@ -165,7 +168,9 @@ struct SettingsValueSlider: View {
         if !value { flush() }
     }
     private func queue(_ value: Double) {
-        draft = min(range.upperBound, max(range.lowerBound, (value / step).rounded() * step)); pending = true; revision += 1
+        let next = min(range.upperBound, max(range.lowerBound, (value / step).rounded() * step))
+        guard next != draft else { return }
+        draft = next; pending = true; revision += 1
         delay?.cancel(); delay = Task { do { try await Task.sleep(for: .milliseconds(350)) } catch { return }; flush() }
     }
     private func flush() {

@@ -89,4 +89,22 @@ public struct LocalAgentClient: Sendable {
     public func execute(_ request: AgentJSON) async throws -> AgentJSON {
         try await authorized("/v1/execute", body: request.encoded(maximumBytes: AgentProtocol.maximumBodyBytes))
     }
+    #if DEBUG && DROPSPACE_WINDOW_REVIEW
+    /// Remove only the fresh synthetic binding, using the same signed helper
+    /// that owns the Keychain item. No review path enters normal builds.
+    public func removeReviewCredential() async throws {
+        let env = ProcessInfo.processInfo.environment
+        let profile = discovery.deletingLastPathComponent().deletingLastPathComponent()
+        guard env["DROPSPACE_REVIEW_BINDING"] == bindingID.uuidString,
+              env["DROPSPACE_DATA_DIRECTORY"] == profile.path,
+              profile.lastPathComponent.hasPrefix("DropSpaceReview-"),
+              profile.deletingLastPathComponent().resolvingSymlinksInPath().path ==
+                FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path,
+              discovery == profile.appendingPathComponent("Agent/endpoint.json") else {
+            throw AgentError.invalid("Review profile required.")
+        }
+        try await store.remove(account)
+        guard try await store.read(account) == nil else { throw AgentError.unavailable("Cleanup failed.") }
+    }
+    #endif
 }

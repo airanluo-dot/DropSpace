@@ -55,6 +55,7 @@ import DropSpacePlatform
             island.retrieval.showPreview()
             try await snapshot("island-preview")
             island.retrieval.escape()
+            try await ReviewClipboard.run(model, snapshot: snapshot)
             island.openPage(.clipboard)
             try await snapshot("island-clipboard")
             island.openPage(.widgets)
@@ -87,7 +88,19 @@ import DropSpacePlatform
             try await snapshot("island-compact")
             receipt += try await reviewWings(island, directory)
             guard model.lyrics?.document.lines.isEmpty == false else { throw Failure.lyrics }
+            model.settings.islandAppearance.theme = .dark
+            model.settings.islandAppearance.orientation = .vertical
+            island.refresh()
+            island.openPage(.music)
+            try await snapshot("island-music-dark")
+            island.collapse()
+            try await snapshot("island-vertical")
+            island.beginPositionEdit()
+            try await snapshot("island-position")
+            island.cancelPosition()
+            island.dismiss()
             receipt += "Music scripts compiled " + String(try model.media.compileReviewScripts()) + "\n"
+            receipt += try await ReviewAgent.run(model)
             receipt = "OK " + receipt
         } catch {
             receipt += "Failed \(error)\n" + (model.error ?? "")
@@ -119,6 +132,12 @@ import DropSpacePlatform
                   window.ignoresMouseEvents, !left.ignoresMouseEvents, !right.ignoresMouseEvents,
                   left.isVisible, right.isVisible else { throw Failure.window("wings") }
             let name = active ? "island-system-activity" : "island-system-rest"
+            let originalLeft = left.frame, originalRight = right.frame
+            island.dragPresence(true)
+            guard island.directDropActive, island.wrapsCamera,
+                  left.frame == originalLeft, right.frame == originalRight else { throw Failure.overlap }
+            island.dragPresence(false)
+            guard !island.directDropActive, island.snapshot.state == .compact else { throw Failure.overlap }
             let width = left.frame.width + right.frame.width
             let record = "\(name) left=\(left.frame) gap=\(gap.reserved) right=\(right.frame) body=\(window.frame)\n"
             print(record)

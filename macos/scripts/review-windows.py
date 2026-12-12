@@ -23,11 +23,15 @@ info.pop('NSServices', None)
 info.pop('CFBundleDocumentTypes', None)
 (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
 subprocess.run(['python3', root / 'scripts/embed-branding.py', '--app', app], check=True)
+helper = contents / 'Helpers/DropSpaceAgentClient'
+helper.parent.mkdir(exist_ok=True)
+shutil.copy2(products / helper.name, helper)
+subprocess.run(['/usr/bin/codesign', '-s', '-', '--force', '--timestamp=none', helper], check=True)
 subprocess.run(['/usr/bin/codesign', '-s', '-', '--force', '--timestamp=none', app], check=True)
 review = root / 'build/window-review'
 review.mkdir(exist_ok=True)
 with tempfile.TemporaryDirectory(prefix='DropSpaceReview-') as isolated:
-    profile = Path(isolated)
+    profile = Path(isolated).resolve()
     (profile / '南岸 - 海风来信.lrc').write_text(
         '[ti:海风来信]\n[ar:南岸]\n[al:夏至]\n'
         '[00:12.00]天色渐渐亮起\n[00:25.00]旧木船停靠在桥边\n'
@@ -43,7 +47,7 @@ with tempfile.TemporaryDirectory(prefix='DropSpaceReview-') as isolated:
         'islandActivity': {'useMediaSourceAllowList': True, 'allowedMediaSourceAppIDs': []},
         'lyrics': {'enabled': True, 'localOnly': True, 'localLrcDirectory': isolated, 'aiTranslationEnabled': False},
     }))
-    env = dict(os.environ, DROPSPACE_DATA_DIRECTORY=isolated, DROPSPACE_WINDOW_OUTPUT=str(review),
+    env = dict(os.environ, DROPSPACE_DATA_DIRECTORY=str(profile), DROPSPACE_WINDOW_OUTPUT=str(review),
                DROPSPACE_VALIDATION_PASTEBOARD='DropSpace.Validation.' + uuid.uuid4().hex)
     subprocess.run([contents / 'MacOS/DropSpace'], env=env, check=True, timeout=120)
     if not (review / 'result.txt').exists():

@@ -75,12 +75,12 @@ private struct IslandWing: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(IslandPressFeedback(motion: model.settings.overlayMotion))
-                .clipShape(UnevenRoundedRectangle(
-                    topLeadingRadius: leading ? controller.motion.radius : 0,
-                    bottomLeadingRadius: leading ? controller.motion.radius : 0,
-                    bottomTrailingRadius: leading ? 0 : controller.motion.radius,
-                    topTrailingRadius: leading ? 0 : controller.motion.radius,
-                    style: .continuous))
+                .clipShape(outline)
+                .overlay {
+                    if controller.directDropActive {
+                        outline.strokeBorder(.tint, lineWidth: 3).allowsHitTesting(false)
+                    }
+                }
                 .accessibilityLabel(model.ui("OverlayTitle"))
                 .accessibilityValue(model.islandAccessibleValue(controller.snapshot.content))
                 .accessibilityIdentifier(leading ? "island-compact-leading" : "island-compact-trailing")
@@ -88,6 +88,15 @@ private struct IslandWing: View {
                 .environment(\.locale, Locale(identifier: model.ui.language))
             }
         }
+    }
+
+    private var outline: UnevenRoundedRectangle {
+        let radius = controller.motion.radius
+        return UnevenRoundedRectangle(topLeadingRadius: leading ? radius : 0,
+                                      bottomLeadingRadius: leading ? radius : 0,
+                                      bottomTrailingRadius: leading ? 0 : radius,
+                                      topTrailingRadius: leading ? 0 : radius,
+                                      style: .continuous)
     }
 
     @ViewBuilder private var content: some View {

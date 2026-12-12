@@ -72582,61 +72582,61 @@
         "en-US": {
           "stringUnit": {
             "state": "translated",
-            "value": "In Devices & Sharing, save the HTTPS address of a trusted DropSpace sharing service. You can still revoke existing links after changing the address."
+            "value": "Use the HTTPS address of a trusted DropSpace sharing service. You can still revoke existing links after changing the address."
           }
         },
         "zh-CN": {
           "stringUnit": {
             "state": "translated",
-            "value": "请在“设备与分享”中保存可信的 DropSpace 分享服务 HTTPS 地址。更改地址后仍可撤销原有链接。"
+            "value": "请使用可信的 DropSpace 分享服务 HTTPS 地址。更改地址后仍可撤销原有链接。"
           }
         },
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "請在「裝置與分享」中儲存可信的 DropSpace 分享服務 HTTPS 位址。變更位址後仍可撤銷原有連結。"
+            "value": "請使用可信任的 DropSpace 分享服務 HTTPS 位址。變更位址後仍可撤銷原有連結。"
           }
         },
         "ja-JP": {
           "stringUnit": {
             "state": "translated",
-            "value": "「デバイスと共有」で信頼できる DropSpace 共有サービスの HTTPS アドレスを保存してください。変更後も既存のリンクを取り消せます。"
+            "value": "信頼できる DropSpace 共有サービスの HTTPS アドレスを使用してください。変更後も既存のリンクを取り消せます。"
           }
         },
         "ko-KR": {
           "stringUnit": {
             "state": "translated",
-            "value": "기기 및 공유에서 신뢰할 수 있는 DropSpace 공유 서비스의 HTTPS 주소를 저장하세요. 주소를 변경해도 기존 링크를 취소할 수 있습니다."
+            "value": "신뢰할 수 있는 DropSpace 공유 서비스의 HTTPS 주소를 사용하세요. 주소를 변경해도 기존 링크를 취소할 수 있습니다."
           }
         },
         "de-DE": {
           "stringUnit": {
             "state": "translated",
-            "value": "Speichere unter „Geräte & Freigabe“ die HTTPS-Adresse eines vertrauenswürdigen DropSpace-Freigabedienstes. Bestehende Links kannst du auch nach einer Änderung widerrufen."
+            "value": "Verwende die HTTPS-Adresse eines vertrauenswürdigen DropSpace-Freigabedienstes. Bestehende Links kannst du auch nach einer Änderung widerrufen."
           }
         },
         "fr-FR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dans « Appareils et partage », enregistrez l’adresse HTTPS d’un service de partage DropSpace de confiance. Les anciens liens restent révocables après un changement d’adresse."
+            "value": "Utilisez l’adresse HTTPS d’un service de partage DropSpace de confiance. Les anciens liens restent révocables après un changement d’adresse."
           }
         },
         "es-ES": {
           "stringUnit": {
             "state": "translated",
-            "value": "En Dispositivos y uso compartido, guarda la dirección HTTPS de un servicio de DropSpace de confianza. Podrás revocar los enlaces anteriores aunque cambies la dirección."
+            "value": "Usa la dirección HTTPS de un servicio de DropSpace de confianza. Podrás revocar los enlaces anteriores aunque cambies la dirección."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Em Dispositivos e compartilhamento, salve o endereço HTTPS de um serviço de compartilhamento DropSpace confiável. Mesmo após a alteração, você pode revogar os links antigos."
+            "value": "Use o endereço HTTPS de um serviço de compartilhamento DropSpace confiável. Mesmo após a alteração, você pode revogar os links antigos."
           }
         },
         "ru-RU": {
           "stringUnit": {
             "state": "translated",
-            "value": "Сохраните HTTPS-адрес доверенного сервиса DropSpace в разделе «Устройства и общий доступ». После смены адреса старые ссылки по-прежнему можно отозвать."
+            "value": "Укажите HTTPS-адрес доверенного сервиса для обмена данными DropSpace. После смены адреса старые ссылки по-прежнему можно отозвать."
           }
         }
       }
@@ -73597,6 +73597,134 @@
           "stringUnit": {
             "state": "translated",
             "value": "Отправить в буфер обмена другого устройства…"
+          }
+        }
+      }
+    },
+    "Mac.HandoffNetwork": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find devices on your local network and pair them to send and receive items."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在本地网络中查找设备，配对后即可收发内容。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在區域網路中尋找裝置，配對後即可收發內容。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカルネットワーク上のデバイスを見つけてペアリングし、項目を送受信します。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "로컬 네트워크에서 기기를 찾아 페어링하고 항목을 주고받습니다."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finde Geräte in deinem lokalen Netzwerk und kopple sie zum Senden und Empfangen von Objekten."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recherchez des appareils sur votre réseau local et jumelez-les pour envoyer et recevoir des éléments."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Busca dispositivos en tu red local y vincúlalos para enviar y recibir elementos."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encontre dispositivos na rede local e emparelhe-os para enviar e receber itens."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Находите устройства в локальной сети и создавайте пары для обмена данными."
+          }
+        }
+      }
+    },
+    "Mac.DiscoverableAs": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other devices see this Mac as “{0}”."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他设备会看到这台 Mac 的名称“{0}”。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他裝置會看到這台 Mac 的名稱「{0}」。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ほかのデバイスには、この Mac が「{0}」と表示されます。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 기기에 이 Mac이 ‘{0}’(으)로 표시됩니다."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Andere Geräte sehen diesen Mac als „{0}“."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sur les autres appareils, ce Mac apparaît sous le nom « {0} »."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los demás dispositivos ven este Mac como «{0}»."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outros dispositivos identificam este Mac como “{0}”."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Другие устройства видят этот Mac под именем «{0}»."
           }
         }
       }

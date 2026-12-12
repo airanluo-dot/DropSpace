@@ -32,6 +32,7 @@ import DropSpacePlatform
     var onReceive: (@MainActor (AdmittedHandoffMessage) async throws -> Void)?
     var onPaired: (@MainActor (DropLinkPeer) -> Void)?
     var onUnpaired: (@MainActor (UUID) -> Void)?
+    var advertisedName: String? { enabled ? identity?.displayName : nil }
     var clipboardEnabled: Bool { enabled && settings.enableCrossDeviceClipboard }
 
     private let clipboard: CrossDeviceClipboardService
@@ -61,6 +62,7 @@ import DropSpacePlatform
     }
     private var requests: [UUID: OutgoingRequest] = [:]
     private var operations = Set<UUID>()
+    private var clipboardOperations = Set<UUID>()
     private var reconnect: Task<Void, Never>?
     private var listenerID = UUID()
     private var stopped = false
@@ -118,11 +120,20 @@ import DropSpacePlatform
                 if enabled || wasRequested { await disable() }
                 unavailableReason = nil
             } else if enabled {
-                if clipboardChanged { try await clipboard.configure(value, identity: identity) }
+                if clipboardChanged {
+                    if !value.enableCrossDeviceClipboard {
+                        // Retire both a menu picker and a send already awaiting
+                        // an HTTP response. File and text handoffs stay live.
+                        for id in clipboardOperations {
+                            jobs[id]?.cancel()
+                            requests[id]?.cancel()
+                        }
+                    }
+                    try await clipboard.configure(value, identity: identity)
+                }
             } else if firstStart || !wasRequested {
-                try await refreshPeers(reconcile: true)
                 if !loopbackValidation { networkChanges.start { [weak self] in self?.networkChanged() } }
-                await connect()
+                await connect(reconcile: true)
             }
             if firstStart && !enabled { try await transferService().retryCleanup() }
             await lifecycle.release(permit)
@@ -149,7 +160,7 @@ import DropSpacePlatform
             if !Task.isCancelled, settings.enableDeviceHandoff, !stopped,
                force || !enabled || (try? DropLinkNetworkInterface.preferred()) != boundNetwork {
                 await disable()
-                await connect()
+                await connect(reconcile: force)
             }
             await lifecycle.release(permit)
         }
@@ -166,11 +177,12 @@ import DropSpacePlatform
             await lifecycle.release(permit)
         }
     }
-    private func connect() async {
+    private func connect(reconcile: Bool) async {
         changing = true
         unavailableReason = nil
         defer { changing = false }
         do {
+            if reconcile { try await refreshPeers(reconcile: true) }
             let network = loopbackValidation ? nil : try DropLinkNetworkInterface.preferred()
             let identity = try await identities.getOrCreate(name: Host.current().localizedName ?? "Mac")
             let host = DropLinkPairingHost(identity: identity, capabilities: capabilities, peers: peerStore) { [weak self] offer in
@@ -308,6 +320,7 @@ import DropSpacePlatform
         }
     }
     func clipboardChannels() async -> [(Target, ClipboardSyncMode)] {
+        guard clipboardEnabled else { return [] }
         var endpoints = await clipboard.channelEndpoints()
         for target in reachable { endpoints[target.peer.id] = target.endpoint }
         return peers.compactMap { peer in
@@ -340,7 +353,7 @@ import DropSpacePlatform
             guard clipboardEnabled else { error = ui("Mac.ManualImageSetup"); return }
             required = .clipboardImage
         } else { error = ui("ActionUnavailable"); return }
-        run(operation: true) { owner in
+        run(operation: true, clipboard: clipboardOnly || required == .clipboardImage) { owner in
             guard owner.peers.contains(where: { $0.trustState == .trusted }) else {
                 try await owner.prompts.inform(title: owner.ui("NoPairedDevicesTitle"), content: owner.ui("Mac.PairInstructions"))
                 return
@@ -414,17 +427,19 @@ import DropSpacePlatform
         guard clipboardEnabled else { throw DropSpaceError.unavailable(ui("NetworkActionSetupRequired")) }
         if item.payloadPath != nil { _ = try await resolveReference(item) }
         try Task.checkCancellation()
-        return try await request { [clipboard] in
+        guard clipboardEnabled else { throw CancellationError() }
+        return try await request(clipboard: true) { [clipboard] in
             try await clipboard.sendManual(peer: target.peer, endpoint: target.endpoint, item: item)
         }
     }
     /// Agent calls and menu actions share the listener lifetime. Turning it
     /// off cancels both, including an outstanding send to a remote prompt.
-    private func request<T: Sendable>(_ operation: @escaping @Sendable () async throws -> T) async throws -> T {
+    private func request<T: Sendable>(clipboard: Bool = false, _ operation: @escaping @Sendable () async throws -> T) async throws -> T {
         let id = UUID()
         let task = Task { try await operation() }
+        if clipboard { clipboardOperations.insert(id) }
         requests[id] = .init(cancel: { task.cancel() }, finish: { _ = await task.result })
-        defer { requests[id] = nil }
+        defer { requests[id] = nil; clipboardOperations.remove(id) }
         return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
     }
     func resumeTransfer(_ id: UUID) {
@@ -532,13 +547,14 @@ import DropSpacePlatform
         server = nil; host = nil; endpoint = nil; fingerprint = nil; boundNetwork = nil; identity = nil
         devices.removeAll(); selected = nil; searched = false; pairedName = nil; clipboardStatus = nil
     }
-    private func run(operation: Bool = false, _ action: @escaping @MainActor (NativeDevices) async throws -> Void) {
+    private func run(operation: Bool = false, clipboard: Bool = false, _ action: @escaping @MainActor (NativeDevices) async throws -> Void) {
         guard !stopped, !retiring else { return }
         let id = UUID()
         if operation { operations.insert(id) }
+        if clipboard { clipboardOperations.insert(id) }
         jobs[id] = Task { [weak self] in
             guard let self else { return }
-            defer { jobs[id] = nil; operations.remove(id) }
+            defer { jobs[id] = nil; operations.remove(id); clipboardOperations.remove(id) }
             do { try await action(self) }
             catch is CancellationError {}
             catch { self.error = error.localizedDescription }

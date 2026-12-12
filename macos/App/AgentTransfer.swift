@@ -17,7 +17,9 @@ extension AgentCommandHandler {
                 "firewallStatus": .null, "unavailableReason": devices.unavailableReason.map(AgentJSON.string) ?? .null,
                 "clipboardEnabled": .bool(devices.clipboardEnabled), "channels": channels])
         case "devices.list":
-            try await devices.refreshPeers(reconcile: true)
+            // Handoff startup owns Keychain recovery. A read-only listing
+            // must not activate it when the operator turned handoff off.
+            try await devices.refreshPeers()
             return .array(try devices.peers.map(TransferProjection.peer))
         case "devices.discover":
             guard devices.enabled else { throw TransferProjection.disabled }
@@ -30,8 +32,8 @@ extension AgentCommandHandler {
             let found = try await devices.discover(seconds: 3)
             guard let device = found.first(where: { $0.id == id }) else { throw AgentError("device_unavailable", "The device was not discovered.") }
             try Task.checkCancellation()
-            let paired = try await devices.pair(device)
-            return try TransferProjection.peer(paired)
+            do { return try await TransferProjection.peer(devices.pair(device)) }
+            catch is CancellationError where !Task.isCancelled { return .cancelled }
         case "devices.unpair":
             let id = try args.id("peerId")
             try await devices.refreshPeers()
@@ -97,6 +99,9 @@ extension AgentCommandHandler {
             try await setSettings { $0.setClipboardMode(nil, for: id) }
             return .done
         case "clipboard.send_item":
+            guard devices.clipboardEnabled, model.settings.enableCrossDeviceClipboard else {
+                throw AgentError("feature_disabled", "Cross-device clipboard is disabled.")
+            }
             let target = try await transferTarget(devices, args)
             let item = try await transferItem(args.id("itemId"))
             let response = try await devices.sendClipboard(item, to: target)

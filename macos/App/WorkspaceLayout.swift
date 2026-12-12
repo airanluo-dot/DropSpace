@@ -83,7 +83,7 @@ private struct NavigationHost: ViewModifier {
             .labelStyle(NavigationLabel(expanded: expanded))
             .frame(height: active ? 36 : 0)
             .clipped().opacity(active ? 1 : 0)
-            .accessibilityHidden(!active).allowsHitTesting(active)
+            .accessibilityHidden(!active).allowsHitTesting(active).disabled(!active)
             .help(label)
     }
 

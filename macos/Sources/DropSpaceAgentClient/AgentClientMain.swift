@@ -28,9 +28,7 @@ import DropSpaceInfrastructure
                 """)
                 return
             }
-            guard let action = args.first, ["pair", "status", "catalog", "execute", "mcp", "mcp-config"].contains(action) else {
-                throw AgentError.invalid("Expected an action.")
-            }
+            guard let action = args.first else { throw AgentError.invalid("Expected an action.") }
             var options = [String: String]()
             for index in stride(from: 1, to: args.count, by: 2) {
                 guard index + 1 < args.count, ["--binding-id", "--endpoint-file"].contains(args[index]),
@@ -62,10 +60,16 @@ import DropSpaceInfrastructure
                 let bridge = AgentMCP(client: client)
                 try await bridge.run()
                 return
-            default:
+            case "mcp-config":
                 let path = CommandLine.arguments[0]
                 let executable = URL(fileURLWithPath: path.contains("/") ? path : (Bundle.main.executableURL?.path ?? path))
                 response = AgentProtocol.mcpConfiguration(for: id, executable: executable.standardizedFileURL, endpointFile: file)
+            #if DEBUG && DROPSPACE_WINDOW_REVIEW
+            case "review-cleanup":
+                try await client.removeReviewCredential()
+                response = .done
+            #endif
+            default: throw AgentError.invalid("Unknown action.")
             }
             try write(response)
         } catch {

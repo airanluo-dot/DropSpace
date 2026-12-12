@@ -13,6 +13,9 @@ import DropSpaceInfrastructure
     private let store: ItemStore
     private let payloads: PayloadStore
     private let board: NSPasteboard
+    #if DEBUG
+    public var pasteboardName: NSPasteboard.Name { board.name }
+    #endif
     private let references: FileReferenceService
     private let ownsReferences: Bool
     private let commitGate = DownloadPermitPool(limit: 1)

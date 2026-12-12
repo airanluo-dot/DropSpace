@@ -73,13 +73,14 @@ struct WorkspaceItemMenu: View {
 
     @ViewBuilder private func networkActions(_ values: [DropItem]) -> some View {
         let available = values.allSatisfy(\.canCopy)
-        let devices = model.settings.enableDeviceHandoff && model.devices != nil
+        let devices = model.settings.enableDeviceHandoff && model.devices?.enabled == true
         let nearby = model.settings.enableNearbySharing && model.shares != nil
         let secure = model.settings.enableInternetSharing && model.internetShares?.isConfigured == true
         Divider()
         Button(model.ui("Mac.SystemShare")) { model.shareUsingSystem(values) }
             .disabled(!model.canShareUsingSystem(values))
-        if let peers = model.devices, values.count == 1, peers.canSendToClipboard(values[0]) {
+        if devices, model.settings.enableCrossDeviceClipboard, values.count == 1,
+           let peers = model.devices, peers.canSendToClipboard(values[0]) {
             Button(model.ui("Mac.SendToClipboard")) {
                 model.presentWorkspaceForAction()
                 model.sendToPeerClipboard(values[0])
@@ -88,10 +89,10 @@ struct WorkspaceItemMenu: View {
         networkAction(.sendToDevice, values, enabled: devices && available && (values.count == 1 || values.allSatisfy { $0.file != nil }))
         networkAction(.nearbyLink, values, enabled: nearby && available)
         networkAction(.internetLink, values, enabled: secure && available)
-        if !devices || !nearby || !secure {
-            Button(model.ui("DevicesSharingSection.Text") + "…") { model.settingsSection = "Devices"; model.openSettings?() }
-                .help(model.ui("NetworkActionSetupRequired"))
-        }
+        let paired = model.devices?.peers.contains(where: { $0.trustState == .trusted }) == true
+        let ready = devices && nearby && secure && model.settings.enableCrossDeviceClipboard && paired
+        Button(model.ui("DevicesSharingSection.Text") + "…") { model.settingsSection = "Devices"; model.openSettings?() }
+            .help(model.ui(ready ? "DevicesSharingSection.Text" : "NetworkActionSetupRequired"))
     }
 
     private func networkAction(_ action: QuickAction, _ items: [DropItem], enabled: Bool) -> some View {

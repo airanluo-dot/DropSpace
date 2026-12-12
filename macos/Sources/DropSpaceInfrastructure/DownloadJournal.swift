@@ -11,7 +11,8 @@ struct DownloadJournal: Sendable {
     init(directory: URL) { self.directory = directory }
     private func prepare() throws {
         try FileManager.default.createDirectory(at: tasks, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        try DownloadFiles(staging: directory.appendingPathComponent("history.json")).check(tasks)
+        let base = try DownloadFiles(staging: directory.appendingPathComponent("history.json"))
+        try base.check(base.staging.deletingLastPathComponent().appendingPathComponent("tasks", isDirectory: true))
     }
 
     private func file(_ id: UUID) -> URL { tasks.appendingPathComponent(id.uuidString + ".json") }
@@ -19,15 +20,15 @@ struct DownloadJournal: Sendable {
         try prepare()
         let url = file(entry.id)
         let files = try DownloadFiles(staging: url)
-        _ = try files.size(url)
+        _ = try files.size(files.staging)
         let data = try JSONEncoder().encode(entry)
         guard data.count < 256 * 1024 else { throw DropSpaceError.limit("Download history entry size") }
         // A cancelled transfer must still be able to persist its paused state.
-        try data.write(to: url, options: .atomic)
+        try data.write(to: files.staging, options: .atomic)
     }
     func remove(_ id: UUID) throws {
-        let url = file(id)
-        try DownloadFiles(staging: url).remove(url)
+        let files = try DownloadFiles(staging: file(id))
+        try files.remove(files.staging)
     }
 
     func load() -> (records: [DownloadRecord], incomplete: Bool) {
@@ -35,8 +36,9 @@ struct DownloadJournal: Sendable {
         var incomplete = false
         do { try prepare() } catch { return ([], true) }
         do {
-            let old = directory.appendingPathComponent("history.json")
-            if let bytes = try DownloadFiles(staging: old).read(old, maximum: 32 * 1024 * 1024) {
+            let source = try DownloadFiles(staging: directory.appendingPathComponent("history.json"))
+            let old = source.staging
+            if let bytes = try source.read(old, maximum: 32 * 1024 * 1024) {
                 if let rows = try? JSONSerialization.jsonObject(with: bytes) as? [Any] {
                     for element in rows {
                         guard let row = element as? [String: Any],
@@ -46,11 +48,11 @@ struct DownloadJournal: Sendable {
                     }
                 } else { incomplete = true }
                 if incomplete {
-                    let archived = directory.appendingPathComponent("history-beta1-" + UUID().uuidString + ".json")
+                    let archived = old.deletingLastPathComponent().appendingPathComponent("history-beta1-" + UUID().uuidString + ".json")
                     try FileManager.default.moveItem(at: old, to: archived)
                 } else {
                     // Do not leave a second history of successfully migrated URLs.
-                    try DownloadFiles(staging: old).remove(old)
+                    try source.remove(old)
                 }
             }
         } catch { incomplete = true }
@@ -58,7 +60,7 @@ struct DownloadJournal: Sendable {
             let contents = try FileManager.default.contentsOfDirectory(at: tasks, includingPropertiesForKeys: nil)
             for url in contents where url.pathExtension == "json" {
                 guard let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent), file(id).lastPathComponent == url.lastPathComponent,
-                      let data = try? DownloadFiles(staging: url).read(url, maximum: 256 * 1024),
+                      let data = try? DownloadFiles.readFile(url, maximum: 256 * 1024),
                       let entry = try? JSONDecoder().decode(DownloadRecord.self, from: data), entry.id == id, valid(entry)
                 else { incomplete = true; continue }
                 records.append(entry)

@@ -313,7 +313,7 @@ import DropSpaceInfrastructure
         let selected = PlayerSessionSelection.select(candidates, current: snapshot.sourceID)
         guard selected.hasSession else {
             if snapshot.hasSession { clearSession() }
-            error = failure
+            if error != failure { error = failure }
             if let failure, candidates.isEmpty { throw DropSpaceError.unavailable(failure) }
             return
         }
@@ -327,7 +327,12 @@ import DropSpaceInfrastructure
         }
         var metadata = playbackClock.observe(selected)
         if settings.islandActivity.showArtwork, snapshot.trackID == metadata.trackID { metadata.artwork = snapshot.artwork }
-        snapshot = metadata
+        if !metadata.playing && !snapshot.playing && snapshot.trackID == metadata.trackID && metadata.position == snapshot.position {
+            // Do not republish an identical paused session every second.
+            metadata.observedAt = snapshot.observedAt
+            metadata.observedUptime = snapshot.observedUptime
+        }
+        if metadata != snapshot { snapshot = metadata }
         requestArtwork(metadata, url: artwork[metadata.sourceID])
     }
 

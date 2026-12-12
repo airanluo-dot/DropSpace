@@ -8,13 +8,16 @@ struct DeviceSettingsView: View {
         SettingsGroup(model.ui("DevicesSharingSection.Text")) {
             SettingsCard {
                 VStack(alignment: .leading, spacing: 12) {
-                    toggle("DeviceHandoff", model.settings.enableDeviceHandoff) { enabled in
+                    toggle("DeviceHandoff", model.settings.enableDeviceHandoff, detail: "Mac.HandoffNetwork") { enabled in
                         model.update {
                             $0.enableDeviceHandoff = enabled
                             if !enabled { $0.enableCrossDeviceClipboard = false }
                         }
                     }
-                    if let devices = model.devices, model.settings.enableDeviceHandoff {
+                    .disabled(model.devices?.changing != false)
+                    // The persisted switch only changes after Keychain and
+                    // Bonjour finish. Show the first start while they run.
+                    if let devices = model.devices, model.settings.enableDeviceHandoff || devices.changing {
                         Divider()
                         DeviceConnectionControls(model: model, devices: devices)
                     }
@@ -28,12 +31,15 @@ struct DeviceSettingsView: View {
                             if enabled { $0.enableDeviceHandoff = true }
                         }
                     }
+                    .disabled(model.devices?.changing != false)
                     Divider()
                     HStack(spacing: 16) {
-                        labels("DefaultClipboardSyncMode")
+                        labels("DefaultClipboardSyncMode", detail: "DefaultClipboardSyncModeDescription.Text")
                         ClipboardModePicker(ui: model.ui, title: model.ui("DefaultClipboardSyncModeTitle.Text"),
                             selection: controlBinding(get: { model.settings.defaultClipboardSyncMode },
                                                set: { value in model.update { $0.defaultClipboardSyncMode = value } }))
+                            .accessibilityHint(model.ui("DefaultClipboardSyncModeDescription.Text"))
+                            .accessibilityIdentifier("DefaultClipboardSyncModeCombo")
                     }
                     if let devices = model.devices { DevicePeerControls(model: model, devices: devices) }
                 }
@@ -51,8 +57,13 @@ struct DeviceSettingsView: View {
                     toggle("NearbySharing", model.settings.enableNearbySharing) { enabled in
                         model.update { $0.enableNearbySharing = enabled }
                     }
+                    .disabled(model.shares == nil)
                     if let shares = model.shares {
-                        Button(model.ui("ManageNearbyLinksLabel.Text")) { model.openMainWindow?(); shares.showsPanel = true }
+                        Button(model.ui("ManageNearbyLinksLabel.Text"), systemImage: "link") {
+                            model.openMainWindow?(); shares.showsPanel = true
+                        }
+                        .accessibilityIdentifier("ManageNearbyLinks")
+                        .accessibilityHint(model.ui(model.settings.enableNearbySharing ? "NearbyLinksLifetime" : "NearbyLinksDisabled"))
                     }
                 }
             }
@@ -61,26 +72,33 @@ struct DeviceSettingsView: View {
                     toggle("InternetSharing", model.settings.enableInternetSharing) { enabled in
                         model.update { $0.enableInternetSharing = enabled }
                     }
+                    .disabled(model.internetShares == nil)
                     if let shares = model.internetShares {
                         InternetBackendSettings(model: model, shares: shares)
-                        Button(model.ui("Mac.InternetManage")) { model.openMainWindow?(); shares.showsPanel = true }
+                        Button(model.ui("Mac.InternetManage"), systemImage: "lock") {
+                            model.openMainWindow?(); shares.showsPanel = true
+                        }
+                        .accessibilityIdentifier("ManageInternetLinks")
                     }
                 }
             }
         }
     }
 
-    private func labels(_ prefix: String) -> some View {
+    private func labels(_ prefix: String, detail: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(model.ui(prefix + "Title.Text")).fontWeight(.semibold)
-            Text(model.ui(prefix + "Description.Text")).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(model.ui(detail)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }.frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityHidden(true)
     }
-    private func toggle(_ prefix: String, _ value: Bool, change: @escaping @MainActor @Sendable (Bool) -> Void) -> some View {
-        HStack(spacing: 24) {
-            labels(prefix)
+    private func toggle(_ prefix: String, _ value: Bool, detail: String? = nil, change: @escaping @MainActor @Sendable (Bool) -> Void) -> some View {
+        let detail = detail ?? prefix + "Description.Text"
+        return HStack(spacing: 24) {
+            labels(prefix, detail: detail)
             Toggle(model.ui(prefix + "Title.Text"), isOn: controlBinding(get: { value }, set: change))
                 .labelsHidden().toggleStyle(.switch).accessibilityIdentifier(prefix + "Toggle")
+                .accessibilityHint(model.ui(detail))
         }
     }
 }
@@ -89,28 +107,33 @@ private struct DeviceConnectionControls: View {
     let model: WorkspaceModel
     @Bindable var devices: NativeDevices
     var body: some View {
-        if devices.changing { ProgressView(model.ui("DeviceServiceStarting")).controlSize(.small) }
-        if let issue = devices.unavailableReason {
+        if devices.changing {
+            ProgressView(model.ui("DeviceServiceStarting")).controlSize(.small)
+                .accessibilityIdentifier("DropLinkStarting")
+        } else if !devices.enabled {
             HStack {
-                Text(model.ui("DeviceServiceUnavailable", issue)).foregroundStyle(.red).textSelection(.enabled)
+                if let issue = devices.unavailableReason {
+                    Text(model.ui("DeviceServiceUnavailable", issue)).foregroundStyle(.red).textSelection(.enabled)
+                }
                 Spacer()
-                Button(model.ui("DownloadRetry")) { devices.retryConnection() }.disabled(devices.changing)
+                Button(model.ui("DownloadRetry")) { devices.retryConnection() }
                     .accessibilityIdentifier("RetryDeviceHandoff")
             }
-            Text(model.ui("Mac.LocalNetworkAccess")).font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        if let endpoint = devices.endpoint {
-            Label(endpoint.absoluteString, systemImage: "network").font(.caption.monospaced())
-                .textSelection(.enabled).accessibilityIdentifier("DropLinkEndpoint")
-        }
-        if let fingerprint = devices.fingerprint {
-            DisclosureGroup(model.ui("Mac.DeviceFingerprint")) {
-                Text(fingerprint).font(.caption.monospaced()).textSelection(.enabled)
+            networkHelp
+        } else {
+            if let name = devices.advertisedName {
+                Label(model.ui("Mac.DiscoverableAs", name), systemImage: "network")
+                    .textSelection(.enabled).accessibilityIdentifier("DropLinkAdvertisedName")
             }
-        }
-        if let error = devices.error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
-        if devices.enabled {
+            if let endpoint = devices.endpoint {
+                Text(endpoint.absoluteString).font(.caption.monospaced())
+                    .textSelection(.enabled).accessibilityIdentifier("DropLinkEndpoint")
+            }
+            if let fingerprint = devices.fingerprint {
+                DisclosureGroup(model.ui("Mac.DeviceFingerprint")) {
+                    Text(fingerprint).font(.caption.monospaced()).textSelection(.enabled)
+                }
+            }
             Text(model.ui("Mac.PairInstructions")).font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
@@ -122,6 +145,7 @@ private struct DeviceConnectionControls: View {
                 if devices.discovering || devices.pairing || devices.sending > 0 {
                     ProgressView().controlSize(.small)
                     Button(model.ui("CommonCancel")) { devices.cancelOperations() }
+                        .accessibilityIdentifier("DropLinkCancelOperations")
                 }
             }
             if let paired = devices.pairedName {
@@ -130,21 +154,34 @@ private struct DeviceConnectionControls: View {
                 Text(devices.devices.isEmpty ? model.ui("NoDevicesFound") : model.ui("DevicesFound", String(devices.devices.count)))
                     .foregroundStyle(.secondary)
             }
+            if !devices.discovering && ((devices.searched && devices.devices.isEmpty) || devices.error != nil) {
+                networkHelp
+            }
             if !devices.devices.isEmpty {
                 List(selection: $devices.selected) {
                     ForEach(devices.devices) { device in
                         HStack(spacing: 8) {
-                            Label(device.displayName, systemImage: device.platform.deviceSymbol)
-                            Text(device.platform.deviceName).foregroundStyle(.secondary)
+                            Label(device.displayName, systemImage: device.platform.deviceSymbol).lineLimit(1)
+                            Text(device.platform.deviceName).foregroundStyle(.secondary).fixedSize()
+                            Text(device.identityFingerprint.prefix(8)).font(.caption.monospaced())
+                                .foregroundStyle(.secondary).fixedSize().help(device.identityFingerprint)
                             if devices.peers.contains(where: { device.matches($0) }) {
                                 Image(systemName: "checkmark.circle").accessibilityLabel(model.ui("Mac.PeerPaired"))
                             }
-                        }.tag(device.id)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("DiscoveredDevice-" + device.id.dropLinkN)
+                        .tag(device.id)
                     }
                 }
                 .frame(height: min(180, CGFloat(devices.devices.count) * 32 + 16)).listStyle(.plain)
+                .accessibilityIdentifier("DiscoveredDevicesList")
             }
         }
+    }
+    private var networkHelp: some View {
+        Text(model.ui("Mac.LocalNetworkAccess")).font(.caption).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -173,30 +210,37 @@ private struct DevicePeerControls: View {
                 Button(model.ui("CommonClose")) { devices.clearClipboardStatus() }
             }
         }
-        ForEach(devices.peers) { peer in
-            Divider()
-            HStack(spacing: 12) {
-                Image(systemName: peer.platform.deviceSymbol)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(peer.displayName).lineLimit(2).help(peer.displayName)
-                    Text(peer.platform.deviceName + " · " + model.ui(peer.trustState == .trusted ? "Mac.PeerPaired" : "Mac.PeerPending"))
-                        .font(.caption).foregroundStyle(.secondary)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                if peer.trustState == .trusted {
-                    ClipboardModePicker(ui: model.ui, title: peer.displayName + " · " + model.ui("CrossDeviceClipboardTitle.Text"),
-                        selection: controlBinding(get: { model.settings.clipboardMode(for: peer.id) },
-                            set: { mode in model.update { $0.setClipboardMode(mode, for: peer.id) } }))
-                        .accessibilityIdentifier("ClipboardPeerMode-" + peer.id.dropLinkN)
+        if !devices.peers.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(devices.peers) { peer in
+                    Divider()
+                    HStack(spacing: 12) {
+                        Image(systemName: peer.platform.deviceSymbol).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(peer.displayName).lineLimit(2).help(peer.displayName)
+                            Text(peer.identitySummary + " · " + model.ui(peer.trustState == .trusted ? "Mac.PeerPaired" : "Mac.PeerPending"))
+                                .font(.caption).foregroundStyle(.secondary).help(peer.identityFingerprint)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityElement(children: .combine)
+                        if peer.trustState == .trusted {
+                            ClipboardModePicker(ui: model.ui, title: peer.selectionLabel + " · " + model.ui("CrossDeviceClipboardTitle.Text"),
+                                selection: controlBinding(get: { model.settings.clipboardMode(for: peer.id) },
+                                    set: { mode in model.update { $0.setClipboardMode(mode, for: peer.id) } }))
+                                .accessibilityIdentifier("ClipboardPeerMode-" + peer.id.dropLinkN)
+                        }
+                        Button(model.ui("Mac.UnpairDevice")) { removing = peer }
+                            .accessibilityLabel(model.ui("Mac.UnpairDevice") + " · " + peer.selectionLabel)
+                            .accessibilityIdentifier("Unpair-" + peer.id.dropLinkN)
+                    }
                 }
-                Button(model.ui("Mac.UnpairDevice")) { removing = peer }.accessibilityIdentifier("Unpair-" + peer.id.dropLinkN)
             }
+            .confirmationDialog(model.ui("Mac.UnpairTitle", removing?.displayName ?? ""),
+                isPresented: controlBinding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                titleVisibility: .visible, presenting: removing) { peer in
+                    Button(model.ui("Mac.UnpairDevice"), role: .destructive) { devices.unpair(peer) }
+                    Button(model.ui("CommonCancel"), role: .cancel) {}
+                } message: { peer in Text(peer.identitySummary) }
         }
-        .confirmationDialog(model.ui("Mac.UnpairTitle", removing?.displayName ?? ""),
-            isPresented: controlBinding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-            titleVisibility: .visible, presenting: removing) { peer in
-                Button(model.ui("Mac.UnpairDevice"), role: .destructive) { devices.unpair(peer) }
-                Button(model.ui("CommonCancel"), role: .cancel) {}
-            }
     }
 }
 
@@ -206,6 +250,14 @@ private struct InternetBackendSettings: View {
     @State private var draft = ""
     private var normalized: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var valid: Bool { normalized.isEmpty || ShareServiceAddress.parse(normalized) != nil }
+    private var canSave: Bool {
+        valid && normalized != (model.settings.internetShareBackendURL ?? "") && !shares.creating && !model.savingSettings
+    }
+    private func save() {
+        guard canSave else { return }
+        let origin = normalized.isEmpty ? nil : normalized
+        model.update { $0.internetShareBackendURL = origin }
+    }
     var body: some View {
         if shares.externallyConfigured {
             if let host = shares.backendURL?.host {
@@ -215,19 +267,18 @@ private struct InternetBackendSettings: View {
             }
         } else {
             HStack {
+                Text(model.ui("Mac.BackendOrigin")).accessibilityHidden(true)
                 TextField(model.ui("Mac.BackendOrigin"), text: $draft, prompt: Text("https://share.example.org"))
-                    .textFieldStyle(.roundedBorder).autocorrectionDisabled()
+                    .labelsHidden().textFieldStyle(.roundedBorder).autocorrectionDisabled()
+                    .onSubmit(save)
                     .accessibilityIdentifier("InternetShareBackend")
-                Button(model.ui("ModuleSave")) {
-                    let origin = normalized.isEmpty ? nil : normalized
-                    model.update { $0.internetShareBackendURL = origin }
-                }
-                .disabled(!valid || normalized == (model.settings.internetShareBackendURL ?? "") || shares.creating)
-                .accessibilityIdentifier("SaveInternetShareBackend")
+                    .accessibilityHint(model.ui(valid ? "Mac.ShareSetup" : "Mac.BackendInvalid"))
+                Button(model.ui("ModuleSave"), action: save)
+                    .disabled(!canSave).accessibilityIdentifier("SaveInternetShareBackend")
             }
             .onChange(of: model.settings.internetShareBackendURL, initial: true) { _, value in draft = value ?? "" }
-            if !valid { Text(model.ui("Mac.BackendInvalid")).foregroundStyle(.red).font(.caption) }
-            Text(model.ui("Mac.ShareSetup")).foregroundStyle(.secondary).font(.caption).fixedSize(horizontal: false, vertical: true)
+            Text(model.ui(valid ? "Mac.ShareSetup" : "Mac.BackendInvalid"))
+                .foregroundStyle(valid ? Color.secondary : Color.red).font(.caption).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

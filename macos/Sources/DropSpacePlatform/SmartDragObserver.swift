@@ -6,6 +6,7 @@ import DropSpaceCore
 /// materialize file promises or read its contents to decide whether to wake.
 @MainActor public final class SmartDragObserver {
     public var onWake: ((CGPoint) -> Void)?
+    public var onDisplayChange: ((CGPoint) -> Void)?
     public var onEnd: (() -> Void)?
     public var settings = AppSettings() {
         didSet {
@@ -23,7 +24,8 @@ import DropSpaceCore
     private var initialCount = 0
     private var started: TimeInterval = 0
     private var lastMovement: TimeInterval = 0
-    private var fired = false
+    private var dragScreen: CGRect?
+    public var isTracking: Bool { dragScreen != nil }
     private var statistics = SmartDragStatistics()
     public init() {}
     public func start() {
@@ -52,8 +54,8 @@ import DropSpaceCore
     private func end() {
         timer?.invalidate()
         timer = nil
-        let wasVisible = fired
-        fired = false
+        let wasVisible = isTracking
+        dragScreen = nil
         if wasVisible { onEnd?() }
     }
     private func begin() {
@@ -78,12 +80,20 @@ import DropSpaceCore
     private func poll() {
         guard NSEvent.pressedMouseButtons & 1 != 0 else { end(); return }
         let now = ProcessInfo.processInfo.systemUptime
+        if let dragScreen {
+            let point = NSEvent.mouseLocation
+            if settings.fileDragWakeMode == .smart, !dragScreen.contains(point),
+               let next = NSScreen.screens.first(where: { $0.frame.contains(point) }) {
+                self.dragScreen = next.frame
+                onDisplayChange?(point)
+            }
+            return
+        }
         if now - started >= 30 {
-            if !fired && initialCount != board.changeCount { statistics.timeouts += 1 }
+            if initialCount != board.changeCount { statistics.timeouts += 1 }
             end()
             return
         }
-        guard !fired else { return }
         let point = NSEvent.mouseLocation
         if point != previous, now > lastMovement {
             statistics.observe(velocity: hypot(point.x - previous.x, point.y - previous.y) / (now - lastMovement))
@@ -102,7 +112,7 @@ import DropSpaceCore
         guard elapsed <= 60 else { statistics.timeouts += 1; end(); return }
         guard found else { statistics.rejected += 1; initialCount = board.changeCount; return }
         statistics.verified += 1
-        fired = true
+        dragScreen = NSScreen.screens.first(where: { $0.frame.contains(point) })?.frame ?? .zero
         onWake?(point)
     }
 }

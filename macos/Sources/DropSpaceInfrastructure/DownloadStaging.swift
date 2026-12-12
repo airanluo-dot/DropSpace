@@ -64,6 +64,12 @@ struct DownloadFiles: Sendable {
         guard try size(url) != nil else { return }
         guard unlink(url.path) == 0 || errno == ENOENT else { throw Self.posix() }
     }
+    /// Reuse the resolved parent when a caller opens a journal or receipt
+    /// through a profile alias such as /var. The file itself cannot be a link.
+    static func readFile(_ url: URL, maximum: Int) throws -> Data? {
+        let files = try Self(staging: url)
+        return try files.read(files.staging, maximum: maximum)
+    }
     func read(_ url: URL, maximum: Int = 16384) throws -> Data? {
         guard let size = try size(url) else { return nil }
         guard size < maximum else { throw DropSpaceError.limit("Download metadata size") }

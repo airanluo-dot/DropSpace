@@ -105,7 +105,7 @@ public actor MacUpdateStore {
             _ = try await group.next()
         }
         try Task.checkCancellation()
-        return try DownloadFiles(staging: file).read(file, maximum: Int(maximum) + 1) ?? Data()
+        return try DownloadFiles.readFile(file, maximum: Int(maximum) + 1) ?? Data()
     }
 
     /// Recovery never makes a network request. The hash check runs away from
@@ -122,7 +122,7 @@ public actor MacUpdateStore {
             }.sorted { $0.0 > $1.0 }
         for (version, file) in candidates.prefix(20) {
             try Task.checkCancellation()
-            guard let bytes = try? DownloadFiles(staging: file).read(file, maximum: 131073),
+            guard let bytes = try? DownloadFiles.readFile(file, maximum: 131073),
                   let release = try? JSONDecoder().decode(MacUpdateManifest.self, from: bytes),
                   (try? MacVersion(release.tag)) == version,
                   (try? release.validate(channel: channel, os: ProcessInfo.processInfo.operatingSystemVersion)) != nil else { continue }
@@ -203,7 +203,7 @@ public actor MacUpdateStore {
                                       trusted: { MacUpdateOrigin.allowsAssetRedirect($0, original: manifest.archive.url) },
                                       metrics: metrics, progress: progress)
         let files = try DownloadFiles(staging: archive)
-        try files.write(manifest, to: directory.appendingPathComponent(manifest.tag + ".ready.json"))
+        try files.write(manifest, to: files.staging.deletingLastPathComponent().appendingPathComponent(manifest.tag + ".ready.json"))
         try? DownloadStaging.cleanSidecars(archive)
         return archive
     }
@@ -259,14 +259,14 @@ public actor MacUpdateStore {
             .sorted { $0.date > $1.date }
         return files.prefix(100).compactMap { file in
             let url = file.url
-            guard let data = try? DownloadFiles(staging: url).read(url, maximum: 131073),
+            guard let data = try? DownloadFiles.readFile(url, maximum: 131073),
                   var plan = try? JSONDecoder().decode(UpdateInstallPlan.self, from: data),
                   (try? plan.validateLocations()) != nil, plan.dataDirectory.path == dataDirectory.path,
                   url.lastPathComponent == plan.id.uuidString + ".plan.json",
                   (try? plan.manifest.validate(channel: .beta, os: ProcessInfo.processInfo.operatingSystemVersion)) != nil else { return nil }
             let pending = ["prepared", "waitingForExit", "switching", "awaitingLaunch", "completedPendingCleanup", "recoveryRequired"]
             guard pending.contains(plan.phase), application.path == plan.application.path else { return plan }
-            let confirmed = (try? DownloadFiles(staging: plan.receipt).read(plan.receipt, maximum: 64)) == Data(plan.id.uuidString.utf8)
+            let confirmed = (try? DownloadFiles.readFile(plan.receipt, maximum: 64)) == Data(plan.id.uuidString.utf8)
             let current = plan.manifest.tag == "macos-" + Baseline.version &&
                 (try? AppBundleIntegrity.verify(application, manifest: plan.manifest)) != nil
             if let pid = plan.helperPID, pid > 1, kill(pid, 0) == 0 || errno == EPERM {

@@ -20,7 +20,8 @@ compilerFlags=(
 if [[ "${1:-}" == "--review-windows" ]]; then
   app="$PWD/build/Review.app/Contents"
   mkdir -p "$app/MacOS" "$app/Resources"
-  xcrun swiftc "${compilerFlags[@]}" -j 3 -D DROPSPACE_WINDOW_REVIEW App/*.swift scripts/ReviewWindows.swift \
+  xcrun swiftc "${compilerFlags[@]}" -j 3 -D DROPSPACE_WINDOW_REVIEW App/*.swift \
+    scripts/ReviewWindows.swift scripts/ReviewClipboard.swift scripts/ReviewAgent.swift \
     "$products"/{DropSpaceCore,DropSpaceInfrastructure,DropSpacePlatform,CSpectrumBuffer}.build/*.o \
     -lsqlite3 -lz -o "$app/MacOS/DropSpace"
   python3 scripts/review-windows.py

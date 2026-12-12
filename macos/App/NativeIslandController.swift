@@ -28,10 +28,11 @@ import DropSpacePlatform
     private var observers: [NSObjectProtocol] = []
     let drag = SmartDragObserver()
     private var selectedScreen: NSScreen?
+    private var dragScreen: NSScreen?
+    private(set) var directDropActive = false
     private var editingScreenID: String?
     private var animationTimer: Timer?
     private var lastFrame = ContinuousClock.now
-    private var stagedDrop = false
     private(set) var compactGeometry = IslandGeometry.compact(.idle)
     private(set) var expandedGeometry = IslandGeometry.files(.expanded)
     private(set) var compactScale = 1.0
@@ -77,11 +78,23 @@ import DropSpacePlatform
             return true
         }
         drag.onWake = { [weak self] point in
-            guard let self, !editingPosition else { return }
-            selectedScreen = NSScreen.screens.first { $0.frame.contains(point) }
+            guard let self, !editingPosition, !directDropActive else { return }
+            if !expanded { selectDropScreen(point) }
             experience.beginDrag(visible: panel.isVisible, now: Date()); apply()
         }
-        drag.onEnd = { [weak self] in self?.experience.cancelDrag(now: Date()); self?.apply() }; drag.start()
+        drag.onDisplayChange = { [weak self] point in
+            guard let self, !editingPosition, !expanded else { return }
+            directDropActive = false
+            selectDropScreen(point)
+            experience.beginDrag(visible: false, now: Date()); apply()
+        }
+        drag.onEnd = { [weak self] in
+            guard let self else { return }
+            directDropActive = false
+            dragScreen = nil
+            experience.cancelDrag(now: Date()); apply()
+        }
+        drag.start()
         runtime.onTimerCompleted = { [weak model] name in
             Task {
                 guard let model else { return }
@@ -166,7 +179,6 @@ import DropSpacePlatform
                                identity: media.trackID, now: now)
         model.activities.bannerMirror.setDestination(display)
         experience.activities(notificationUntil: model.activities.notification?.expiresAt, volumeUntil: model.activities.volumeActivity?.expiresAt, now: now)
-        if stagedDrop { stagedDrop = false; experience.completeDrop(model.islandSpaceCount, now: now) }
         if !appearance.rightClickHoldToMove { rightHoldTask?.cancel(); rightOrigin = nil }
         apply()
     }
@@ -226,14 +238,33 @@ import DropSpacePlatform
         choosePage(next)
         return true
     }
+    private func selectDropScreen(_ point: CGPoint) {
+        let target = NSScreen.screens.first { $0.frame.contains(point) }
+        if drag.settings.fileDragWakeMode == .smart { dragScreen = target }
+        if drag.settings.overlayMonitor == "automatic" { selectedScreen = target }
+    }
     func dragPresence(_ inside: Bool) {
         guard !editingPosition else { return }
-        if inside && experience.fileState != .dragApproaching && experience.fileState != .dragReady && !experience.expandedDropActive {
+        // A drag already on a compact target owns that surface. Turning the
+        // two camera panels into one lower panel would remove it mid-drop.
+        if directDropActive || (inside && snapshot.state == .compact) {
+            directDropActive = inside
+            return
+        }
+        if !inside && !drag.isTracking {
+            experience.cancelDrag(now: Date())
+        } else if inside && expanded && !experience.expandedDropActive {
             experience.beginDrag(visible: true, now: Date())
         }
         experience.dragReady(inside, now: Date()); apply()
     }
-    func dropAccepted() { drag.markDropAccepted(); stagedDrop = true; experience.cancelDrag(now: Date()); apply() }
+    func dropAccepted() {
+        drag.markDropAccepted()
+        directDropActive = false
+        dragScreen = nil
+        experience.completeDrop(model?.islandSpaceCount ?? 0, now: Date())
+        apply()
+    }
     func beginPositionEdit(displayID: String? = nil) {
         guard let screen = displayID.flatMap({ id in NSScreen.screens.first { Self.screenKey($0) == id } }) ?? display,
               let panel else { return }
@@ -296,6 +327,7 @@ import DropSpacePlatform
     private var display: NSScreen? {
         guard let primary = NSScreen.screens.first else { return nil }
         if let editingScreenID, let target = NSScreen.screens.first(where: { Self.screenKey($0) == editingScreenID }) { return target }
+        if let dragScreen, let target = NSScreen.screens.first(where: { $0.frame == dragScreen.frame }) { return target }
         if model?.settings.overlayMonitor == "primary" { return primary }
         if let id = model?.settings.overlayMonitor, id != "automatic",
            let target = NSScreen.screens.first(where: { Self.screenKey($0) == id }) { return target }
@@ -481,12 +513,16 @@ import DropSpacePlatform
         let available = max(40, length / settings.islandAppearance.compactScale - 36)
         let maximum = settings.lyrics.unlimitedScrollingWidth ? available : Double(settings.lyrics.scrollingMaxWidth)
         let textWidth = settings.islandActivity.compactDynamicWidth ? min(width, maximum) : 180
-        let spectrumWidth = settings.islandActivity.showSpectrum && model.spectrum.hasPresentation ? 45.0 : 12.0
+        let showBars = settings.islandActivity.showSpectrum && model.spectrum.hasPresentation
+        let spectrumWidth: CGFloat = isVertical
+            ? (settings.islandActivity.showSpectrum ? (showBars ? 32 : 11) : 0)
+            : (showBars ? 51 : 13)
+        let artWidth: CGFloat = settings.islandActivity.showArtwork ? (isVertical ? 34 : 36) : 0
         let naturalWidth = min(available, presentation?.interlude == true ? 40 * 476.0 / 110 :
-            max(180, 28 + ceil(textWidth * screen.backingScaleFactor) / screen.backingScaleFactor + (settings.islandActivity.showArtwork ? 36 : 12) + spectrumWidth))
+            max(180, 28 + ceil(textWidth * screen.backingScaleFactor) / screen.backingScaleFactor + artWidth + spectrumWidth))
         let height = presentation?.interlude == true ? 40 : max(40, min(340, max(28, primarySize.height) + (secondary.isEmpty ? 0 : secondarySize.height) + 12))
         let lengthNeeded = exclusion == nil ? naturalWidth : min(available, max(184, 2 * (textWidth + 20)))
-        let cross = isVertical && spectrumWidth > 12 ? max(48, height) : height
+        let cross = isVertical && showBars ? max(48, height) : height
         return .init(width: lengthNeeded, height: cross, radius: min(lengthNeeded, cross) / 2)
     }
     private static func foregroundCoversDisplay(_ screen: NSScreen) -> Bool {

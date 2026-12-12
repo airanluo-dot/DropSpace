@@ -11,36 +11,43 @@ struct CompactLyricsView: View {
     // Motion belongs to the lyric presentation, not to that temporary NSView.
     @State private var renderState = CompactLyricRenderState()
     var body: some View {
+        let media = model.media.snapshot
+        let settings = model.settings.lyrics
         let active = model.island?.snapshot.state == .compact && model.island?.snapshot.content == .music
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !model.media.snapshot.playing || model.media.snapshot.isBroadcastOnly || !active)) { context in
-            let media = model.media.snapshot
+        let show = !media.isBroadcastOnly && settings.enabled && model.settings.islandActivity.showLyricsInCompact
+        let document = show ? model.lyrics?.document : nil
+        let current = document?.match?.trackIdentity == media.trackID ? document : nil
+        let reduced = model.settings.overlayMotion == .reduced ||
+            model.settings.overlayMotion == .system && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let running = active && media.playing && current?.lines.isEmpty == false
+        let interval = reduced && !settings.wordSyncedHighlighting ? 1.0 / 8 : 1.0 / 30
+        TimelineView(.animation(minimumInterval: interval, paused: !running)) { _ in
             let position = media.interpolatedPosition()
-            let candidate = model.lyrics?.document
-            let document = candidate?.match?.trackIdentity == media.trackID ? candidate! : .init(lines: [], provider: .localLrc)
-            let show = !media.isBroadcastOnly && model.settings.lyrics.enabled && model.settings.islandActivity.showLyricsInCompact
-            let display = show ? LyricsDisplay.presentation(document, position: position, delay: model.settings.lyrics.delayMilliseconds) :
+            let frame = current.map { LyricsTimeline.frame($0, position: position, delayMilliseconds: settings.delayMilliseconds) }
+            let display = current.map { LyricsDisplay.presentation($0, position: position, delay: settings.delayMilliseconds, frame: frame) } ??
                 LyricsDisplay.Presentation(lineIndex: nil, waiting: false, interlude: false)
-            let line = display.lineIndex.map { document.lines[$0] }
-            let secondary = display.interlude ? "" : line.flatMap { LyricsDisplay.secondary($0, target: model.settings.lyricsTranslationTarget.rawValue,
-                enabled: show && model.settings.lyrics.secondaryLyrics, showAI: model.settings.lyrics.showAiLyricsLabel) } ?? ""
-            let size = show ? model.settings.lyrics.fontSize : 13
+            let line = display.lineIndex.flatMap { current?.lines[$0] }
+            let secondary = display.interlude ? "" : LyricsDisplay.compact(line.flatMap {
+                LyricsDisplay.secondary($0, target: model.settings.lyricsTranslationTarget.rawValue,
+                    enabled: settings.secondaryLyrics, showAI: settings.showAiLyricsLabel)
+            } ?? "")
+            let size = show ? settings.fontSize : 13
+            let small = settings.fontSize * 0.875
             let primary = display.interlude ? "" : LyricsDisplay.compact(line?.text ?? media.displayTitle)
-            let primaryHeight = max(28, CompactLyricTextView.measure(primary, font: NSFont.systemFont(ofSize: size)).height)
-            let secondaryHeight = secondary.isEmpty ? 0 : CompactLyricTextView.measure(LyricsDisplay.compact(secondary),
-                font: NSFont.systemFont(ofSize: model.settings.lyrics.fontSize * 0.875)).height
+            let original = renderState.primary.measure(primary, size: size)
+            let translated = renderState.secondary.measure(secondary, size: small)
+            let height = display.interlude ? 28 : max(28, original.height) + translated.height
             CompactLyricText(model: model, state: renderState, input: .init(track: media.trackID, position: position,
                 marqueePosition: media.interpolatedMarqueePosition(), playing: media.playing,
-                timelineRevision: media.timelineRevision, scrollMode: model.settings.lyrics.translationScrollMode,
-                line: line, frame: LyricsTimeline.frame(document, position: position, delayMilliseconds: model.settings.lyrics.delayMilliseconds),
-                waiting: display.waiting, interlude: display.interlude, primary: primary, secondary: LyricsDisplay.compact(secondary),
-                fontSize: size, secondarySize: model.settings.lyrics.fontSize * 0.875,
-                delay: model.settings.lyrics.delayMilliseconds, wordSynced: show && model.settings.lyrics.wordSyncedHighlighting,
-                scrolling: show && model.settings.lyrics.scrolling,
-                reduced: model.settings.overlayMotion == .reduced || model.settings.overlayMotion == .system && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                timelineRevision: media.timelineRevision, scrollMode: settings.translationScrollMode,
+                line: line, frame: frame, waiting: display.waiting, interlude: display.interlude,
+                primary: primary, secondary: secondary, original: original, translated: translated,
+                fontSize: size, secondarySize: small,
+                delay: settings.delayMilliseconds, wordSynced: show && settings.wordSyncedHighlighting,
+                scrolling: show && settings.scrolling && line != nil, reduced: reduced,
                 geometrySettled: model.island?.motion.animating != true, active: active, vertical: vertical))
                 .frame(maxWidth: vertical ? nil : .infinity, maxHeight: vertical ? .infinity : nil)
-                .frame(width: vertical ? (display.interlude ? 28 : primaryHeight + secondaryHeight) : nil,
-                       height: vertical ? nil : (display.interlude ? 28 : primaryHeight + secondaryHeight))
+                .frame(width: vertical ? height : nil, height: vertical ? nil : height)
                 .help(model.ui(model.settings.lyrics.translationScrollMode == .adaptive ?
                     "Mac.LyricsAdaptiveScrollHelp" : "Mac.LyricsScrollBaseline"))
         }
@@ -55,9 +62,10 @@ private struct CompactLyricInput: Equatable {
     var timelineRevision: UInt64
     var scrollMode: LyricsTranslationScrollMode
     var line: LyricLine?
-    var frame: LyricsFrame
+    var frame: LyricsFrame?
     var waiting: Bool, interlude: Bool
     var primary: String, secondary: String
+    var original: CGSize, translated: CGSize
     var fontSize: Double, secondarySize: Double
     var delay: Int
     var wordSynced: Bool, scrolling: Bool, reduced: Bool, geometrySettled: Bool, active: Bool, vertical: Bool
@@ -68,16 +76,29 @@ private struct CompactLyricText: NSViewRepresentable {
     let input: CompactLyricInput
     func makeNSView(context: Context) -> CompactLyricTextView { .init(state: state) }
     func updateNSView(_ view: CompactLyricTextView, context: Context) {
-        view.update(input)
-        Task { @MainActor [weak view, weak model] in
-            guard let view else { return }
-            view.connect(model?.island?.glow)
-        }
+        state.updateLayout(input, model: model)
+        view.update(input, interludeLabel: model.ui("Mac.Interlude"))
+        view.updateGlow(input.active && !input.secondary.isEmpty ? model.island?.glow : nil)
     }
-    static func dismantleNSView(_ view: CompactLyricTextView, coordinator: ()) { view.connect(nil) }
+    static func dismantleNSView(_ view: CompactLyricTextView, coordinator: ()) { view.retire() }
 }
 
-private final class CompactLyricRenderState {
+@MainActor private final class CompactRowMeasurement {
+    private var text = ""
+    private var fontSize = 0.0
+    private var extent = CGSize.zero
+
+    func measure(_ value: String, size: Double) -> CGSize {
+        if text != value || fontSize != size {
+            text = value; fontSize = size
+            extent = value.isEmpty ? .zero : (value as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: size)])
+        }
+        return extent
+    }
+}
+
+@MainActor private final class CompactLyricRenderState {
+    let primary = CompactRowMeasurement(), secondary = CompactRowMeasurement()
     let identity = UUID()
     var primaryOffset = 0.0, secondaryOffset = 0.0
     var measuredLine: LyricLine?
@@ -93,6 +114,35 @@ private final class CompactLyricRenderState {
     var lastMarqueePosition = 0.0
     var interludeOpacity = 0.0
     var previousTick = ProcessInfo.processInfo.systemUptime
+
+    private struct LayoutKey: Equatable {
+        let track: String
+        let start: Double?
+        let primary: String
+        let secondary: String
+        let interlude: Bool
+    }
+    private var layoutKey: LayoutKey?
+    private var pendingLayout: Task<Void, Never>?
+
+    /// Keep layout changes independent of word progress and player polling.
+    /// The render state survives an NSView remount on play/pause. Updates in
+    /// the same main actor turn share one geometry calculation.
+    func updateLayout(_ input: CompactLyricInput, model: WorkspaceModel) {
+        guard input.active else { return }
+        let key = LayoutKey(track: input.track, start: input.line?.start, primary: input.primary,
+                            secondary: input.secondary, interlude: input.interlude)
+        guard key != layoutKey else { return }
+        layoutKey = key
+        guard pendingLayout == nil else { return }
+        pendingLayout = Task { @MainActor [weak self, weak model] in
+            guard let self else { return }
+            pendingLayout = nil
+            guard let island = model?.island, island.snapshot.state == .compact,
+                  island.snapshot.content == .music else { return }
+            island.updateLayout()
+        }
+    }
 }
 
 private final class CompactLyricTextView: NSView {
@@ -113,6 +163,24 @@ private final class CompactLyricTextView: NSView {
     private let trace = ProcessInfo.processInfo.environment["DROPSPACE_VALIDATION_LYRICS_TRACE"] == "1"
     #endif
     private let translation = GlowTranslationView()
+    private var connection: Task<Void, Never>?
+    private weak var desiredGlow: IslandGlow?
+    private var markerChanged = false
+    private var interludeLabel = ""
+    private var lastPaint: Paint?
+    private var fittedWidth: Double?
+    private var fittedPrimary: FittedRow?, fittedSecondary: FittedRow?
+    private struct FittedRow {
+        let text: String
+        let length: CGFloat
+        let column: VerticalLyricRun?
+    }
+    private struct Paint: Equatable {
+        var bounds: CGRect
+        var highlight: Double
+        var primaryOffset: Double, secondaryOffset: Double
+        var opacity: Double, phase: Double
+    }
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -126,18 +194,41 @@ private final class CompactLyricTextView: NSView {
         #endif
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-    static func measure(_ text: String, font: NSFont) -> CGSize {
-        (text as NSString).size(withAttributes: [.font: font])
+    func updateGlow(_ glow: IslandGlow?) {
+        let refresh = markerChanged && glow != nil
+        markerChanged = false
+        guard desiredGlow !== glow || refresh else { return }
+        desiredGlow = glow
+        connection?.cancel()
+        connection = Task { @MainActor [weak self, weak glow] in
+            guard let self, !Task.isCancelled else { return }
+            if translation.glow !== glow {
+                translation.glow?.unregister(translation)
+                translation.glow = glow
+                glow?.register(translation)
+            } else { glow?.refresh() }
+            connection = nil
+        }
     }
-    func connect(_ glow: IslandGlow?) {
-        if translation.glow !== glow { translation.glow?.unregister(translation); translation.glow = glow }
-        glow?.register(translation)
+    func retire() {
+        connection?.cancel(); connection = nil; desiredGlow = nil
+        translation.glow?.unregister(translation); translation.glow = nil
     }
-    func update(_ value: CompactLyricInput) {
+    func update(_ value: CompactLyricInput, interludeLabel: String) {
+        markerChanged = markerChanged || input?.secondary != value.secondary || input?.track != value.track ||
+            input?.line?.start != value.line?.start || input?.line?.translationOrigin != value.line?.translationOrigin ||
+            input?.playing != value.playing || input?.active != value.active
+        if input?.primary != value.primary || input?.secondary != value.secondary ||
+            input?.interlude != value.interlude || self.interludeLabel != interludeLabel {
+            self.interludeLabel = interludeLabel
+            let spoken = value.interlude ? interludeLabel :
+                [value.primary, value.secondary].filter { !$0.isEmpty }.joined(separator: "\n")
+            setAccessibilityValue(spoken)
+        }
         if input?.primary != value.primary || input?.secondary != value.secondary ||
             input?.vertical != value.vertical || input?.fontSize != value.fontSize || input?.secondarySize != value.secondarySize {
             let font = NSFont.systemFont(ofSize: value.fontSize), subfont = NSFont.systemFont(ofSize: value.secondarySize)
-            let first = Self.measure(value.primary, font: font), second = Self.measure(value.secondary, font: subfont)
+            let first = value.original, second = value.translated
             column = value.vertical ? VerticalLyricRun.layout(value.primary, font: font) : nil
             secondaryColumn = value.vertical ? VerticalLyricRun.layout(value.secondary, font: subfont) : nil
             primaryWidth = (column?.length ?? first.width) + 4
@@ -146,7 +237,8 @@ private final class CompactLyricTextView: NSView {
             secondaryHeight = value.secondary.isEmpty ? 0 : second.height
             rtl = VerticalText.rightToLeft(value.primary)
             secondaryRTL = VerticalText.rightToLeft(value.secondary)
-            setAccessibilityLabel(value.primary + (value.secondary.isEmpty ? "" : "\n" + value.secondary))
+            lastPaint = nil; fittedWidth = nil
+            fittedPrimary = nil; fittedSecondary = nil
         }
         input = value
         let now = ProcessInfo.processInfo.systemUptime, elapsed = now - previousTick; previousTick = now
@@ -156,7 +248,7 @@ private final class CompactLyricTextView: NSView {
     }
     override func layout() { super.layout(); recalculate() }
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); recalculate() }
-    override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); if let input { update(input) } }
+    override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); lastPaint = nil; recalculate() }
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }
     private func recalculate() {
         guard let input, let window, bounds.width > 0, bounds.height > 0 else { return }
@@ -176,18 +268,35 @@ private final class CompactLyricTextView: NSView {
         if beforeLine { highlighted = 0 }
         if input.wordSynced, !input.waiting, !state.wordWidths.isEmpty {
             highlighted = 0
-            if let index = input.frame.wordIndex, state.wordWidths.indices.contains(index) {
+            if let frame = input.frame, let index = frame.wordIndex, state.wordWidths.indices.contains(index) {
                 let word = state.wordWidths[index]
-                highlighted = word.start + (word.end - word.start) * input.frame.wordProgress
+                highlighted = word.start + (word.end - word.start) * frame.wordProgress
             }
         }
         let pixelWidth = ((input.vertical ? bounds.height : bounds.width) * scale).rounded() / scale
+        let fixedWidth = input.geometrySettled && (!input.scrolling || input.reduced) ? pixelWidth : nil
+        if fixedWidth != fittedWidth {
+            fittedWidth = fixedWidth
+            fittedPrimary = nil; fittedSecondary = nil; lastPaint = nil
+            if let fixedWidth {
+                if primaryWidth > fixedWidth {
+                    fittedPrimary = Self.fit(input.primary, size: input.fontSize, width: fixedWidth, vertical: input.vertical)
+                }
+                if secondaryWidth > fixedWidth {
+                    fittedSecondary = Self.fit(input.secondary, size: input.secondarySize, width: fixedWidth, vertical: input.vertical)
+                }
+            }
+        }
         func viewport(_ width: Double) -> Double { width <= pixelWidth + 0.5 / max(1, scale) ? max(width, pixelWidth) : pixelWidth }
         if state.timelineRevision != input.timelineRevision || state.scrollMode != input.scrollMode {
             state.timelineRevision = input.timelineRevision; state.scrollMode = input.scrollMode
             state.lastMarqueePosition = input.marqueePosition
             secondarySession.reset(); state.adaptiveSession.reset()
         } else { state.lastMarqueePosition = max(state.lastMarqueePosition, input.marqueePosition) }
+        if !input.geometrySettled || input.waiting {
+            primaryOffset = min(primaryOffset, max(0, primaryWidth - viewport(primaryWidth)))
+            secondaryOffset = min(secondaryOffset, max(0, secondaryWidth - viewport(secondaryWidth)))
+        }
         if !input.scrolling || input.reduced || !input.active || beforeLine {
             primaryOffset = 0; secondaryOffset = 0; secondarySession.reset(); state.adaptiveSession.reset()
         }
@@ -195,7 +304,7 @@ private final class CompactLyricTextView: NSView {
         else if input.geometrySettled {
             if !input.waiting, let line = input.line {
                 primaryOffset = LyricsDisplay.primaryOffset(line: line, position: input.position, delay: input.delay,
-                    wordSynced: input.wordSynced, highlightWidth: highlighted, textWidth: primaryWidth, viewportWidth: viewport(primaryWidth))
+                    wordSynced: input.wordSynced && !state.wordWidths.isEmpty, highlightWidth: highlighted, textWidth: primaryWidth, viewportWidth: viewport(primaryWidth))
             }
             let layout = LyricsMarqueeLayout(track: input.track, text: input.secondary, start: input.line?.start ?? 0,
                 fontSize: input.secondarySize, scale: scale, textWidth: secondaryWidth, viewportWidth: viewport(secondaryWidth),
@@ -206,17 +315,19 @@ private final class CompactLyricTextView: NSView {
             } else {
                 secondaryOffset = secondarySession.update(layout, position: state.lastMarqueePosition)
             }
-        } else {
-            if primaryWidth <= viewport(primaryWidth) { primaryOffset = 0 }
-            if secondaryWidth <= viewport(secondaryWidth) { secondaryOffset = 0 }
         }
-        translation.frame = input.vertical ?
+        let markerFrame: CGRect = input.vertical ?
             .init(x: 0, y: max(0, (bounds.height - secondaryWidth) / 2), width: secondaryHeight, height: min(bounds.height, secondaryWidth)) :
             .init(x: max(0, (bounds.width - secondaryWidth) / 2), y: primaryHeight, width: min(bounds.width, secondaryWidth), height: secondaryHeight)
-        translation.track = input.track; translation.start = input.line?.start ?? 0
-        translation.text = input.line?.secondary ?? ""; translation.origin = input.line?.translationOrigin ?? .none
-        translation.compact = true; translation.active = !input.secondary.isEmpty && interludeOpacity < 0.99
-        translation.alphaValue = 1 - interludeOpacity
+        if translation.frame != markerFrame { translation.frame = markerFrame }
+        if markerChanged {
+            translation.track = input.track; translation.start = input.line?.start ?? 0
+            translation.text = input.line?.secondary ?? ""; translation.origin = input.line?.translationOrigin ?? .none
+            translation.compact = true
+        }
+        let visible = input.active && !input.secondary.isEmpty && interludeOpacity < 0.99
+        if translation.active != visible { translation.active = visible; markerChanged = true }
+        if translation.alphaValue != 1 - interludeOpacity { translation.alphaValue = 1 - interludeOpacity }
         #if DEBUG
         let now = ProcessInfo.processInfo.systemUptime
         if trace, input.active, now - tracedAt >= 1 || tracedPlaying != input.playing {
@@ -227,8 +338,29 @@ private final class CompactLyricTextView: NSView {
                 input.scrollMode == .adaptive && input.line?.timeBasis == .timed ? 1 : 0)
         }
         #endif
-        needsDisplay = true
+        let paint = Paint(bounds: bounds, highlight: highlighted, primaryOffset: primaryOffset, secondaryOffset: secondaryOffset,
+                          opacity: interludeOpacity, phase: interludeOpacity > 0 && !input.reduced ? input.position : 0)
+        if paint != lastPaint { lastPaint = paint; needsDisplay = true }
     }
+    /// Static text must end at a grapheme boundary, including flags, combining
+    /// marks and family emoji. VoiceOver receives the original complete row.
+    private static func fit(_ text: String, size: Double, width: CGFloat, vertical: Bool) -> FittedRow? {
+        guard !text.isEmpty else { return nil }
+        let font = NSFont.systemFont(ofSize: size)
+        func measure(_ value: String) -> CGFloat {
+            vertical ? VerticalLyricRun.advance(of: value, font: font) : (value as NSString).size(withAttributes: [.font: font]).width
+        }
+        var low = 0, high = text.count
+        while low < high {
+            let mid = (low + high + 1) / 2
+            if measure(String(text.prefix(mid)) + "…") <= width - 4 { low = mid }
+            else { high = mid - 1 }
+        }
+        let fitted = String(text.prefix(low)) + "…"
+        return FittedRow(text: fitted, length: measure(fitted) + 4,
+                         column: vertical ? VerticalLyricRun.layout(fitted, font: font) : nil)
+    }
+
     private static func wordWidths(_ line: LyricLine, size: Double, column: VerticalLyricRun?) -> [(start: Double, end: Double)] {
         guard !line.words.isEmpty else { return [] }
         // Shape the entire row once, preserving kerning and punctuation. Use
@@ -253,12 +385,17 @@ private final class CompactLyricTextView: NSView {
         NSGraphicsContext.saveGraphicsState(); defer { NSGraphicsContext.restoreGraphicsState() }
         NSBezierPath(rect: bounds).addClip()
         let font = NSFont.systemFont(ofSize: input.fontSize)
-        let textSize = Self.measure(input.primary, font: font)
+        let textSize = input.original
         func start(_ width: CGFloat, _ offset: CGFloat, _ rtl: Bool) -> CGFloat {
             let extra = bounds.width - width
             return extra >= 0 ? extra / 2 : rtl ? extra + offset : -offset
         }
-        let x = start(primaryWidth, primaryOffset, rtl)
+        let text = fittedPrimary?.text ?? input.primary
+        let secondary = fittedSecondary?.text ?? input.secondary
+        let displayed = fittedPrimary?.length ?? primaryWidth
+        let displayedSecondary = fittedSecondary?.length ?? secondaryWidth
+        let highlight = min(highlighted, displayed)
+        let x = start(displayed, primaryOffset, rtl)
         let point = CGPoint(x: 2 + x, y: max(0, (primaryHeight - textSize.height) / 2))
         let alpha = 1 - interludeOpacity
         func drawText(_ text: String, font: NSFont, color: NSColor, at point: CGPoint) {
@@ -268,21 +405,23 @@ private final class CompactLyricTextView: NSView {
         // to the drawing context so it does not erase their contrast distinction.
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current?.cgContext.setAlpha(alpha)
-        if let column {
+        if let column = fittedPrimary?.column ?? column {
             let main = CGRect(x: secondaryHeight, y: 0, width: primaryHeight, height: bounds.height)
-            column.draw(in: main, offset: primaryOffset, color: .secondaryLabelColor)
-            column.draw(in: main, offset: primaryOffset, color: .labelColor, highlight: highlighted)
-            secondaryColumn?.draw(in: .init(x: 0, y: 0, width: secondaryHeight, height: bounds.height),
+            if highlight < displayed { column.draw(in: main, offset: primaryOffset, color: .secondaryLabelColor) }
+            if highlight > 0 { column.draw(in: main, offset: primaryOffset, color: .labelColor, highlight: highlight) }
+            (fittedSecondary?.column ?? secondaryColumn)?.draw(in: .init(x: 0, y: 0, width: secondaryHeight, height: bounds.height),
                                   offset: secondaryOffset, color: .secondaryLabelColor)
         } else {
-            drawText(input.primary, font: font, color: .secondaryLabelColor, at: point)
-            NSGraphicsContext.saveGraphicsState()
-            NSBezierPath(rect: .init(x: rtl ? x + primaryWidth - highlighted : x, y: 0,
-                                     width: max(0, highlighted), height: primaryHeight)).addClip()
-            drawText(input.primary, font: font, color: .labelColor, at: point)
-            NSGraphicsContext.restoreGraphicsState()
-            drawText(input.secondary, font: .systemFont(ofSize: input.secondarySize), color: .secondaryLabelColor,
-                     at: .init(x: 2 + start(secondaryWidth, secondaryOffset, secondaryRTL), y: primaryHeight))
+            if highlight < displayed { drawText(text, font: font, color: .secondaryLabelColor, at: point) }
+            if highlight > 0 {
+                NSGraphicsContext.saveGraphicsState()
+                NSBezierPath(rect: .init(x: rtl ? x + displayed - highlight : x, y: 0,
+                                         width: highlight, height: primaryHeight)).addClip()
+                drawText(text, font: font, color: .labelColor, at: point)
+                NSGraphicsContext.restoreGraphicsState()
+            }
+            drawText(secondary, font: .systemFont(ofSize: input.secondarySize), color: .secondaryLabelColor,
+                     at: .init(x: 2 + start(displayedSecondary, secondaryOffset, secondaryRTL), y: primaryHeight))
         }
         NSGraphicsContext.restoreGraphicsState()
         if interludeOpacity > 0 {
