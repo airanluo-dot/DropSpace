@@ -1,12 +1,20 @@
+using System.Buffers;
+
 namespace DropSpace.Core.Lyrics;
 
 public static class LyricsDisplayPolicy
 {
     // Compact owns two single-line marquees. Untimed provider blocks retain their
     // full document text/IDs elsewhere; only these display strings lose line breaks.
-    public static string CompactText(string? text) => (text ?? string.Empty)
-        .Replace("\r\n", " ", StringComparison.Ordinal).Replace('\r', ' ').Replace('\n', ' ')
-        .Replace('\u0085', ' ').Replace('\u2028', ' ').Replace('\u2029', ' ');
+    private static readonly SearchValues<char> LineBreaks = SearchValues.Create("\r\n\u0085\u2028\u2029");
+
+    public static string CompactText(string? text)
+    {
+        if (text is null) return string.Empty;
+        if (!text.AsSpan().ContainsAny(LineBreaks)) return text;
+        return text.Replace("\r\n", " ", StringComparison.Ordinal).Replace('\r', ' ').Replace('\n', ' ')
+            .Replace('\u0085', ' ').Replace('\u2028', ' ').Replace('\u2029', ' ');
+    }
 
     public static double CompactScrollOffset(LyricsLine? line, TimeSpan position, int delayMilliseconds,
         bool wordSyncedHighlighting, double highlightWidth, double textWidth, double viewportWidth)
@@ -45,19 +53,9 @@ public static class LyricsDisplayPolicy
     // TTML spans. Both surfaces measure the provider words against that same text.
     public static (int Start, int End)[] WordTextRanges(LyricsLine line)
     {
+        if (line.Words.Count == 0) return [];
         var ranges = new (int Start, int End)[line.Words.Count];
-        var joined = string.Concat(line.Words.Select(word => word.Text));
-        if (string.Equals(joined.Trim(), line.Text, StringComparison.Ordinal))
-        {
-            var offset = joined.TrimStart().Length - joined.Length;
-            for (var i = 0; i < ranges.Length; i++)
-            {
-                var end = offset + line.Words[i].Text.Length;
-                ranges[i] = (Math.Clamp(offset, 0, line.Text.Length), Math.Clamp(end, 0, line.Text.Length));
-                offset = end;
-            }
-            return ranges;
-        }
+        if (MatchJoinedWords(line, ranges)) return ranges;
 
         var cursor = 0;
         for (var i = 0; i < ranges.Length; i++)
@@ -69,6 +67,26 @@ public static class LyricsDisplayPolicy
             ranges[i] = (start, cursor);
         }
         return ranges;
+    }
+
+    private static bool MatchJoinedWords(LyricsLine line, (int Start, int End)[] ranges)
+    {
+        // Compare the trimmed concatenation without building a second complete
+        // lyric. Leading/trailing word whitespace maps to a zero-width range.
+        var text = line.Text.AsSpan();
+        if (text.Trim().Length != text.Length) return false;
+        var offset = 0;
+        for (var i = 0; i < ranges.Length; i++)
+        {
+            var word = line.Words[i].Text.AsSpan();
+            if (offset == 0) word = word.TrimStart();
+            var length = Math.Min(word.Length, text.Length - offset);
+            if (!word[..length].SequenceEqual(text.Slice(offset, length)) ||
+                (length < word.Length && !word[length..].IsWhiteSpace())) return false;
+            ranges[i] = (offset, offset + length);
+            offset += length;
+        }
+        return offset == text.Length;
     }
 
     public static string? SecondaryPresentation(LyricsLine? line, string languageTag, bool enabled, bool showAiLabel = true)
