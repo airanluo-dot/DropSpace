@@ -8,7 +8,15 @@ public sealed class DownloadConnectionBudget
     private readonly object _gate = new();
     private int _limit;
     private int _active;
-    private TaskCompletionSource _changed = NewSignal();
+    private readonly LinkedList<Waiter> _waiting = [];
+
+    private sealed class Waiter(DownloadConnectionBudget owner, CancellationToken token)
+        : TaskCompletionSource<IDisposable>(TaskCreationOptions.RunContinuationsAsynchronously)
+    {
+        public DownloadConnectionBudget Owner { get; } = owner;
+        public CancellationToken Token { get; } = token;
+        public CancellationTokenRegistration Registration { get; set; }
+    }
 
     public DownloadConnectionBudget(int limit = 64) => SetLimit(limit);
     public int Limit { get { lock (_gate) return _limit; } }
@@ -17,35 +25,76 @@ public sealed class DownloadConnectionBudget
     public void SetLimit(int limit)
     {
         if (limit is < 1 or > Maximum) throw new ArgumentOutOfRangeException(nameof(limit));
-        lock (_gate) { _limit = limit; Pulse(); }
+        lock (_gate)
+        {
+            if (limit == _limit) return;
+            _limit = limit;
+            GrantAvailableSlots();
+        }
     }
 
-    public async ValueTask<IDisposable> AcquireAsync(CancellationToken cancellationToken)
+    public ValueTask<IDisposable> AcquireAsync(CancellationToken cancellationToken)
     {
-        while (true)
+        if (cancellationToken.IsCancellationRequested)
+            return ValueTask.FromCanceled<IDisposable>(cancellationToken);
+        lock (_gate)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            Task wait;
-            lock (_gate)
+            if (_active < _limit)
             {
-                if (_active < _limit) { _active++; return new Lease(this); }
-                wait = _changed.Task;
+                _active++;
+                return ValueTask.FromResult<IDisposable>(new Lease(this));
             }
-            await wait.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+            var pending = _waiting.AddLast(new Waiter(this, cancellationToken));
+            pending.Value.Registration = cancellationToken.UnsafeRegister(static state =>
+            {
+                var node = (LinkedListNode<Waiter>)state!;
+                node.Value.Owner.Cancel(node);
+            }, pending);
+            return new ValueTask<IDisposable>(pending.Value.Task);
+        }
+    }
+
+    private void Cancel(LinkedListNode<Waiter> pending)
+    {
+        lock (_gate)
+        {
+            if (pending.List is null) return;
+            _waiting.Remove(pending);
+            pending.Value.SetCanceled(pending.Value.Token);
         }
     }
 
     private void Release()
     {
-        lock (_gate) { _active--; Pulse(); }
+        lock (_gate)
+        {
+            _active--;
+            GrantAvailableSlots();
+        }
     }
-    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private void Pulse()
+
+    // Reserve each free slot for the oldest live waiter before waking it. A
+    // lower limit drains naturally, without interrupting current downloads.
+    private void GrantAvailableSlots()
     {
-        var previous = _changed;
-        _changed = NewSignal();
-        previous.TrySetResult();
+        while (_active < _limit && _waiting.First is { } first)
+        {
+            var waiter = first.Value;
+            _waiting.RemoveFirst();
+            // Do not wait under the lock for a cancellation callback that
+            // might be acquiring it. The detached node can no longer cancel.
+            waiter.Registration.Unregister();
+            if (waiter.Token.IsCancellationRequested)
+            {
+                waiter.SetCanceled(waiter.Token);
+                continue;
+            }
+            _active++;
+            waiter.SetResult(new Lease(this));
+        }
     }
+
     private sealed class Lease(DownloadConnectionBudget owner) : IDisposable
     {
         private DownloadConnectionBudget? _owner = owner;
