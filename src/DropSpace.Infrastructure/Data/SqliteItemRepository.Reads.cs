@@ -1,7 +1,9 @@
 using System.Buffers;
 using System.Text;
+using System.Text.Unicode;
 using DropSpace.Core.Models;
 using Microsoft.Data.Sqlite;
+using SQLitePCL;
 
 namespace DropSpace.Infrastructure.Data;
 
@@ -69,9 +71,18 @@ public sealed partial class SqliteItemRepository
 
             // Keep the reader open so rowid, revision and the UTF-8 text share a
             // single snapshot, even during a concurrent change or cleanup.
-            using var content = new SqliteBlob(connection, "text_payloads", "inline_text",
-                reader.GetInt64(reader.FieldCount - 1), readOnly: true);
+            var rowId = reader.GetInt64(reader.FieldCount - 1);
             cancellationToken.ThrowIfCancellationRequested();
+            if (!range.AsBytes && range.Offset == 0)
+            {
+                using var prefix = new TextPrefixReader(connection.Handle!, Math.Min(item.Text.CharacterCount, range.Count));
+                var body = prefix.Read(rowId, out var complete);
+                // An older row may have been cut short at an embedded NUL.
+                var text = item.Text with { InlineText = body, CharacterCount = complete ? body.Length : item.Text.CharacterCount };
+                return new ItemContentPage(item with { Text = text });
+            }
+
+            using var content = new SqliteBlob(connection, "text_payloads", "inline_text", rowId, readOnly: true);
             if (!range.AsBytes)
             {
                 var text = ReadTextPage(content, item.Text, range, cancellationToken);
@@ -86,6 +97,49 @@ public sealed partial class SqliteItemRepository
             }
             return new ItemContentPage(item with { Text = item.Text with { InlineText = null } }, bytes, content.Length);
         }, cancellationToken);
+    }
+
+    // Reuse SQLite's read-only blob cursor for the duration of one page.
+    // Read only the data needed for the preview, even for a multi-MiB row.
+    private sealed class TextPrefixReader(sqlite3 connection, int limit) : IDisposable
+    {
+        private sqlite3_blob? _content;
+
+        public int Limit { get; } = limit;
+
+        public string Read(long rowId, out bool complete)
+        {
+            complete = false;
+            if (Limit == 0) return string.Empty;
+            var result = _content is null
+                ? raw.sqlite3_blob_open(connection, "main", "text_payloads", "inline_text", rowId, 0, out _content)
+                : raw.sqlite3_blob_reopen(_content, rowId);
+            SqliteException.ThrowExceptionForRC(result, connection);
+
+            // A UTF-16 unit takes at most three UTF-8 bytes. The decoder leaves
+            // a supplementary scalar out if the last unit cannot hold the pair.
+            var total = raw.sqlite3_blob_bytes(_content);
+            var length = (int)Math.Min(total, 3L * Limit);
+            var bytes = ArrayPool<byte>.Shared.Rent(length);
+            var capacity = Math.Min(length, Limit);
+            var chars = ArrayPool<char>.Shared.Rent(capacity);
+            try
+            {
+                var prefix = bytes.AsSpan(0, length);
+                SqliteException.ThrowExceptionForRC(raw.sqlite3_blob_read(_content, prefix, 0), connection);
+                var status = Utf8.ToUtf16(prefix, chars.AsSpan(0, capacity), out _, out var written,
+                    isFinalBlock: length == total);
+                complete = length == total && status == OperationStatus.Done;
+                return new string(chars, 0, written);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(bytes, clearArray: true);
+                ArrayPool<char>.Shared.Return(chars, clearArray: true);
+            }
+        }
+
+        public void Dispose() => _content?.Dispose();
     }
 
     private static readonly Encoding InlineTextEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
