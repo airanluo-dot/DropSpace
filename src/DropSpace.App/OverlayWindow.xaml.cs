@@ -2631,7 +2631,9 @@ public sealed partial class OverlayWindow : Window
         }
         else if (cards.Length == 1 && cards[0].Item.Text?.InlineText is { } text)
         {
-            args.Data.SetText(text);
+            if (cards[0].HasTextPreviewOnly)
+                CardTextDrag.SetDeferredText(args.Data, cards[0].Item, _viewModel.ReadDragTextAsync);
+            else args.Data.SetText(text);
             if (cards[0].Item.Url is { NormalizedUrl: var url } && Uri.TryCreate(url, UriKind.Absolute, out var uri))
             {
                 args.Data.SetWebLink(uri);

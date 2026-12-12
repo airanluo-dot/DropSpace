@@ -274,6 +274,8 @@ public sealed class OverlayViewModel : ObservableObject, IDisposable, IAsyncDisp
         return Task.CompletedTask;
     }
 
+    internal Task<string?> ReadDragTextAsync(DropItem snapshot) => _mainViewModel.ReadDragTextAsync(snapshot);
+
     public async Task OpenAsync(ItemCardViewModel card, CancellationToken cancellationToken = default)
     {
         await _mainViewModel.OpenAsync(card, cancellationToken);

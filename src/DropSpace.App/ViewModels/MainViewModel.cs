@@ -876,6 +876,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         if (_disposed) return;
         if (refreshed is not null)
         {
+            refreshed = ItemProjectionService.ForActionCard(refreshed);
             if (!IsProjectedCard(card) && card.TryUpdate(refreshed)) RefreshPrimaryQuickActions(card);
             foreach (var journal in _projectionLoads) journal.RecordPin(refreshed);
             if (ApplyProjectedPin(refreshed)) ApplyProjectionChange();
@@ -984,8 +985,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     {
         // This list binds only title, preview and pin state. Copy resolves its
         // selected payload on demand, including current file availability.
-        var rows = await _projection.LoadIslandPreviewsAsync(new ItemQuery(Source: ItemSource.Clipboard, Limit: 20),
-            ItemCardViewModel.TextPreviewLength, token);
+        var rows = await _projection.LoadCardRowsAsync(new ItemQuery(Source: ItemSource.Clipboard, Limit: 20),
+            includeActions: false, token);
         token.ThrowIfCancellationRequested();
         return rows.Select(row => new ItemCardViewModel(row, _strings)).ToArray();
     }
@@ -1003,11 +1004,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             throw new ArgumentOutOfRangeException(nameof(limit));
         }
 
-        // SQLite's async methods execute synchronously, including on a warmed database.
-        // Keep recent-item reads off the overlay/UI caller and build cards on its context.
-        var items = await Task.Run(() => _repository.QueryAsync(
-            new ItemQuery(Source: source, Limit: limit) { IncludeInlineSearchText = false },
-            cancellationToken), cancellationToken);
+        var items = await _projection.LoadCardRowsAsync(
+            new ItemQuery(Source: source, Limit: limit), includeActions: true, cancellationToken);
         return await PrepareIslandCardsAsync(items, includeActions: true, cancellationToken);
     }
 
@@ -1079,14 +1077,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     {
         if (_disposed || card.IsPresentationRetired || !ReferenceEquals(item, card.Item))
             throw new InvalidOperationException("The selected item is no longer available for copying.");
-        if (card.HasTextPreviewOnly)
-        {
-            // Never copy a list preview. Pin and usage revisions may advance,
-            // but a removed or replaced record cannot supply the user's copy.
-            var generation = card.PresentationGeneration;
-            var full = await _projection.ReadIslandTextAsync(card.Item, cancellationToken);
-            item = !_disposed && card.IsPresentationCurrent(generation) ? full : null;
-        }
+        if (card.HasTextPreviewOnly) item = await ResolveCardContentAsync(card, cancellationToken);
         if (item is null || item.Status != ItemStatus.Available)
             throw new InvalidOperationException("The selected item is no longer available for copying.");
         await _shell.CopyAsync(item, cancellationToken);
@@ -1652,6 +1643,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
 
         if (CurrentSection == "Clipboard" && string.IsNullOrWhiteSpace(SearchText))
         {
+            item = ItemProjectionService.ForActionCard(item);
             if (_clipboardReloadCaptures is { } captures)
             {
                 if (captures.RemovedIds.Contains(item.Id)) return;

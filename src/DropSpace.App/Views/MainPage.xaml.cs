@@ -522,7 +522,9 @@ public sealed partial class MainPage : Page
         }
         else if (cards.Length == 1 && cards[0].Item.Text?.InlineText is { } text)
         {
-            args.Data.SetText(text);
+            if (cards[0].HasTextPreviewOnly)
+                CardTextDrag.SetDeferredText(args.Data, cards[0].Item, _viewModel.ReadDragTextAsync);
+            else args.Data.SetText(text);
             if (cards[0].Item.Url is { NormalizedUrl: var url } && Uri.TryCreate(url, UriKind.Absolute, out var uri))
             {
                 args.Data.SetWebLink(uri);
@@ -858,10 +860,9 @@ public sealed partial class MainPage : Page
 
     private async Task ShowPreviewAsync(ItemCardViewModel card)
     {
-        var item = card.Item;
         var title = card.Title;
         var pageToken = _dialogLifetime.Token;
-        pageToken.ThrowIfCancellationRequested();
+        var item = await _viewModel.ResolveCardContentAsync(card, pageToken);
         UIElement? content = null;
         try
         {
@@ -1245,15 +1246,16 @@ public sealed partial class MainPage : Page
         {
             if (action == ItemActionId.SendToDevice)
             {
-                await SendToDeviceAsync(card.Item);
+                await SendToDeviceAsync(await _viewModel.ResolveCardContentAsync(card, _dialogLifetime.Token));
                 return;
             }
             if (action is ItemActionId.CreateNearbyLink or ItemActionId.CreateSecureInternetLink)
             {
                 var pageToken = _dialogLifetime.Token;
+                var item = await _viewModel.ResolveCardContentAsync(card, pageToken);
                 var descriptor = action == ItemActionId.CreateNearbyLink
-                    ? await _sharing.CreateNearbyAsync([card.Item], _viewModel.Settings, pageToken)
-                    : await _sharing.CreateInternetAsync([card.Item], _viewModel.Settings, cancellationToken: pageToken);
+                    ? await _sharing.CreateNearbyAsync([item], _viewModel.Settings, pageToken)
+                    : await _sharing.CreateInternetAsync([item], _viewModel.Settings, cancellationToken: pageToken);
                 pageToken.ThrowIfCancellationRequested();
                 await ShowShareDescriptorAsync(descriptor, pageToken);
                 return;

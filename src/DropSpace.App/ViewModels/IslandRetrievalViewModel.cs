@@ -215,10 +215,8 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
             if (item is null || SelectedItem != card) return null;
             if (card.HasTextPreviewOnly)
             {
-                var generation = card.PresentationGeneration;
-                item = await _main.ReadRetrievalTextAsync(item, cancellationToken);
-                if (item?.Status != ItemStatus.Available || SelectedItem != card ||
-                    !card.IsPresentationCurrent(generation)) return null;
+                item = await _main.ResolveCardContentAsync(card, cancellationToken);
+                if (SelectedItem != card) return null;
             }
             return await _previews.LoadAsync(item, inline: false, cancellationToken: cancellationToken);
         }
@@ -229,19 +227,7 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
         }
     }
 
-    internal async Task<string?> ReadDragTextAsync(DropItem snapshot)
-    {
-        try
-        {
-            var item = await _main.ReadRetrievalTextAsync(snapshot, CancellationToken.None).ConfigureAwait(false);
-            return item?.Status == ItemStatus.Available ? item.Text?.InlineText : null;
-        }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
-        {
-            _logger.LogWarning(exception, "Retrieval drag text could not be read.");
-            return null;
-        }
-    }
+    internal Task<string?> ReadDragTextAsync(DropItem snapshot) => _main.ReadDragTextAsync(snapshot);
 
     public async Task OpenReferenceAsync()
     {
