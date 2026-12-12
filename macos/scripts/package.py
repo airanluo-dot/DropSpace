@@ -95,6 +95,13 @@ def main():
             if architecture != "arm64": raise SystemExit(f"Unexpected architecture: {file.name}: {architecture}")
             load_commands = subprocess.check_output(["xcrun", "vtool", "-show-build", str(file)], text=True)
             if "minos 26.0" not in load_commands: raise SystemExit(f"Unexpected minimum OS: {file.name}")
+            # The app has no embedded dynamic libraries. Reject dependencies
+            # that work only because a package manager is present on the builder.
+            libraries = subprocess.check_output(["xcrun", "otool", "-L", str(file)], text=True)
+            for entry in libraries.splitlines()[1:]:
+                library = entry.strip().split(" (compatibility version", 1)[0]
+                if not library.startswith(("/System/Library/Frameworks/", "/usr/lib/")):
+                    raise SystemExit(f"Non-system dependency in {file.name}: {library}")
         run("/usr/bin/codesign", "--verify", "--deep", "--strict", app)
         for name in ("DropSpaceUpdateHelper", "DropSpaceAgentClient"):
             actual = subprocess.check_output([helpers / name, "--version"], text=True).strip()
