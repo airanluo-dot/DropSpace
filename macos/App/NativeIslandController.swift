@@ -57,7 +57,7 @@ import DropSpacePlatform
         self.model = model
         systemRegion = IslandSystemRegion(volume: model.activities.volume)
         retrieval = IslandRetrieval(model: model)
-        let panel = IslandPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let panel = IslandPanel.make()
         panel.title = "DropSpace Island"; panel.identifier = .init("dropspace-island")
         panel.isFloatingPanel = true; panel.hidesOnDeactivate = false; panel.backgroundColor = .clear; panel.isOpaque = false
         panel.hasShadow = true; panel.level = .floating; panel.isMovableByWindowBackground = false
@@ -157,13 +157,13 @@ import DropSpacePlatform
         refresh()
     }
     var isPresented: Bool {
-        !hiddenForSleep && !wrapsCamera && snapshot.state != .hidden && snapshot.state != .dismissing
+        !hiddenForSleep && snapshot.state != .hidden && snapshot.state != .dismissing
     }
+    var cameraGap: CGFloat { wrapsCamera ? exclusion?.reserved.width ?? 0 : 0 }
     func refresh(musicWindowActivated: Bool = false) {
         guard let model, let panel, !hiddenForSleep else { return }
         let now = Date(), appearance = model.settings.islandAppearance
         if drag.settings != model.settings { drag.settings = model.settings }
-        panel.appearance = appearance.theme == .system ? nil : NSAppearance(named: appearance.theme == .dark ? .darkAqua : .aqua)
         let foreground = NSWorkspace.shared.frontmostApplication?.processIdentifier
         if foregroundID != foreground || now.timeIntervalSince(fullscreenChecked) > 1 {
             foregroundID = foreground; fullscreenChecked = now
@@ -555,6 +555,13 @@ import DropSpacePlatform
 }
 
 final class IslandPanel: NSPanel {
+    // Keep the field editor, menus and other AppKit controls legible on
+    // black and tinted materials, independently of the workspace theme.
+    static func make() -> IslandPanel {
+        let panel = IslandPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.appearance = NSAppearance(named: .darkAqua)
+        return panel
+    }
     var onEscape: (() -> Void)?
     var onClose: (() -> Void)?
     var onArrow: ((Int, Int) -> Bool)?

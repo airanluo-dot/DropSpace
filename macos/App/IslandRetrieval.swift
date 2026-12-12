@@ -170,10 +170,14 @@ import DropSpaceInfrastructure
         let index = selection.flatMap { id in rows.firstIndex { $0.id == id } } ?? -1
         select(rows[min(rows.count - 1, max(0, index + offset))].id)
     }
+    func clearSelection() {
+        select(nil)
+        focusRequest &+= 1
+    }
     func escape() {
         if composing { return }
         if showingPreview { closePreview() }
-        else if selection != nil { select(nil); focusRequest &+= 1 }
+        else if selection != nil { clearSelection() }
         else if !query.isEmpty { setQuery("") }
         else { model?.island?.closeDetail() }
     }
@@ -244,7 +248,7 @@ struct IslandRetrievalView: View {
                     Text(model.ui("RetrievalPinned.Content")).tag(2)
                 }.labelsHidden().pickerStyle(.segmented).fixedSize()
                 Spacer()
-                Button(model.ui("RetrievalClearSelection.Content")) { state.select(nil) }
+                Button(model.ui("RetrievalClearSelection.Content"), action: state.clearSelection)
                     .disabled(state.selection == nil)
             }
             if state.showingPreview { preview }
@@ -264,35 +268,41 @@ struct IslandRetrievalView: View {
     }
     private var results: some View {
         ScrollViewReader { scroll in
-            ScrollView {
-                LazyVStack(spacing: 2) {
-                    ForEach(state.rows) { item in
-                        let selected = item.id == state.selection
-                        Button { state.select(selected ? nil : item.id) } label: {
-                            HStack(spacing: 10) {
-                                ItemThumbnail(item: item, model: model, side: 32)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.title).lineLimit(1).fontWeight(.medium)
-                                    let preview = item.previewText
-                                    if !preview.isEmpty, preview != item.title {
-                                        Text(preview).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).font(.caption)
-                                    }
-                                }.frame(maxWidth: .infinity, alignment: .leading)
-                                if item.isPinned { Image(systemName: "pin.fill").foregroundStyle(.tint) }
-                                VStack(alignment: .trailing, spacing: 2) {
-                                    Text(model.ui(item.sourceResource))
-                                    if let status = item.statusResource { Text(model.ui(status)) }
-                                }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            GeometryReader { viewport in
+                ScrollView {
+                    LazyVStack(spacing: 2) {
+                        ForEach(state.rows) { item in
+                            let selected = item.id == state.selection
+                            Button { state.select(selected ? nil : item.id) } label: {
+                                HStack(spacing: 10) {
+                                    ItemThumbnail(item: item, model: model, side: 32)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(item.title).lineLimit(1).fontWeight(.medium)
+                                        let preview = item.previewText
+                                        if !preview.isEmpty, preview != item.title {
+                                            Text(preview).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).font(.caption)
+                                        }
+                                    }.frame(maxWidth: .infinity, alignment: .leading)
+                                    if item.isPinned { Image(systemName: "pin.fill").foregroundStyle(.tint) }
+                                    VStack(alignment: .trailing, spacing: 2) {
+                                        Text(model.ui(item.sourceResource))
+                                        if let status = item.statusResource { Text(model.ui(status)) }
+                                    }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                                .padding(.vertical, 5).padding(.horizontal, 8)
+                                .background(selected ? Color.accentColor.opacity(0.23) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                                .contentShape(Rectangle())
                             }
-                            .padding(.vertical, 5).padding(.horizontal, 8)
-                            .background(selected ? Color.accentColor.opacity(0.23) : .clear, in: RoundedRectangle(cornerRadius: 8))
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                            .contextMenu { WorkspaceItemMenu(item: item, model: model, useSelection: false) }
+                            .nativeDragRegion(item.id, space: "island-retrieval-drag")
+                            .id(item.id)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                        .contextMenu { WorkspaceItemMenu(item: item, model: model, useSelection: false) }
-                        .nativeDragRegion(item.id, space: "island-retrieval-drag")
-                        .id(item.id)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .topLeading)
+                    .background {
+                        Color.clear.contentShape(Rectangle()).onTapGesture { state.select(nil) }
                     }
                 }
             }.frame(maxHeight: .infinity)

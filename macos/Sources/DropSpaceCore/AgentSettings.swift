@@ -62,6 +62,22 @@ public enum AgentSettings {
 
     private static func merge(_ fields: [String: AgentJSON], into base: AgentJSON, path: String) throws -> AgentJSON {
         var result = try base.fields()
+        if path == "clipboardPeerModes" {
+            // An identifier names the same device regardless of letter case.
+            // An old alias must not keep automatic syncing enabled after a patch.
+            var changes: [UUID: AgentJSON] = [:]
+            for (name, value) in fields {
+                guard let peer = UUID(uuidString: name), changes[peer] == nil else {
+                    throw AgentError.invalid("Invalid or duplicate clipboard peer.")
+                }
+                changes[peer] = value
+            }
+            for name in result.keys {
+                if let peer = UUID(uuidString: name), changes[peer] != nil { result.removeValue(forKey: name) }
+            }
+            for (peer, value) in changes { result[peer.uuidString] = value }
+            return .object(result)
+        }
         for (name, value) in fields {
             let property = path.isEmpty ? name : path + "." + name
             guard property != "islandActivity.accessibilityPlayerIDs", property != "islandActivity.previewPlayerIDs",
@@ -70,7 +86,7 @@ public enum AgentSettings {
                 throw AgentError.invalid("System access must be chosen locally.")
             }
             switch path {
-            case "keyboardShortcuts", "clipboardPeerModes":
+            case "keyboardShortcuts":
                 result[name] = value
             case "overlayPlacements":
                 let placement = try result[name] ?? AgentJSON.value(MonitorPlacement())

@@ -14,13 +14,25 @@ extension WorkspaceModel {
         openMainWindow?()
     }
 
+    private func reportActionFailure(_ failure: any Error) {
+        guard !isQuitting, !(failure is CancellationError) else { return }
+        guard let reason = failure as? FileAvailabilityReason else {
+            error = failure.localizedDescription
+            return
+        }
+        switch reason {
+        case .accessDenied: error = ui("ActionAccessDenied")
+        case .volumeUnavailable: error = ui("FileUnavailableRelocate")
+        case .missing, .storageUnavailable, .typeChanged: error = ui("ActionSourceUnavailable")
+        }
+    }
+
     func copy(_ values: [DropItem], pathOnly: Bool = false) {
         Task {
             do {
                 try await copyNow(values, pathOnly: pathOnly)
                 status = ui("ItemCopied")
-            } catch is CancellationError { }
-            catch { self.error = error.localizedDescription }
+            } catch { reportActionFailure(error) }
         }
     }
 
@@ -42,16 +54,14 @@ extension WorkspaceModel {
         // The pasteboard write has already committed. A bookkeeping failure
         // must not report that Copy failed, or trigger another write.
         do { try await store?.markUsed(items.map(\.id)) }
-        catch is CancellationError { }
-        catch { self.error = error.localizedDescription }
+        catch { reportActionFailure(error) }
     }
 
     func open(_ item: DropItem) {
         if item.canLocate { replaceReference(item); return }
         Task {
             do { try await openNow(item) }
-            catch is CancellationError { }
-            catch { self.error = error.localizedDescription }
+            catch { reportActionFailure(error) }
         }
     }
 
@@ -96,7 +106,7 @@ extension WorkspaceModel {
                 guard !Task.isCancelled, !isQuitting else { return }
                 if let latest = try? await store?.card(item.id), latest.canLocate, !Task.isCancelled {
                     replaceReference(latest, previewAfter: true)
-                } else if !Task.isCancelled { self.error = error.localizedDescription }
+                } else if !Task.isCancelled { reportActionFailure(error) }
             }
         }
     }
@@ -104,8 +114,7 @@ extension WorkspaceModel {
     func reveal(_ item: DropItem) {
         Task {
             do { NSWorkspace.shared.activateFileViewerSelecting([try await checkedContentURL(item)]) }
-            catch is CancellationError { }
-            catch { self.error = error.localizedDescription }
+            catch { reportActionFailure(error) }
         }
     }
 
@@ -125,10 +134,9 @@ extension WorkspaceModel {
                     return destination
                 }, completed: { [weak self] outcome in
                     do { self?.lastOutput = try outcome.get() }
-                    catch { self?.error = error.localizedDescription }
+                    catch { self?.reportActionFailure(error) }
                 })
-            } catch is CancellationError { }
-            catch { self.error = error.localizedDescription }
+            } catch { reportActionFailure(error) }
         }
     }
 
@@ -139,7 +147,7 @@ extension WorkspaceModel {
                     throw DropSpaceError.unavailable(ui("ActionUnavailable"))
                 }
                 download(url)
-            } catch { self.error = error.localizedDescription }
+            } catch { reportActionFailure(error) }
         }
     }
 
@@ -160,8 +168,7 @@ extension WorkspaceModel {
                 do {
                     _ = try await checkedContentURL(first)
                     if !imageExport.begin(item: first, action: action, directory: exportDirectory) { error = ui("ActionUnavailable") }
-                } catch is CancellationError { }
-                catch { self.error = error.localizedDescription }
+                } catch { reportActionFailure(error) }
             }
         case .sendToDevice, .nearbyLink, .internetLink:
             presentWorkspaceForAction()
@@ -173,8 +180,7 @@ extension WorkspaceModel {
                     else if action == .nearbyLink, let shares { shares.create(items) }
                     else if action == .internetLink, let internetShares { internetShares.create(items) }
                     else { error = ui("NetworkActionSetupRequired") }
-                } catch is CancellationError { }
-                catch { self.error = error.localizedDescription }
+                } catch { reportActionFailure(error) }
             }
         default:
             presentWorkspaceForAction()
@@ -186,8 +192,7 @@ extension WorkspaceModel {
                 case .success(let value):
                     if let digest = value.digest { hashResult = digest; hashOutputURL = value.output }
                     else { lastOutput = value.output }
-                case .failure(let failure):
-                    if !(failure is CancellationError) { error = failure.localizedDescription }
+                case .failure(let failure): reportActionFailure(failure)
                 }
             })
         }

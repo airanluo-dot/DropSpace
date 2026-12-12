@@ -68,9 +68,9 @@ import DropSpacePlatform
         try await wait(for: .preview) {
             model.textPreview?.text == note && model.workspaceWindow?.attachedSheet?.isVisible == true
         }
-        guard let sheet = model.workspaceWindow?.attachedSheet else { throw Failure.preview }
-        sheet.identifier = NSUserInterfaceItemIdentifier("review-clipboard-preview")
-        try await snapshot("clipboard-preview", "review-clipboard-preview")
+        // ScreenCaptureKit includes the parent in a sheet's window group.
+        // Capture the whole group at the workspace's native resolution.
+        try await snapshot("clipboard-preview", "workspace")
         // Copy the older note, not the most recently captured link. This would
         // create a third history entry without self-write suppression.
         try await model.copyNow([card])

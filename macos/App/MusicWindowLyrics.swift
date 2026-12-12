@@ -197,20 +197,19 @@ struct LyricsFollowList: View {
             Task {
                 do { try await model.media.command(.seek(start), expectedTrackIdentity: track) }
                 catch is CancellationError { }
-                catch { if model.media.snapshot.trackID == track { model.error = error.localizedDescription } }
+                catch { if model.media.snapshot.trackID == track { model.error = model.ui("MediaControlFailed") } }
             }
         } label: {
             VStack(alignment: .leading, spacing: window ? 6 : 2) {
-                if window {
-                    if active && !display.waiting && settings.wordSyncedHighlighting && !line.words.isEmpty {
-                        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !media.playing)) { _ in
-                            let frame = LyricsTimeline.frame(document, position: media.interpolatedPosition(), delayMilliseconds: settings.delayMilliseconds)
-                            LyricWordFill(line: line, pointSize: originalSize, timed: frame.lineIndex == index,
-                                          wordIndex: frame.wordIndex, progress: frame.wordProgress)
-                        }
-                    } else {
-                        LyricWordFill(line: line, pointSize: originalSize, beforeLine: active && display.beforeLine)
+                if active && !display.waiting && settings.wordSyncedHighlighting && !line.words.isEmpty {
+                    TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !media.playing)) { _ in
+                        let frame = LyricsTimeline.frame(document, position: media.interpolatedPosition(), delayMilliseconds: settings.delayMilliseconds)
+                        LyricWordFill(line: line, pointSize: originalSize, timed: frame.lineIndex == index,
+                                      wordIndex: frame.wordIndex, progress: frame.wordProgress,
+                                      foreground: window ? .white : .labelColor)
                     }
+                } else if window {
+                    LyricWordFill(line: line, pointSize: originalSize, beforeLine: active && display.beforeLine)
                 } else {
                     Text(line.text).font(.system(size: originalSize, weight: active ? .semibold : .regular))
                 }

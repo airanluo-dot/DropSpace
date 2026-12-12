@@ -17,4 +17,4 @@ Windows 基线取自 `v1.4.0-beta.1`（`5bc2a79`，复核至 `f0febba`）的 `sr
 
 ## 核实范围
 
-Swift 6.2.3 的定向检查使用实际裁剪和参数代码，验证了副屏负坐标、Retina 比例、顶部和底部裁剪、跨屏拒绝、正反渐变参数及与 Metal 相同的 64 字节常量布局。Apple Silicon 任务 `48981131297` 在关闭光学玻璃的独立配置中编译并启动了包含这两份 Swift 文件的审阅程序。该任务未执行 Metal 着色器。真实授权、帧交付、外接屏移动、休眠唤醒与视觉效果尚需在 macOS 实机验证。该检查没有读取任何用户屏幕画面。
+Swift 6.2.3 的定向检查使用实际裁剪和参数代码，验证了副屏负坐标、Retina 比例、顶部和底部裁剪、跨屏拒绝、正反渐变参数及与 Metal 相同的 64 字节常量布局。Apple Silicon 任务 `48981131297` 在关闭光学玻璃的独立配置中编译并启动了包含这两份 Swift 文件的审阅程序。[构建 `9c51a0e` 的原生打包任务](https://github.com/airanluo-dot/DropSpace/actions/runs/48981996091)使用 Apple Metal 编译器编译了 `OpticalGlass.metal`，并将其链接到 Release 应用包内的 `Contents/Resources/default.metallib`。两次任务均未执行光学玻璃着色器。真实授权、帧交付、外接屏移动、休眠唤醒与视觉效果尚需在 macOS 实机验证。该检查没有读取任何用户屏幕画面。

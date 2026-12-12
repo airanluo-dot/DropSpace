@@ -10,6 +10,7 @@ from pathlib import Path
 import sqlite3
 import subprocess
 import tempfile
+import unicodedata
 
 ROOT = Path(__file__).resolve().parents[1]
 DISK = ROOT / "dist/candidate/DropSpace-macOS-arm64.dmg"
@@ -68,7 +69,8 @@ struct Failure: Error { let detail: String; init(_ message: String) { detail = m
         let document = URL(fileURLWithPath: args[3])
         let expected = Int(args[4])!
         let settings = try SettingsMerge.decodeStored(Data(contentsOf: root.appendingPathComponent("settings.json")))
-        guard settings.islandAppearance.idleContent == .logo, !settings.automaticDownloadConnections,
+        guard settings.islandAppearance.idleContent == .logo, settings.theme == .light,
+              settings.islandAppearance.glassStyle == .solid, !settings.automaticDownloadConnections,
               settings.maxDownloadConnections == 7, settings.lyricsTranslationTargetExplicit,
               settings.lyricsTranslationTarget == .en, settings.retentionDays == 17, settings.clipboardPaused,
               !settings.startAtLogin, !settings.autoCheckForUpdates else { throw Failure("Beta 1 settings migration") }
@@ -129,7 +131,8 @@ def prepare(profile):
         "privacyChoicesCompleted": True, "language": "zh-CN", "clipboardPaused": True,
         "captureImages": False, "startAtLogin": False, "autoCheckForUpdates": False,
         "autoDownloadUpdates": False, "maxDownloadConnections": 7, "retentionDays": 17,
-        "lyricsTranslationTarget": "en", "islandAppearance": {"showLogoWhenIdle": True},
+        "lyricsTranslationTarget": "en", "theme": "light",
+        "islandAppearance": {"showLogoWhenIdle": True, "theme": "light"},
         "islandActivity": {"useMediaSourceAllowList": True, "allowedMediaSourceAppIDs": []},
         "lyrics": {"localOnly": True, "aiTranslationEnabled": False},
     }
@@ -188,8 +191,18 @@ def check(profile, documents):
                            (PREFIX + "8",)).fetchall() == [(0,), (1,)], "Original batch membership")
         require(db.execute("SELECT payload FROM item_lookup WHERE id=?", (PREFIX + "5",)).fetchone() == (PAYLOAD,), "Attachment reference")
         received = [json.loads(body) for key, body in rows.items() if key not in originals]
-        require({item["file"]["path"] for item in received if item.get("batchAcquisition") == "macos-open-files"}
-                == {str(doc) for doc in documents}, "Finder file paths")
+        # A bookmark may resolve /private/var as /var on relaunch. Compare
+        # both canonical names and live identities, including after refresh.
+        def canonical(path):
+            return unicodedata.normalize("NFC", str(path.resolve(strict=True)))
+
+        paths = [Path(item["file"]["path"]) for item in received if item.get("batchAcquisition") == "macos-open-files"]
+        require(len(paths) == len(documents), "Finder acquisition count")
+        for document in documents:
+            matches = [path for path in paths if canonical(path) == canonical(document) and path.samefile(document)]
+            require(len(matches) == 1, f"Expected Finder document {document}, observed {paths}")
+            if matches[0] != document:
+                print("Bookmark resolved the same Finder document", document, "as", matches[0])
     require((profile / "Payloads" / PAYLOAD).read_bytes() == PNG, "Changed attachment")
     return backups[0].name, hashlib.sha256(backups[0].read_bytes()).hexdigest()
 

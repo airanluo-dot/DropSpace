@@ -69,7 +69,13 @@ struct MainView: View {
 private struct WorkspaceCollection: View {
     @Bindable var model: WorkspaceModel
     @State private var dropping = false
+    @State private var atTop = true
     @FocusState private var listFocused: Bool
+
+    private struct ListPosition: Equatable {
+        let atTop: Bool
+        let nearEnd: Bool
+    }
     private var projection: BatchProjection { model.batchProjection }
 
     var body: some View {
@@ -112,12 +118,20 @@ private struct WorkspaceCollection: View {
                     .listRowSeparator(.hidden)
             }
         }
-        .listStyle(.plain).scrollContentBackground(.hidden)
-        .onScrollGeometryChange(for: Bool.self) { geometry in
-            geometry.contentSize.height > geometry.containerSize.height &&
-                geometry.visibleRect.maxY + 260 >= geometry.contentSize.height
-        } action: { _, nearEnd in
-            if nearEnd && model.hasMoreItems && !model.queryFailed { model.loadMore() }
+        .listStyle(.inset).scrollContentBackground(.hidden)
+        .defaultScrollAnchor(.top, for: .alignment)
+        .transaction(value: projection.visible.first?.id) { transaction in
+            // At the top, reveal new captures instead of preserving the old
+            // first row's offset. Keep native anchoring while browsing history.
+            if atTop { transaction.scrollContentOffsetAdjustmentBehavior = .disabled }
+        }
+        .onScrollGeometryChange(for: ListPosition.self) { geometry in
+            let scrollable = geometry.contentSize.height > geometry.containerSize.height
+            return ListPosition(atTop: !scrollable || geometry.visibleRect.minY <= 1,
+                                nearEnd: scrollable && geometry.visibleRect.maxY + 260 >= geometry.contentSize.height)
+        } action: { _, position in
+            atTop = position.atTop
+            if position.nearEnd && model.hasMoreItems && !model.queryFailed { model.loadMore() }
         }
         .nativeDragSource(space: "workspace-file-drag", prepare: { id in
             try await model.prepareNativeDrag(id, rows: projection.visible, useSelection: true)

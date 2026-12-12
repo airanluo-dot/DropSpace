@@ -11,6 +11,7 @@ struct LyricWordFill: NSViewRepresentable {
     var beforeLine = false
     var wordIndex: Int?
     var progress = 0.0
+    var foreground: NSColor = .white
 
     func makeNSView(context: Context) -> Canvas { Canvas(frame: .zero) }
     func updateNSView(_ view: Canvas, context: Context) { view.update(self) }
@@ -29,6 +30,7 @@ struct LyricWordFill: NSViewRepresentable {
         private let container = NSTextContainer(size: .zero)
         private var line: LyricLine?
         private var fontSize: CGFloat = 0
+        private var foreground = NSColor.white
         private var ranges: [NSRange] = []
         private var word: Int?
         private var progress: CGFloat = 0
@@ -49,15 +51,18 @@ struct LyricWordFill: NSViewRepresentable {
         }
         required init?(coder: NSCoder) { nil }
         override var isFlipped: Bool { true }
+        override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
         func update(_ input: LyricWordFill) {
-            if line?.text != input.line.text || fontSize != input.pointSize || line?.words != input.line.words {
+            if line?.text != input.line.text || fontSize != input.pointSize || line?.words != input.line.words ||
+                foreground != input.foreground {
                 line = input.line
                 fontSize = input.pointSize
+                foreground = input.foreground
                 ranges = LyricsDisplay.wordTextRanges(input.line)
                 text.setAttributedString(.init(string: input.line.text, attributes: [
-                    .font: NSFont.systemFont(ofSize: fontSize, weight: .semibold), .foregroundColor: NSColor.white,
+                    .font: NSFont.systemFont(ofSize: fontSize, weight: .semibold), .foregroundColor: foreground,
                     .kern: fontSize * 0.012
                 ]))
                 width = 0

@@ -12,8 +12,7 @@ import DropSpacePlatform
 
     init(controller: IslandController, model: WorkspaceModel) {
         func make(_ leading: Bool) -> IslandPanel {
-            let panel = IslandPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
-                                    backing: .buffered, defer: false)
+            let panel = IslandPanel.make()
             panel.identifier = .init(leading ? "dropspace-island-left" : "dropspace-island-right")
             panel.title = "DropSpace"
             panel.backgroundColor = .clear
@@ -84,7 +83,6 @@ private struct IslandWing: View {
                 .accessibilityLabel(model.ui("OverlayTitle"))
                 .accessibilityValue(model.islandAccessibleValue(controller.snapshot.content))
                 .accessibilityIdentifier(leading ? "island-compact-leading" : "island-compact-trailing")
-                .environment(\.colorScheme, .dark)
                 .environment(\.locale, Locale(identifier: model.ui.language))
             }
         }

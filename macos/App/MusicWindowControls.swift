@@ -110,8 +110,9 @@ private struct MusicWindowTimeline: View {
     private var media: MediaSnapshot { model.media.snapshot }
 
     var body: some View {
+        let hasPosition = media.duration > 0 || media.position > 0 || media.positionEstimated
         let running = visible && presentation.active && media.playing && preview == nil &&
-            model.media.heldSeek == nil && (media.duration > 0 || media.positionEstimated)
+            model.media.heldSeek == nil && hasPosition
         TimelineView(.animation(minimumInterval: media.duration > 0 ? 1.0 / 15 : 0.25, paused: !running)) { _ in
             let value = preview ?? model.media.heldSeek ?? media.interpolatedPosition()
             let label = model.ui("MediaSeek.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name")
@@ -128,10 +129,9 @@ private struct MusicWindowTimeline: View {
                 .opacity(media.canSeek ? 1 : 0.5)
                 .help(media.canSeek ? label : model.ui("MusicWindowSeekUnavailable"))
                 HStack {
-                    Text(media.duration > 0 || media.positionEstimated ? Self.time(value) : "–:––")
+                    Text(hasPosition ? PlaybackTime.formatted(value) : "–:––")
                     Spacer()
-                    let remaining = max(0, media.duration.rounded(.down) - value.rounded(.down))
-                    Text(media.duration > 0 ? "−" + Self.time(remaining) : "–:––")
+                    Text(media.duration > 0 ? PlaybackTime.remaining(duration: media.duration, position: value) : "–:––")
                 }
                 .font(.system(size: 12).monospacedDigit()).opacity(0.74)
                 .accessibilityHidden(true)
@@ -140,11 +140,6 @@ private struct MusicWindowTimeline: View {
         .onChange(of: media.trackID) { _, _ in preview = nil; identity = nil }
         .onChange(of: media.canSeek) { _, enabled in if !enabled { preview = nil; identity = nil } }
         .onChange(of: presentation.active) { _, active in if !active { preview = nil; identity = nil } }
-    }
-    private static func time(_ value: Double) -> String {
-        let seconds = Int(value)
-        if seconds >= 3600 { return String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60) }
-        return String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 }
 

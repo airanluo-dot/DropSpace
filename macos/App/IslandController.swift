@@ -36,23 +36,20 @@ struct IslandView: View {
     let model: WorkspaceModel
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.colorScheme) private var scheme
     private var appearance: IslandAppearanceSettings { model.settings.islandAppearance }
-    private var islandScheme: ColorScheme {
-        switch appearance.theme { case .light: .light; case .dark: .dark; case .system: scheme }
+    private var material: some View {
+        IslandMaterial(appearance: appearance, radius: controller.motion.radius,
+                       opaque: reduceTransparency || contrast == .increased, visible: controller.isPresented,
+                       expanded: controller.motion.expanded, cameraGap: controller.cameraGap)
     }
     var body: some View {
-        Group {
-            if controller.editingPosition {
-                placementEditor.environment(\.colorScheme, islandScheme)
-            } else if controller.wrapsCamera {
-                // Only the sibling panels have hit regions. The camera and its
-                // system controls remain above this non-activating backdrop.
-                RoundedRectangle(cornerRadius: controller.motion.radius, style: .continuous)
-                    .fill(.black).allowsHitTesting(false).accessibilityHidden(true)
-            } else {
-                surface.environment(\.colorScheme, islandScheme)
-            }
+        if controller.editingPosition {
+            placementEditor
+        } else if controller.wrapsCamera {
+            // Sibling panels handle all input. The system owns the central gap.
+            material.allowsHitTesting(false).accessibilityHidden(true)
+        } else {
+            surface
         }
     }
     private var placementEditor: some View {
@@ -66,7 +63,7 @@ struct IslandView: View {
             }
         }.padding(.horizontal, 18)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
+            .background { material }
             .background {
                 Color.clear.contentShape(Rectangle()).gesture(WindowDragGesture())
             }
@@ -99,16 +96,12 @@ struct IslandView: View {
                         Image(systemName: "tray.and.arrow.down").font(.system(size: 24))
                         Text(model.ui("OverlayDropTargetTitle.Text")).font(.system(size: 17, weight: .semibold))
                         Text(model.ui("OverlayDropTargetSubtitle.Text")).font(.system(size: 12))
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity).background(.regularMaterial)
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity).background(.black.opacity(0.88))
                         .clipShape(RoundedRectangle(cornerRadius: 22)).overlay(RoundedRectangle(cornerRadius: 22).stroke(.tint, lineWidth: 2))
                         .padding(8).allowsHitTesting(false)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background {
-                    IslandMaterial(appearance: appearance, radius: controller.motion.radius,
-                        opaque: reduceTransparency || contrast == .increased, visible: controller.isPresented,
-                        expanded: controller.motion.expanded)
-                }
+                .background { material }
                 .clipShape(RoundedRectangle(cornerRadius: controller.motion.radius))
                 .overlay {
                     if controller.directDropActive {
@@ -377,34 +370,55 @@ private struct IslandMaterial: View {
     let opaque: Bool
     let visible: Bool
     let expanded: CGFloat
-    @Environment(\.colorScheme) private var scheme
+    let cameraGap: CGFloat
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         if opaque || appearance.glassStyle == .solid {
-            shape.fill(Color(nsColor: .windowBackgroundColor))
-        } else if appearance.glassStyle == .acrylic {
-            shape.fill(.regularMaterial)
+            shape.fill(.black)
         } else {
-            let reversed = appearance.glassStyle == .invertedInk
-            let ink = scheme == .dark ? Color.black : Color.white
-            let edge = scheme == .dark ? Color.white : Color.black
-            Color.clear
-                .glassEffect(.regular.tint(ink.opacity(appearance.glassTint)), in: shape)
-                .overlay {
-                    if appearance.glassStyle != .glass {
-                        shape.fill(LinearGradient(colors: [ink.opacity(0.38), ink.opacity(0.07), edge.opacity(0.08)],
-                                                  startPoint: reversed ? .bottomTrailing : .topLeading,
-                                                  endPoint: reversed ? .topLeading : .bottomTrailing))
-                    }
+            ZStack {
+                if appearance.glassStyle == .acrylic {
+                    shape.fill(.regularMaterial)
+                } else {
+                    glass(in: shape)
                 }
-                .overlay {
-                    if appearance.opticalGlassEnabled {
-                        OpticalGlass(appearance: appearance, radius: radius, visible: visible,
-                                     expandedProgress: expanded).allowsHitTesting(false).accessibilityHidden(true)
-                    }
+                // The glass extends to the outer ends of the capsule. Fade
+                // only the camera join to black, leaving both wings translucent.
+                if cameraGap > 0 {
+                    let softness = min(24, cameraGap / 4)
+                    let width = cameraGap + 2 * softness
+                    LinearGradient(stops: [
+                        .init(color: .clear, location: 0),
+                        .init(color: .black, location: softness / width),
+                        .init(color: .black, location: 1 - softness / width),
+                        .init(color: .clear, location: 1)
+                    ], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: width)
                 }
-                .overlay { shape.strokeBorder(edge.opacity(0.13), lineWidth: 0.7) }
+            }.clipShape(shape)
         }
+    }
+
+    private func glass(in shape: RoundedRectangle) -> some View {
+        let clear = appearance.glassStyle == .glass
+        let reversed = appearance.glassStyle == .invertedInk
+        let lens: Glass = clear ? .clear : .regular
+        return Color.clear
+            .glassEffect(lens.tint(.black.opacity(appearance.glassTint)), in: shape)
+            .overlay {
+                if !clear {
+                    shape.fill(LinearGradient(colors: [.black.opacity(0.38), .black.opacity(0.07), .white.opacity(0.08)],
+                                              startPoint: reversed ? .bottomTrailing : .topLeading,
+                                              endPoint: reversed ? .topLeading : .bottomTrailing))
+                }
+            }
+            .overlay {
+                if appearance.opticalGlassEnabled {
+                    OpticalGlass(appearance: appearance, radius: radius, visible: visible,
+                                 expandedProgress: expanded).allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+            .overlay { shape.strokeBorder(.white.opacity(0.13), lineWidth: 0.7) }
     }
 }

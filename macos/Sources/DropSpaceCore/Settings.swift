@@ -73,11 +73,10 @@ public enum IslandOrientation: String, Codable, CaseIterable, Sendable { case ho
 public enum IslandGlassStyle: String, Codable, CaseIterable, Sendable { case solid, acrylic, glass, ink, invertedInk }
 public enum IslandGlassRefreshRate: Int, Codable, CaseIterable, Sendable { case standard, high, veryHigh, ultra }
 public struct IslandAppearanceSettings: Codable, Equatable, Sendable {
-    public var theme: Theme = .system
     public var resident = false
     public var idleContent = IslandIdleContent.empty
     public var orientation = IslandOrientation.horizontal
-    public var glassStyle = IslandGlassStyle.ink
+    public var glassStyle = IslandGlassStyle.solid
     public var glassTint: Double = 0
     public var opticalGlassEnabled = false
     public var liquidGlassBlur: Double = 2

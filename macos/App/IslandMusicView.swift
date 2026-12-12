@@ -10,7 +10,6 @@ struct IslandMusicView: View {
     @State private var seek = 0.0
     @State private var capturedIdentity: String?
     private var media: MediaSnapshot { model.media.snapshot }
-    private var position: Double { editing ? seek : model.media.heldSeek ?? media.position }
     var body: some View {
         if media.isBroadcastOnly {
             VStack(spacing: 12) {
@@ -58,28 +57,7 @@ struct IslandMusicView: View {
             ZStack(alignment: .topLeading) { Color.clear; IslandCurrentLyrics(model: model, showsNextLine: isIsland, contributesGlow: isIsland, active: active) }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             VStack(spacing: 12) {
-                if model.settings.islandActivity.showProgress && media.canSeek {
-                    HStack(spacing: 12) {
-                        Text(time(position)).monospacedDigit().frame(minWidth: 48)
-                        NativeSeekSlider(value: position, duration: media.duration, editing: { value, position in
-                            if value { capturedIdentity = media.trackID }; editing = value; seek = position
-                        }, preview: { seek = $0 }, commit: { value in
-                            let identity = capturedIdentity ?? media.trackID; capturedIdentity = nil; command(.seek(value), identity: identity)
-                        }, trackID: media.trackID, label: model.ui("MediaSeek.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"))
-                        Text("−" + time(max(0, media.duration - position))).monospacedDigit().frame(minWidth: 48)
-                    }.font(.system(size: 12))
-                }
-                else if model.settings.islandActivity.showProgress, media.duration > 0 {
-                    HStack {
-                        Text(time(position))
-                        ProgressView(value: min(max(0, position), media.duration), total: media.duration)
-                            .help(model.ui("MusicWindowSeekUnavailable"))
-                        Text("−" + time(max(0, media.duration - position)))
-                    }.font(.caption).monospacedDigit()
-                }
-                else if model.settings.islandActivity.showProgress {
-                    Text(model.ui("Mac.MediaTimelineUnavailable")).font(.caption).foregroundStyle(.secondary)
-                }
+                if model.settings.islandActivity.showProgress { timeline }
                 HStack(spacing: 28) {
                     Button { command(.previous) } label: { Image(systemName: "backward.end.fill").frame(width: 48, height: 44) }.disabled(!media.canSkipPrevious).accessibilityLabel(model.ui("MediaPrevious.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"))
                     Button { command(.playPause) } label: { Image(systemName: media.playing ? "pause.fill" : "play.fill").font(.system(size: 28)).frame(width: 56, height: 44) }.disabled(!media.canPlayPause).accessibilityLabel(model.ui(media.playing ? "MediaPauseLabel" : "MediaPlayLabel")).accessibilityIdentifier("media-playpause")
@@ -91,24 +69,61 @@ struct IslandMusicView: View {
             .onChange(of: media.trackID) { editing = false; capturedIdentity = nil }
             .onChange(of: media.canSeek) { if !media.canSeek { editing = false; capturedIdentity = nil } }
     }
+    @ViewBuilder private var timeline: some View {
+        if media.duration > 0 || media.position > 0 || media.positionEstimated {
+            let running = active && media.playing && !editing && model.media.heldSeek == nil
+            TimelineView(.animation(minimumInterval: media.duration > 0 ? 1.0 / 15 : 0.25, paused: !running)) { _ in
+                let value = editing ? seek : model.media.heldSeek ?? media.interpolatedPosition()
+                HStack(spacing: 12) {
+                    Text(PlaybackTime.formatted(value)).frame(minWidth: 48)
+                    if media.canSeek && media.duration > 0 {
+                        NativeSeekSlider(value: value, duration: media.duration, editing: { value, position in
+                            if value { capturedIdentity = media.trackID }
+                            editing = value
+                            seek = position
+                        }, preview: { seek = $0 }, commit: { value in
+                            let identity = capturedIdentity ?? media.trackID
+                            capturedIdentity = nil
+                            command(.seek(value), identity: identity)
+                        }, trackID: media.trackID, label: model.ui("MediaSeek.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"))
+                    } else if media.duration > 0 {
+                        ProgressView(value: min(max(0, value), media.duration), total: media.duration)
+                            .help(model.ui("MusicWindowSeekUnavailable"))
+                    } else if media.positionEstimated {
+                        Text(model.ui("MediaEstimatedTimeline")).foregroundStyle(.secondary)
+                    }
+                    if media.duration > 0 {
+                        Text(PlaybackTime.remaining(duration: media.duration, position: value)).frame(minWidth: 48)
+                    }
+                }.font(.system(size: 12).monospacedDigit())
+            }
+        } else {
+            Text(model.ui("Mac.MediaTimelineUnavailable")).font(.caption).foregroundStyle(.secondary)
+        }
+    }
     private func command(_ command: MediaCommand, identity: String? = nil) {
         let expected = identity ?? media.trackID
-        Task { do { try await model.media.command(command, expectedTrackIdentity: expected) } catch { model.error = error.localizedDescription } }
+        Task {
+            do { try await model.media.command(command, expectedTrackIdentity: expected) }
+            catch is CancellationError {}
+            catch { if model.media.snapshot.trackID == expected { model.error = model.ui("MediaControlFailed") } }
+        }
     }
-    private func time(_ value: Double) -> String { let seconds = value.isFinite ? max(0, Int(value)) : 0; return String(format: "%d:%02d", seconds / 60, seconds % 60) }
 }
 struct IslandCurrentLyrics: View {
     let model: WorkspaceModel
     var showsNextLine = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var contributesGlow = true
     var active = true
     var body: some View {
         if let lyrics = model.lyrics, model.settings.lyrics.enabled {
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !model.media.snapshot.playing || !active)) { context in
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !model.media.snapshot.playing || !active || !lyrics.document.hasSynchronizedTiming)) { context in
                 let snapshot = model.media.snapshot
                 let document = lyrics.document.match?.trackIdentity == snapshot.trackID ? lyrics.document : .init(lines: [], provider: .localLrc)
                 let position = snapshot.interpolatedPosition()
-                let presentation = LyricsDisplay.presentation(document, position: position, delay: model.settings.lyrics.delayMilliseconds)
+                let frame = LyricsTimeline.frame(document, position: position, delayMilliseconds: model.settings.lyrics.delayMilliseconds)
+                let presentation = LyricsDisplay.presentation(document, position: position, delay: model.settings.lyrics.delayMilliseconds, frame: frame)
                 VStack(alignment: .leading, spacing: 8) {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 2) {
@@ -116,17 +131,24 @@ struct IslandCurrentLyrics: View {
                                 HStack(spacing: 6) {
                                     ForEach(0..<3, id: \.self) { index in
                                         Circle().frame(width: 5, height: 5)
-                                            .opacity(model.settings.overlayMotion == .reduced ? 0.65 :
+                                            .opacity((model.settings.overlayMotion == .reduced || model.settings.overlayMotion == .system && reduceMotion) ? 0.65 :
                                                 0.55 + 0.35 * sin(position * .pi - Double(index) * 0.5))
                                     }
                                 }.padding(.vertical, 6).accessibilityElement().accessibilityLabel(model.ui("Mac.Interlude"))
                             } else if let index = presentation.lineIndex {
                                 let line = document.lines[index]
-                                Text(line.text).font(.system(size: model.settings.lyrics.fontSize, weight: .semibold))
+                                if model.settings.lyrics.wordSyncedHighlighting, !line.words.isEmpty, !presentation.waiting {
+                                    LyricWordFill(line: line, pointSize: model.settings.lyrics.fontSize,
+                                                  timed: frame.lineIndex == index, wordIndex: frame.wordIndex,
+                                                  progress: frame.wordProgress, foreground: .labelColor)
+                                        .accessibilityElement().accessibilityLabel(line.text)
+                                } else {
+                                    Text(line.text).font(.system(size: model.settings.lyrics.fontSize, weight: .semibold))
+                                }
                                 if let secondary = LyricsDisplay.secondary(line, target: model.settings.lyricsTranslationTarget.rawValue,
                                     enabled: model.settings.lyrics.secondaryLyrics, showAI: model.settings.lyrics.showAiLyricsLabel) {
                                     Text(secondary).font(.system(size: model.settings.lyrics.fontSize * 0.875)).opacity(0.72)
-                                        .background { if contributesGlow { GlowTranslationPresence(model: model, line: line, compact: false, active: true) } }
+                                        .background { if contributesGlow { GlowTranslationPresence(model: model, line: line, compact: false, active: active) } }
                                 }
                             } else {
                                 switch lyrics.status {

@@ -29,9 +29,11 @@ public enum ContentRules {
     }
     public static func title(_ normalized: String) -> String {
         if let host = actionableURL(normalized)?.host { return utf16Prefix(host,maximum:160) }
-        let line = normalized.prefix { $0 != "\n" }.drop(while: { $0.isWhitespace })
-        let first = String(line.prefix(161)).trimmingCharacters(in: .whitespacesAndNewlines)
-        if first.isEmpty { return "Text" }; if first.utf16.count <= 160 { return first }
+        let end = normalized.utf8.firstIndex(of: 10) ?? normalized.endIndex
+        let line = normalized.unicodeScalars[..<end].drop(while: { $0.properties.isWhitespace })
+        guard let last = line.lastIndex(where: { !$0.properties.isWhitespace }) else { return "Text" }
+        let first = String(line[...last].prefix(161))
+        if first.utf16.count <= 160 { return first }
         return utf16Prefix(first,maximum:159) + "…"
     }
     public static func preview(_ text: String, isURL: Bool = false) -> String {
@@ -51,18 +53,26 @@ public enum ContentRules {
     }
 
     public static func normalizeSearch(_ value: String) -> String {
-        let decomposed = value.decomposedStringWithCompatibilityMapping
-        var result = String.UnicodeScalarView(),space = false
-        for rune in decomposed.unicodeScalars {
-            if rune.properties.generalCategory == .nonspacingMark || rune.properties.generalCategory == .spacingMark { continue }
-            if CharacterSet.whitespacesAndNewlines.contains(rune) { if !space { result.append(" ") }; space = true }
-            else {
-                space = false
+        let scalars = value.decomposedStringWithCompatibilityMapping.unicodeScalars
+        var result = String.UnicodeScalarView(), pendingSpace = false
+        result.reserveCapacity(min(65_536, value.utf8.count))
+        for rune in scalars {
+            // Directory components and suffixes are mostly ASCII even in a
+            // multilingual title. Normalize them without Unicode property lookups.
+            if rune.isASCII {
+                let byte = UInt8(rune.value)
+                if byte == 32 || (9...13).contains(byte) { pendingSpace = !result.isEmpty; continue }
+                if pendingSpace { result.append(" "); pendingSpace = false }
+                result.append((65...90).contains(byte) ? Unicode.Scalar(byte + 32) : rune)
+            } else {
+                if rune.properties.generalCategory == .nonspacingMark || rune.properties.generalCategory == .spacingMark { continue }
+                if CharacterSet.whitespacesAndNewlines.contains(rune) { pendingSpace = !result.isEmpty; continue }
+                if pendingSpace { result.append(" "); pendingSpace = false }
                 if rune.properties.isUppercase { result.append(contentsOf: String(rune).lowercased().unicodeScalars) }
                 else { result.append(rune) }
             }
         }
-        return String(result).trimmingCharacters(in:.whitespacesAndNewlines).precomposedStringWithCanonicalMapping
+        return String(result).precomposedStringWithCanonicalMapping
     }
     public static func searchText(title: String, body: String?) -> String {
         let maximum = 65_536

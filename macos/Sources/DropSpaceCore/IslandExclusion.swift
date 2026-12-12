@@ -19,7 +19,7 @@ public struct IslandHousing: Equatable, Sendable {
         camera = CGRect(x: left.maxX, y: screen.maxY - topInset, width: width, height: topInset)
     }
 
-    public var top: CGFloat { screen.maxY - (pill ? camera.height * 0.15 : 0) }
+    public var top: CGFloat { screen.maxY - (pill ? camera.height * 6.5 / 40 : 0) }
 
     /// A system surface can extend on one side only (for example a status dot).
     /// Do not interpret a full-display menu-bar host or a menu anywhere else as
@@ -42,11 +42,13 @@ public struct IslandHousing: Equatable, Sendable {
         }
         if pill {
             let unit = camera.height
-            // These are minimum clearances, not hardware model IDs. Observed
-            // rectangles always take precedence when they are larger.
-            let idle = unit * 0.65
-            let compactActivity: CGFloat = playing ? unit * 1.2 : 0
-            let sensorActivity: CGFloat = receivingInput ? unit * 1.45 : 0
+            // The system recording indicator can be composited outside any
+            // public window. On a 40 pt menu bar it has been observed up to
+            // 76.5 pt from the camera centre. Allow that on either side even
+            // with no screen access. See docs/beta2/ISLAND.md.
+            let idle = max(unit * 0.65, unit * 77 / 40 - camera.width / 2)
+            let compactActivity: CGFloat = playing ? unit * 1.5 : 0
+            let sensorActivity: CGFloat = receivingInput ? unit * 1.8 : 0
             let banner: CGFloat = powerBanner ? unit * 3 : 0
             let margin = max(idle, compactActivity, sensorActivity, banner)
             var minimum = camera.insetBy(dx: -margin, dy: 0)

@@ -254,15 +254,21 @@ private struct MusicWindowSources: View {
     @State private var players: [Player] = []
     @State private var openFailure = false
     private var activity: IslandActivitySettings { model.settings.islandActivity }
+    private var descriptionKey: String {
+        let session = model.media.snapshot
+        if session.isBroadcastOnly { return "Mac.PlayerPreviewHelp" }
+        if session.hasSession {
+            return model.media.controls(for: session.sourceID) == nil ? "Mac.MediaTimelineUnavailable" : "Mac.PlayerMenuControlsAvailable"
+        }
+        return activity.enableMediaActivity ? "MediaNoSession.Text" : "Mac.PlayerAccessBlocked"
+    }
 
     var body: some View {
         ViewThatFits(in: .vertical) {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 7) {
                     Text(model.ui("MusicApplications")).font(.system(size: 24, weight: .semibold))
-                    Text(model.ui(model.media.snapshot.isBroadcastOnly ? "Mac.PlayerPreviewHelp" :
-                        model.media.snapshot.hasSession ? "Mac.PlayerMenuControlsAvailable" :
-                        activity.enableMediaActivity ? "MediaNoSession.Text" : "Mac.PlayerAccessBlocked"))
+                    Text(model.ui(descriptionKey))
                         .font(.system(size: 15)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 if !activity.enableMediaActivity {

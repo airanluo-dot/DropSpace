@@ -101,6 +101,16 @@ struct PlayerConnectionButton: View {
                     Button(model.ui(component ? "NeteaseEnhancementRemove" : "Mac.PlayerDisconnect")) { save(false) }
                         .accessibilityIdentifier("media-disable-" + source)
                 }
+            } else if allowed && model.media.automationDenied.contains(source) {
+                Button {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
+                        NSWorkspace.shared.open(url)
+                    }
+                } label: {
+                    Label(name + " · " + model.ui("Mac.SystemSettings"), systemImage: "gearshape")
+                }
+                .help(model.ui("Mac.MediaAutomationDenied", name))
+                .accessibilityIdentifier("media-automation-settings-" + source)
             } else if allowed {
                 Button(connectTitle) { Task { await model.media.connect(source) } }
                     .accessibilityIdentifier("media-automate-" + source)

@@ -77830,61 +77830,61 @@
         "en-US": {
           "stringUnit": {
             "state": "translated",
-            "value": "Solid"
+            "value": "Black"
           }
         },
         "zh-CN": {
           "stringUnit": {
             "state": "translated",
-            "value": "纯色"
+            "value": "纯黑"
           }
         },
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "純色"
+            "value": "純黑"
           }
         },
         "ja-JP": {
           "stringUnit": {
             "state": "translated",
-            "value": "単色"
+            "value": "ブラック"
           }
         },
         "ko-KR": {
           "stringUnit": {
             "state": "translated",
-            "value": "단색"
+            "value": "검정"
           }
         },
         "de-DE": {
           "stringUnit": {
             "state": "translated",
-            "value": "Einfarbig"
+            "value": "Schwarz"
           }
         },
         "fr-FR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Uni"
+            "value": "Noir"
           }
         },
         "es-ES": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sólido"
+            "value": "Negro"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sólido"
+            "value": "Preto"
           }
         },
         "ru-RU": {
           "stringUnit": {
             "state": "translated",
-            "value": "Сплошной цвет"
+            "value": "Чёрный"
           }
         }
       }
@@ -79101,6 +79101,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "Настройки MCP скопированы. Вставьте их в параметры локального сервера доверенного агента. В них нет учётных данных."
+          }
+        }
+      }
+    },
+    "Mac.Island.LiquidGlass": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liquid Glass"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "液态玻璃"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "液態玻璃"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liquid Glass"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liquid Glass"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liquid Glass"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liquid Glass"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liquid Glass"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liquid Glass"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liquid Glass"
           }
         }
       }

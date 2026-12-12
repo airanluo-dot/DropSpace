@@ -32,13 +32,12 @@ struct IslandSettings: View {
                     Text(model.ui("IslandMaterialAcrylic")).tag(IslandGlassStyle.acrylic)
                     Text(model.ui("IslandGlassBlackGradient")).tag(IslandGlassStyle.ink)
                     Text(model.ui("IslandGlassInkReversed")).tag(IslandGlassStyle.invertedInk)
-                    Text(model.ui("IslandAppearanceClearGlass")).tag(IslandGlassStyle.glass)
+                    Text(model.ui("Mac.Island.LiquidGlass")).tag(IslandGlassStyle.glass)
                 }.frame(maxWidth: 280, alignment: .trailing)
             }
             if [.ink, .invertedInk, .glass].contains(model.settings.islandAppearance.glassStyle) {
                 GlassSettings(model: model)
             }
-            SettingsRow(title: model.ui("ThemeTitle.Text")) { ThemeChoice(model: model, key: \.islandAppearance.theme) }
             SettingsRow(title: model.ui("IslandContentPriority")) {
                 Picker(model.ui("IslandContentPriority"), selection: model.preference(\.islandContentPriority)) {
                     Text(model.ui("IslandContentPriorityMusic")).tag("music")

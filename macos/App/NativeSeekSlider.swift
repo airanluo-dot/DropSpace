@@ -1,6 +1,17 @@
 import SwiftUI
 import AppKit
 
+enum PlaybackTime {
+    static func formatted(_ value: Double) -> String {
+        let seconds = value.isFinite ? Int(max(0, value)) : 0
+        if seconds >= 3600 { return String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60) }
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+    static func remaining(duration: Double, position: Double) -> String {
+        "−" + formatted(duration.rounded(.down) - position.rounded(.down))
+    }
+}
+
 /// NSSlider owns native pointer tracking and accessibility. While a drag or
 /// keyboard preview is in flight, playback samples do not overwrite the thumb.
 struct NativeSeekSlider: NSViewRepresentable {
@@ -71,9 +82,26 @@ struct NativeSeekSlider: NSViewRepresentable {
             if [123, 124, 125, 126].contains(event.keyCode), isEnabled {
                 let step = event.modifierFlags.contains(.option) ? 5.0 : 1
                 let direction = event.keyCode == 123 || event.keyCode == 125 ? -1.0 : 1
-                doubleValue = min(maxValue, max(0, doubleValue + step * direction))
-                changed()
+                _ = adjust(by: step * direction)
             } else { super.keyDown(with: event) }
+        }
+        private func adjust(by seconds: Double) -> Bool {
+            guard isEnabled else { return false }
+            let next = min(maxValue, max(minValue, doubleValue + seconds))
+            guard next != doubleValue else { return false }
+            doubleValue = next
+            changed()
+            return true
+        }
+        override func accessibilityPerformIncrement() -> Bool { adjust(by: 1) }
+        override func accessibilityPerformDecrement() -> Bool { adjust(by: -1) }
+        override func accessibilityValueDescription() -> String? {
+            guard isEnabled else { return nil }
+            let duration = DateComponentsFormatter()
+            duration.allowedUnits = [.hour, .minute, .second]
+            duration.unitsStyle = .full
+            duration.zeroFormattingBehavior = .dropLeading
+            return [doubleValue, maxValue].compactMap { duration.string(from: $0.rounded(.down)) }.joined(separator: " / ")
         }
 
         @objc func changed() {

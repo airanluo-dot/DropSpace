@@ -276,16 +276,16 @@
     "ru-RU": "X — расстояние от левого края до центра островка, Y — от верхнего края экрана до верха островка. Значения в пунктах."
   },
   "Mac.Island.Solid": {
-    "en-US": "Solid",
-    "zh-CN": "纯色",
-    "zh-TW": "純色",
-    "ja-JP": "単色",
-    "ko-KR": "단색",
-    "de-DE": "Einfarbig",
-    "fr-FR": "Uni",
-    "es-ES": "Sólido",
-    "pt-BR": "Sólido",
-    "ru-RU": "Сплошной цвет"
+    "en-US": "Black",
+    "zh-CN": "纯黑",
+    "zh-TW": "純黑",
+    "ja-JP": "ブラック",
+    "ko-KR": "검정",
+    "de-DE": "Schwarz",
+    "fr-FR": "Noir",
+    "es-ES": "Negro",
+    "pt-BR": "Preto",
+    "ru-RU": "Чёрный"
   },
   "Mac.Island.Tint": {
     "en-US": "Glass tint",
@@ -514,5 +514,17 @@
     "es-ES": "Configuración MCP copiada. Pégala en los ajustes de servidor local de tu agente de confianza. No contiene credenciales.",
     "pt-BR": "Configuração MCP copiada. Cole-a nos ajustes do servidor local do seu agente de confiança. Ela não contém credenciais.",
     "ru-RU": "Настройки MCP скопированы. Вставьте их в параметры локального сервера доверенного агента. В них нет учётных данных."
+  },
+  "Mac.Island.LiquidGlass": {
+    "en-US": "Liquid Glass",
+    "zh-CN": "液态玻璃",
+    "zh-TW": "液態玻璃",
+    "ja-JP": "Liquid Glass",
+    "ko-KR": "Liquid Glass",
+    "de-DE": "Liquid Glass",
+    "fr-FR": "Liquid Glass",
+    "es-ES": "Liquid Glass",
+    "pt-BR": "Liquid Glass",
+    "ru-RU": "Liquid Glass"
   }
 }

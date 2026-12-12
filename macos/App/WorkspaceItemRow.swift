@@ -130,8 +130,12 @@ struct WorkspaceItemRow: View {
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 12).padding(.vertical, 10).frame(minHeight: 76)
-        .background(.background.opacity(selected ? 0 : 0.55), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(.quaternary))
+        .background {
+            if !selected {
+                let card = RoundedRectangle(cornerRadius: 10)
+                card.fill(.background.opacity(0.55)).overlay(card.stroke(.quaternary))
+            }
+        }
         .contentShape(RoundedRectangle(cornerRadius: 10))
         .padding(.vertical, 4)
         .buttonStyle(.borderless)

@@ -16,6 +16,7 @@ import DropSpacePlatform
         var receipt = ""
         do {
             guard model.ready, let island = model.island, model.settings.clipboardPaused, model.settings.language == "zh-CN",
+                  model.settings.theme == .light, model.settings.islandAppearance.glassStyle == .solid,
                   model.ui("TrayOpen") != "TrayOpen", model.paths.root.lastPathComponent.hasPrefix("DropSpaceReview-")
             else { throw Failure.startup }
             let sample = model.paths.root.appendingPathComponent("研究手记.txt")
@@ -48,6 +49,13 @@ import DropSpacePlatform
             model.workspaceWindow?.setContentSize(.init(width: 1024, height: 640))
             island.openPage(.files)
             try await snapshot("island-files")
+            let choices: [NSAppearance.Name] = [.aqua, .darkAqua]
+            let floating = NSApp.windows.first { $0.identifier?.rawValue == "dropspace-island" }
+            guard model.workspaceWindow?.effectiveAppearance.bestMatch(from: choices) == .aqua,
+                  floating?.effectiveAppearance.bestMatch(from: choices) == .darkAqua else {
+                throw Failure.window("independent island material")
+            }
+            receipt += "Light workspace with black Island and retired light Island preference\n"
             island.showFromHotkey(query: "海风", filter: 0)
             try await snapshot("island-retrieval")
             guard let row = island.retrieval.rows.first(where: { $0.previewText.contains("海风") }) else { throw Failure.query }
@@ -88,11 +96,14 @@ import DropSpacePlatform
             try await snapshot("island-compact")
             receipt += try await reviewWings(island, directory)
             guard model.lyrics?.document.lines.isEmpty == false else { throw Failure.lyrics }
-            model.settings.islandAppearance.theme = .dark
+            model.settings.islandAppearance.glassStyle = .glass
+            island.openPage(.music)
+            try await snapshot("island-liquid-glass")
+            model.settings.islandAppearance.glassStyle = .ink
+            try await snapshot("island-ink")
+            model.settings.islandAppearance.glassStyle = .solid
             model.settings.islandAppearance.orientation = .vertical
             island.refresh()
-            island.openPage(.music)
-            try await snapshot("island-music-dark")
             island.collapse()
             try await snapshot("island-vertical")
             island.beginPositionEdit()
@@ -149,6 +160,10 @@ import DropSpacePlatform
                   abs(window.frame.width - gap.reserved.width - width) < 1.1 else { throw Failure.overlap }
             priorWidth = width
         }
+        island.model?.settings.islandAppearance.glassStyle = .glass
+        try await Task.sleep(for: .milliseconds(480))
+        try await save(window, to: directory.appendingPathComponent("island-system-glass.png"))
+        island.model?.settings.islandAppearance.glassStyle = .solid
         island.reviewExclusion = nil
         island.dismiss()
         return receipt

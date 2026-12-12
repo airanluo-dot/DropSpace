@@ -15,7 +15,7 @@ Mac 字段用声明类型加属性名标识。声明位于 `macos/Sources/DropSp
 | AppSettings.Version | AppSettings.version | native-equivalent | 版本策略分开维护。Windows 配置架构为 15，Mac 为 1。SettingsMerge 读取旧 Mac 配置并补齐新增值。 |
 | AppSettings.IslandActivity | AppSettings.islandActivity | wired | 音乐设置、播放器监听和紧凑态共用同一份活动设置。 |
 | AppSettings.Lyrics | AppSettings.lyrics | wired | 音乐设置控制歌词来源、翻译、缓存、滚动和样式。 |
-| AppSettings.IslandAppearance | AppSettings.islandAppearance | wired | 独立材质、主题、尺寸、方向和自动隐藏策略由 IslandController 应用。 |
+| AppSettings.IslandAppearance | AppSettings.islandAppearance | wired | 材质、尺寸、方向和自动隐藏策略由 IslandController 应用。 |
 | AppSettings.IslandContentPriority | AppSettings.islandContentPriority | wired | 音乐与临时空间同时存在时按所选优先级显示。 |
 | AppSettings.SystemActivities | AppSettings.systemActivities | wired | 活动页面分别控制 DropSpace 通知、可见系统横幅和系统输出音量。 |
 | AppSettings.Widgets | AppSettings.widgets | wired | 由编辑器与展开页面共同读取，计时状态归会话所有。 |
@@ -39,7 +39,7 @@ Mac 字段用声明类型加属性名标识。声明位于 `macos/Sources/DropSp
 | AppSettings.MaxClipboardFileTotalBytes | AppSettings.maxClipboardFileTotalBytes | wired | 一次录入 1 MiB 至 4 TiB。总量低于单文件上限时拒绝本次修改。 |
 | AppSettings.MaxClipboardFileItems | AppSettings.maxClipboardFileItems | wired | 每次录入最多 1 至 1000 项，默认 100。 |
 | AppSettings.MaxTextCharacters | AppSettings.maxTextCharacters | wired | 支持精确输入 1024 至 16777216 个字符。默认 2097152。 |
-| AppSettings.Theme | AppSettings.theme | native-equivalent | 使用 NSAppearance 跟随系统、浅色或深色。悬浮岛可单独选主题。 |
+| AppSettings.Theme | AppSettings.theme | native-equivalent | 主界面使用 NSAppearance，可跟随系统或切换浅色、深色。修改主界面不改变灵动岛材质。 |
 | AppSettings.Language | AppSettings.language | wired | 跟随系统或选择十种语言之一。界面文本与歌词翻译目标分别保存。 |
 | AppSettings.LyricsTranslationTarget | AppSettings.lyricsTranslationTarget | wired | 在音乐设置里选择中文或英文，翻译与缓存使用相同目标。 |
 | AppSettings.LyricsTranslationTargetExplicit | AppSettings.lyricsTranslationTargetExplicit | wired | 显式选择优先。没有手动选择时，中文界面默认中文，其余默认英文。 |
@@ -103,7 +103,7 @@ Mac 字段用声明类型加属性名标识。声明位于 `macos/Sources/DropSp
 | LyricsSettings.ScrollingMaxWidth | LyricsSettings.scrollingMaxWidth | wired | 受限滚动宽度范围 80 至 600 点，仍受屏幕可用宽度约束。 |
 | LyricsSettings.UnlimitedScrollingWidth | LyricsSettings.unlimitedScrollingWidth | wired | 可放开用户设定的滚动宽度上限。 |
 | LyricsSettings.LocalLrcDirectory | LyricsSettings.localLrcDirectory | native-equivalent | 使用 Mac 文件夹选择器或直接输入本机路径。 |
-| IslandAppearanceSettings.MaterialStyle | IslandAppearanceSettings.glassStyle | native-equivalent | Mac 提供系统亚克力和 Liquid Glass。纯色可单独选择。系统减少透明度时使用实色表面。 |
+| IslandAppearanceSettings.MaterialStyle | IslandAppearanceSettings.glassStyle | native-equivalent | 默认纯黑。可选亚克力、墨染玻璃、上下反转墨染和液态玻璃。系统减少透明度时使用黑色表面。 |
 | IslandAppearanceSettings.LiquidGlassBlur | IslandAppearanceSettings.liquidGlassBlur | native-equivalent | 高级玻璃模式下调整取样模糊，0 至 30，默认 2。 |
 | IslandAppearanceSettings.LiquidGlassRefraction | IslandAppearanceSettings.liquidGlassRefraction | native-equivalent | 高级玻璃折射强度 0% 至 400%，默认 100%。 |
 | IslandAppearanceSettings.LiquidGlassRefractionWidth | IslandAppearanceSettings.liquidGlassRefractionWidth | native-equivalent | 展开态折射宽度界面为 25% 至 150%，持久化值沿用两倍单位。 |
@@ -111,7 +111,7 @@ Mac 字段用声明类型加属性名标识。声明位于 `macos/Sources/DropSp
 | IslandAppearanceSettings.LiquidGlassDarkOverlay | IslandAppearanceSettings.liquidGlassDarkOverlay | native-equivalent | 高级玻璃暗色叠层 0% 至 200%，默认 0%。 |
 | IslandAppearanceSettings.GlassTint | IslandAppearanceSettings.glassStyle | native-equivalent | 墨色、反向墨色和清透玻璃映射到三种外观。原生着色强度另存。 |
 | IslandAppearanceSettings.LiquidGlassRefreshRate | IslandAppearanceSettings.liquidGlassRefreshRate | native-equivalent | 高级模式可选 30、60、120 帧或跟随显示器。实际帧率取决于设备。 |
-| IslandAppearanceSettings.Theme | IslandAppearanceSettings.theme | native-equivalent | 独立于主窗口的跟随系统、浅色或深色。 |
+| IslandAppearanceSettings.Theme | IslandAppearanceSettings.glassStyle | native-equivalent | Mac 按材质决定外观。移除灵动岛独立的浅色和跟随系统选项。Beta 1 旧主题值忽略，已选玻璃材质保留。 |
 | IslandAppearanceSettings.Resident | IslandAppearanceSettings.resident | wired | 无播放和文件时也可常驻，默认关闭。 |
 | IslandAppearanceSettings.IdleDisplay | IslandAppearanceSettings.idleContent | wired | 空闲显示留空、应用标志或时钟。 |
 | IslandAppearanceSettings.ForceShowOverFullscreen | IslandAppearanceSettings.forceShowOverFullscreen | native-equivalent | 开启时允许覆盖全屏空间。关闭时按前台窗口和隐藏延时处理。 |
@@ -176,7 +176,7 @@ Windows 的 `AgentConnectionsPanel`、`AppAgentHost`、`AgentAuthorizationStore`
 
 - `AgentContent` 负责 37 个内容、剪贴板、最近、引用窗口及产物命令。
 - `AgentWindows` 负责 12 个应用、主窗口、灵动岛和系统活动命令。`windows.navigate` 额外接受 Mac 的 `Recent` 页面。
-- `AgentPreferences` 负责 8 个设置、小组件和储存命令。拒绝未声明字段及修改高级玻璃授权、系统辅助功能授权、配对凭据和后台服务地址的请求。设备接力与跨设备剪贴板按设置页规则联动。同一请求显式关闭接力又开启同步时整次拒绝。缺少目标 AI 模型时只打开 DLC 并返回待确认状态。
+- `AgentPreferences` 负责 8 个设置、小组件和储存命令。拒绝未声明字段及修改高级玻璃授权、系统辅助功能授权、配对凭据和后台服务地址的请求。设备接力与跨设备剪贴板按设置页规则联动。同一请求显式关闭接力又开启同步时整次拒绝。每台设备的同步模式按 UUID 合并，不区分大小写，同一请求不得重复指定同一设备。缺少目标 AI 模型时只打开 DLC 并返回待确认状态。
 - `AgentLyrics` 负责 10 个歌词、翻译及 QQ 音乐命令，`AgentMedia` 负责 18 个播放器、网易云音乐与音量命令。登录、辅助功能授权和实际可用的控制项依赖播放器。
 - `AgentPackages` 负责 29 个下载、组件、模块及更新命令。安装和卸载按对应原生流程确认。
 - `AgentTransfer` 负责 22 个配对设备、传输及链接分享命令。创建链接等动作仍受用户设置与原生确认约束。
@@ -184,10 +184,10 @@ Windows 的 `AgentConnectionsPanel`、`AppAgentHost`、`AgentAuthorizationStore`
 ## 本次验证范围
 
 - 逐项对照 Windows 标签中的 121 个设置字段、Mac 端声明和 136 个命令的注册参数。确认每个命令都能在对应适配器找到处理路径。单项的接口对应关系不代表已执行全部 136 个操作。
-- 使用 Swift 6.2.3 严格并发模式做定向检查。验证独立计时、暂停后的亚秒精度、布局交换与紧凑槽位去重、全部 17 种组件的库布局、拖放统计分位数、重复 JSON 字段和受保护设置拒绝、快捷键冲突、存储统计跳过符号链接。
+- 使用 Swift 6.2.3 严格并发模式做定向检查。验证独立计时、暂停后的亚秒精度、布局交换与紧凑槽位去重、全部 17 种组件的库布局、拖放统计分位数、重复 JSON 字段和受保护设置拒绝、快捷键冲突、存储统计跳过符号链接。单独检查剪贴板同步补丁时，128 条记录已满仍能按小写 UUID 关闭该设备同步，原有大小写别名一并消失，其他设备的选项不受影响。
 - 本地临时目录验证配对一次性、到期、重启后授权、持久化撤销及写入中断后的恢复。Linux 检查将 POSIX 导入换为 Glibc，SHA-256 由 OpenSSL 提供。使用内存传输和密钥存储替身，验证实际主机与客户端的协议处理、命令目录、执行中撤销、停止监听以及 MCP 发现、初始化和错误返回。
-- 原有用例未覆盖已签名助手跨进程读取钥匙串，以及访问被撤销后监听仍在运行的情况。显式运行 `macos/scripts/check-native.sh --review-windows` 时，`ReviewAgent` 在新建的临时资料中使用真实主程序、助手和回环端点完成一次配对。密钥只经过标准输入。第二条未配对邀请在撤销期间保持端点可用，使检查可以区分授权拒绝和服务停止。结束时撤销临时绑定，助手只清理该次创建的钥匙串项目。该入口与清理命令仅编入启用 `DROPSPACE_WINDOW_REVIEW` 的 Debug 构建。
+- macOS 26.7.3 arm64 在构建 `eaf4004` 上通过了 `macos/scripts/check-native.sh --review-windows` 的定向检查（运行 `48984461605`，Xcode 26.6）。`ReviewAgent` 在临时资料中启动实际回环服务。已签名的助手从标准输入接收一次性密钥并配对，后续独立进程从钥匙串读取授权，确认能经 `windows.navigate` 打开 `Recent`，尝试修改系统横幅授权时收到 `invalid_arguments`。第二条待配对邀请使端点在撤销期间保持可用。原绑定再次请求时收到 `unauthorized`。检查结束时已撤销临时绑定、删除该次创建的钥匙串项目并关闭回环服务。检查入口与清理命令仅编入启用 `DROPSPACE_WINDOW_REVIEW` 的 Debug 构建。
 - 定向 AX 替身覆盖可见标签、被遮挡标签、其他屏幕、通知中心历史组、重复标签、错误进程、未授权以及长度上限。模拟同时发生可见横幅、音量和应用消息时，`NativeSystemActivities.agentVisible` 从未返回横幅内容。代理设置读写检查覆盖高级玻璃、原生岛轮廓、播放器辅助功能、本机预览和系统横幅。使用内存传输和替身窗口，通过实际 `AgentWindows` 路径核对 `Recent` 导航、同页清空旧查询、参数大小写及活动分流。命令行配置测试使用带空格和中文的端点路径。连接指南中的 zsh 示例用本地替身确认了参数边界与输入格式。
-- 在 macOS 构建 `6015a4d` 的应用窗口截图中复核常规、灵动岛、快捷键、Agent 连接、小组件、系统活动、关于和灵动岛小组件面板。已看到右侧对齐的开关与选择器、无密集刻度的滑块、剪贴板动作和 CPU 数值。紧凑槽位与搜索按钮未重叠。随后调整了顶部导航的自适应间距、绑定记录时间和组件末行与模块条之间的留白。用截图测得的中文宽度与模拟长标签检查 12 个目标的选中态、顺序和溢出。
+- 复核 macOS 构建 `6015a4d` 和 `eaf4004` 的常规、灵动岛、快捷键、Agent 连接、小组件、系统活动、关于和灵动岛小组件面板。后一次 820×660 的中文设置窗口在启用“设备与共享”页后可同排显示全部 12 个标签。连接页初始状态只出现一次，信任提示与绑定名称输入框均完整可见。560×340 的灵动岛小组件面板中，时钟、CPU 和内存数值与搜索、折叠按钮互不遮挡。长标签溢出与选中态另用模拟宽度检查。
 - 用辅助功能、显示器和工作区替身执行 `NativeBannerMirror` 生命周期。初始关闭和未授权时无自动请求。切换显示器、快速移动后取消、镜像状态暂停以及关闭后停止读取均符合预期。
-- 初次 Apple SDK 类型检查发现视图状态声明、提交回调标签和按键事件隔离错误，已修正。仍需在真实 Mac 上检查登录项、系统权限、可见横幅与叠放预览、钥匙串、跨应用拖放、多屏摄像头区域、全屏切换、快捷键冲突、语音辅助和实时材质性能。
+- 初次 Apple SDK 类型检查发现视图状态声明、提交回调标签和按键事件隔离错误，已修正。仍需在真实 Mac 上检查登录项、系统权限、可见横幅与叠放预览、更新签名后旧钥匙串项目的访问、跨应用拖放、多屏摄像头区域、全屏切换、快捷键冲突、语音辅助和实时材质性能。

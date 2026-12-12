@@ -42,6 +42,9 @@ jobs:
           path: macos/build/window-review/
           if-no-files-found: warn
           retention-days: 3
+      - name: Review two isolated DropLink endpoints
+        if: contains(github.event.head_commit.message, '[link]')
+        run: python3 macos/scripts/review-droplink.py
       - name: Prepare the native shader compiler
         if: contains(github.event.head_commit.message, '[package]') || github.event_name == 'workflow_dispatch'
         run: |

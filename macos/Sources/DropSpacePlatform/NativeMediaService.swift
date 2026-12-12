@@ -19,6 +19,7 @@ import DropSpaceInfrastructure
     public private(set) var availablePlayers: [String] = []
     public private(set) var needsConnection: Set<String> = []
     public private(set) var previewEligible: Set<String> = []
+    public private(set) var automationDenied: Set<String> = []
     public let neteaseControls: NativeNeteaseControls
     private let accessible: [String: NativeNeteaseControls]
     private let scripts = MediaScripts()
@@ -197,7 +198,7 @@ import DropSpaceInfrastructure
         observers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
         observers = []; sleeping = false; refreshPending = false
         for source in Array(previews.keys) { removePreview(source) }
-        previewEligible = []
+        previewEligible = []; automationDenied = []
         invalidateRead()
         controlTask?.cancel()
         for controls in accessible.values { controls.configure(false) }
@@ -267,6 +268,7 @@ import DropSpaceInfrastructure
         var artwork: [String: URL] = [:]
         var connections: Set<String> = []
         var previewable: Set<String> = []
+        var denied: Set<String> = []
         var readable = false
         var failure: String?
         let ui = Localizer(settings.language)
@@ -274,7 +276,9 @@ import DropSpaceInfrastructure
             try Task.checkCancellation()
             do {
                 if let controls = accessible[id] {
-                    if controls.connected { readable = true }
+                    defer {
+                        if controls.connected && controls.state != .needsPermission { readable = true }
+                    }
                     if let reading = try await controls.snapshot() {
                         candidates.append(reading.snapshot)
                         artwork[id] = reading.artworkURL
@@ -289,9 +293,10 @@ import DropSpaceInfrastructure
                         connections.insert(id)
                         if status == OSStatus(errAEEventWouldRequireUserConsent) {
                             previewable.insert(id)
-                        } else {
+                        } else if status == OSStatus(errAEEventNotPermitted) {
+                            denied.insert(id)
                             failure = ui("Mac.MediaAutomationDenied", Self.players[id] ?? id)
-                        }
+                        } else { failure = ui("Mac.PlayerControlFailure") }
                         continue
                     }
                     readable = true
@@ -305,6 +310,7 @@ import DropSpaceInfrastructure
         try Task.checkCancellation()
         guard generation == run else { throw CancellationError() }
         if needsConnection != connections { needsConnection = connections }
+        if automationDenied != denied { automationDenied = denied }
         setPolling(readable)
         if !suspended {
             updatePreviews(previewable)
@@ -445,10 +451,10 @@ private actor MediaScripts {
         let apple = id == "com.apple.Music"
         guard apple || id == "com.spotify.client" else { throw DropSpaceError.invalid("Unknown player") }
         let result = try execute(Self.observationSource(id, apple: apple), cacheID: id)
-        guard result.atIndex(1)?.stringValue != "stopped" else { return (.init(), nil) }
+        guard let state = result.atIndex(1)?.stringValue, state == "playing" || state == "paused" else { return (.init(), nil) }
         var snapshot = MediaSnapshot()
         snapshot.sourceID = id; snapshot.sourceName = apple ? "Apple Music" : "Spotify"
-        snapshot.playing = result.atIndex(1)?.stringValue == "playing"
+        snapshot.playing = state == "playing"
         snapshot.title = result.atIndex(2)?.stringValue ?? ""; snapshot.artist = result.atIndex(3)?.stringValue ?? ""
         snapshot.album = result.atIndex(4)?.stringValue ?? ""
         snapshot.sourceTrackID = result.atIndex(7)?.stringValue ?? ""; snapshot.albumArtist = result.atIndex(8)?.stringValue ?? ""
@@ -488,7 +494,13 @@ private actor MediaScripts {
         if application id "\(id)" is not running then return {"stopped"}
         tell application id "\(id)"
             set playbackState to player state
-            if playbackState is stopped then return {"stopped"}
+            if playbackState is playing then
+                set playbackLabel to "playing"
+            else if playbackState is paused then
+                set playbackLabel to "paused"
+            else
+                return {"stopped"}
+            end if
             set {trackLabel, trackPerformer, recordLabel, trackIdentity, albumPerformer, coverLink} to {"", "", "", "", "", ""}
             set {lengthValue, playheadValue} to {-1, -1}
             try
@@ -521,7 +533,7 @@ private actor MediaScripts {
             if trackIdentity is missing value then set trackIdentity to ""
             if albumPerformer is missing value then set albumPerformer to ""
             if coverLink is missing value then set coverLink to ""
-            return {playbackState as text, trackLabel, trackPerformer, recordLabel, lengthValue, playheadValue, trackIdentity, albumPerformer, coverLink}
+            return {playbackLabel, trackLabel, trackPerformer, recordLabel, lengthValue, playheadValue, trackIdentity, albumPerformer, coverLink}
         end tell
         """
     }

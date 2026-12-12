@@ -42,7 +42,8 @@ with tempfile.TemporaryDirectory(prefix='DropSpaceReview-') as isolated:
     (profile / 'settings.json').write_text(json.dumps({
         'privacyChoicesCompleted': True, 'clipboardPaused': True, 'language': 'zh-CN',
         'startAtLogin': False, 'autoCheckForUpdates': False, 'showFileRelaySettingsPage': True,
-        'islandAppearance': {'resident': True, 'avoidNativeIsland': False, 'idleContent': 'clock'},
+        'theme': 'light',
+        'islandAppearance': {'theme': 'light', 'resident': True, 'avoidNativeIsland': False, 'idleContent': 'clock'},
         'overlayMotion': 'reduced', 'automaticDownloadConnections': True,
         'islandActivity': {'useMediaSourceAllowList': True, 'allowedMediaSourceAppIDs': []},
         'lyrics': {'enabled': True, 'localOnly': True, 'localLrcDirectory': isolated, 'aiTranslationEnabled': False},

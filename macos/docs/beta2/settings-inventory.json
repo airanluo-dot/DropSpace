@@ -40,7 +40,7 @@
       "ignored": false,
       "macMapping": "AppSettings.islandAppearance",
       "status": "wired",
-      "difference": "独立材质、主题、尺寸、方向和自动隐藏策略由 IslandController 应用。"
+      "difference": "材质、尺寸、方向和自动隐藏策略由 IslandController 应用。"
     },
     {
       "id": "AppSettings.IslandContentPriority",
@@ -280,7 +280,7 @@
       "ignored": false,
       "macMapping": "AppSettings.theme",
       "status": "native-equivalent",
-      "difference": "使用 NSAppearance 跟随系统、浅色或深色。悬浮岛可单独选主题。"
+      "difference": "主界面使用 NSAppearance，可跟随系统或切换浅色、深色。修改主界面不改变灵动岛材质。"
     },
     {
       "id": "AppSettings.Language",
@@ -920,7 +920,7 @@
       "ignored": false,
       "macMapping": "IslandAppearanceSettings.glassStyle",
       "status": "native-equivalent",
-      "difference": "Mac 提供系统亚克力和 Liquid Glass。纯色可单独选择。系统减少透明度时使用实色表面。"
+      "difference": "默认纯黑。可选亚克力、墨染玻璃、上下反转墨染和液态玻璃。系统减少透明度时使用黑色表面。"
     },
     {
       "id": "IslandAppearanceSettings.LiquidGlassBlur",
@@ -998,9 +998,9 @@
       "line": 76,
       "type": "ThemePreference",
       "ignored": false,
-      "macMapping": "IslandAppearanceSettings.theme",
+      "macMapping": "IslandAppearanceSettings.glassStyle",
       "status": "native-equivalent",
-      "difference": "独立于主窗口的跟随系统、浅色或深色。"
+      "difference": "Mac 按材质决定外观。移除灵动岛独立的浅色和跟随系统选项。Beta 1 旧主题值忽略，已选玻璃材质保留。"
     },
     {
       "id": "IslandAppearanceSettings.Resident",
