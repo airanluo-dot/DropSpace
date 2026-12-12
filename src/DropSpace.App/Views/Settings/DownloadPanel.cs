@@ -219,17 +219,44 @@ public sealed class DownloadPanel : UserControl
     {
         if (!CanRefresh) return;
         var tasks = _editor.Downloads.GetVisibleTasks(_historyLimit);
-        var visible = new HashSet<Guid>();
-        for (var index = 0; index < tasks.Count; index++)
+        var first = 0;
+        while (first < tasks.Count && first < _rows.Count && _rows[first].Snapshot.Id == tasks[first].Id)
+        {
+            _rows[first].Update(tasks[first]);
+            first++;
+        }
+
+        // Remove obsolete history before positioning survivors. Removing the
+        // first task should generate one list removal and keep the other cards.
+        if (first < _rows.Count)
+        {
+            var keep = new HashSet<Guid>(tasks.Count - first);
+            for (var i = first; i < tasks.Count; i++) keep.Add(tasks[i].Id);
+            for (var i = _rows.Count - 1; i >= first; i--)
+            {
+                var id = _rows[i].Snapshot.Id;
+                if (keep.Contains(id)) continue;
+                _rowsById.Remove(id);
+                _rows.RemoveAt(i);
+            }
+        }
+        for (var index = first; index < tasks.Count; index++)
         {
             var item = tasks[index];
-            visible.Add(item.Id); UpdateRow(item);
-            var oldIndex = _rows.IndexOf(_rowsById[item.Id]);
-            if (oldIndex != index) _rows.Move(oldIndex, index);
+            if (_rowsById.TryGetValue(item.Id, out var row))
+            {
+                row.Update(item);
+                if (!ReferenceEquals(_rows[index], row)) _rows.Move(_rows.IndexOf(row), index);
+            }
+            else
+            {
+                row = new TaskRow(item);
+                _rowsById.Add(item.Id, row);
+                _rows.Insert(index, row);
+            }
         }
-        foreach (var row in _rows.Where(row => !visible.Contains(row.Snapshot.Id)).ToArray())
-        { _rows.Remove(row); _rowsById.Remove(row.Snapshot.Id); }
         if (_editor.Downloads.RecoveryError is not null) _error.Text = _strings.Get("DownloadRecoveryWarning");
+        else if (_error.Text == _strings.Get("DownloadRecoveryWarning")) _error.Text = "";
     }
     private void DownloadsChanged(object? sender, EventArgs args)
     {
@@ -246,18 +273,14 @@ public sealed class DownloadPanel : UserControl
             else row.Update(item);
         });
     }
-    private void UpdateRow(DownloadTaskSnapshot item)
-    {
-        if (_rowsById.TryGetValue(item.Id, out var row)) row.Update(item);
-        else { row = new TaskRow(item); _rowsById.Add(item.Id, row); _rows.Add(row); }
-    }
     private sealed class TaskRow(DownloadTaskSnapshot snapshot)
     {
         public DownloadTaskSnapshot Snapshot { get; private set; } = snapshot;
         public event Action<DownloadTaskSnapshot>? Changed;
         public void Update(DownloadTaskSnapshot item)
         {
-            if (item.UpdatedAt < Snapshot.UpdatedAt || item == Snapshot) return;
+            if (item.RunId < Snapshot.RunId ||
+                (item.RunId == Snapshot.RunId && (item.UpdatedAt < Snapshot.UpdatedAt || item == Snapshot))) return;
             Snapshot = item; Changed?.Invoke(item);
         }
     }
@@ -339,7 +362,13 @@ public sealed class DownloadPanel : UserControl
         public void Bind(TaskRow row) { Unbind(); _row = row; row.Changed += Update; Update(row.Snapshot); }
         public void Update(DownloadTaskSnapshot item)
         {
-            _item = item; _name.Text = Path.GetFileName(item.OutputPath);
+            if (_renderedState is null || _item.OutputPath != item.OutputPath)
+            {
+                var name = Path.GetFileName(item.OutputPath);
+                _name.Text = name;
+                AutomationProperties.SetName(_progress, name);
+            }
+            _item = item;
             var total = item.TotalBytes is { } size ? string.Create(_owner._strings.Culture, $"{size / 1_048_576d:0.00} MiB") : _owner._strings.Get("DownloadUnknownSize");
             _detail.Text = _owner._strings.Get("DownloadState" + item.State) + " · " +
                 string.Create(_owner._strings.Culture, $"{item.DownloadedBytes / 1_048_576d:0.00} / {total} · {item.BytesPerSecond / 1_048_576d:0.00} MiB/s · ") +
@@ -359,7 +388,6 @@ public sealed class DownloadPanel : UserControl
             }
             if (item.State == DownloadTaskState.Failed && item.ErrorCode is not null)
                 _detail.Text += " · " + _owner._strings.Get("DownloadError");
-            AutomationProperties.SetName(_progress, _name.Text);
         }
     }
 }
