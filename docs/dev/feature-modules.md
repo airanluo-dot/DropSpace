@@ -16,12 +16,16 @@ point, whitelisted icon/pages/settings/actions and module-local ten-language res
 `Files` excludes the manifest itself; the official catalog descriptor hashes the complete ZIP.
 
 `ui.pages`, `ui.settings`, `module.data`, `island.content` version 1 are implemented capabilities.
-Unknown required capability/interface/protocol/UI/manifest versions fail closed. Unknown optional
-capabilities require `Fallback="omit"`; unused additive v1 manifest fields may be ignored while old
+Declare a positive version for every required and optional capability. Unknown required
+capability/interface/protocol/UI/manifest versions fail closed. Unknown optional capabilities require `Fallback="omit"`; unused additive v1 manifest fields may be ignored while old
 field meanings remain stable. Breaking changes must advance the appropriate contract version.
 Compatibility is independent of App tags: older hosts with the right interface/capabilities may
 accept newer official modules through manual catalog refresh. An incompatible update preserves the
-old installed/available version. Dependencies cannot be uninstalled while an enabled module needs them.
+old installed/available version. A dependency needs a compatible installed package, even if its
+worker is disabled. An enabled or activating module protects its entire dependency chain against
+removal and incompatible updates. During a switch, both the committed and candidate versions must
+satisfy dependents. Startup isolates cycles, missing packages and their consumers. Unrelated
+modules can still start.
 
 ## Official catalog and module storage
 

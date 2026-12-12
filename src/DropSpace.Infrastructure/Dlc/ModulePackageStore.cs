@@ -18,7 +18,11 @@ public sealed class ModulePackageStore(string root, HttpRangeDownloader download
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, WriteIndented = true,
     };
     private static readonly JsonSerializerOptions ManifestJsonOptions = new(JsonOptions)
-        { UnmappedMemberHandling = JsonUnmappedMemberHandling.Skip };
+    {
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Skip,
+        RespectNullableAnnotations = true,
+        RespectRequiredConstructorParameters = true,
+    };
     private const long MaximumExpandedBytes = 512L * 1024 * 1024;
     private const int MaximumManifestBytes = 512 * 1024, MaximumStateBytes = 16 * 1024, MaximumSettingsBytes = 150 * 1024;
     private const string ManifestName = "manifest.json", ArchiveName = ".package.zip", RecordName = ".package-record.json";
@@ -335,9 +339,24 @@ public sealed class ModulePackageStore(string root, HttpRangeDownloader download
         if (await stream.ReadAsync(new byte[1], token).ConfigureAwait(false) != 0)
             throw new InvalidDataException("ModuleManifestTooLarge");
         RejectDuplicateJson(bytes);
-        var manifest = JsonSerializer.Deserialize<ModuleManifest>(bytes, ManifestJsonOptions) ?? throw new InvalidDataException("ModuleManifestInvalid");
+        ModuleManifest manifest;
+        try
+        {
+            manifest = JsonSerializer.Deserialize<ModuleManifest>(bytes, ManifestJsonOptions)
+                ?? throw new InvalidDataException("ModuleManifestInvalid");
+        }
+        catch (JsonException error) { throw new InvalidDataException("ModuleManifestInvalid", error); }
         if (manifest.Id != package.Id || manifest.Version != package.Version) throw new InvalidDataException("ModuleManifestIdentity");
-        if (manifest.Files is null || manifest.Data is null) throw new InvalidDataException("ModuleManifestInvalid");
+        // Nullable annotations do not cover collection elements. Reject a missing
+        // or non-positive optional version before v1 treats it as supported.
+        static bool InvalidCapability(ModuleCapability? capability) =>
+            capability is null || string.IsNullOrWhiteSpace(capability.Id) || capability.Version < 1;
+        if (manifest.RequiredCapabilities.Any(InvalidCapability) || manifest.OptionalCapabilities.Any(InvalidCapability) ||
+            manifest.Dependencies.Any(item => item is null) || manifest.Files.Any(item => item is null) ||
+            manifest.Ui.Pages.Any(page => page is null || page.Actions.Any(action => action is null)) ||
+            manifest.Ui.Settings.Any(item => item is null) || manifest.Resources.Values.Any(catalog =>
+                catalog is null || catalog.Values.Any(value => value is null)))
+            throw new InvalidDataException("ModuleManifestInvalid");
         var files = new Dictionary<string, ModuleFile>(StringComparer.OrdinalIgnoreCase);
         long total = 0;
         foreach (var file in manifest.Files)

@@ -152,6 +152,11 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
             slots = entries.Select(entry => new Slot(entry)).ToArray();
             foreach (var slot in slots) _slots[slot.Installation.Id] = slot;
         }
+        if (slots.Length == 0)
+        {
+            Notify();
+            return;
+        }
         // Recover every journal and verify every committed package before resolving
         // dependencies. Directory enumeration order is not a dependency order, and a
         // journal alone cannot prove that a dependency's package is still available.
@@ -235,7 +240,7 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
             }
             try { await RunAsync(slot, async () =>
             {
-                try { await ActivateAsync(slot, manifest, generation).ConfigureAwait(false); }
+                try { await ActivateAsync(slot, manifest, generation, recovered: true).ConfigureAwait(false); }
                 catch (OperationCanceledException) when (IsStartupRetired(slot.Installation.Id))
                 { /* Explicit disable owns retirement and its following stop. */ }
             }).ConfigureAwait(false); }
@@ -263,31 +268,57 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
         };
 
     // Inputs with a manifest have already passed the store's archive/inventory/hash
-    // verification. Remove invalid dependency chains to a fixed point before starting
-    // any workers; each unsuccessful pass removes at least one installed candidate.
+    // verification. Check each declaration once, then propagate availability
+    // from leaves. Invalid packages and cycles never release their dependents.
     internal static IReadOnlyDictionary<string, Exception> ValidateRecoveredInstallations(
         IReadOnlyList<ModuleSnapshot> recovered, int windowsBuild)
     {
-        var candidates = recovered.Where(snapshot => snapshot.Manifest is not null &&
-            snapshot.Installation.Version == snapshot.Manifest.Version && !IsPendingUninstall(snapshot.Installation))
-            .ToDictionary(snapshot => snapshot.Installation.Id, StringComparer.Ordinal);
-        var installed = candidates.ToDictionary(pair => pair.Key, pair => pair.Value.Installation, StringComparer.Ordinal);
-        var failures = new Dictionary<string, Exception>(StringComparer.Ordinal);
-        var removed = true;
-        while (removed)
+        var installed = new Dictionary<string, ModuleInstallation>(recovered.Count, StringComparer.Ordinal);
+        foreach (var snapshot in recovered)
         {
-            removed = false;
-            foreach (var (id, snapshot) in candidates)
+            var entry = snapshot.Installation;
+            if (snapshot.Manifest is { } verified && entry.Version == verified.Version && !IsPendingUninstall(entry))
+                installed.Add(entry.Id, entry);
+        }
+        var failures = new Dictionary<string, Exception>(StringComparer.Ordinal);
+        if (installed.Count == 0) return failures;
+        var ready = new Queue<string>();
+        var pending = new int[recovered.Count];
+        var dependents = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        for (var index = 0; index < recovered.Count; index++)
+        {
+            var snapshot = recovered[index];
+            var id = snapshot.Installation.Id;
+            if (snapshot.Manifest is not { } manifest || !installed.ContainsKey(id)) continue;
+            try { ValidateManifest(manifest, snapshot.Installation.DataVersion, installed, windowsBuild); }
+            catch (Exception error) when (error is not OutOfMemoryException)
             {
-                if (!installed.ContainsKey(id)) continue;
-                try { ValidateManifest(snapshot.Manifest!, snapshot.Installation.DataVersion, installed, windowsBuild); }
-                catch (Exception error) when (error is not OutOfMemoryException)
-                {
-                    installed.Remove(id);
-                    failures.Add(id, error);
-                    removed = true;
-                }
+                failures.Add(id, error);
+                continue;
             }
+            if (manifest.Dependencies.Length == 0) ready.Enqueue(id);
+            else pending[index] = manifest.Dependencies.Length;
+            foreach (var dependency in manifest.Dependencies)
+            {
+                if (!dependents.TryGetValue(dependency.Id, out var users))
+                    dependents.Add(dependency.Id, users = []);
+                users.Add(index);
+            }
+        }
+        // Once version checks are complete, keep only unresolved IDs in the map.
+        while (ready.TryDequeue(out var available))
+        {
+            installed.Remove(available);
+            if (!dependents.TryGetValue(available, out var users)) continue;
+            foreach (var index in users)
+                if (--pending[index] == 0) ready.Enqueue(recovered[index].Installation.Id);
+        }
+        for (var index = 0; index < recovered.Count; index++)
+        {
+            if (pending[index] == 0) continue;
+            var snapshot = recovered[index];
+            var blocked = snapshot.Manifest!.Dependencies.First(dependency => installed.ContainsKey(dependency.Id));
+            failures.Add(snapshot.Installation.Id, new InvalidDataException("DependencyUnavailable:" + blocked.Id));
         }
         return failures;
     }
@@ -315,22 +346,49 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
         return parsed >= Version.Parse(dependency.MinimumVersion) && parsed < Version.Parse(dependency.MaximumVersionExclusive);
     }
 
+    // A disabled package can be the only link between a live worker and a
+    // dependency. Visit each possible version once and check every incoming range.
+    private IEnumerable<ModuleDependency> DependenciesOf(IEnumerable<ModuleManifest> roots)
+    {
+        var visited = new HashSet<ModuleManifest>(ReferenceEqualityComparer.Instance);
+        var stack = new Stack<ModuleManifest>();
+        void Add(ModuleManifest? manifest)
+        {
+            if (manifest is { Dependencies.Length: > 0 } && visited.Add(manifest)) stack.Push(manifest);
+        }
+        foreach (var root in roots) Add(root);
+        while (stack.TryPop(out var manifest))
+            foreach (var dependency in manifest.Dependencies)
+            {
+                yield return dependency;
+                if (!_slots.TryGetValue(dependency.Id, out var target)) continue;
+                Add(target.Manifest);
+                Add(target.PendingManifest);
+            }
+    }
+
     private bool DependencyInUse(string id, string? replacement = null)
     {
-        bool Conflicts(ModuleManifest? manifest) => manifest is not null && manifest.Dependencies.Any(dependency =>
+        IEnumerable<ModuleManifest> ActiveRoots()
+        {
+            foreach (var other in _slots.Values)
+            {
+                if (other.Installation.Enabled && other.Manifest is { } active) yield return active;
+                if (other.PendingManifest is { } pending) yield return pending;
+            }
+        }
+        return DependenciesOf(ActiveRoots()).Any(dependency =>
             dependency.Id == id && (replacement is null || !Supports(dependency, replacement)));
-        foreach (var other in _slots.Values)
-            if (other.Installation.Enabled && Conflicts(other.Manifest) || Conflicts(other.PendingManifest)) return true;
-        return false;
     }
 
     private void ReserveDependencies(Slot slot, ModuleManifest manifest, long generation)
     {
         if (!IsCurrent(slot, generation) || slot.Removing) throw new OperationCanceledException("ModuleOperationRetired");
         if (ReferenceEquals(slot.PendingManifest, manifest)) return;
-        foreach (var dependency in manifest.Dependencies)
+        foreach (var dependency in DependenciesOf([manifest]))
         {
-            if (!_slots.TryGetValue(dependency.Id, out var target) || target.Removing || IsPendingUninstall(target.Installation) ||
+            if (dependency.Id == manifest.Id || !_slots.TryGetValue(dependency.Id, out var target) ||
+                target.Removing || IsPendingUninstall(target.Installation) ||
                 target.Manifest is not { } installed || installed.Version != target.Installation.Version ||
                 !Supports(dependency, installed.Version) ||
                 target.PendingManifest is { } pending && !Supports(dependency, pending.Version))
@@ -531,11 +589,18 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
         Notify();
         return generation;
     }
-    private async Task ActivateAsync(Slot slot, ModuleManifest manifest, long generation, ModuleInstallation? commit = null)
+    private async Task ActivateAsync(Slot slot, ModuleManifest manifest, long generation,
+        ModuleInstallation? commit = null, bool recovered = false)
     {
         lock (_sync)
         {
-            ReserveDependencies(slot, manifest, generation);
+            // Installation and removal await initialization. The recovered graph
+            // is fixed until every startup attempt has finished or been retired.
+            if (recovered)
+            {
+                if (!IsCurrent(slot, generation)) throw new OperationCanceledException("ModuleOperationRetired");
+            }
+            else ReserveDependencies(slot, manifest, generation);
             slot.State = ModuleRunState.Starting;
         }
         Notify();
