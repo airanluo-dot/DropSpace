@@ -44,7 +44,17 @@ public sealed partial class ExpandedIslandMusicView : UserControl
     private bool _contentDirty = true;
     private bool _interlude;
     private bool _updating;
-    private bool _translationWasVisible;
+    private bool? _translationWasVisible;
+    internal bool ObserveTranslationVisibility
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            _translationWasVisible = null;
+        }
+    } = true;
     private string _displayedTranslation = string.Empty;
     private LyricsTranslationOrigin _displayedOrigin;
     public event EventHandler? TranslationVisibilityChanged;
@@ -252,11 +262,14 @@ public sealed partial class ExpandedIslandMusicView : UserControl
     }
     private void NotifyTranslationVisibility()
     {
+        if (!ObserveTranslationVisibility || TranslationVisibilityChanged is null) return;
         var visible = IsTranslationActuallyVisible;
+        if (!visible && _translationWasVisible == false) return;
         var origin = _view?.LyricPresentation.Line?.TranslationOrigin ?? LyricsTranslationOrigin.None;
-        if (_translationWasVisible == visible && _displayedTranslation == TranslatedLyric.Text && _displayedOrigin == origin) return;
+        var translation = TranslatedLyric.Text;
+        if (_translationWasVisible == visible && _displayedTranslation == translation && _displayedOrigin == origin) return;
         _translationWasVisible = visible;
-        _displayedTranslation = TranslatedLyric.Text;
+        _displayedTranslation = translation;
         _displayedOrigin = origin;
         TranslationVisibilityChanged?.Invoke(this, EventArgs.Empty);
     }

@@ -969,6 +969,7 @@ public sealed partial class OverlayWindow : Window
         if (!visible || _experience.Current.Variant == IslandPresentationVariant.Idle || preferences.HighContrast || !preferences.AdvancedEffectsEnabled)
         {
             _glowTransfer = null;
+            MusicCompact.ObserveTranslationVisibility = MusicExpanded.ObserveTranslationVisibility = false;
             _mediaViewModel.SetIslandGlowActive(this, false);
             _glow.HideImmediately();
             return;
@@ -978,6 +979,7 @@ public sealed partial class OverlayWindow : Window
         var settings = _mediaViewModel.Settings;
         var playing = _mediaViewModel.IsPlaying && !string.IsNullOrWhiteSpace(_mediaViewModel.Title);
         var onScreen = eligibleSurface && values.Opacity > 0.01;
+        var observeTranslation = false;
         var translationVisible = false;
         var origin = LyricsTranslationOrigin.None;
         string? secondary = null;
@@ -990,6 +992,7 @@ public sealed partial class OverlayWindow : Window
             secondary = _mediaViewModel.SecondaryLyricText;
             if (origin == LyricsTranslationOrigin.LocalAi && !string.IsNullOrWhiteSpace(secondary))
             {
+                observeTranslation = true;
                 // A narrow side taskbar may only show the original. Its simplified
                 // light can still follow the same translated line.
                 var compact = settings.IslandActivity.ShowLyricsInCompact && values.CompactContent > 0.01 &&
@@ -1001,6 +1004,9 @@ public sealed partial class OverlayWindow : Window
                      _pageTransition.Progress(IslandPage.Music) > 0.01 && MusicExpanded.IsTranslationActuallyVisible);
             }
         }
+        // LayoutUpdated runs for the entire visual tree. Only a displayed AI
+        // translation can change the target without a media or host change.
+        MusicCompact.ObserveTranslationVisibility = MusicExpanded.ObserveTranslationVisibility = observeTranslation;
         var eligible = _glow.IsAvailable && LyricsGlowPolicy.IsEligible(settings.Lyrics.GlowMode, playing,
             onScreen, translationVisible, origin, secondary);
         if (_glowTransfer is { } pending)

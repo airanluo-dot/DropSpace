@@ -30,7 +30,17 @@ public sealed partial class MediaCompactView : UserControl
     private string? _trackIdentity;
     private long _lineStartTicks;
     private readonly LyricsMarqueeSession _secondaryMarquee = new();
-    private bool _translationWasVisible;
+    private bool? _translationWasVisible;
+    internal bool ObserveTranslationVisibility
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            _translationWasVisible = null;
+        }
+    } = true;
     private string _displayedTranslation = string.Empty;
     private LyricsTranslationOrigin _displayedOrigin;
     private bool _secondaryMeasureInvalid = true;
@@ -637,7 +647,9 @@ public sealed partial class MediaCompactView : UserControl
 
     private void NotifyTranslationVisibility()
     {
+        if (!ObserveTranslationVisibility || TranslationVisibilityChanged is null) return;
         var visible = IsTranslationActuallyVisible;
+        if (!visible && _translationWasVisible == false) return;
         var translation = _vertical ? VerticalSecondary.Line : SecondaryLine.Text;
         var origin = _view?.LyricPresentation.Line?.TranslationOrigin ?? LyricsTranslationOrigin.None;
         if (_translationWasVisible == visible && _displayedTranslation == translation && _displayedOrigin == origin) return;
