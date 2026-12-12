@@ -37,12 +37,13 @@ public struct DropLinkClipboardClient: Sendable {
     private let peers: DropLinkPeerStore
     public init(identity: DropLinkIdentity, peers: DropLinkPeerStore) { self.identity = identity; self.peers = peers }
     public struct PreparedEvent: Sendable {
-        fileprivate let body: Data
+        fileprivate let body: DropLinkRequestBody
         fileprivate let origin: UUID
     }
     public func prepare(_ envelope: ClipboardEnvelope) throws -> PreparedEvent {
         guard envelope.originDeviceId == identity.deviceID else { throw DropSpaceError.unavailable("Clipboard sender identity") }
-        return try PreparedEvent(body: DropLinkClipboardJSON.encode(ClipboardSyncRequest(peer: identity.deviceID, envelope: envelope)), origin: identity.deviceID)
+        let bytes = try DropLinkClipboardJSON.encode(ClipboardSyncRequest(peer: identity.deviceID, envelope: envelope))
+        return PreparedEvent(body: .init(bytes), origin: identity.deviceID)
     }
     public func send(peer: DropLinkPeer, endpoint: URL, envelope: ClipboardEnvelope) async throws -> ClipboardSyncResponse {
         try await send(peer: peer, endpoint: endpoint, prepared: prepare(envelope))

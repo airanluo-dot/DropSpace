@@ -21,6 +21,9 @@ public enum AgentSettings {
         var activity = try data["islandActivity"]?.fields() ?? [:]
         activity.removeValue(forKey: "accessibilityPlayerIDs")
         data["islandActivity"] = .object(activity)
+        var system = try data["systemActivities"]?.fields() ?? [:]
+        system.removeValue(forKey: "mirrorVisibleBanners")
+        data["systemActivities"] = .object(system)
         return .object(data)
     }
 
@@ -46,7 +49,8 @@ public enum AgentSettings {
         var result = try base.fields()
         for (name, value) in fields {
             let property = path.isEmpty ? name : path + "." + name
-            guard property != "islandActivity.accessibilityPlayerIDs", property != "islandAppearance.opticalGlassEnabled" else {
+            guard property != "islandActivity.accessibilityPlayerIDs", property != "islandAppearance.opticalGlassEnabled",
+                  property != "systemActivities.mirrorVisibleBanners" else {
                 throw AgentError.invalid("System access must be chosen locally.")
             }
             switch path {

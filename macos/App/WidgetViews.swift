@@ -171,13 +171,20 @@ private struct WidgetTile: View {
     private var actionTile: some View {
         Button(action: activate) {
             VStack(spacing: 4) {
-                if id != .settings && id != .clipboardPause {
-                    Text(name).font(.caption2).multilineTextAlignment(.center).lineLimit(2)
+                if id != .settings && !failed {
+                    Text(actionLabel).font(.caption2).multilineTextAlignment(.center).lineLimit(2)
                 }
                 if failed { Text(model.ui("WidgetLaunchFailed")).font(.caption) }
                 else {
-                    Image(systemName: id == .clipboardPause ? (model.settings.clipboardPaused ? "play.fill" : "pause.fill") : id.symbol)
+                    Image(systemName: id.symbol)
                         .font(.system(size: 18, weight: .medium))
+                        .overlay(alignment: .bottomTrailing) {
+                            if id == .clipboardPause {
+                                Image(systemName: model.settings.clipboardPaused ? "play.circle.fill" : "pause.circle.fill")
+                                    .font(.system(size: 12)).symbolRenderingMode(.palette)
+                                    .foregroundStyle(.background, .primary).offset(x: 5, y: 3)
+                            }
+                        }
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
         }
@@ -233,7 +240,8 @@ private struct WidgetTile: View {
     }
     private var metricTile: some View {
         VStack(spacing: 3) {
-            if !single && (tall || id != .resourceUsage) { caption }
+            if id == .battery && !single { Text(name).font(.caption2).foregroundStyle(.secondary) }
+            else if !single && (tall || id != .resourceUsage) { caption }
             switch id {
             case .resourceUsage:
                 pct("CPU", value: metrics.cpuPercent)

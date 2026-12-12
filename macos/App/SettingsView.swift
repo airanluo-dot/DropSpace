@@ -68,6 +68,7 @@ struct SettingsView: View {
                     }
                 }
             }
+            BannerSettings(model: model)
             SettingsSwitch(model: model, title: "ActivitiesVolume", key: \.systemActivities.showVolumeChanges)
             if model.settings.systemActivities.showVolumeChanges {
                 if let current = model.activities.volume.current {
@@ -125,11 +126,60 @@ struct SettingsSwitch: View {
     var body: some View {
         SettingsCard {
             Toggle(isOn: model.preference(key)) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(model.ui(title))
-                    if let help { Text(model.ui(help)).font(.callout).foregroundStyle(.secondary) }
-                }.frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                SettingsSwitchLabel(model: model, title: title, help: help)
             }.toggleStyle(.switch).accessibilityIdentifier(title)
+        }
+    }
+}
+
+struct SettingsSwitchLabel: View {
+    let model: WorkspaceModel
+    let title: String
+    let help: String?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(model.ui(title))
+            if let help { Text(model.ui(help)).font(.callout).foregroundStyle(.secondary) }
+        }.frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct BannerSettings: View {
+    let model: WorkspaceModel
+    @State private var confirm = false
+    private var enabled: Bool { model.settings.systemActivities.mirrorVisibleBanners }
+    private var mirror: NativeBannerMirror { model.activities.bannerMirror }
+
+    var body: some View {
+        SettingsCard {
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle(isOn: controlBinding(get: { enabled }, set: { value in
+                    if value { confirm = true }
+                    else { model.update { $0.systemActivities.mirrorVisibleBanners = false } }
+                })) {
+                    SettingsSwitchLabel(model: model, title: "Mac.Banners.Title", help: "Mac.Banners.Help")
+                }.toggleStyle(.switch).accessibilityIdentifier("mirror-visible-notification-banners")
+                if enabled {
+                    switch mirror.status {
+                    case .permission:
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                            Link(model.ui("Mac.Banners.Permission"), destination: url)
+                        }
+                    case .waiting: Text(model.ui("Mac.Banners.Waiting")).foregroundStyle(.secondary)
+                    case .listening: Label(model.ui("Mac.Banners.Active"), systemImage: "checkmark.circle").foregroundStyle(.secondary)
+                    case .off: EmptyView()
+                    }
+                }
+            }
+        }
+        .alert(model.ui("Mac.Banners.Title"), isPresented: $confirm) {
+            Button(model.ui("CommonCancel"), role: .cancel) {}
+            Button(model.ui("Mac.Banners.Enable")) {
+                mirror.requestPermission()
+                model.update { $0.systemActivities.mirrorVisibleBanners = true }
+            }
+        } message: {
+            Text(model.ui("Mac.Banners.Help"))
         }
     }
 }

@@ -15,14 +15,15 @@ extension WorkspaceModel {
         default: nil
         }
         var query = ItemQuery(source: sourceFilter ?? (isSearching ? nil : sectionSource),
-                              pinnedOnly: section == "pinned" || pinnedFilter, text: search)
+                              pinnedOnly: (section == "pinned" && !isSearching) || pinnedFilter, text: search)
+        query.limit = 200
         query.kind = kindFilter
         query.status = statusFilter
         return query
     }
 
     func clearFilters() {
-        search = ""; sourceFilter = nil; kindFilter = nil; statusFilter = nil; pinnedFilter = false
+        sourceFilter = nil; kindFilter = nil; statusFilter = nil; pinnedFilter = false
     }
 
     /// User navigation invalidates in-flight gestures. A passive clipboard

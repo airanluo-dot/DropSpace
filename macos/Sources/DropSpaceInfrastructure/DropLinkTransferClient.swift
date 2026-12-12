@@ -108,7 +108,7 @@ public struct DropLinkTransferClient: Sendable {
     }
     private func request(peer: DropLinkPeer, endpoint: URL, method: String, path: String, body: Data) async throws -> DropLinkHTTPResponse {
         try await DropLinkHTTPClient(endpoint: endpoint, fingerprint: peer.identityFingerprint)
-            .sendAuthenticated(identity: identity, peers: peers, peer: peer, method: method, path: path, body: body, maximumResponseBytes: 16 * 1024 * 1024)
+            .sendAuthenticated(identity: identity, peers: peers, peer: peer, method: method, path: path, body: .init(body), maximumResponseBytes: 16 * 1024 * 1024)
     }
 }
 

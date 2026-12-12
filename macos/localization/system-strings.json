@@ -1,0 +1,62 @@
+{
+  "en": {
+    "NSAppleEventsUsageDescription": "DropSpace reads track information and controls playback only in players you explicitly connect.",
+    "NSAudioCaptureUsageDescription": "DropSpace uses audio from an explicitly selected player to display its spectrum.",
+    "NSLocalNetworkUsageDescription": "DropSpace discovers and transfers items to devices you choose on your local network.",
+    "Add to DropSpace": "Add to DropSpace"
+  },
+  "zh-Hans": {
+    "NSAppleEventsUsageDescription": "DropSpace 只会读取你主动连接的播放器的曲目信息，并控制其播放。",
+    "NSAudioCaptureUsageDescription": "DropSpace 使用你选择的播放器的音频来显示实时频谱。",
+    "NSLocalNetworkUsageDescription": "DropSpace 会在局域网内查找设备，并向你选择的设备发送内容。",
+    "Add to DropSpace": "添加到 DropSpace"
+  },
+  "zh-Hant": {
+    "NSAppleEventsUsageDescription": "DropSpace 只會讀取你主動連接的播放器的曲目資訊，並控制其播放。",
+    "NSAudioCaptureUsageDescription": "DropSpace 使用你選取的播放器的音訊來顯示即時頻譜。",
+    "NSLocalNetworkUsageDescription": "DropSpace 會在區域網路上尋找裝置，並傳送內容至你選取的裝置。",
+    "Add to DropSpace": "加入 DropSpace"
+  },
+  "ja": {
+    "NSAppleEventsUsageDescription": "DropSpace は、接続を許可したプレーヤーでのみ曲の情報を取得し、再生を操作します。",
+    "NSAudioCaptureUsageDescription": "選択したプレーヤーの音声を使ってスペクトルを表示します。",
+    "NSLocalNetworkUsageDescription": "DropSpace はローカルネットワークのデバイスを検出し、選択したデバイスに項目を送信します。",
+    "Add to DropSpace": "DropSpace に追加"
+  },
+  "ko": {
+    "NSAppleEventsUsageDescription": "DropSpace는 직접 연결한 플레이어에서만 곡 정보를 읽고 재생을 제어합니다.",
+    "NSAudioCaptureUsageDescription": "선택한 플레이어의 오디오로 스펙트럼을 표시합니다.",
+    "NSLocalNetworkUsageDescription": "DropSpace가 로컬 네트워크에서 기기를 찾아 선택한 기기로 항목을 전송합니다.",
+    "Add to DropSpace": "DropSpace에 추가"
+  },
+  "de": {
+    "NSAppleEventsUsageDescription": "DropSpace liest Titeldaten und steuert die Wiedergabe nur in von dir verbundenen Playern.",
+    "NSAudioCaptureUsageDescription": "DropSpace nutzt das Audiosignal des ausgewählten Players zur Anzeige des Spektrums.",
+    "NSLocalNetworkUsageDescription": "DropSpace findet Geräte in deinem lokalen Netzwerk und sendet Objekte an ausgewählte Geräte.",
+    "Add to DropSpace": "Zu DropSpace hinzufügen"
+  },
+  "fr": {
+    "NSAppleEventsUsageDescription": "DropSpace lit les informations des morceaux et contrôle la lecture uniquement dans les lecteurs que vous avez connectés.",
+    "NSAudioCaptureUsageDescription": "DropSpace utilise le son du lecteur sélectionné pour afficher son spectre audio.",
+    "NSLocalNetworkUsageDescription": "DropSpace détecte les appareils du réseau local et envoie des éléments à ceux que vous choisissez.",
+    "Add to DropSpace": "Ajouter à DropSpace"
+  },
+  "es": {
+    "NSAppleEventsUsageDescription": "DropSpace solo lee información de las pistas y controla la reproducción en los reproductores que conectes.",
+    "NSAudioCaptureUsageDescription": "DropSpace usa el audio del reproductor seleccionado para mostrar el espectro.",
+    "NSLocalNetworkUsageDescription": "DropSpace detecta los dispositivos de tu red local y envía elementos a los que elijas.",
+    "Add to DropSpace": "Añadir a DropSpace"
+  },
+  "pt-BR": {
+    "NSAppleEventsUsageDescription": "O DropSpace só lê os dados das músicas e controla a reprodução nos players que você conectar.",
+    "NSAudioCaptureUsageDescription": "O DropSpace usa o áudio do player selecionado para exibir o espectro.",
+    "NSLocalNetworkUsageDescription": "O DropSpace detecta dispositivos na rede local e envia itens para os que você escolher.",
+    "Add to DropSpace": "Adicionar ao DropSpace"
+  },
+  "ru": {
+    "NSAppleEventsUsageDescription": "DropSpace получает сведения о треках и управляет воспроизведением только в подключённых вами плеерах.",
+    "NSAudioCaptureUsageDescription": "DropSpace использует звук выбранного плеера для отображения спектра.",
+    "NSLocalNetworkUsageDescription": "DropSpace находит устройства в локальной сети и отправляет объекты на выбранные вами устройства.",
+    "Add to DropSpace": "Добавить в DropSpace"
+  }
+}

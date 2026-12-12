@@ -9,17 +9,24 @@ public enum HandoffMessagePolicy {
         let normalized = try kind == .url ? normalizeURL(payload) : normalizeText(payload)
         let name = trim(name.replacingOccurrences(of: "\0", with: " "))
         let label = label.map { trim($0.replacingOccurrences(of: "\0", with: " ")) }.flatMap { $0.isEmpty ? nil : $0 }
+        try validateSender(sender, name)
+        guard normalized.utf8.count <= (kind == .url ? maximumURLBytes : maximumTextBytes),
+              (label?.utf16.count ?? 0) <= 160 else { throw DropSpaceError.invalid("Handoff payload or label size") }
         let data = Data(normalized.utf8)
-        let message = HandoffMessage(sender: sender, name: name, kind: kind, bytes: Int64(data.count), hash: Digests.sha256(data), payload: normalized, label: label, now: now)
-        try validate(message); return message
+        return HandoffMessage(sender: sender, name: name, kind: kind, bytes: Int64(data.count), hash: Digests.sha256(data), payload: normalized, label: label, now: now)
     }
-    public static func validate(_ message: HandoffMessage) throws {
-        guard message.sessionId != .zero, message.senderDeviceId != .zero, !trim(message.senderDisplayName).isEmpty,
-              message.senderDisplayName.utf16.count <= 64,
-              !message.senderDisplayName.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }),
+    private static func validateSender(_ id: UUID, _ name: String) throws {
+        guard id != .zero, !trim(name).isEmpty, name.utf16.count <= 64,
+              !name.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) else {
+            throw DropSpaceError.invalid("Handoff sender")
+        }
+    }
+    @discardableResult public static func validate(_ message: HandoffMessage) throws -> Date {
+        try validateSender(message.senderDeviceId, message.senderDisplayName)
+        guard message.sessionId != .zero,
               message.byteLength > 0, message.sha256.utf8.count == 64,
               message.sha256.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) }),
-              DropLinkHandoffJSON.utcDate(message.createdAtUtc) != nil,
+              let created = DropLinkHandoffJSON.utcDate(message.createdAtUtc),
               let kind = HandoffMessageKind(rawValue: message.kind) else { throw DropSpaceError.invalid("Handoff metadata") }
         let normalized = try kind == .url ? normalizeURL(message.utf8Payload) : normalizeText(message.utf8Payload)
         let bytes = Data(message.utf8Payload.utf8)
@@ -34,6 +41,7 @@ public enum HandoffMessagePolicy {
         if let label = message.displayLabel {
             guard !trim(label).isEmpty, !label.contains("\0"), label.utf16.count <= 160, trim(label).utf8.elementsEqual(label.utf8) else { throw DropSpaceError.invalid("Handoff display label") }
         }
+        return created
     }
     public static func normalizeText(_ value: String) throws -> String {
         let value = value.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")

@@ -65,7 +65,9 @@ extension ItemStore {
                 current.file?.availabilityReason = reference.availabilityReason
                 current.file?.lastCheckedAt = reference.lastCheckedAt
             } else {
+                let bookmark = current.file?.bookmark
                 current.file = reference
+                if reference.bookmark == nil { current.file?.bookmark = bookmark }
             }
             current.revision += 1
             try put(current, insert: false)

@@ -60,11 +60,19 @@ extension AgentCommandHandler {
         func package(_ item: AIModelDescriptor) -> AgentJSON {
             PackageProjection.resource(item, models: models, downloadBytes: bytes(item))
         }
-        if command == "dlc.refresh" { await models.refresh(); return .array(models.catalog.map { package($0) }) }
-        if command == "dlc.list" {
-            return .object(["isBusy": .bool(!models.running.isEmpty || !models.removing.isEmpty), "packages": .array(models.catalog.map { package($0) })])
+        if command == "dlc.refresh" || command == "dlc.list" {
+            if command == "dlc.refresh" {
+                await models.refresh()
+                try Task.checkCancellation()
+                await model.neteaseControls.refresh()
+            }
+            let inventory = AgentJSON.array(models.catalog.map { package($0) } + [PackageProjection.netease(model)])
+            if command == "dlc.refresh" { return inventory }
+            let busy = !models.running.isEmpty || !models.removing.isEmpty || model.neteaseControls.busy
+            return .object(["isBusy": .bool(busy), "packages": inventory])
         }
         let id = try args.string("id", max: 128)
+        if id == PackageProjection.neteaseID { return try await neteaseComponent(command) }
         guard let item = models.catalog.first(where: { $0.id == id }) else { throw AgentError("not_found", "DLC package not found.") }
         let ui = model.ui
         switch command {
@@ -89,6 +97,30 @@ extension AgentCommandHandler {
         default: throw AgentError.unknown
         }
         return package(item)
+    }
+
+    /// Windows distributes the player adapter. The Mac adapter ships in the
+    /// app, so its only managed state is a user-approved player connection.
+    private func neteaseComponent(_ command: String) async throws -> AgentJSON {
+        let controls = model.neteaseControls
+        switch command {
+        case "dlc.download":
+            guard NSWorkspace.shared.urlForApplication(withBundleIdentifier: NativeNeteaseControls.bundleID) != nil else {
+                throw AgentError.unavailable(model.ui("Mac.PlayerNotInstalled"))
+            }
+            let options = AgentArguments(["reinstall": .bool(controls.connected)])
+            let response = try await netease("music.netease_install", options, confirmation: command)
+            if response == .cancelled { return .cancelled }
+        case "dlc.delete":
+            let details = model.ui("NeteaseEnhancementTitle") + "\n\n" + model.ui("Mac.PlayerDisconnect")
+            guard try await confirm(command, details) else { return .cancelled }
+            try Task.checkCancellation()
+            _ = try await netease("music.netease_remove", AgentArguments([:]))
+        case "dlc.cancel":
+            throw AgentError.unavailable("The native NetEase connection has no file transfer to cancel.")
+        default: throw AgentError.unknown
+        }
+        return PackageProjection.netease(model)
     }
 
     private func officialModule(_ command: String, _ args: AgentArguments) async throws -> AgentJSON {
@@ -166,6 +198,7 @@ extension AgentCommandHandler {
 /// Keep application journals and filesystem identity fields private. Agent
 /// property names and enum spellings follow the Windows web JSON contract.
 private enum PackageProjection {
+    static let neteaseID = "netease-music-enhancement"
     private static func title(_ value: String) -> String { value.prefix(1).uppercased() + value.dropFirst() }
     static func download(_ item: DownloadRecord) -> AgentJSON {
         let state = switch item.phase {
@@ -233,6 +266,31 @@ private enum PackageProjection {
         return .object(["package": descriptor, "installation": inspection, "state": .string(state),
                         "progress": fraction ?? .null, "wasCanceled": .bool(models.cancelled.contains(id)),
                         "failedAction": models.failedActions[id].map(AgentJSON.string) ?? .null, "transfer": transfer])
+    }
+
+    @MainActor static func netease(_ model: WorkspaceModel) -> AgentJSON {
+        let controls = model.neteaseControls, activity = model.settings.islandActivity
+        let source = NativeNeteaseControls.bundleID
+        let enabled = activity.accessibilityPlayerIDs.contains(source)
+        let allowed = activity.enableMediaActivity && MediaSourcePolicy.allows(source, settings: activity)
+        let reason: AgentJSON = if controls.state == .notInstalled { .string("Mac.PlayerNotInstalled") }
+                                else if !allowed { .string("Mac.PlayerAccessBlocked") }
+                                else { .null }
+        let descriptor = AgentJSON.object([
+            "id": .string(neteaseID), "name": .string(model.ui("NeteaseEnhancementTitle")),
+            "purposeResourceKey": .string("Mac.PlayerConnectionHelp"), "source": .string("macOS Accessibility"),
+            "downloadBytes": .int(0), "canDownload": .bool(true)
+        ])
+        let inspection = AgentJSON.object([
+            "isInstalled": .bool(enabled), "hasArtifacts": .bool(false), "installedBytes": .int(0),
+            "enabled": .bool(controls.connected), "status": .string(controls.state.rawValue),
+            "version": controls.version.map(AgentJSON.string) ?? .null,
+            "canDownload": .bool(reason == .null && !controls.busy), "unavailableReasonResourceKey": reason,
+            "canDelete": .bool(enabled && !controls.busy)
+        ])
+        return .object(["package": descriptor, "installation": inspection,
+                        "state": .string(controls.busy ? "Checking" : enabled ? "Installed" : "Available"),
+                        "progress": .null, "wasCanceled": .bool(false), "failedAction": .null, "transfer": .null])
     }
 
     static func moduleValue(_ value: some Encodable) throws -> AgentJSON {

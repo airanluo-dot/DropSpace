@@ -1,8 +1,13 @@
 import Foundation
 import DropSpaceCore
 
+public struct AdmittedHandoffMessage: Sendable {
+    public let message: HandoffMessage
+    fileprivate init(_ value: HandoffMessage) { message = value }
+}
+
 public actor DropLinkHandoffHost {
-    public typealias Receive = @Sendable (HandoffMessage) async throws -> Bool
+    public typealias Receive = @Sendable (AdmittedHandoffMessage) async throws -> Bool
     private let receive: Receive?
     private let replay = DropLinkHandoffReplayCache()
     public init(receive: Receive?) { self.receive = receive }
@@ -17,12 +22,12 @@ public actor DropLinkHandoffHost {
             .init(status: 200, body: try DropLinkHandoffJSON.encode(HandoffMessageResponse(sessionId: message.sessionId, accepted: category == nil, errorCategory: category)))
         }
         do {
-            try HandoffMessagePolicy.validate(message)
-            guard let created = DropLinkHandoffJSON.utcDate(message.createdAtUtc), created >= now.addingTimeInterval(-600), created <= now.addingTimeInterval(60) else { return try response("expired") }
+            let created = try HandoffMessagePolicy.validate(message)
+            guard created >= now.addingTimeInterval(-600), created <= now.addingTimeInterval(60) else { return try response("expired") }
             guard await replay.reserve(peer: peer, session: message.sessionId, now: now, created: created) else { return try response("duplicate-session") }
             guard let receive else { return try response("handoff-receiver-unavailable") }
             try Task.checkCancellation()
-            guard try await receive(message) else { return try response("rejected") }
+            guard try await receive(AdmittedHandoffMessage(message)) else { return try response("rejected") }
             return try response(nil)
         } catch is CancellationError { throw CancellationError() }
         catch { return try response("handoff-invalid") }
@@ -37,7 +42,7 @@ public struct DropLinkHandoffClient: Sendable {
         let message = try HandoffMessagePolicy.create(sender: identity.deviceID, name: identity.displayName, kind: kind, payload: payload, label: label)
         let body = try DropLinkHandoffJSON.encode(HandoffMessageRequest(peerId: identity.deviceID, message: message))
         let response = try await DropLinkHTTPClient(endpoint: endpoint, fingerprint: peer.identityFingerprint)
-            .sendAuthenticated(identity: identity, peers: peers, peer: peer, method: "POST", path: DropLinkRoute.handoffText, body: body)
+            .sendAuthenticated(identity: identity, peers: peers, peer: peer, method: "POST", path: DropLinkRoute.handoffText, body: .init(body))
         guard response.status == 200 else { throw DropSpaceError.unavailable("Device handoff HTTP \(response.status)") }
         let result = try DropLinkHandoffJSON.decode(HandoffMessageResponse.self, from: response.body)
         guard result.sessionId == message.sessionId else { throw DropSpaceError.invalid("Handoff response session") }; return result

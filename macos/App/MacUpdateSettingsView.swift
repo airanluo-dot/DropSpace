@@ -105,7 +105,8 @@ struct MacUpdateSettingsView: View {
         case "completed", "completedPendingCleanup": "Mac.UpdateCompleted"
         case "rolledBack": "Mac.UpdateRolledBack"
         case "recoveryRequired": "UpdateRecoveryFailed"
-        case "cancelled": "UpdateCheckCancelled"
+        case "cancelled": "Mac.InstallCancelled"
+        case "prepared", "waitingForExit", "switching", "awaitingLaunch": "UpdateInstalling"
         default: "UpdateInstallerLaunchFailed"
         }
         return SettingsCard {

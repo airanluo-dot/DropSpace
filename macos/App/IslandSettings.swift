@@ -30,7 +30,7 @@ struct IslandSettings: View {
                     Text(model.ui("IslandGlassBlackGradient")).tag(IslandGlassStyle.ink)
                     Text(model.ui("IslandGlassInkReversed")).tag(IslandGlassStyle.invertedInk)
                     Text(model.ui("IslandAppearanceClearGlass")).tag(IslandGlassStyle.glass)
-                }.frame(maxWidth: 280)
+                }.frame(maxWidth: 280, alignment: .trailing)
             }
             if [.ink, .invertedInk, .glass].contains(model.settings.islandAppearance.glassStyle) {
                 GlassSettings(model: model)
@@ -40,14 +40,14 @@ struct IslandSettings: View {
                 Picker(model.ui("IslandContentPriority"), selection: model.preference(\.islandContentPriority)) {
                     Text(model.ui("IslandContentPriorityMusic")).tag("music")
                     Text(model.ui("IslandContentPriorityTemporarySpace")).tag("space")
-                }.frame(width: 224)
+                }.frame(width: 224, alignment: .trailing)
             }
             SettingsRow(title: model.ui("IslandIdleDisplay")) {
                 Picker(model.ui("IslandIdleDisplay"), selection: model.preference(\.islandAppearance.idleContent)) {
                     Text(model.ui("WidgetNone")).tag(IslandIdleContent.empty)
                     Text(model.ui("IslandIdleLogo")).tag(IslandIdleContent.logo)
                     Text(model.ui("IslandIdleTime")).tag(IslandIdleContent.clock)
-                }.frame(width: 224)
+                }.frame(width: 224, alignment: .trailing)
             }
             SettingsSwitch(model: model, title: "FloatingVertical.Text", key: \.verticalIsland)
             SettingsSwitch(model: model, title: "IslandResident", key: \.islandAppearance.resident)
@@ -70,7 +70,7 @@ struct IslandSettings: View {
                     Text(model.ui("MotionSystem.Content")).tag(Motion.system)
                     Text(model.ui("MotionFull.Content")).tag(Motion.full)
                     Text(model.ui("MotionReduced.Content")).tag(Motion.reduced)
-                }.frame(width: 224)
+                }.frame(width: 224, alignment: .trailing)
             }
         }
     }
@@ -99,7 +99,7 @@ private struct IslandPositionSettings: View {
                        !stable.contains(where: { IslandController.screenKey($0) == model.settings.overlayMonitor }) {
                         Text(model.ui("StorageUnavailable")).tag(model.settings.overlayMonitor)
                     }
-                }.frame(width: 224).help(model.ui("MonitorDescription.Text"))
+                }.frame(width: 224, alignment: .trailing).help(model.ui("MonitorDescription.Text"))
             }
             SettingsCard {
                 VStack(alignment: .leading, spacing: 12) {
@@ -147,9 +147,15 @@ private struct IslandPositionSettings: View {
                 .textFieldStyle(.roundedBorder)
                 .onExitCommand { load(choose: false) }
                 .onSubmit { if let selected { apply(to: selected) } }
-                .onKeyPress(.upArrow) { value.wrappedValue = String((Int(value.wrappedValue) ?? 0) + 10); return .handled }
-                .onKeyPress(.downArrow) { value.wrappedValue = String((Int(value.wrappedValue) ?? 0) - 10); return .handled }
+                .onKeyPress(.upArrow) { nudge(value, axis: axis, by: 10); return .handled }
+                .onKeyPress(.downArrow) { nudge(value, axis: axis, by: -10); return .handled }
         }
+    }
+    private func nudge(_ value: Binding<String>, axis: String, by delta: Double) {
+        guard let screen = selected else { return }
+        let limit = axis == "X" ? screen.frame.width : screen.frame.height
+        let current = Double(value.wrappedValue) ?? 0
+        value.wrappedValue = String(Int(min(limit, max(0, current + delta)).rounded()))
     }
     private var coordinates: CGPoint? {
         guard let x = Double(x), let y = Double(y), x.isFinite, y.isFinite else { return nil }
@@ -251,10 +257,9 @@ private struct GlassSettings: View {
     var body: some View {
         SettingsCard {
             VStack(alignment: .leading, spacing: 8) {
-                Toggle(model.ui("Mac.Glass.Optical"), isOn: controlBinding(get: { optical }, set: enable))
-                    .toggleStyle(.switch)
-                    .accessibilityIdentifier("island-optical-glass")
-                Text(model.ui("Mac.Glass.CaptureHelp")).font(.callout).foregroundStyle(.secondary)
+                Toggle(isOn: controlBinding(get: { optical }, set: enable)) {
+                    SettingsSwitchLabel(model: model, title: "Mac.Glass.Optical", help: "Mac.Glass.CaptureHelp")
+                }.toggleStyle(.switch).accessibilityIdentifier("island-optical-glass")
                 if denied {
                     Text(model.ui("Mac.Glass.AccessMissing")).foregroundStyle(.secondary)
                     if let settings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
@@ -284,7 +289,7 @@ private struct GlassSettings: View {
                     Text(model.ui("IslandGlassRefreshHigh")).tag(IslandGlassRefreshRate.high)
                     Text(model.ui("IslandGlassRefreshVeryHigh")).tag(IslandGlassRefreshRate.veryHigh)
                     Text(model.ui("IslandGlassRefreshUltra")).tag(IslandGlassRefreshRate.ultra)
-                }.frame(maxWidth: 280)
+                }.frame(maxWidth: 280, alignment: .trailing)
             }
         } else {
             SettingsValueSlider(title: model.ui("Mac.Island.Tint"), model: model, key: \.islandAppearance.glassTint,

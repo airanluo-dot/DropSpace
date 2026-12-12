@@ -65,7 +65,7 @@ import DropSpaceInfrastructure
         for item in try await store.cards(recovering).items where item.recent != nil {
             if let file = item.file, pending[file.path] == nil {
                 pending[file.path] = Pending(url: URL(fileURLWithPath: file.path, isDirectory: false),
-                                             mayDiscover: false, expectedID: item.id)
+                                             folder: item.recent?.watchDirectory, mayDiscover: false, expectedID: item.id)
             }
         }
         beginChecks()
@@ -118,7 +118,7 @@ import DropSpaceInfrastructure
         for (key, var candidate) in pending where candidate.folder == path {
             if candidate.expectedID == nil { pending[key] = nil }
             else {
-                candidate.folder = nil; candidate.mayDiscover = false; candidate.token = UUID()
+                candidate.mayDiscover = false; candidate.token = UUID()
                 pending[key] = candidate
             }
         }
@@ -164,6 +164,17 @@ import DropSpaceInfrastructure
         }
     }
 
+    /// A volume at a reused mount point is a different source. Keep the
+    /// original reference so Locate can restore it or select a new file.
+    private func matchVolume(_ candidate: inout DropItem, to previous: FileReference?) {
+        guard let previous, let expected = previous.volumeID, let current = candidate.file?.volumeID,
+              current != expected else { return }
+        candidate.status = .unavailable
+        candidate.file = previous
+        candidate.file?.lastCheckedAt = Date()
+        candidate.file?.availabilityReason = .volumeUnavailable
+    }
+
     private func advance(_ entry: Pending) async throws -> Bool {
         let path = entry.url.path
         guard var candidate = await probe.inspect(entry.url, selectedFolder: entry.folder), let reference = candidate.file else {
@@ -177,6 +188,7 @@ import DropSpaceInfrastructure
             pending[path] = nil
             return false
         }
+        matchVolume(&candidate, to: previous?.file)
         let knownOutput = previous?.recent?.isOutput == true && previous?.status == .available
         let sample = entry.sample ?? (knownOutput ? previous?.file : nil)
         let stable = sample?.modifiedAt == reference.modifiedAt && sample?.size == reference.size && sample != nil
@@ -218,13 +230,14 @@ import DropSpaceInfrastructure
         let url = URL(fileURLWithPath: file.path, isDirectory: false)
         let pendingToken = pending[file.path]?.token
         if pendingToken != nil, expected.recent?.isOutput != true { throw FileAvailabilityReason.storageUnavailable }
-        guard var candidate = await probe.inspect(url, selectedFolder: nil), let observed = candidate.file,
+        guard var candidate = await probe.inspect(url, selectedFolder: expected.recent?.watchDirectory), let observed = candidate.file,
               let current = try await store.card(expected.id), let reference = current.file,
               reference.hasSameIdentity(as: file), current.kind == .file, !stopped else {
             throw FileAvailabilityReason.storageUnavailable
         }
         try Task.checkCancellation()
         guard pending[file.path]?.token == pendingToken else { throw FileAvailabilityReason.storageUnavailable }
+        matchVolume(&candidate, to: file)
         if candidate.status == .available, observed.volumeID == file.volumeID, observed.size == file.size,
            observed.modifiedAt == file.modifiedAt, current.status == .available {
             return url
@@ -232,7 +245,7 @@ import DropSpaceInfrastructure
         if pendingToken != nil { throw observed.availabilityReason ?? FileAvailabilityReason.storageUnavailable }
         if candidate.status == .available { candidate.status = .processing }
         if candidate.status == .processing {
-            var entry = Pending(url: url, mayDiscover: false, expectedID: current.id)
+            var entry = Pending(url: url, folder: current.recent?.watchDirectory, mayDiscover: false, expectedID: current.id)
             entry.sample = observed
             entry.due = .now.advanced(by: RecentFilePolicy.stabilityInterval)
             pending[file.path] = entry
@@ -240,7 +253,7 @@ import DropSpaceInfrastructure
         }
         let fresh = try await store.upsertRecent(candidate, metadata: .init(), expectedID: current.id)
         if let fresh, current.revision != fresh.revision { onChange?() }
-        throw observed.availabilityReason ?? FileAvailabilityReason.storageUnavailable
+        throw candidate.file?.availabilityReason ?? FileAvailabilityReason.storageUnavailable
     }
 
     public func forget(_ items: [DropItem]) {

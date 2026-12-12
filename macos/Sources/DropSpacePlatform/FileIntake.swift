@@ -153,9 +153,9 @@ public enum FileIntake {
         let normalized = try ContentRules.normalizedBody(value)
         return DropItem(source: source,kind: ItemPolicy.classify(normalized),title: ContentRules.title(normalized),text: normalized,fingerprint: fingerprint ?? Digests.sha256(Data(normalized.utf8)))
     }
-    public static func handoff(_ message: HandoffMessage, settings: AppSettings) throws -> DropItem {
-        try HandoffMessagePolicy.validate(message)
-        var item = try text(message.utf8Payload, source: .space, settings: settings)
+    public static func handoff(_ admitted: AdmittedHandoffMessage, settings: AppSettings) throws -> DropItem {
+        let message = admitted.message
+        var item = try text(message.utf8Payload, source: .space, settings: settings, fingerprint: message.sha256.lowercased())
         item.batchID = UUID(); item.batchIndex = 0; item.batchCount = 1; item.batchAcquisition = "device-handoff"
         return item
     }

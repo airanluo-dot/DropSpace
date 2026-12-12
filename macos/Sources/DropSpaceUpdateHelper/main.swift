@@ -6,7 +6,24 @@ import DropSpaceInfrastructure
 
 @main struct UpdateHelper {
     @MainActor static func main() async {
-        guard CommandLine.arguments.count == 2 else { exit(64) }
+        if CommandLine.arguments.dropFirst().elementsEqual(["--version"]) {
+            print(Baseline.display)
+            return
+        }
+        if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--verify-release" {
+            do {
+                try await MacUpdateStore.verifyRelease(
+                    application: URL(fileURLWithPath: CommandLine.arguments[2]),
+                    manifestURL: URL(fileURLWithPath: CommandLine.arguments[3])
+                )
+                print("Verified \(Baseline.display) manifest, DMG and extracted signed application.")
+                return
+            } catch {
+                fputs("DropSpace release verification failed: \(error.localizedDescription)\n", stderr)
+                exit(1)
+            }
+        }
+        guard CommandLine.arguments.count == 2, !CommandLine.arguments[1].hasPrefix("--") else { exit(64) }
         let planURL = URL(fileURLWithPath: CommandLine.arguments[1])
         var plan: UpdateInstallPlan?
         do {

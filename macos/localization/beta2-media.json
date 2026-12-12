@@ -94,5 +94,17 @@
     "es-ES": "Activar el audio del sistema",
     "pt-BR": "Ativar o áudio do sistema",
     "ru-RU": "Включить системный звук"
+  },
+  "Mac.MusicSettings": {
+    "en-US": "Music settings",
+    "zh-CN": "音乐设置",
+    "zh-TW": "音樂設定",
+    "ja-JP": "ミュージック設定",
+    "ko-KR": "음악 설정",
+    "de-DE": "Musikeinstellungen",
+    "fr-FR": "Réglages de la musique",
+    "es-ES": "Ajustes de música",
+    "pt-BR": "Ajustes de música",
+    "ru-RU": "Настройки музыки"
   }
 }

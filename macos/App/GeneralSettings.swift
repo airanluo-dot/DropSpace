@@ -6,6 +6,7 @@ import DropSpacePlatform
 
 struct GeneralSettings: View {
     let model: WorkspaceModel
+    @State private var invalidLimit = false
     private var config: AppSettings { model.settings }
     private var sharing: Bool { config.enableDeviceHandoff || config.enableCrossDeviceClipboard || config.enableNearbySharing || config.enableInternetSharing }
     var body: some View {
@@ -32,6 +33,9 @@ struct GeneralSettings: View {
             }
             Label(model.ui("ClipboardPrivacyWarning.Message"), systemImage: "hand.raised").font(.callout).foregroundStyle(.secondary)
         }
+        .alert(model.ui("ClipboardLimitInvalidTitle"), isPresented: $invalidLimit) {
+            Button(model.ui("CommonClose"), role: .cancel) {}
+        } message: { Text(model.ui("ClipboardLimitInvalidContent")) }
         SettingsGroup(model.ui("RetentionSection.Text")) {
             integer("RetentionDaysLabel.Text", \.retentionDays, 1...3650)
             integer("RetentionCountLabel.Text", \.retentionItemCount, 10...100_000)
@@ -59,7 +63,7 @@ struct GeneralSettings: View {
                     ForEach(AppSettings.languages, id: \.self) { code in
                         Text(Locale(identifier: code).localizedString(forIdentifier: code) ?? code).tag(code)
                     }
-                }.frame(width: 224).help(model.ui("LanguageDescription.Text"))
+                }.frame(width: 224, alignment: .trailing).help(model.ui("LanguageDescription.Text"))
             }
             SettingsRow(title: model.ui("ThemeTitle.Text")) {
                 ThemeChoice(model: model, key: \.theme)
@@ -72,7 +76,7 @@ struct GeneralSettings: View {
                 Picker(model.ui("CloseBehaviorTitle.Text"), selection: model.preference(\.closeBehavior)) {
                     Text(model.ui("Mac.KeepRunning")).tag(CloseBehavior.hideToMenuBar)
                     Text(model.ui("CloseBehaviorExit.Content")).tag(CloseBehavior.exit)
-                }.frame(width: 224)
+                }.frame(width: 224, alignment: .trailing)
             }
             SettingsRow(title: model.ui("Mac.LaunchPage")) {
                 Picker(model.ui("Mac.LaunchPage"), selection: model.preference(\.launchPage)) {
@@ -81,7 +85,7 @@ struct GeneralSettings: View {
                     Text(model.ui("NavPinned.Content")).tag("pinned")
                     Text(model.ui("NavMusic.Content")).tag("music")
                     Text(model.ui("ItemSourceRecent")).tag("recent")
-                }.frame(width: 224)
+                }.frame(width: 224, alignment: .trailing)
             }
         }
     }
@@ -96,7 +100,15 @@ struct GeneralSettings: View {
                        unit: Double = 1_048_576, logarithmic: Bool = false) -> some View {
         SettingsValueSlider(title: model.ui(title), model: model,
             read: { Double($0[keyPath: key]) / unit }, write: { $0[keyPath: key] = Int64($1 * unit) },
-            range: 1...maximum, step: 1, logarithmic: logarithmic) { Int($0).formatted() }
+            range: 1...maximum, step: 1, logarithmic: logarithmic, accept: { amount in
+                let bytes = Int64(amount * unit)
+                if (key == \.maxClipboardFileBytes && bytes > config.maxClipboardFileTotalBytes) ||
+                   (key == \.maxClipboardFileTotalBytes && bytes < config.maxClipboardFileBytes) {
+                    invalidLimit = true
+                    return false
+                }
+                return true
+            }) { Int($0).formatted() }
     }
 }
 
@@ -108,14 +120,15 @@ struct ThemeChoice: View {
             Text(model.ui("ThemeSystem.Content")).tag(Theme.system)
             Text(model.ui("ThemeLight.Content")).tag(Theme.light)
             Text(model.ui("ThemeDark.Content")).tag(Theme.dark)
-        }.frame(width: 224)
+        }.frame(width: 224, alignment: .trailing)
     }
 }
 
 private struct StoragePreferences: View {
     let model: WorkspaceModel
     @State private var request: ClipboardClearRequest?
-    @State private var summary = ""
+    @State private var bytes: Int64?
+    @State private var unavailable = false
     @State private var checking = false
     private var title: String {
         guard let request, request.count > 0 else { return model.ui("ClearNothingTitle") }
@@ -125,7 +138,9 @@ private struct StoragePreferences: View {
         SettingsGroup(model.ui("LocalDataSection.Text")) {
             SettingsCard {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(summary.isEmpty ? model.ui("StorageCalculating") : summary)
+                    if let bytes {
+                        Text(model.ui("StorageSummary", ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)))
+                    } else { Text(model.ui(unavailable ? "StorageUnavailable" : "StorageCalculating")) }
                     Text(model.paths.root.path).font(.caption).textSelection(.enabled)
                     Button(model.ui("Mac.OpenData")) { NSWorkspace.shared.open(model.paths.root) }
                 }
@@ -140,9 +155,9 @@ private struct StoragePreferences: View {
         }
         .task(id: model.undoReceipt?.id) {
             do {
-                let bytes = try await SettingsStorage.shared.size(of: model.paths.root)
-                summary = model.ui("StorageSummary", ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
-            } catch is CancellationError {} catch { summary = model.ui("StorageUnavailable") }
+                bytes = try await SettingsStorage.shared.size(of: model.paths.root)
+                unavailable = false
+            } catch is CancellationError {} catch { bytes = nil; unavailable = true }
         }
         .alert(title, isPresented: controlBinding(get: { request != nil }, set: { if !$0 { request = nil } }), presenting: request) { result in
             if result.count > 0 {

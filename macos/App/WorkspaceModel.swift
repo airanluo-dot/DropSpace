@@ -75,7 +75,10 @@ import DropSpacePlatform
     var pendingIntake: [PendingIntake] = []
     private var pendingText: [(text: String, acquisition: String)] = []
     private var pendingImages: [(data: Data, acquisition: String)] = []
-    var intakeCounts: (accepted: Int, rejected: Int)?
+    var intakeCounts: (accepted: Int, rejected: Int)? {
+        didSet { intakeNoticeID = UUID() }
+    }
+    private(set) var intakeNoticeID = UUID()
     @ObservationIgnored private var intakeTasks: [UUID: Task<Void, Never>] = [:]
     var searchFocusRequest = UUID()
     var listFocusRequest = UUID()
@@ -164,6 +167,7 @@ import DropSpacePlatform
             clipboard?.onChange = { [weak self] in self?.refresh() }
             clipboard?.onError = { [weak self] message in self?.error = message }
             ready = true; section = settings.launchPage
+            refresh()
             let pending = pendingIntake; pendingIntake.removeAll()
             for request in pending { intake(request.urls, acquisition: request.acquisition) }
             let texts = pendingText; pendingText.removeAll()

@@ -12,14 +12,36 @@ struct IslandMusicView: View {
     private var media: MediaSnapshot { model.media.snapshot }
     private var position: Double { editing ? seek : model.media.heldSeek ?? media.position }
     var body: some View {
+        if media.hasSession {
+            playback
+        } else {
+            VStack(spacing: 14) {
+                Image(systemName: "music.note.list")
+                    .font(.system(size: 34, weight: .medium)).foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text(model.ui(model.settings.islandActivity.enableMediaActivity ? "MediaNoSession.Text" : "Mac.PlayerAccessBlocked"))
+                    .multilineTextAlignment(.center)
+                if let error = model.media.error { Text(error).font(.caption).foregroundStyle(.secondary).lineLimit(3) }
+                HStack(spacing: 12) {
+                    Button { model.musicWindow.show(model) } label: {
+                        Label(model.ui("MusicWindowOpen"), systemImage: "macwindow")
+                    }.buttonStyle(.borderedProminent).accessibilityIdentifier("island-open-music-window")
+                    Button { model.island?.collapse(); model.navigate(to: "music") } label: {
+                        Label(model.ui("Mac.MusicSettings"), systemImage: "slider.horizontal.3")
+                    }
+                }.padding(.top, 3)
+            }.padding(.horizontal, 32).padding(.vertical, 26)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+    private var playback: some View {
         VStack(spacing: 12) {
             HStack(spacing: 18) {
-                if model.settings.islandActivity.showArtwork, media.hasSession { IslandArtwork(model: model, side: 100, radius: 16) }
+                if model.settings.islandActivity.showArtwork { IslandArtwork(model: model, side: 100, radius: 16) }
                 VStack(alignment: .leading, spacing: 6) {
                     Text(media.displayTitle).font(.system(size: 22, weight: .semibold)).lineLimit(1)
                     Text([media.artist, media.album].filter { !$0.isEmpty }.joined(separator: " · ")).foregroundStyle(.secondary).lineLimit(1)
                     Text(media.sourceName).font(.system(size: 12)).foregroundStyle(.tertiary).lineLimit(1)
-                    if !media.hasSession { Text(model.ui("MediaNoSession.Text")) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 SpectrumView(model: model, active: active, island: isIsland)
                     .padding(.top, isIsland ? 12 : 0)
@@ -38,7 +60,7 @@ struct IslandMusicView: View {
                         Text("−" + time(max(0, media.duration - position))).monospacedDigit().frame(minWidth: 48)
                     }.font(.system(size: 12))
                 }
-                else if model.settings.islandActivity.showProgress, media.hasSession, media.duration > 0 {
+                else if model.settings.islandActivity.showProgress, media.duration > 0 {
                     HStack {
                         Text(time(position))
                         ProgressView(value: min(max(0, position), media.duration), total: media.duration)
@@ -46,14 +68,14 @@ struct IslandMusicView: View {
                         Text("−" + time(max(0, media.duration - position)))
                     }.font(.caption).monospacedDigit()
                 }
-                else if model.settings.islandActivity.showProgress, media.hasSession {
+                else if model.settings.islandActivity.showProgress {
                     Text(model.ui("Mac.MediaTimelineUnavailable")).font(.caption).foregroundStyle(.secondary)
                 }
-                if media.hasSession { HStack(spacing: 28) {
+                HStack(spacing: 28) {
                     Button { command(.previous) } label: { Image(systemName: "backward.end.fill").frame(width: 48, height: 44) }.disabled(!media.canSkipPrevious).accessibilityLabel(model.ui("MediaPrevious.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"))
                     Button { command(.playPause) } label: { Image(systemName: media.playing ? "pause.fill" : "play.fill").font(.system(size: 28)).frame(width: 56, height: 44) }.disabled(!media.canPlayPause).accessibilityLabel(model.ui(media.playing ? "MediaPauseLabel" : "MediaPlayLabel")).accessibilityIdentifier("media-playpause")
                     Button { command(.next) } label: { Image(systemName: "forward.end.fill").frame(width: 48, height: 44) }.disabled(!media.canSkipNext).accessibilityLabel(model.ui("MediaNext.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"))
-                }.buttonStyle(.plain) }
+                }.buttonStyle(.plain)
                 if let error = model.media.error { Text(error).font(.system(size: 11)).foregroundStyle(.red) }
             }
         }.padding(.horizontal, 28).padding(.top, 24).padding(.bottom, 16)

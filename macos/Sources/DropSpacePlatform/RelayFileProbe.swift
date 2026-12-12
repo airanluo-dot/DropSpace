@@ -30,9 +30,14 @@ actor RelayFileProbe {
 
     func inspect(_ url: URL, selectedFolder: String?) -> DropItem? {
         let parent = url.deletingLastPathComponent().resolvingSymlinksInPath().path
-        guard !internalPath(parent), selectedFolder == nil || selectedFolder == parent else { return nil }
         var file = FileReference(path: url.path)
         file.lastCheckedAt = Date()
+        if internalPath(parent) || (selectedFolder != nil && selectedFolder != parent) {
+            // A watched directory may have become a link since its event.
+            // Retire an existing pending row without inspecting the new tree.
+            file.availabilityReason = .typeChanged
+            return DropItem(source: .recent, kind: .file, title: url.lastPathComponent, status: .unavailable, file: file)
+        }
         var status: ItemStatus = .available
         do {
             let values = try url.resourceValues(forKeys: [

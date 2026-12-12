@@ -197,7 +197,19 @@ public struct NativeActivity: Identifiable, Sendable {
     public let volume = NativeVolumeObserver()
     public private(set) var notificationAuthorization: UNAuthorizationStatus = .notDetermined
     public private(set) var error: String?
-    public private(set) var notification: NativeActivity?
+    public let bannerMirror = NativeBannerMirror()
+    private var localNotification: NativeActivity?
+    private var visibleBanner: NativeActivity?
+    public var notification: NativeActivity? {
+        if let visibleBanner, visibleBanner.expiresAt > Date() { return visibleBanner }
+        return localNotification
+    }
+    public var agentVisible: NativeActivity? {
+        let now = Date()
+        if let localNotification, localNotification.expiresAt > now { return localNotification }
+        if let volumeActivity, volumeActivity.expiresAt > now { return volumeActivity }
+        return nil
+    }
     public private(set) var volumeActivity: NativeActivity?
     public var onChange: (() -> Void)?
     public var onOutputChange: (() -> Void)?
@@ -205,6 +217,11 @@ public struct NativeActivity: Identifiable, Sendable {
     private var expiry: Task<Void, Never>?
     private var generation = 0
     public init() {
+        bannerMirror.onBanner = { [weak self] event in
+            guard let self else { return }
+            visibleBanner = event
+            publish()
+        }
         volume.onChange = { [weak self] value in
             guard let self else { return }
             onOutputChange?()
@@ -223,7 +240,9 @@ public struct NativeActivity: Identifiable, Sendable {
     public func configure(_ value: SystemActivitySettings, requestPermission: Bool = false) async {
         generation += 1; let run = generation
         settings = value; volume.setEnabled(value.showVolumeChanges)
-        if !value.showApplicationNotifications { notification = nil }
+        if !value.showApplicationNotifications { localNotification = nil }
+        if !value.mirrorVisibleBanners { visibleBanner = nil }
+        bannerMirror.configure(value.mirrorVisibleBanners)
         if !value.showVolumeChanges { volumeActivity = nil }
         publish()
         guard value.showApplicationNotifications else { return }
@@ -242,7 +261,7 @@ public struct NativeActivity: Identifiable, Sendable {
         let run = generation
         let event = NativeActivity(kind: .notification, title: String(title.prefix(160)), body: String(body.prefix(2048)), volume: nil,
                                    expiresAt: Date().addingTimeInterval(5))
-        notification = event; publish()
+        localNotification = event; publish()
         let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
         guard generation == run else { return }
         notificationAuthorization = status
@@ -254,21 +273,22 @@ public struct NativeActivity: Identifiable, Sendable {
     private func publish() {
         expiry?.cancel(); onChange?()
         let now = Date()
-        let dates = [notification?.expiresAt, volumeActivity?.expiresAt].compactMap { $0 }.filter { $0 > now }
+        let dates = [localNotification?.expiresAt, visibleBanner?.expiresAt, volumeActivity?.expiresAt].compactMap { $0 }.filter { $0 > now }
         guard let next = dates.min() else { return }
         expiry = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(max(0, next.timeIntervalSinceNow))) } catch { return }
             guard let self, !Task.isCancelled else { return }
             let now = Date()
-            if let notification, notification.expiresAt <= now { self.notification = nil }
+            if let localNotification, localNotification.expiresAt <= now { self.localNotification = nil }
+            if let visibleBanner, visibleBanner.expiresAt <= now { self.visibleBanner = nil }
             if let volumeActivity, volumeActivity.expiresAt <= now { self.volumeActivity = nil }
             publish()
         }
     }
     public func clear() {
-        notification = nil; volumeActivity = nil; publish()
+        localNotification = nil; visibleBanner = nil; volumeActivity = nil; publish()
     }
     public func stop() {
-        generation += 1; volume.stop(); clear()
+        generation += 1; bannerMirror.stop(); volume.stop(); clear()
     }
 }

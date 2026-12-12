@@ -26,13 +26,16 @@ public struct NativePlaybackClock: Sendable {
     }
     /// A player may acknowledge the command before publishing a new playhead.
     /// An unchanged observation cannot snap the UI back to its pre-seek position.
-    public mutating func acceptSeek(_ seconds: Double, uptime: Double = ProcessInfo.processInfo.systemUptime) {
+    public mutating func acceptSeek(_ seconds: Double, uptime: Double = ProcessInfo.processInfo.systemUptime,
+                                    superseded wasSuperseded: Bool = false) {
         guard let raw, raw.canSeek, (0...raw.duration).contains(seconds) else { return }
         superseded.removeAll { uptime - $0.acceptedAt > Self.observationWindow }
+        let accepted = Seek(track: raw.trackID, previous: raw.position, target: seconds, acceptedAt: uptime,
+                            position: seconds, sampledAt: uptime, playing: raw.playing)
+        if wasSuperseded { superseded.append(accepted); return }
         if let seek { superseded.append(seek) }
         explicitSeek = true
-        seek = Seek(track: raw.trackID, previous: raw.position, target: seconds, acceptedAt: uptime,
-                    position: seconds, sampledAt: uptime, playing: raw.playing)
+        seek = accepted
     }
     public mutating func observe(_ value: MediaSnapshot) -> MediaSnapshot {
         var incoming = value

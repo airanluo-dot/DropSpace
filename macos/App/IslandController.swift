@@ -263,11 +263,26 @@ struct IslandItems: View {
                 .nativeDragSource(space: clipboard ? "island-clipboard-drag" : "island-space-drag", prepare: { id in
                     try await model.prepareNativeDrag(id, rows: items, useSelection: false)
                 }, failure: { model.error = $0 })
-                .overlay { if clipboard && items.isEmpty { Text(model.ui("ClipboardIslandEmpty.Text")).foregroundStyle(.secondary) } }
+                .overlay {
+                    if items.isEmpty {
+                        VStack(spacing: 10) {
+                            Image(systemName: clipboard ? "doc.on.clipboard" : "tray.and.arrow.down")
+                                .font(.system(size: 30)).accessibilityHidden(true)
+                            Text(model.ui(clipboard ? "ClipboardIslandEmpty.Text" : "EmptySpaceTitle"))
+                                .multilineTextAlignment(.center)
+                            if !clipboard {
+                                Text(model.ui("OverlayDragSubtitle")).font(.caption).multilineTextAlignment(.center)
+                            }
+                        }.foregroundStyle(.secondary).padding(.horizontal, 24)
+                    }
+                }
             HStack(spacing: 8) {
                 if !clipboard { Text(model.ui("OverlayRemoveHint.Text")).font(.system(size: 11)).foregroundStyle(.tertiary) }
                 Spacer(minLength: 0)
-                Button(model.ui(clipboard ? "ClipboardIslandOpenMain.Content" : "OverlayOpenMainButton.Content")) { model.section = clipboard ? "clipboard" : "space"; model.refresh(); model.openMainWindow?() }
+                Button(model.ui(clipboard ? "ClipboardIslandOpenMain.Content" : "OverlayOpenMainButton.Content")) {
+                    model.island?.collapse()
+                    model.navigate(to: clipboard ? "clipboard" : "space")
+                }
             }
         }.padding(.horizontal, clipboard ? 24 : 18).padding(.top, clipboard ? 18 : 14).padding(.bottom, clipboard ? 18 : 16)
     }
@@ -278,12 +293,27 @@ struct IslandItemRow: View {
         HStack(spacing: clipboard ? 8 : 10) {
             ItemThumbnail(item: item, model: model, side: clipboard ? 30 : 36)
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.title).lineLimit(1)
-                Text(item.previewText).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                Text(item.title).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                let preview = item.previewText
+                if !preview.isEmpty, preview != item.title {
+                    Text(preview).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }
+                if let status = item.statusResource {
+                    Text(model.ui(status)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
                 if !clipboard { IslandQuickActions(item: item, model: model) }
             }.frame(maxWidth: .infinity, alignment: .leading)
-            if clipboard { Button(model.ui("ClipboardIslandCopy.Content")) { model.copy([item]) } }
-            else { Button { model.open(item) } label: { Image(systemName: "arrow.up.forward") }.help(model.ui("OverlayOpenItemButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name")) }
+            if clipboard { Button(model.ui("ClipboardIslandCopy.Content")) { model.copy([item]) }.disabled(!item.canCopy) }
+            else if item.canLocate {
+                Button { model.replaceReference(item) } label: { Image(systemName: "folder.badge.questionmark") }
+                    .help(model.ui("LocateItemButton.Content"))
+            } else if item.canOpen {
+                Button { model.open(item) } label: { Image(systemName: "arrow.up.forward") }
+                    .help(model.ui("OverlayOpenItemButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"))
+            } else {
+                Button { model.island?.preview(item) } label: { Image(systemName: "eye") }
+                    .disabled(item.status != .available).help(model.ui("RetrievalPreview.Content"))
+            }
             Button { model.pin([item], !item.isPinned) } label: { Image(systemName: item.isPinned ? "pin.fill" : "pin") }.help(model.ui(item.isPinned ? "ItemUnpin" : "ItemPin"))
             Button { model.remove([item]) } label: { Image(systemName: "xmark") }.help(model.ui("OverlayRemoveItemButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"))
         }.buttonStyle(.borderless).padding(.horizontal, clipboard ? 0 : 8).padding(.vertical, 5).frame(minHeight: clipboard ? 44 : 48)

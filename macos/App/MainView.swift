@@ -18,7 +18,7 @@ struct MainView: View {
                         NativeModulePage(model: model, modules: modules, manifest: selected.manifest, page: selected.page)
                             .id(model.section + "/" + selected.manifest.version)
                     } else {
-                        WorkspaceHeader(model: model, searchFocused: $searchFocused, wide: viewport.size.width >= 812)
+                        WorkspaceHeader(model: model, searchFocused: $searchFocused, availableWidth: viewport.size.width)
                         WorkspaceNotices(model: model)
                         if model.section == "music" { MusicView(model: model) }
                         else {
@@ -41,6 +41,7 @@ struct MainView: View {
             Task { @MainActor in searchFocused = true }
         }
         .onChange(of: model.section) {
+            model.search = ""
             model.clearFilters()
             model.resetQuery()
         }
@@ -86,7 +87,7 @@ private struct WorkspaceCollection: View {
                     Button(model.ui("ReleaseHistoryLoadMore"), action: model.loadMore).disabled(model.loadingItems).padding(8)
                 }
             }
-            .padding(.horizontal, 28)
+            .padding(.horizontal, model.items.isEmpty ? 28 : 20)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay {
                 if dropping {
@@ -107,11 +108,17 @@ private struct WorkspaceCollection: View {
                     .contextMenu { WorkspaceItemMenu(item: item, model: model, useSelection: true) }
                     .onTapGesture(count: 2) { model.open(item) }
                     .nativeDragRegion(item.id, space: "workspace-file-drag")
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 6, trailing: 0))
+                    .listRowInsets(EdgeInsets())
                     .listRowSeparator(.hidden)
             }
         }
         .listStyle(.plain).scrollContentBackground(.hidden)
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.contentSize.height > geometry.containerSize.height &&
+                geometry.visibleRect.maxY + 260 >= geometry.contentSize.height
+        } action: { _, nearEnd in
+            if nearEnd && model.hasMoreItems && !model.queryFailed { model.loadMore() }
+        }
         .nativeDragSource(space: "workspace-file-drag", prepare: { id in
             try await model.prepareNativeDrag(id, rows: projection.visible, useSelection: true)
         }, failure: { model.error = $0 })
@@ -127,8 +134,9 @@ private struct WorkspaceCollection: View {
             model.preview(item); return .handled
         }
         .onKeyPress(.escape) {
-            guard !model.selection.isEmpty else { return .ignored }
-            model.selection.removeAll(); return .handled
+            if !model.search.isEmpty { model.search = ""; return .handled }
+            if !model.selection.isEmpty { model.selection.removeAll(); return .handled }
+            return .ignored
         }
         .background(WorkspaceKeyboard(model: model, focused: listFocused))
         .accessibilityIdentifier("workspace-items")
@@ -144,7 +152,10 @@ private struct WorkspaceCollection: View {
             } else if model.isSearching || model.hasFilters {
                 Image(systemName: "magnifyingglass").font(.system(size: 36))
                 Text(model.ui("SearchNoMatches")).font(.title3.weight(.semibold))
-                Button(model.ui("Mac.Workspace.ClearFilters"), action: model.clearFilters)
+                Button(model.ui("Mac.Workspace.ClearFilters")) {
+                    model.search = ""
+                    model.clearFilters()
+                }
             } else {
                 Image(systemName: page == "Pinned" ? "pin" : page == "Clipboard" ? "clipboard" : "folder")
                     .font(.system(size: 42)).foregroundStyle(.secondary)
@@ -198,7 +209,7 @@ private struct WorkspaceFooter: View {
                         .tag(Optional(status))
                 }
             }
-            if model.section != "pinned" { Toggle(model.ui("NavPinned.Content"), isOn: $model.pinnedFilter) }
+            if model.section != "pinned" || model.isSearching { Toggle(model.ui("NavPinned.Content"), isOn: $model.pinnedFilter) }
             Divider()
             Button(model.ui("Mac.Workspace.ClearFilters"), action: model.clearFilters)
         } label: {

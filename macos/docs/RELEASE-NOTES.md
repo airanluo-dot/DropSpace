@@ -1,33 +1,24 @@
-# DropSpace for macOS v0.1.0 Beta 1
+# DropSpace for macOS 0.1.0 Beta 2
 
-A native SwiftUI/AppKit public beta for everyday use, using Windows v0.3.2 Beta 7 as a functional reference. This is not a complete 1:1 port.
+- Quick retrieval searches files, clipboard history and results from the Island.
+- On compatible Macs, Island content moves to either side of the camera area.
+- A separate music window shows synchronized lyrics and playback controls.
 
-Requires macOS 26 or later on Apple Silicon. Intel Macs are not supported. Current runtime validation is on macOS 27.0.1; macOS 26 has not been exercised on a physical machine.
+## Installation
 
-## Everyday workflows
+This build requires an Apple Silicon Mac running macOS 26 or later. Compare the DMG or ZIP with `SHA256SUMS-macos.txt` before use. Copy DropSpace to Applications, eject the DMG, then open the copied application.
 
-- Temporary Space stores references to files and folders, with preview, open, copy, reveal, pin, remove and undo. Removing a reference does not delete its source.
-- Clipboard history supports text, links and images, pause/resume, search and cleanup.
-- Native main window, menu bar and expandable Island with saved preferences.
-- Apple Music integration, timed lyrics and optional local Hy-MT2 1.8B translation using CPU or Metal. Translation requires downloading the model; it is not included in the installer.
-- Resumable downloads, component management, local file actions and nearby sharing.
+**Locally ad-hoc signed. No Developer ID signature or Apple notarization.** If macOS blocks a copy you trust, follow [Apple's per-app instructions](https://support.apple.com/en-us/102445). Leave system-wide protections enabled. Stop if macOS reports malware or damage.
 
-## Known limitations
+## Upgrading from Beta 1
 
-- QQ Music login is deferred. Other players expose only the capabilities their public interfaces support.
-- DropLink cross-device interoperability and automatic installation of updates are experimental. Physical Windows interoperability is not validated.
-- Internet sharing requires a configured service; no hosted service is included.
-- 7B inference is not validated on the 16 GiB test Mac. Use the 1.8B model.
-- Clipboard polling can miss intermediate rapid changes. Grant requested permissions only for features you use.
-- Ad-hoc updates may require renewed per-app Automation or Accessibility permissions.
-- Full display/system coverage and comprehensive human review of all ten languages are deferred.
+Quit DropSpace and back up the entire `~/Library/Application Support/DropSpace/macOS` folder before replacing the app. On first launch Beta 2 upgrades the workspace database. It saves a pre-upgrade SQLite snapshot beside the database. The snapshot excludes separate payload files. To return to Beta 1, restore the entire earlier profile while both applications are closed. Beta 1 cannot read the upgraded database.
 
-## Installation and updates
+Use the Mac DMG for this upgrade. Older installations can reject metadata that names a newer Windows reference version. Development builds are separate from the public update feed.
 
-**Not notarized by Apple. No Developer ID signature. Locally ad-hoc signed for bundle integrity.**
+## System features
 
-Download the Mac DMG and compare its SHA-256 with `SHA256SUMS-macos.txt`. Copy DropSpace to Applications, eject the DMG and open the copied app. If blocked and you trust this download, use System Settings → Privacy & Security → Open Anyway, then confirm Open. A managed Mac may disallow this exception. Stop if macOS reports malware or damaged software.
-
-Do not disable Gatekeeper, SIP or global security protections. See [Apple's guidance](https://support.apple.com/en-us/102445).
-
-For updates, download the newer **Mac** DMG, quit DropSpace, replace only the app bundle and reopen it. Preserve its separate application-support data directory. Windows and Mac packages, versions and update feeds are separate. Automatic updates are not advertised as verified.
+- Automatic positioning combines the screen’s safe areas with system window geometry and activity signals. A system surface can hide its live bounds. Use extra spacing in Island settings when necessary. Vertical and manually positioned Islands stay in the usable work area.
+- The default glass uses macOS materials. Optional optical effects need Screen Recording access to sample a small area behind the floating panel. Audio spectrum, media control, notification banners and device connections have separate permission requirements.
+- Player controls and timing depend on the connected application. Local AI translation needs a separate model download and sufficient memory. The included fastText model identifies languages.
+- Internet sharing needs a compatible HTTPS backend. A managed Mac can restrict local-network discovery, automation or software installation. An ad-hoc update can require renewing permissions for this app.

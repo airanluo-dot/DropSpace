@@ -125,7 +125,7 @@ Mac 字段用声明类型加属性名标识。声明位于 `macos/Sources/DropSp
 | IslandAppearanceSettings.CenterOnLeftAlignedTaskbar | — | windows-only | 仅用于图标靠左的 Windows 任务栏，未迁入。 |
 | IslandAppearanceSettings.TaskbarLeft | — | windows-only | Windows 任务栏停靠按用户要求排除。 |
 | IslandAppearanceSettings.RightClickHoldToMove | IslandAppearanceSettings.rightClickHoldToMove | wired | 长按鼠标右键进入位置编辑，确认后才保存。 |
-| SystemActivitySettings.ShowWindowsNotifications | SystemActivitySettings.showApplicationNotifications | platform-limited | 使用 UserNotifications 管理 DropSpace 及其模块的通知。macOS 公共接口不提供其他应用的通知历史。 |
+| SystemActivitySettings.ShowWindowsNotifications | SystemActivitySettings.mirrorVisibleBanners | platform-limited | 经用户单独授权，可短暂显示当前可见的通知横幅文字。适配依赖 macOS 的辅助功能标签，可见性或标签无法确认时跳过。 |
 | SystemActivitySettings.ShowVolumeChanges | SystemActivitySettings.showVolumeChanges | native-equivalent | Core Audio 监听默认输出设备、音量与静音变化。固定音量设备可能不提供读写接口。 |
 | SystemActivitySettings.SuppressOverFullscreen | IslandAppearanceSettings.forceShowOverFullscreen | retired | Windows 项已由架构 15 迁移为统一的全屏展示设置。 |
 | WidgetSettings.Enabled | WidgetSettings.enabled | wired | 关闭后保持布局与本次计时会话，停止面板的系统指标采样。 |
@@ -151,11 +151,19 @@ Mac 字段用声明类型加属性名标识。声明位于 `macos/Sources/DropSp
 - `IslandActivitySettings.accessibilityPlayerIDs` 保存用户为播放控制选择的应用。`LyricsSettings.translationScrollMode` 支持按时长与宽度自适应滚动及固定速度。原文与译文字号由一个持久化值计算。旧的诊断来源选择模型和选择模式均已退役。
 - `AppSettings.internetShareBackendURL` 是部署方的本机配置。智能体读写投影排除该地址、播放器授权列表及配对凭据。`RecentFileSettings.hasEnabledFolders` 从当前目录列表计算，无需保存。
 
+### 系统通知
+
+`SystemActivitySettings.showApplicationNotifications` 使用 UserNotifications 发送 DropSpace 及其模块自身的通知。来自其他应用的可见横幅由 `SystemActivitySettings.mirrorVisibleBanners` 单独控制，默认关闭。只有在本机设置页选择启用并明确确认后才请求辅助功能权限。关闭后卸载观察器并清除当前投影。
+
+`NativeBannerMirror` 对系统通知中心进程注册 [AXObserver](https://developer.apple.com/documentation/applicationservices/1460133-axobservercreate)。新窗口与布局变化均可触发读取。只匹配通知横幅组内带有 title、subtitle 或 body 标记的静态文本。在读取值前，核对屏幕、横幅内的坐标以及[屏幕位置的最上层辅助功能元素](https://developer.apple.com/documentation/applicationservices/1462077-axuielementcopyelementatposition)。预览隐藏、被遮挡、叠放内容无法区分或无法识别的布局均可能跳过。系统界面标签会随版本改变，参考 [macOS 26 横幅复用观察](https://github.com/NotWadeGrimridge/PingPlace/issues/44) 和 [通知横幅文本标识记录](https://github.com/chessper53/NotificationNanny/blob/main/docs/ARCHITECTURE.md)。
+
+可见横幅文字仅在本机短暂显示，最多五秒。没有读取通知数据库、通知历史或截图，也没有发送新的系统通知。智能体无法启用该设置，读取活动时只返回 DropSpace 自有通知或系统音量。
+
 ## 本机智能体接入
 
 Windows 的 `AgentConnectionsPanel`、`AppAgentHost`、`AgentAuthorizationStore`、`AgentSkillPackageService` 与脚本客户端分别对应 `AgentConnectionsView`、`LocalAgentHost`、`AgentAuthorization`、随应用分发的 `Resources/Agent/dropspace-agent` 和原生 `DropSpaceAgentClient`。设置页负责建立或撤销授权。未授权且没有待配对请求时不启动监听。
 
-1. 在智能体连接页面填写名称并创建一次性配对密钥。该密钥 30 分钟后失效。复制的设置提示标识签入应用包的本机助手、绑定 ID 和发现文件。粘贴板写入限制在本机，并带有临时及隐藏标识。
+1. 在智能体连接页面填写名称并创建一次性配对密钥。该密钥 30 分钟后失效。复制的设置提示标识应用包内的本机助手、绑定 ID 和发现文件。粘贴板写入限制在本机，并带有临时及隐藏标识。
 2. 原生助手通过标准输入接收一次性密钥，再将已配对凭据交给钥匙串。应用用摘要验证请求。授权目录和发现文件只允许当前账户访问。回环端点拒绝浏览器来源和外部来访。接口包括健康状态、配对、目录及执行。
 3. 客户端支持 `pair`、`status`、`catalog`、`execute`、`mcp-config` 和 `mcp`。MCP 使用标准输入输出，支持 `2026-07-28` 的发现流程和 `2025-11-25` 的初始化流程。授权撤销会取消该连接上的执行和确认窗口。已经提交的更改与已交给应用管理的后台任务可能保留。
 
@@ -173,4 +181,4 @@ Windows 的 `AgentConnectionsPanel`、`AppAgentHost`、`AgentAuthorizationStore`
 - 逐项对照 Windows 标签中的 121 个设置字段、Mac 端声明和 136 个命令的注册参数。确认每个命令都能在对应适配器找到处理路径。单项的接口对应关系不代表已执行全部 136 个操作。
 - 使用 Swift 6.2.3 严格并发模式做定向检查。验证独立计时、暂停后的亚秒精度、布局交换与紧凑槽位去重、全部 17 种组件的库布局、拖放统计分位数、重复 JSON 字段和受保护设置拒绝、快捷键冲突、存储统计跳过符号链接。
 - 本地临时目录验证配对一次性、到期、重启后授权、持久化撤销及写入中断后的恢复。Linux 检查将 POSIX 导入换为 Glibc，SHA-256 由 OpenSSL 提供。使用内存传输和密钥存储替身，验证实际主机与客户端的协议处理、命令目录、执行中撤销、停止监听以及 MCP 发现、初始化和错误返回。
-- 初次 Apple SDK 类型检查发现视图状态声明、提交回调标签和按键事件隔离错误，已修正。仍需在真实 Mac 上检查登录项、系统权限、钥匙串、跨应用拖放、多屏摄像头区域、全屏切换、快捷键冲突、语音辅助和实时材质性能。
+- 初次 Apple SDK 类型检查发现视图状态声明、提交回调标签和按键事件隔离错误，已修正。仍需在真实 Mac 上检查登录项、系统权限、可见横幅与叠放预览、钥匙串、跨应用拖放、多屏摄像头区域、全屏切换、快捷键冲突、语音辅助和实时材质性能。

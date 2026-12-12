@@ -74369,6 +74369,70 @@
         }
       }
     },
+    "Mac.InstallCancelled": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update installation cancelled."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已取消安装更新。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已取消安裝更新。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アップデートのインストールをキャンセルしました。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "업데이트 설치를 취소했습니다."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Installation des Updates wurde abgebrochen."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installation de la mise à jour annulée."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se canceló la instalación de la actualización."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A instalação da atualização foi cancelada."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Установка обновления отменена."
+          }
+        }
+      }
+    },
     "Mac.WidgetRight": {
       "localizations": {
         "en-US": {
@@ -75581,6 +75645,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "Включить системный звук"
+          }
+        }
+      }
+    },
+    "Mac.MusicSettings": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Music settings"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音乐设置"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音樂設定"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ミュージック設定"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "음악 설정"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Musikeinstellungen"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réglages de la musique"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustes de música"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustes de música"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настройки музыки"
           }
         }
       }
@@ -77757,6 +77885,390 @@
           "stringUnit": {
             "state": "translated",
             "value": "До разрешения записи экрана используется системный эффект стекла. После выдачи разрешения перезапустите DropSpace по запросу системы и снова включите эффекты."
+          }
+        }
+      }
+    },
+    "Mac.Banners.Title": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show visible notification banners on the island"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在灵动岛显示可见的通知横幅"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在動態島顯示可見的通知橫幅"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "表示中の通知バナーをアイランドに表示"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "표시 중인 알림 배너를 아일랜드에 표시"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sichtbare Mitteilungsbanner auf der Insel zeigen"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher les bannières visibles sur l’îlot"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar los avisos visibles en la isla"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar os banners de notificação visíveis na ilha"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показывать на островке видимые баннеры уведомлений"
+          }
+        }
+      }
+    },
+    "Mac.Banners.Help": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "With Accessibility access, DropSpace can briefly show the text of visible system banners, including private messages. It does not save the text or send it to agents. Hidden previews and some banner layouts cannot be shown."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "获得辅助功能权限后，DropSpace 可短暂显示屏幕上通知横幅的文字，其中可能含有私人消息。文字不会保存，也不会提供给智能体。隐藏的预览和部分横幅样式无法显示。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取得輔助使用權限後，DropSpace 可短暫顯示螢幕上通知橫幅的文字，其中可能含有私人訊息。文字不會儲存，也不會提供給代理程式。隱藏的預覽和部分橫幅樣式無法顯示。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アクセシビリティを許可すると、表示中の通知バナーのテキストを一時的に表示します。個人のメッセージが含まれる場合があります。テキストは保存されず、エージェントにも送信されません。非表示のプレビューや一部の形式は表示できません。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "손쉬운 사용을 허용하면 화면에 보이는 배너의 텍스트가 잠시 표시됩니다. 개인 메시지가 포함될 수 있습니다. 텍스트는 저장되거나 에이전트로 전송되지 않습니다. 숨긴 미리보기와 일부 배너 형식은 표시할 수 없습니다."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit Bedienungshilfenzugriff kann DropSpace den Text sichtbarer Banner kurz anzeigen, auch private Nachrichten. Der Text wird weder gespeichert noch an Agenten gesendet. Ausgeblendete Vorschauen und bestimmte Bannerformate werden nicht angezeigt."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avec l’accès aux fonctions d’accessibilité, DropSpace peut afficher brièvement le texte des bannières visibles, y compris les messages privés. Ce texte reste temporaire et n’est transmis à aucun agent. Les aperçus masqués et certains formats restent indisponibles."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con permiso de Accesibilidad, DropSpace puede mostrar brevemente el texto de avisos visibles, incluidos mensajes privados. El texto no se guarda ni se envía a agentes. Las vistas previas ocultas y algunos formatos no se muestran."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Com acesso à Acessibilidade, o DropSpace pode exibir brevemente o texto de banners visíveis, inclusive mensagens privadas. O texto não é salvo nem enviado a agentes. Pré-visualizações ocultas e alguns formatos não podem ser mostrados."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "При наличии доступа к универсальному доступу DropSpace может ненадолго показывать текст видимых баннеров, в том числе личные сообщения. Текст не сохраняется и не передаётся агентам. Скрытые превью и некоторые форматы баннеров недоступны."
+          }
+        }
+      }
+    },
+    "Mac.Banners.Permission": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow DropSpace in System Settings → Accessibility"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前往系统设置的“辅助功能”中允许 DropSpace"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前往系統設定的「輔助使用」中允許 DropSpace"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システム設定の「アクセシビリティ」で DropSpace を許可"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시스템 설정의 손쉬운 사용에서 DropSpace 허용"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DropSpace in den Systemeinstellungen unter „Bedienungshilfen“ erlauben"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autoriser DropSpace dans Réglages Système → Accessibilité"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorizar DropSpace en Ajustes del Sistema → Accesibilidad"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitir o DropSpace em Ajustes do Sistema → Acessibilidade"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разрешить DropSpace в настройках универсального доступа"
+          }
+        }
+      }
+    },
+    "Mac.Banners.Waiting": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for Notification Center"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在等待通知中心"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在等候通知中心"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通知センターを待機中"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "알림 센터 대기 중"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warten auf die Mitteilungszentrale"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En attente du Centre de notifications"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esperando al centro de notificaciones"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aguardando a Central de Notificações"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ожидание Центра уведомлений"
+          }
+        }
+      }
+    },
+    "Mac.Banners.Active": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready for supported banners"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已就绪，等待支持的横幅"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已就緒，等候支援的橫幅"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "対応するバナーの表示準備ができました"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지원되는 배너 표시 준비 완료"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bereit für unterstützte Banner"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prêt pour les bannières compatibles"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listo para avisos compatibles"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pronto para banners compatíveis"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Готово к показу поддерживаемых баннеров"
+          }
+        }
+      }
+    },
+    "Mac.Banners.Enable": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable banner display"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启用横幅显示"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "啟用橫幅顯示"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "バナー表示を有効にする"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "배너 표시 켜기"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Banneranzeige aktivieren"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activer l’affichage des bannières"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activar la visualización de avisos"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ativar exibição de banners"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включить показ баннеров"
           }
         }
       }

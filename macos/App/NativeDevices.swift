@@ -29,7 +29,7 @@ import DropSpacePlatform
     private(set) var hasOlderTransfers = false
     private(set) var loadingTransfers = false
     var activeReceives: Int { receivedTransfers.filter { !$0.state.isTerminal }.count }
-    var onReceive: (@MainActor (HandoffMessage) async throws -> Void)?
+    var onReceive: (@MainActor (AdmittedHandoffMessage) async throws -> Void)?
     var onPaired: (@MainActor (DropLinkPeer) -> Void)?
     var onUnpaired: (@MainActor (UUID) -> Void)?
     var clipboardEnabled: Bool { enabled && settings.enableCrossDeviceClipboard }
@@ -110,7 +110,7 @@ import DropSpacePlatform
             if firstStart {
                 await startObservingTransfers()
                 await clipboard.setFailureHandler { [weak self] message in await self?.clipboardFailed(message) }
-                try await refreshPeers(reconcile: true)
+                if !value.enableDeviceHandoff { try await refreshPeers() }
             }
             if !value.enableDeviceHandoff {
                 networkChanges.stop()
@@ -120,6 +120,7 @@ import DropSpacePlatform
             } else if enabled {
                 if clipboardChanged { try await clipboard.configure(value, identity: identity) }
             } else if firstStart || !wasRequested {
+                try await refreshPeers(reconcile: true)
                 if !loopbackValidation { networkChanges.start { [weak self] in self?.networkChanged() } }
                 await connect()
             }
@@ -278,13 +279,14 @@ import DropSpacePlatform
     }
     private func clipboardFailed(_ message: String) { clipboardStatus = message }
     func clearClipboardStatus() { clipboardStatus = nil }
-    private func receive(_ message: HandoffMessage) async throws -> Bool {
+    private func receive(_ admitted: AdmittedHandoffMessage) async throws -> Bool {
         guard let onReceive else { throw DropSpaceError.unavailable(ui("ActionUnavailable")) }
+        let message = admitted.message
         let sender = peers.first { $0.id == message.senderDeviceId }?.displayName ?? message.senderDisplayName
         guard try await prompts.receive(message, sender: sender) else { return false }
         try Task.checkCancellation()
         guard enabled, try await peerStore.secretForTrustedPeer(message.senderDeviceId) != nil else { throw CancellationError() }
-        try await onReceive(message)
+        try await onReceive(admitted)
         return true
     }
     private func requestFiles(_ offer: IncomingTransferOffer) async throws -> Bool {

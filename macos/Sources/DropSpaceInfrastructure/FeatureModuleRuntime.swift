@@ -307,17 +307,16 @@ public actor FeatureModuleRuntime {
         try await activate(slot, manifest: manifest, generation: generation, commit: value)
     }
     public func disable(_ id: String) async throws {
+        try requireAlive()
         startupRetirements.insert(id); if let existing = slots[id] { retire(existing) }
         defer { startupRetirements.remove(id) }
-        try await initialize(); let target = try slot(id); retire(target)
-        try await run(id) { owner in
-            let target = try owner.slot(id)
-            var value = target.installation; value.enabled = false
-            // Even a persistence failure cannot leave a withdrawn worker running.
-            do { try await owner.publish(target, value) }
-            catch { _ = await owner.stop(target); throw error }
-            guard await owner.stop(target) else { throw DropSpaceError.unavailable("ModuleStopUnconfirmed") }
-        }
+        // Once UI and calls have been withdrawn, a disappearing settings view
+        // or disconnected Agent must not strand an invisible running worker.
+        try await Task {
+            try await initialize()
+            retire(try slot(id))
+            try await finishRetirement(id, uninstall: false)
+        }.value
     }
     public func uninstall(_ id: String) async throws {
         try await initialize()
@@ -327,12 +326,18 @@ public actor FeatureModuleRuntime {
         target.removing = true
         defer { target.removing = false }
         retire(target)
+        try await Task { try await finishRetirement(id, uninstall: true) }.value
+    }
+    private func finishRetirement(_ id: String, uninstall: Bool) async throws {
         try await run(id) { owner in
-            try owner.requireUnused(id); let slot = try owner.slot(id)
+            if uninstall { try owner.requireUnused(id) }
+            let slot = try owner.slot(id)
             var value = slot.installation; value.enabled = false
+            // Even a persistence failure cannot leave a withdrawn worker running.
             do { try await owner.publish(slot, value) }
             catch { _ = await owner.stop(slot); throw error }
             guard await owner.stop(slot) else { throw DropSpaceError.unavailable("ModuleStopUnconfirmed") }
+            guard uninstall else { return }
             if let prior = value.candidateVersion, prior != value.version, try await !owner.store.removeVersion(id, version: prior) { throw DropSpaceError.unavailable("ModuleCleanupPending") }
             let version = value.version; value.transaction = .cleaning; value.candidateVersion = version
             try await owner.publish(slot, value)

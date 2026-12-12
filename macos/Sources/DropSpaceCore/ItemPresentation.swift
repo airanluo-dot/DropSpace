@@ -87,6 +87,10 @@ extension DropItem {
 
     public var previewText: String {
         if let file { return file.path }
+        if let image {
+            let size = ByteCountFormatter.string(fromByteCount: image.bytes, countStyle: .file)
+            return "\(image.width) × \(image.height) · \(size)"
+        }
         guard let text else { return "" }
         if deferredTextLength != nil { return text }
         return ContentRules.preview(text, isURL: kind == .url)

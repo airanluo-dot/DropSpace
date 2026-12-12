@@ -102,14 +102,14 @@ extension AgentCommandHandler {
         ])
     }
 
-    private func netease(_ command: String, _ args: AgentArguments) async throws -> AgentJSON {
+    func netease(_ command: String, _ args: AgentArguments, confirmation: String? = nil) async throws -> AgentJSON {
         let controls = model.neteaseControls
         let id = NativeNeteaseControls.bundleID
         switch command {
         case "music.netease_install":
-            guard try await confirm(command, model.ui("Mac.PlayerConnectionHelp") + "\n\n" + model.ui("Mac.MediaCoverHelp")) else {
-                return .cancelled
-            }
+            let details = [model.ui("NeteaseEnhancementTitle"), model.ui("Mac.PlayerConnectionHelp"),
+                           model.ui("Mac.MediaCoverHelp")].joined(separator: "\n\n")
+            guard try await confirm(confirmation ?? command, details) else { return .cancelled }
             guard model.settings.islandActivity.enableMediaActivity,
                   MediaSourcePolicy.allows(id, settings: model.settings.islandActivity) else {
                 throw AgentError.unavailable(model.ui("Mac.PlayerAccessBlocked"))

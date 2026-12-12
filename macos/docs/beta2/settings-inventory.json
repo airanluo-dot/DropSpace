@@ -1138,9 +1138,9 @@
       "line": 97,
       "type": "bool",
       "ignored": false,
-      "macMapping": "SystemActivitySettings.showApplicationNotifications",
+      "macMapping": "SystemActivitySettings.mirrorVisibleBanners",
       "status": "platform-limited",
-      "difference": "使用 UserNotifications 管理 DropSpace 及其模块的通知。macOS 公共接口不提供其他应用的通知历史。"
+      "difference": "经用户单独授权，可短暂显示当前可见的通知横幅文字。适配依赖 macOS 的辅助功能标签，可见性或标签无法确认时跳过。"
     },
     {
       "id": "SystemActivitySettings.ShowVolumeChanges",

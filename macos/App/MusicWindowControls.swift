@@ -122,6 +122,7 @@ private struct MusicWindowTimeline: View {
                     presentation.request(.seek(seconds), model: model, trackID: expected)
                 }, trackID: media.trackID, label: label, identifier: "MusicWindowSeek")
                 .disabled(!media.canSeek || !presentation.active)
+                .opacity(media.canSeek ? 1 : 0.5)
                 .help(media.canSeek ? label : model.ui("MusicWindowSeekUnavailable"))
                 HStack {
                     Text(media.duration > 0 || media.positionEstimated ? Self.time(value) : "–:––")
@@ -165,9 +166,13 @@ private struct MusicWindowVolume: View {
             }
             .disabled(!output.canMute).buttonStyle(.plain).opacity(0.8)
             .accessibilityLabel(model.ui(output.current?.muted == true ? "Mac.UnmuteOutput" : "Mac.MuteOutput"))
-            Slider(value: controlBinding(get: { Double(value) }, set: { queue(Int($0.rounded())) }), in: 0...100, step: 1)
+            Slider(value: controlBinding(get: { Double(value) }, set: { queue(Int($0.rounded())) }), in: 0...100)
                 .disabled(!enabled).accessibilityIdentifier("MusicWindowVolume")
                 .accessibilityLabel(label).accessibilityValue("\(value)%").help(label)
+                .accessibilityAdjustableAction { direction in
+                    if direction == .increment { queue(min(100, value + 1)) }
+                    if direction == .decrement { queue(max(0, value - 1)) }
+                }
             Image(systemName: "speaker.wave.3.fill").opacity(0.8).accessibilityHidden(true)
         }
         .onChange(of: output.outputRevision) { _, _ in cancel() }

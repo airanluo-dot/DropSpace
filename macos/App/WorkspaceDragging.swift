@@ -4,13 +4,14 @@ import DropSpaceCore
 extension WorkspaceModel {
     func prepareNativeDrag(_ id: UUID, rows: [DropItem], useSelection: Bool) async throws -> [NativeDragContent] {
         let chosen = useSelection && selection.contains(id) ? rows.filter { selection.contains($0.id) } : rows.filter { $0.id == id }
-        let generation = queryGeneration
+        let generation = useSelection ? queryGeneration : nil
         let files: [DropItem]
         switch DragSelectionRules.plan(chosen, expandSingleBatch: useSelection) {
         case .none: return []
         case .text(let item):
             guard let text = try await fullItem(item).text else { return [] }
             try Task.checkCancellation()
+            guard dragIsCurrent(generation) else { throw CancellationError() }
             return [.text(text, url: item.kind == .url ? ContentRules.actionableURL(text) : nil)]
         case .files(let values): files = values
         case .batch(let batch):
@@ -21,7 +22,7 @@ extension WorkspaceModel {
             } ?? []
         }
         try Task.checkCancellation()
-        guard !isQuitting, generation == queryGeneration else { throw CancellationError() }
+        guard dragIsCurrent(generation) else { throw CancellationError() }
         return try await withThrowingTaskGroup(of: (Int, NativeDragContent).self) { group in
             var results: [(Int, NativeDragContent)] = []
             for (index, item) in files.enumerated() {
@@ -38,5 +39,7 @@ extension WorkspaceModel {
             return results.sorted { $0.0 < $1.0 }.map(\.1)
         }
     }
-    private func dragIsCurrent(_ generation: Int) -> Bool { !isQuitting && generation == queryGeneration }
+    private func dragIsCurrent(_ generation: Int?) -> Bool {
+        !isQuitting && (generation == nil || generation == queryGeneration)
+    }
 }

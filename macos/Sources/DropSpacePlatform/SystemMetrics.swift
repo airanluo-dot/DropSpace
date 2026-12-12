@@ -36,7 +36,12 @@ import Darwin
         }
         network.start(queue: DispatchQueue(label: "DropSpace.network-status"))
         sample()
-        timer = Timer.scheduledTimer(withTimeInterval: 2,repeats: true) { [weak self] _ in Task { @MainActor in self?.sample() } }
+        // A CPU percentage needs two tick counts. Take the first delta while
+        // the Island opens, then resume the normal two-second sample cadence.
+        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            Task { @MainActor in if self?.timer != nil { self?.sample() } }
+        }
+        timer?.fireDate = Date().addingTimeInterval(0.15)
     }
     public func stop() {
         timer?.invalidate(); timer = nil

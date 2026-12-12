@@ -7,12 +7,20 @@ struct WorkspaceNotices: View {
     var body: some View {
         VStack(spacing: 6) {
             if let counts = model.intakeCounts {
-                HStack {
+                HStack(spacing: 8) {
+                    Image(systemName: counts.rejected == 0 ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(counts.rejected == 0 ? Color.green : Color.orange).accessibilityHidden(true)
                     Text(counts.rejected == 0 ? model.ui("ItemsAdded", String(counts.accepted)) :
                             model.ui("ItemsAddedWithRejected", String(counts.accepted), String(counts.rejected)))
                     Spacer()
-                    Button(model.ui("CommonClose")) { model.intakeCounts = nil }
+                    Button { model.intakeCounts = nil } label: { Image(systemName: "xmark") }
+                        .buttonStyle(.plain).accessibilityLabel(model.ui("CommonClose"))
                 }.accessibilityIdentifier("file-intake-result")
+                    .task(id: model.intakeNoticeID) {
+                        guard counts.rejected == 0 else { return }
+                        do { try await Task.sleep(for: .seconds(4)) } catch { return }
+                        model.intakeCounts = nil
+                    }
             }
             if let promises = model.promisedFiles, promises.active || promises.issueKey != nil || promises.result != nil {
                 receiving(promises)

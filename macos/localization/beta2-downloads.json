@@ -142,5 +142,17 @@
     "es-ES": "Otro módulo necesita esta versión. Desactiva primero el módulo dependiente.",
     "pt-BR": "Outro módulo precisa desta versão. Desative primeiro o módulo dependente.",
     "ru-RU": "Другому модулю нужна эта версия. Сначала отключите зависимый модуль."
+  },
+  "Mac.InstallCancelled": {
+    "en-US": "Update installation cancelled.",
+    "zh-CN": "已取消安装更新。",
+    "zh-TW": "已取消安裝更新。",
+    "ja-JP": "アップデートのインストールをキャンセルしました。",
+    "ko-KR": "업데이트 설치를 취소했습니다.",
+    "de-DE": "Die Installation des Updates wurde abgebrochen.",
+    "fr-FR": "Installation de la mise à jour annulée.",
+    "es-ES": "Se canceló la instalación de la actualización.",
+    "pt-BR": "A instalação da atualização foi cancelada.",
+    "ru-RU": "Установка обновления отменена."
   }
 }

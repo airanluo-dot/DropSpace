@@ -46,7 +46,7 @@ extension AgentCommandHandler {
             model.requestQuit?()
             return .requested
         case "activities.state":
-            let activity = model.activities.current
+            let activity = model.activities.agentVisible
             return .object(["title": .string(activity?.title ?? ""), "detail": .string(activity?.body ?? ""),
                             "isVolume": .bool(activity?.volume != nil), "percent": .int(activity?.volume?.percent ?? 0)])
         case "activities.dismiss":

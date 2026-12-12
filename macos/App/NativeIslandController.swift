@@ -149,6 +149,14 @@ import DropSpacePlatform
         retrieval.open(query: query, filter: filter)
         experience.open(now: Date()); apply(); panel?.makeKey()
     }
+    func preview(_ item: DropItem) {
+        guard !editingPosition, expanded else { return }
+        retrieval.preparePreview(item)
+        detail = .retrieval
+        apply()
+        retrieval.showPreview()
+        panel?.makeKey()
+    }
     func showReleaseHistory() {
         guard !editingPosition else { return }
         rememberFocus()
@@ -165,7 +173,7 @@ import DropSpacePlatform
     func openPage(_ value: IslandPage?) {
         detail = nil
         if NSApp.keyWindow !== panel { previousKeyWindow = NSApp.keyWindow }
-        experience.open(value, now: Date()); apply()
+        experience.open(value, now: Date()); apply(); panel?.makeKey()
     }
     func collapse() { detail = nil; experience.collapse(now: Date()); apply() }
     func dismiss() { detail = nil; experience.dismiss(now: Date()); apply() }

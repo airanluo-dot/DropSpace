@@ -42,6 +42,17 @@ import DropSpaceInfrastructure
         closePreview()
         focusRequest &+= 1
     }
+    // Start on the exact card that was clicked, even when an older search
+    // excluded it. Activation refreshes the remaining results in the background.
+    func preparePreview(_ item: DropItem) {
+        closePreview()
+        filter = 0
+        query = ""
+        pendingReset = false
+        rows = [item]
+        selection = item.id
+        messageKey = nil
+    }
     func setActive(_ value: Bool) {
         guard active != value else { return }
         active = value
@@ -262,7 +273,10 @@ struct IslandRetrievalView: View {
                                 ItemThumbnail(item: item, model: model, side: 32)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(item.title).lineLimit(1).fontWeight(.medium)
-                                    Text(item.previewText).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).font(.caption)
+                                    let preview = item.previewText
+                                    if !preview.isEmpty, preview != item.title {
+                                        Text(preview).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).font(.caption)
+                                    }
                                 }.frame(maxWidth: .infinity, alignment: .leading)
                                 if item.isPinned { Image(systemName: "pin.fill").foregroundStyle(.tint) }
                                 VStack(alignment: .trailing, spacing: 2) {
@@ -306,7 +320,9 @@ struct IslandRetrievalView: View {
     }
     @ViewBuilder private func actionButtons(_ item: DropItem?) -> some View {
         Button(model.ui("RetrievalCopy.Content")) { state.copy() }.buttonStyle(.borderedProminent)
-        Button(model.ui("RetrievalPreview.Content")) { if state.showingPreview { state.closePreview() } else { state.showPreview() } }
+        Button(model.ui(state.showingPreview ? "RetrievalBack.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" : "RetrievalPreview.Content")) {
+            if state.showingPreview { state.closePreview() } else { state.showPreview() }
+        }
         if let item {
             if item.canReference { Button(model.ui("RetrievalReference.Content")) { model.openReference(item) } }
             if item.source == .recent { Button(model.ui("RetrievalKeep.Content")) { model.retainRecent(item) } }

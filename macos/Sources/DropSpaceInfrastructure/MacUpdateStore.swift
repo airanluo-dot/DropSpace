@@ -53,10 +53,11 @@ public actor MacUpdateStore {
         try createDirectory()
         let url = MacUpdateOrigin.feed(channel)
         let os = ProcessInfo.processInfo.operatingSystemVersion
-        let feed: MacUpdateFeed
         do {
-            feed = try JSONDecoder().decode(MacUpdateFeed.self, from: await metadata(url))
+            let feed = try JSONDecoder().decode(MacUpdateFeed.self, from: await metadata(url))
             try feed.validate(channel: channel)
+            try feed.release?.validate(channel: channel, os: os)
+            return feed.release
         } catch {
             try Task.checkCancellation()
             let releases = try await metadata(MacUpdateOrigin.releases, maximum: 8 * 1024 * 1024)
@@ -67,8 +68,6 @@ public actor MacUpdateStore {
             try release.verify(manifest, byteCount: bytes.count, digest: Digests.sha256(bytes))
             return manifest
         }
-        try feed.release?.validate(channel: channel, os: os)
-        return feed.release
     }
 
     private func metadata(_ url: URL, maximum: Int64 = 131072, asset: Bool = false) async throws -> Data {
@@ -106,16 +105,68 @@ public actor MacUpdateStore {
                   (try? MacVersion(release.tag)) == version,
                   (try? release.validate(channel: channel, os: ProcessInfo.processInfo.operatingSystemVersion)) != nil else { continue }
             let archive = directory.appendingPathComponent(release.tag + ".zip")
-            if try await verify(archive, release: release) { return (release, archive) }
+            if (try? await Self.matches(archive, asset: release.archive)) == true { return (release, archive) }
         }
+        try Task.checkCancellation()
         if !candidates.isEmpty { throw DropSpaceError.invalid("UpdateLastDownloadIncomplete") }
         return nil
     }
 
-    private func verify(_ archive: URL, release: MacUpdateManifest) async throws -> Bool {
-        guard try DownloadFiles(staging: archive).size(archive) == release.archive.size else { return false }
-        let task = Task.detached(priority: .utility) { try Digests.sha256(file: archive) == release.archive.sha256 }
+    private static func matches(_ url: URL, asset: MacUpdateManifest.Asset) async throws -> Bool {
+        let files = try DownloadFiles(staging: url)
+        guard try files.size(files.staging) == asset.size else { return false }
+        let task = Task.detached(priority: .utility) { try Digests.sha256(file: files.staging) == asset.sha256 }
         return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+    }
+
+    /// Packaging and live installation inspect the same private ZIP copy.
+    /// The caller owns a new, empty, mode-0700 directory and its cleanup.
+    private static func extract(_ archive: URL, manifest: MacUpdateManifest, into directory: URL) async throws -> URL {
+        let input = try DownloadFiles(staging: archive)
+        guard try input.size(input.staging) == manifest.archive.size else {
+            throw DropSpaceError.invalid("Update archive is missing or incomplete")
+        }
+        let frozen = directory.appendingPathComponent("release.zip")
+        try FileManager.default.copyItem(at: input.staging, to: frozen)
+        guard try await matches(frozen, asset: manifest.archive) else {
+            throw DropSpaceError.invalid("Update archive size or SHA-256 differs from the manifest")
+        }
+        try Task.checkCancellation()
+        try UpdateArchive.inspect(frozen)
+        try await ProcessRunner.run(executable: URL(fileURLWithPath: "/usr/bin/ditto"),
+                                    arguments: ["-x", "-k", frozen.path, directory.path], timeout: 120)
+        let extracted = directory.appendingPathComponent("DropSpace.app")
+        try AppBundleIntegrity.verify(extracted, manifest: manifest)
+        return extracted
+    }
+
+    /// A local, read-only check of the deliverables. No installation plan,
+    /// app launch, network request, disk-image mount or application-data access.
+    public static func verifyRelease(application: URL, manifestURL: URL) async throws {
+        let files = try DownloadFiles(staging: manifestURL)
+        guard let data = try files.read(files.staging, maximum: 131073) else {
+            throw DropSpaceError.invalid("Missing macOS release manifest")
+        }
+        let manifest = try JSONDecoder().decode(MacUpdateManifest.self, from: data)
+        try manifest.validate(channel: .beta, os: ProcessInfo.processInfo.operatingSystemVersion)
+        guard manifest.tag == "macos-" + Baseline.version, manifest.windowsBaseline == Baseline.windowsVersion else {
+            throw DropSpaceError.invalid("Release identity differs from the verification helper")
+        }
+        try AppBundleIntegrity.verify(application, manifest: manifest, installed: true)
+        let root = files.staging.deletingLastPathComponent()
+        let installer = root.appendingPathComponent(manifest.installer.name)
+        guard try await matches(installer, asset: manifest.installer) else {
+            throw DropSpaceError.invalid("DMG size or SHA-256 differs from the manifest")
+        }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("DropSpace-verify-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let extracted = try await extract(root.appendingPathComponent(manifest.archive.name), manifest: manifest, into: folder)
+        let executable = "Contents/MacOS/DropSpace"
+        guard try Digests.sha256(file: application.appendingPathComponent(executable)) ==
+                  Digests.sha256(file: extracted.appendingPathComponent(executable)) else {
+            throw DropSpaceError.invalid("The ZIP does not contain the supplied signed application")
+        }
     }
 
     public func download(_ manifest: MacUpdateManifest,
@@ -162,16 +213,7 @@ public actor MacUpdateStore {
         // may be moved or replaced while the user prepares an installation.
         try Task.checkCancellation()
         try FileManager.default.createDirectory(at: extraction, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        let frozen = extraction.appendingPathComponent("release.zip")
-        try FileManager.default.copyItem(at: archive, to: frozen)
-        guard try await verify(frozen, release: manifest) else {
-            throw DropSpaceError.invalid("Update archive changed after download")
-        }
-        try Task.checkCancellation()
-        try UpdateArchive.inspect(frozen)
-        try await ProcessRunner.run(executable: URL(fileURLWithPath: "/usr/bin/ditto"), arguments: ["-x", "-k", frozen.path, extraction.path], timeout: 120)
-        let extracted = extraction.appendingPathComponent("DropSpace.app")
-        try AppBundleIntegrity.verify(extracted, manifest: manifest)
+        let extracted = try await Self.extract(archive, manifest: manifest, into: extraction)
         try Task.checkCancellation()
         try FileManager.default.copyItem(at: extracted, to: candidate)
         try AppBundleIntegrity.verify(candidate, manifest: manifest)

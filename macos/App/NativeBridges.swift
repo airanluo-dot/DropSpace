@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import Quartz
 import UniformTypeIdentifiers
+import DropSpacePlatform
 
 struct NativeTextPreview: NSViewRepresentable {
     let text: String
@@ -56,11 +57,14 @@ final class NativeDropView<Content: View>: NSView {
         host.safeAreaRegions = []
         host.translatesAutoresizingMaskIntoConstraints = false; addSubview(host)
         NSLayoutConstraint.activate([host.leadingAnchor.constraint(equalTo: leadingAnchor),host.trailingAnchor.constraint(equalTo: trailingAnchor),host.topAnchor.constraint(equalTo: topAnchor),host.bottomAnchor.constraint(equalTo: bottomAnchor)])
-        registerForDraggedTypes([.fileURL,.png,.tiff,.URL,.string] + NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) })
+        let promises = NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) }
+        registerForDraggedTypes([.fileURL, .URL, .string] + ClipboardCapture.imageTypes + promises)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        let acceptedTypes: [NSPasteboard.PasteboardType] = onImage == nil ? [.fileURL, .URL, .string] : [.fileURL, .png, .tiff, .URL, .string]
+        if let source = sender.draggingSource as? NSView, source is WorkspaceDragOrigin, source.window === window { return [] }
+        var acceptedTypes: [NSPasteboard.PasteboardType] = [.fileURL, .URL, .string]
+        if onImage != nil { acceptedTypes += ClipboardCapture.imageTypes }
         let accepts = sender.draggingPasteboard.availableType(from: acceptedTypes + NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) }) != nil
         if accepts { onDragPresence?(true) }; return accepts ? .copy : []
     }
@@ -79,7 +83,7 @@ final class NativeDropView<Content: View>: NSView {
             if accepted { onDropAccepted?() }
             return accepted
         }
-        if let onImage, let type = board.availableType(from: [.png, .tiff]), let data = board.data(forType: type) {
+        if let onImage, let type = board.availableType(from: ClipboardCapture.imageTypes), let data = board.data(forType: type) {
             onImage(data); onDropAccepted?(); return true
         }
         if let url = board.string(forType: .URL) { (onURL ?? onText)(url); onDropAccepted?(); return true }

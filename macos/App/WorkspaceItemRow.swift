@@ -79,6 +79,9 @@ struct WorkspaceItemMenu: View {
         Divider()
         Button(model.ui("Mac.SystemShare")) { model.shareUsingSystem(values) }
             .disabled(!model.canShareUsingSystem(values))
+        if let peers = model.devices, values.count == 1, peers.canSendToClipboard(values[0]) {
+            Button(model.ui("Mac.SendToClipboard")) { model.sendToPeerClipboard(values[0]) }
+        }
         networkAction(.sendToDevice, values, enabled: devices && available && (values.count == 1 || values.allSatisfy { $0.file != nil }))
         networkAction(.nearbyLink, values, enabled: nearby && available)
         networkAction(.internetLink, values, enabled: secure && available)
@@ -102,7 +105,7 @@ struct WorkspaceItemRow: View {
 
     var body: some View {
         let values = model.actionSelection(for: item)
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .center, spacing: 12) {
             ItemThumbnail(item: item, model: model, side: 48).frame(width: 52)
             VStack(alignment: .leading, spacing: 6) {
                 if isHeader, let id = item.batchID { batchControls(id) }
@@ -113,7 +116,7 @@ struct WorkspaceItemRow: View {
                     actionIcons(values)
                 }
                 let preview = item.previewText
-                if !preview.isEmpty {
+                if !preview.isEmpty, preview != item.title {
                     Text(preview).font(.system(size: 13, design: item.kind == .code ? .monospaced : .default))
                         .foregroundStyle(.secondary).lineLimit(1).truncationMode(item.file == nil ? .tail : .middle)
                 }
@@ -125,6 +128,7 @@ struct WorkspaceItemRow: View {
         .background(.background.opacity(selected ? 0 : 0.55), in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(.quaternary))
         .contentShape(RoundedRectangle(cornerRadius: 10))
+        .padding(.vertical, 4)
         .buttonStyle(.borderless)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("workspace-item-" + item.id.uuidString)
@@ -151,10 +155,7 @@ struct WorkspaceItemRow: View {
         HStack(spacing: 8) {
             Text(model.ui(item.sourceResource))
             Text(model.ui(item.kind.labelResource))
-            if let info = item.image {
-                Text("\(info.width) × \(info.height)")
-            }
-            if let bytes = item.image?.bytes ?? item.file?.size {
+            if let bytes = item.file?.size {
                 Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
             }
             if let status = item.statusResource {
@@ -162,9 +163,14 @@ struct WorkspaceItemRow: View {
                     .foregroundStyle(item.status == .available ? Color.secondary : item.status == .processing ? Color.orange : Color.red)
             }
             Spacer(minLength: 0)
-            Text(item.createdAt, format: .dateTime.month(.abbreviated).day().hour().minute())
-                .help(item.createdAt.formatted(date: .long, time: .standard))
-        }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Group {
+                if Calendar.autoupdatingCurrent.isDateInToday(item.createdAt) {
+                    Text(item.createdAt, format: .dateTime.hour().minute())
+                } else {
+                    Text(item.createdAt, format: .dateTime.month(.abbreviated).day().hour().minute())
+                }
+            }.help(item.createdAt.formatted(date: .long, time: .standard))
+        }.font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
     }
 
     private func actionIcons(_ values: [DropItem]) -> some View {
@@ -173,30 +179,54 @@ struct WorkspaceItemRow: View {
         return HStack(spacing: 6) {
             ForEach(actions, id: \.self) { action in
                 Button { model.perform(action, values) } label: {
-                    Image(systemName: action.symbol).frame(width: 24, height: 22).contentShape(Rectangle())
+                    Image(systemName: action.symbol).font(.system(size: 14, weight: .medium))
+                        .frame(width: 26, height: 24).contentShape(Rectangle())
                 }.accessibilityLabel(model.ui(action.labelResource)).help(model.ui(action.labelResource))
                     .accessibilityIdentifier("workspace-action-" + action.rawValue + "-" + item.id.uuidString)
             }
-        }.fixedSize()
+        }.buttonStyle(.plain).fixedSize()
     }
 
     private func controls(_ values: [DropItem]) -> some View {
-        let pin = values.contains { !$0.isPinned }
-        return HStack(spacing: 6) {
-            Button(model.ui("OpenItemButton.Content")) { model.open(item) }.disabled(!item.canOpen)
-            Button(model.ui("CopyItemButton.Content")) { model.copy(values) }.disabled(!ItemSelection.supportsCopy(values))
-            Button(model.ui(pin ? "ItemPin" : "ItemUnpin")) { model.pin(values, pin) }
-            if item.canLocate { Button(model.ui("LocateItemButton.Content")) { model.replaceReference(item) } }
-            if item.kind == .image, item.payloadPath != nil {
-                Button(model.ui("ExportItemButton.Content")) { model.exportImage(item) }.disabled(!item.canCopy)
+        HStack(spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                primaryControls(values).labelStyle(.titleOnly).fixedSize()
+                primaryControls(values).labelStyle(.iconOnly).fixedSize()
             }
-            if item.source == .recent { Button(model.ui("RetrievalKeep.Content")) { model.retainRecent(item) } }
             Spacer(minLength: 0)
             Menu(model.ui("MoreItemButton.Content")) {
                 WorkspaceItemMenu(item: item, model: model, useSelection: true, hidePrimary: true)
             }.fixedSize()
+        }.buttonStyle(.bordered).controlSize(.regular).lineLimit(1)
+    }
+
+    private func primaryControls(_ values: [DropItem]) -> some View {
+        let pin = values.contains { !$0.isPinned }
+        return HStack(spacing: 6) {
+            if item.canOpen {
+                actionButton("OpenItemButton.Content", "arrow.up.forward.square") { model.open(item) }
+            } else if item.status == .available {
+                actionButton("PreviewItemMenuItem.Text", "eye") { model.preview(item) }
+            }
+            actionButton("CopyItemButton.Content", "doc.on.doc") { model.copy(values) }
+                .disabled(!ItemSelection.supportsCopy(values))
+            actionButton(pin ? "ItemPin" : "ItemUnpin", pin ? "pin" : "pin.slash") { model.pin(values, pin) }
+            if item.canLocate {
+                actionButton("LocateItemButton.Content", "folder.badge.questionmark") { model.replaceReference(item) }
+            }
+            if item.kind == .image, item.payloadPath != nil {
+                actionButton("ExportItemButton.Content", "square.and.arrow.up") { model.exportImage(item) }
+                    .disabled(!item.canCopy)
+            }
+            if item.source == .recent {
+                actionButton("RetrievalKeep.Content", "tray.and.arrow.down") { model.retainRecent(item) }
+            }
         }
-        .buttonStyle(.bordered).controlSize(.small).lineLimit(1)
+    }
+
+    private func actionButton(_ resource: String, _ symbol: String, perform: @escaping @MainActor () -> Void) -> some View {
+        let title = model.ui(resource)
+        return Button(action: perform) { Label(title, systemImage: symbol) }.help(title)
     }
 }
 

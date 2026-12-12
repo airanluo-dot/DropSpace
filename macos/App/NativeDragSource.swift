@@ -57,9 +57,11 @@ private struct NativeDragBridge: NSViewRepresentable {
     }
     static func dismantleNSView(_ view: NativeDragView, coordinator: ()) { view.retire() }
 }
+protocol WorkspaceDragOrigin: AnyObject {}
+
 /// Observes only this view's window and row regions. Normal clicks, buttons,
 /// context menus and selection stay with SwiftUI; only an admitted drag is owned.
-private final class NativeDragView: NSView, NSDraggingSource {
+private final class NativeDragView: NSView, NSDraggingSource, WorkspaceDragOrigin {
     var regions: [UUID: CGRect] = [:]
     var prepare: (@MainActor (UUID) async throws -> [NativeDragContent])?
     var failure: (@MainActor (String) -> Void)?

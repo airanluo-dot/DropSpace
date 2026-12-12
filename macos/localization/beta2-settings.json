@@ -406,5 +406,77 @@
     "es-ES": "Se usa el vidrio nativo hasta que se permita grabar la pantalla. Después de conceder acceso, vuelve a abrir DropSpace si se solicita y activa los efectos de nuevo.",
     "pt-BR": "O vidro nativo fica ativo até a gravação da tela ser permitida. Após conceder acesso, reabra o DropSpace se solicitado e ative os efeitos novamente.",
     "ru-RU": "До разрешения записи экрана используется системный эффект стекла. После выдачи разрешения перезапустите DropSpace по запросу системы и снова включите эффекты."
+  },
+  "Mac.Banners.Title": {
+    "en-US": "Show visible notification banners on the island",
+    "zh-CN": "在灵动岛显示可见的通知横幅",
+    "zh-TW": "在動態島顯示可見的通知橫幅",
+    "ja-JP": "表示中の通知バナーをアイランドに表示",
+    "ko-KR": "표시 중인 알림 배너를 아일랜드에 표시",
+    "de-DE": "Sichtbare Mitteilungsbanner auf der Insel zeigen",
+    "fr-FR": "Afficher les bannières visibles sur l’îlot",
+    "es-ES": "Mostrar los avisos visibles en la isla",
+    "pt-BR": "Mostrar os banners de notificação visíveis na ilha",
+    "ru-RU": "Показывать на островке видимые баннеры уведомлений"
+  },
+  "Mac.Banners.Help": {
+    "en-US": "With Accessibility access, DropSpace can briefly show the text of visible system banners, including private messages. It does not save the text or send it to agents. Hidden previews and some banner layouts cannot be shown.",
+    "zh-CN": "获得辅助功能权限后，DropSpace 可短暂显示屏幕上通知横幅的文字，其中可能含有私人消息。文字不会保存，也不会提供给智能体。隐藏的预览和部分横幅样式无法显示。",
+    "zh-TW": "取得輔助使用權限後，DropSpace 可短暫顯示螢幕上通知橫幅的文字，其中可能含有私人訊息。文字不會儲存，也不會提供給代理程式。隱藏的預覽和部分橫幅樣式無法顯示。",
+    "ja-JP": "アクセシビリティを許可すると、表示中の通知バナーのテキストを一時的に表示します。個人のメッセージが含まれる場合があります。テキストは保存されず、エージェントにも送信されません。非表示のプレビューや一部の形式は表示できません。",
+    "ko-KR": "손쉬운 사용을 허용하면 화면에 보이는 배너의 텍스트가 잠시 표시됩니다. 개인 메시지가 포함될 수 있습니다. 텍스트는 저장되거나 에이전트로 전송되지 않습니다. 숨긴 미리보기와 일부 배너 형식은 표시할 수 없습니다.",
+    "de-DE": "Mit Bedienungshilfenzugriff kann DropSpace den Text sichtbarer Banner kurz anzeigen, auch private Nachrichten. Der Text wird weder gespeichert noch an Agenten gesendet. Ausgeblendete Vorschauen und bestimmte Bannerformate werden nicht angezeigt.",
+    "fr-FR": "Avec l’accès aux fonctions d’accessibilité, DropSpace peut afficher brièvement le texte des bannières visibles, y compris les messages privés. Ce texte reste temporaire et n’est transmis à aucun agent. Les aperçus masqués et certains formats restent indisponibles.",
+    "es-ES": "Con permiso de Accesibilidad, DropSpace puede mostrar brevemente el texto de avisos visibles, incluidos mensajes privados. El texto no se guarda ni se envía a agentes. Las vistas previas ocultas y algunos formatos no se muestran.",
+    "pt-BR": "Com acesso à Acessibilidade, o DropSpace pode exibir brevemente o texto de banners visíveis, inclusive mensagens privadas. O texto não é salvo nem enviado a agentes. Pré-visualizações ocultas e alguns formatos não podem ser mostrados.",
+    "ru-RU": "При наличии доступа к универсальному доступу DropSpace может ненадолго показывать текст видимых баннеров, в том числе личные сообщения. Текст не сохраняется и не передаётся агентам. Скрытые превью и некоторые форматы баннеров недоступны."
+  },
+  "Mac.Banners.Permission": {
+    "en-US": "Allow DropSpace in System Settings → Accessibility",
+    "zh-CN": "前往系统设置的“辅助功能”中允许 DropSpace",
+    "zh-TW": "前往系統設定的「輔助使用」中允許 DropSpace",
+    "ja-JP": "システム設定の「アクセシビリティ」で DropSpace を許可",
+    "ko-KR": "시스템 설정의 손쉬운 사용에서 DropSpace 허용",
+    "de-DE": "DropSpace in den Systemeinstellungen unter „Bedienungshilfen“ erlauben",
+    "fr-FR": "Autoriser DropSpace dans Réglages Système → Accessibilité",
+    "es-ES": "Autorizar DropSpace en Ajustes del Sistema → Accesibilidad",
+    "pt-BR": "Permitir o DropSpace em Ajustes do Sistema → Acessibilidade",
+    "ru-RU": "Разрешить DropSpace в настройках универсального доступа"
+  },
+  "Mac.Banners.Waiting": {
+    "en-US": "Waiting for Notification Center",
+    "zh-CN": "正在等待通知中心",
+    "zh-TW": "正在等候通知中心",
+    "ja-JP": "通知センターを待機中",
+    "ko-KR": "알림 센터 대기 중",
+    "de-DE": "Warten auf die Mitteilungszentrale",
+    "fr-FR": "En attente du Centre de notifications",
+    "es-ES": "Esperando al centro de notificaciones",
+    "pt-BR": "Aguardando a Central de Notificações",
+    "ru-RU": "Ожидание Центра уведомлений"
+  },
+  "Mac.Banners.Active": {
+    "en-US": "Ready for supported banners",
+    "zh-CN": "已就绪，等待支持的横幅",
+    "zh-TW": "已就緒，等候支援的橫幅",
+    "ja-JP": "対応するバナーの表示準備ができました",
+    "ko-KR": "지원되는 배너 표시 준비 완료",
+    "de-DE": "Bereit für unterstützte Banner",
+    "fr-FR": "Prêt pour les bannières compatibles",
+    "es-ES": "Listo para avisos compatibles",
+    "pt-BR": "Pronto para banners compatíveis",
+    "ru-RU": "Готово к показу поддерживаемых баннеров"
+  },
+  "Mac.Banners.Enable": {
+    "en-US": "Enable banner display",
+    "zh-CN": "启用横幅显示",
+    "zh-TW": "啟用橫幅顯示",
+    "ja-JP": "バナー表示を有効にする",
+    "ko-KR": "배너 표시 켜기",
+    "de-DE": "Banneranzeige aktivieren",
+    "fr-FR": "Activer l’affichage des bannières",
+    "es-ES": "Activar la visualización de avisos",
+    "pt-BR": "Ativar exibição de banners",
+    "ru-RU": "Включить показ баннеров"
   }
 }

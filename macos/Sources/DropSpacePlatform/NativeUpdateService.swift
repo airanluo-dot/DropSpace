@@ -91,7 +91,11 @@ import DropSpaceInfrastructure
         guard isBusy, phase != .installing else { return }
         generation += 1
         job?.cancel()
-        messageKey = phase == .downloading ? "UpdateDownloadCancelled" : "UpdateCheckCancelled"
+        messageKey = switch phase {
+        case .downloading: "UpdateDownloadCancelled"
+        case .preparing: "Mac.InstallCancelled"
+        default: "UpdateCheckCancelled"
+        }
         phase = archive == nil ? .cancelled : .ready
     }
     public func waitForOperation() async { await job?.value }

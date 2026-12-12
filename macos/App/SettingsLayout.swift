@@ -93,7 +93,7 @@ struct SettingsGroup<Content: View>: View {
     }
 }
 
-/// Windows SettingsForm's 350ms edit coalescing and fixed 160pt readout. Saving
+/// Windows SettingsForm's 350ms edit coalescing and a stable numeric readout. Saving
 /// never disables a captured slider or replaces a newer local drag with a prior
 /// completed transaction; blur, release and navigation flush the pending value.
 struct SettingsValueSlider: View {
@@ -104,6 +104,7 @@ struct SettingsValueSlider: View {
     let range: ClosedRange<Double>
     let step: Double
     let logarithmic: Bool
+    let accept: (Double) -> Bool
     let format: (Double) -> String
     @State private var draft: Double
     @State private var editing = false
@@ -117,7 +118,8 @@ struct SettingsValueSlider: View {
     }
     init(title: String, model: WorkspaceModel, read: @escaping (AppSettings) -> Double,
          write: @escaping (inout AppSettings, Double) -> Void, range: ClosedRange<Double>, step: Double, logarithmic: Bool = false,
-         format: @escaping (Double) -> String) {
+         accept: @escaping (Double) -> Bool = { _ in true }, format: @escaping (Double) -> String) {
+        self.accept = accept
         self.title = title; self.model = model; self.read = read; self.write = write
         self.range = range; self.step = step; self.logarithmic = logarithmic; self.format = format
         _draft = State(initialValue: read(model.settings))
@@ -127,24 +129,32 @@ struct SettingsValueSlider: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                 HStack(spacing: 12) {
-                    Group {
-                        if logarithmic {
-                            Slider(value: controlBinding(get: { log2(max(1, draft)) }, set: { queue(exp2($0)) }),
-                                   in: log2(range.lowerBound)...log2(range.upperBound), onEditingChanged: edit)
-                                .onKeyPress(.leftArrow) { queue(draft - step); return .handled }
-                                .onKeyPress(.rightArrow) { queue(draft + step); return .handled }
-                        } else {
-                            Slider(value: controlBinding(get: { draft }, set: queue), in: range, step: step, onEditingChanged: edit)
-                        }
-                    }
+                    // A discrete macOS Slider draws a tick for every permitted
+                    // value, even on the thousand-item scale. Quantize in queue.
+                    Slider(value: controlBinding(get: { logarithmic ? log2(max(1, draft)) : draft },
+                                                 set: { queue(logarithmic ? exp2($0) : $0) }),
+                           in: sliderRange, onEditingChanged: edit)
+                        .onKeyPress(.leftArrow) { queue(draft - step); return .handled }
+                        .onKeyPress(.rightArrow) { queue(draft + step); return .handled }
                         .focused($focused)
                         .accessibilityLabel(title).accessibilityValue(format(draft))
-                    Text(format(draft)).frame(width: 160, alignment: .leading).help(format(draft))
+                        .accessibilityAdjustableAction { direction in
+                            switch direction {
+                            case .increment: queue(draft + step)
+                            case .decrement: queue(draft - step)
+                            @unknown default: break
+                            }
+                        }
+                    Text(format(draft)).monospacedDigit()
+                        .frame(minWidth: 80, alignment: .trailing).help(format(draft))
                 }
             }
         }.onChange(of: read(model.settings)) { _, value in if !editing && !pending { draft = value } }
             .onChange(of: focused) { _, value in if !value { editing = false; flush() } }
             .onDisappear { flush() }
+    }
+    private var sliderRange: ClosedRange<Double> {
+        logarithmic ? log2(range.lowerBound)...log2(range.upperBound) : range
     }
     private func edit(_ value: Bool) {
         editing = value
@@ -157,6 +167,7 @@ struct SettingsValueSlider: View {
     private func flush() {
         delay?.cancel(); delay = nil; guard pending else { return }
         pending = false; let value = draft, run = revision
+        guard accept(value) else { draft = read(model.settings); return }
         let save = model.update { write(&$0, value) }
         Task { await save.value; if run == revision && !editing && !pending { draft = read(model.settings) } }
     }

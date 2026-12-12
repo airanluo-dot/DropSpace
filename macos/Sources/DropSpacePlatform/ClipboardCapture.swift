@@ -5,6 +5,11 @@ import DropSpaceCore
 import DropSpaceInfrastructure
 
 @MainActor @Observable public final class ClipboardCapture {
+    public nonisolated static var imageTypes: [NSPasteboard.PasteboardType] {
+        [.png, .init("public.jpeg"), .init("public.heic"), .init("com.compuserve.gif"),
+         .init("org.webmproject.webp"), .tiff]
+    }
+
     private let store: ItemStore
     private let payloads: PayloadStore
     private let board: NSPasteboard
@@ -153,7 +158,7 @@ import DropSpaceInfrastructure
         if settings.captureFiles, let urls = board.readObjects(forClasses: [NSURL.self],options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
             guard urls.count <= settings.maxClipboardFileItems else { throw DropSpaceError.limit("Clipboard file count exceeds limit") }
             result = Snapshot(fingerprint: Digests.sha256(Data(("files\0" + urls.map(\.path).joined(separator: "\0")).utf8)),content: .files(urls))
-        } else if let type = board.availableType(from: [.png, .tiff]) {
+        } else if let type = board.availableType(from: imageTypes) {
             guard settings.captureImages, let bytes = board.data(forType: type) else { return nil }
             let info = try FileIntake.imageInfo(bytes, settings: settings)
             result = Snapshot(fingerprint: Digests.sha256(bytes), content: .image(bytes, info))

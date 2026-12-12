@@ -101,7 +101,7 @@ private struct NavigationHost: ViewModifier {
 struct WorkspaceHeader: View {
     @Bindable var model: WorkspaceModel
     var searchFocused: FocusState<Bool>.Binding
-    let wide: Bool
+    let availableWidth: CGFloat
     private var title: some View {
         let page = model.section.capitalized
         return VStack(alignment: .leading, spacing: 4) {
@@ -148,10 +148,13 @@ struct WorkspaceHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if wide {
-                HStack(alignment: .top, spacing: 20) {
+            if availableWidth >= 720 {
+                HStack(alignment: .top, spacing: 16) {
                     title
-                    if model.isItemSection { search.frame(width: 320); add }
+                    if model.isItemSection {
+                        search.frame(width: min(320, availableWidth * 0.32))
+                        add
+                    }
                 }
             } else {
                 title
@@ -208,7 +211,15 @@ struct ItemThumbnail: View {
                 do {
                     let url = try await model.checkedContentURL(item)
                     try Task.checkCancellation()
-                    thumbnail = NSWorkspace.shared.icon(forFile: url.path)
+                    // At row size a rendered text page is usually an empty
+                    // white rectangle. Keep Finder's type icon for documents.
+                    let type = UTType(filenameExtension: url.pathExtension)
+                    guard item.kind == .image || type?.conforms(to: .image) == true ||
+                            type?.conforms(to: .movie) == true || type?.conforms(to: .pdf) == true else {
+                        thumbnail = NSWorkspace.shared.icon(for: item.kind == .folder ? .folder : (type ?? .data))
+                        return
+                    }
+                    thumbnail = NSWorkspace.shared.icon(for: type ?? .image)
                     let job = ThumbnailJob(url: url, side: side)
                     let result = try await withTaskCancellationHandler {
                         try await job.generate()

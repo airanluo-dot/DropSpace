@@ -25,6 +25,7 @@ import DropSpaceInfrastructure
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var controlTask: Task<Void, Error>?
+    @ObservationIgnored private var controlRevision = 0
     @ObservationIgnored private var coverTask: Task<Void, Never>?
     @ObservationIgnored private var retired: Task<Void, Never>?
     @ObservationIgnored private var nextCoverAttempt = ContinuousClock.now
@@ -257,35 +258,63 @@ import DropSpaceInfrastructure
             throw DropSpaceError.unavailable("The media source changed before the command")
         }
         guard snapshot.hasSession, Self.players[snapshot.sourceID] != nil else { throw DropSpaceError.unavailable("No connected media source") }
-        guard controlTask == nil else { throw DropSpaceError.unavailable("A playback command is still completing") }
+        var target: Double?
         switch command {
         case .seek(let seconds):
             guard snapshot.canSeek, (0...snapshot.duration).contains(seconds) else { throw DropSpaceError.invalid("Seeking unavailable") }
-            heldSeek = seconds
+            target = seconds
         case .playPause: guard snapshot.canPlayPause else { throw DropSpaceError.unavailable("Playback control unavailable") }
         case .next: guard snapshot.canSkipNext else { throw DropSpaceError.unavailable("Next track unavailable") }
         case .previous: guard snapshot.canSkipPrevious else { throw DropSpaceError.unavailable("Previous track unavailable") }
         }
+        guard controlTask == nil || (heldSeek != nil && target != nil) else {
+            throw DropSpaceError.unavailable("A playback command is still completing")
+        }
+        let prior = controlTask
+        controlRevision &+= 1
+        let request = controlRevision
+        heldSeek = target
         invalidateRead()
-        let expected = snapshot, scripts = scripts, controls = accessible[expected.sourceID]
+        let expected = snapshot, controls = accessible[expected.sourceID]
         let operation = Task {
+            // Serialize access to each native adapter while allowing a newer
+            // drag or lyric tap to replace a still-queued seek.
+            if let prior {
+                await withTaskCancellationHandler {
+                    _ = try? await prior.value
+                } onCancel: { prior.cancel() }
+            }
+            try Task.checkCancellation()
+            guard request == controlRevision else { return }
+            guard !suspended, snapshot.trackID == expected.trackID else { throw CancellationError() }
             if let controls { try await controls.command(command, expected: expected) }
             else { try await scripts.command(expected, command) }
+            try Task.checkCancellation()
+            guard !suspended, snapshot.trackID == expected.trackID else { throw CancellationError() }
+            if let target {
+                let now = ProcessInfo.processInfo.systemUptime
+                let old = request != controlRevision
+                playbackClock.acceptSeek(target, uptime: now, superseded: old)
+                guard !old else { return }
+                var pending = snapshot
+                pending.position = target; pending.observedUptime = now; pending.observedAt = Date()
+                pending.marqueePosition = target; pending.timelineRevision &+= 1
+                snapshot = pending
+            }
         }
         controlTask = operation
-        defer { heldSeek = nil; controlTask = nil; poll() }
-        try await withTaskCancellationHandler {
-            try await operation.value
-        } onCancel: { operation.cancel() }
-        try Task.checkCancellation()
-        guard !suspended, snapshot.trackID == expected.trackID else { throw CancellationError() }
-        if case .seek(let seconds) = command {
-            let now = ProcessInfo.processInfo.systemUptime
-            playbackClock.acceptSeek(seconds, uptime: now)
-            var pending = snapshot
-            pending.position = seconds; pending.observedUptime = now; pending.observedAt = Date()
-            pending.marqueePosition = seconds; pending.timelineRevision &+= 1
-            snapshot = pending
+        defer {
+            if request == controlRevision {
+                heldSeek = nil; controlTask = nil; poll()
+            }
+        }
+        do {
+            try await withTaskCancellationHandler {
+                try await operation.value
+            } onCancel: { operation.cancel() }
+        } catch {
+            // A stale reply must not replace the current request's status.
+            if request == controlRevision { throw error }
         }
     }
 }

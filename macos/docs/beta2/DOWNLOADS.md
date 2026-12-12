@@ -13,7 +13,9 @@
 | `FeatureModuleRuntime.cs`、`ModuleContracts.cs`、`ModuleWorkerClient.cs` | `FeatureModuleRuntime`、`ModuleLifecycle`、`ModuleContracts`、`ModuleWorkerClient`、`ModuleGuardian` | 启动先验证各安装包，再从依赖叶节点判定能否使用，循环依赖不会激活。运行中和正在启用的模块保留所需依赖，间接依赖也受保护。下载不阻塞其他模块设置，整页字段一次验证、一次提交，逐字段 Agent 编辑保留其余声明值。新进程握手、设置和状态落盘后才切换版本。清理失败可重试，主记录和备份都损坏时保留数据，等待本机明确清除。 |
 | `UpdateService.cs`、`ResilientUpdateSource.cs`、`GitHubReleaseUpdateSource.cs`、`App.xaml.cs` | `MacUpdateSettingsView`、`NativeUpdateService`、`MacUpdateStore`、`Updates` | 显示版本、检查时间、稳定或测试通道、发布说明、下载位置和安装历史。启动先异步恢复可用更新包，自动联网检查每次启动最多一次。官方 Pages 通道失败时从同仓库 GitHub Releases 筛选 Mac 标签。只允许同标签、同平台匹配资产。旧的 Windows 参考版本不再阻止后续合法 Mac 版本。切换通道让旧结果失效，失败安装不自动反复重试。 |
 | Windows 安装器交接与恢复 | `UpdateArchive`、`DropSpaceUpdateHelper/main.swift`、`NativeUpdateService.acknowledgeLaunch` | 对私有副本验证大小和摘要，检查 ZIP、App 标识、版本、arm64 可执行文件和本地签名完整性。辅助进程接管后主程序才退出，同卷交换完整 App，正常启动回执到达后保留旧包。新进程启动失败时确认进程已停再回滚。只读安装位置提供手动 DMG 路径。 |
-| `Services/Agent/PackagesAgentDomain.cs` | `AgentPackages`、`NativeAgentAccess` | 对应 7 个普通下载、5 个 DLC、11 个模块和 6 个更新命令，共 29 个。读取和操作均调用原服务。下载或删除模型、清除模块数据、安装更新进入本机确认。在 Agent 发起的检查或下载之后，安装须另行确认。 |
+| `Services/Agent/PackagesAgentDomain.cs` | `AgentPackages`、`AgentMedia`、`NativeAgentAccess` | 对应 7 个普通下载、5 个 DLC、11 个模块和 6 个更新命令，共 29 个。读取和操作均调用原服务。下载或删除模型、连接或断开网易云、清除模块数据、安装更新进入本机确认。在 Agent 发起的检查或下载之后，安装须另行确认。 |
+
+网易云组件在 DLC 清单中沿用 `netease-music-enhancement` 标识，连接动作复用音乐页的辅助功能权限和播放器允许列表。适配器随 App 内置，传输大小为零，没有可取消的文件下载。断开连接保留用户的播放器和音乐文件。Windows 的 CUDA 和 Visual C++ 运行库不适用于 Apple Silicon。
 
 ## 本次定向检查
 
@@ -23,6 +25,7 @@
 - 传输至 1,441,792 字节时暂停并关闭下载服务。新实例从同一偏移恢复，传输途中从手动单连接改为自动，多段完成后的摘要一致。旧记录中同时放入一个坏行和 4 个各 96 KiB 的旧分段，可读任务恢复成功。模拟发布后、写入完成状态前的中断，再次打开服务只登记一次完成。
 - 用合成模块验证合法依赖链、循环及其下游、缺失依赖、整页未知字段、非法布尔值和超过 4096 个 UTF-16 单元的输入。损坏的状态文件在明确清除前保持原样，旧示例可以退役。未启动实际 Mac 模块进程。
 - 用混合版本列表和本地 ZIP 验证稳定版与测试版筛选、错误版本的摘要拒绝、越界解压路径拒绝、离线恢复、切换通道和同长度文件被修改后的拒绝。未替换真实应用。
+- 运行打包脚本中的 ZIP 和清单生成逻辑，用应用的 Info.plist 模板、合成 arm64 头与 DMG 数据核对辅助进程的 `--verify-release` 校验路径。校验通过后原应用和目录结构不变。分别修改 DMG、ZIP、原可执行文件中的一个字节，三次均拒绝。此处以 Python 代替 `ditto`，未运行 Security.framework。正式打包命令还会在 Mac 上用同一辅助进程验证发布包，校验阶段不挂载 DMG、不启动或替换应用。
 
 ## Mac 验收边界
 

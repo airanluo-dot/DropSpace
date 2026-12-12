@@ -60,7 +60,13 @@ struct MusicWindowView: View {
         let motion: Animation? = reduced || !presentation.active ? nil : .timingCurve(0.2, 0.85, 0.28, 1, duration: 0.48)
         return ZStack(alignment: .topLeading) {
             if presentation.lyricsVisible && presentation.active {
-                MusicWindowLyrics(model: model)
+                Group {
+                    if media.title.isEmpty {
+                        MusicWindowSources(model: model)
+                    } else {
+                        MusicWindowLyrics(model: model)
+                    }
+                }
                     .accessibilityIdentifier("MusicWindowLyricsContent")
                     .placed(in: layout.lyrics)
                     .transition(reduced ? .identity : .asymmetric(
@@ -99,16 +105,12 @@ struct MusicWindowView: View {
                     .frame(width: side, height: side)
                     .id(media.trackID)
             } else {
-                VStack(spacing: 12) {
-                    Image(systemName: "music.note").font(.system(size: min(48, side * 0.42)))
-                    if side >= 140 {
-                        Text(model.ui("MusicWindowNoArtwork")).font(.callout).multilineTextAlignment(.center)
-                    }
-                }.opacity(0.66)
+                MusicWindowPlaceholder(side: side)
             }
         }
         .frame(width: side, height: side)
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(.white.opacity(0.12)) }
         .shadow(color: .black.opacity(0.22), radius: min(side * 0.07, 22), y: min(side * 0.04, 14))
         .animation(reduced ? nil : .easeInOut(duration: 0.28), value: media.trackID)
         .accessibilityIdentifier("MusicWindowArtwork")
@@ -116,9 +118,10 @@ struct MusicWindowView: View {
     }
 
     private func metadata(_ layout: MusicWindowLayout) -> some View {
-        let title = media.hasSession ? media.displayTitle : model.ui("MediaNoSession.Text")
+        let title = media.hasSession ? media.displayTitle : model.ui("MusicWindowTitle")
         let parts = [media.artist, media.album, media.title.isEmpty ? "" : media.sourceName]
-        let details = parts.filter { !$0.isEmpty }.joined(separator: " · ")
+        let details = media.hasSession ? parts.filter { !$0.isEmpty }.joined(separator: " · ")
+            : presentation.lyricsVisible ? "DropSpace" : model.ui("MediaNoSession.Text")
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 8) {
                 Text(title).font(.system(size: layout.titleSize, weight: .semibold))
@@ -167,6 +170,10 @@ private struct MusicWindowBackground: View {
                 .id(identity)
                 .transition(.opacity)
                 .animation(animated ? .easeInOut(duration: 0.55) : nil, value: identity)
+                if palette == nil {
+                    RadialGradient(colors: [Color(red: 0.37, green: 0.32, blue: 0.64).opacity(0.36), .clear],
+                        center: UnitPoint(x: 0.21, y: 0.20), startRadius: 0, endRadius: 620)
+                }
             }
         }
         .clipped().allowsHitTesting(false).accessibilityHidden(true)
@@ -191,6 +198,130 @@ private struct MusicWindowBackground: View {
             let dx = x == 0 || x == 3 ? 0 : sin(time + phase) * amplitude
             let dy = y == 0 || y == 3 ? 0 : cos(time * 0.83 + phase) * amplitude
             return SIMD2(Float(Double(x) / 3 + dx), Float(Double(y) / 3 + dy))
+        }
+    }
+}
+
+/// Empty artwork has its own graphic, independent of the recording. It never
+/// supplies a synthetic palette or spectrum to the live playback session.
+private struct MusicWindowPlaceholder: View {
+    let side: CGFloat
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [
+                Color(red: 0.45, green: 0.40, blue: 0.70),
+                Color(red: 0.24, green: 0.25, blue: 0.48),
+                Color(red: 0.12, green: 0.25, blue: 0.35)
+            ], startPoint: .topLeading, endPoint: .bottomTrailing)
+            Circle().fill(.black.opacity(0.18)).padding(side * 0.085)
+            ForEach(0..<5) { index in
+                Circle().stroke(.white.opacity(0.12), lineWidth: max(0.6, side * 0.003))
+                    .padding(side * (0.086 + CGFloat(index) * 0.037))
+            }
+            Circle().fill(.white.opacity(0.13)).padding(side * 0.298)
+            Image(systemName: "music.note").font(.system(size: side * 0.22, weight: .semibold))
+                .shadow(color: .black.opacity(0.2), radius: side * 0.018, y: side * 0.01)
+        }
+    }
+}
+
+/// A window opened before playback is an entry point, including when the
+/// user has explicitly deselected every player. Discovery never starts a player.
+private struct MusicWindowSources: View {
+    let model: WorkspaceModel
+    private struct Player: Identifiable {
+        let id: String
+        let name: String
+        let url: URL
+        let icon: NSImage
+    }
+    @State private var players: [Player] = []
+    @State private var openFailure = false
+    private var activity: IslandActivitySettings { model.settings.islandActivity }
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(model.ui("MusicApplications")).font(.system(size: 24, weight: .semibold))
+                    Text(model.ui(model.media.snapshot.hasSession ? "Mac.PlayerMenuControlsAvailable" :
+                        activity.enableMediaActivity ? "MediaNoSession.Text" : "Mac.PlayerAccessBlocked"))
+                        .font(.system(size: 15)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                if !activity.enableMediaActivity {
+                    Button(model.ui("MusicEnabled")) { model.update { $0.islandActivity.enableMediaActivity = true } }
+                        .controlSize(.large)
+                } else if !players.isEmpty {
+                    VStack(spacing: 0) {
+                        ForEach(players) { player in
+                            if player.id != players.first?.id { Divider().padding(.leading, 64) }
+                            row(player)
+                        }
+                    }
+                    .background(.white.opacity(0.075), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.10)) }
+                }
+                if openFailure { Text(model.ui("Mac.PlayerControlFailure")).font(.callout).foregroundStyle(.secondary) }
+                settings
+            }
+            .frame(maxWidth: 380, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            settings
+        }
+        .task(id: model.media.availablePlayers) {
+            let workspace = NSWorkspace.shared
+            players = NativeMediaService.players.keys.sorted().compactMap { source in
+                guard let url = workspace.urlForApplication(withBundleIdentifier: source) else { return nil }
+                let name = source == "com.apple.Music" ? "Apple Music" :
+                    Bundle(url: url)?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ??
+                    NativeMediaService.players[source] ?? source
+                return Player(id: source, name: name, url: url, icon: workspace.icon(forFile: url.path))
+            }
+        }
+    }
+
+    private var settings: some View {
+        Button { model.navigate(to: "music") } label: {
+            Label(model.ui("Mac.MusicSettings"), systemImage: "slider.horizontal.3")
+                .font(.system(size: 14, weight: .medium)).padding(.vertical, 4)
+        }
+        .buttonStyle(.link)
+        .accessibilityIdentifier("MusicWindowSettings")
+    }
+
+    private func row(_ player: Player) -> some View {
+        HStack(spacing: 12) {
+            Image(nsImage: player.icon).resizable().frame(width: 36, height: 36).accessibilityHidden(true)
+            if model.media.needsConnection.contains(player.id) {
+                PlayerConnectionButton(model: model, source: player.id)
+                Spacer(minLength: 0)
+            } else {
+                Text(player.name).font(.system(size: 16, weight: .medium)).lineLimit(1)
+                Spacer(minLength: 4)
+                if MediaSourcePolicy.allows(player.id, settings: activity) {
+                    Button(model.ui("OpenItemButton.Content")) { open(player) }
+                        .accessibilityLabel(model.ui("Mac.PlayerOpen", player.name))
+                } else {
+                    Button(model.ui("ModuleEnable")) {
+                        model.update {
+                            MediaSourcePolicy.setSelected(player.id, selected: true,
+                                displayed: players.map(\.id), settings: &$0.islandActivity)
+                        }
+                    }.accessibilityLabel(model.ui("ModuleEnable") + " " + player.name)
+                }
+            }
+        }
+        .controlSize(.regular)
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .disabled(model.isQuitting || model.musicRestart.isRetiring)
+        .accessibilityIdentifier("MusicWindowPlayer-" + player.id)
+    }
+
+    private func open(_ player: Player) {
+        openFailure = false
+        Task {
+            do { _ = try await NSWorkspace.shared.openApplication(at: player.url, configuration: .init()) }
+            catch { openFailure = true }
         }
     }
 }

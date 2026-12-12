@@ -16,11 +16,11 @@ enum NativeServiceRequest {
             self = .files(Array(files.prefix(1_000)))
             return
         }
-        if let value = board.string(forType: .URL), let link = ContentRules.actionableURL(value) {
+        if types.contains(.URL), let value = board.string(forType: .URL), let link = ContentRules.actionableURL(value) {
             self = .text(link.absoluteString, acquisition: "macos-service-url")
             return
         }
-        if !types.contains(.fileURL), let text = board.string(forType: .string) {
+        if types.contains(.string), !types.contains(.fileURL), let text = board.string(forType: .string) {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             // A file URL must arrive through the file contract. A selected
             // sentence that mentions a path remains ordinary text.
