@@ -254,7 +254,8 @@ public sealed class SqliteDatabase(
     {
         if (fromVersion > 0)
         {
-            await Task.Run(() => CreateBackup(connection, fromVersion), cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            CreateBackup(connection, fromVersion);
         }
 
         try
@@ -312,16 +313,35 @@ public sealed class SqliteDatabase(
     private void CreateBackup(SqliteConnection source, int version)
     {
         var stamp = DateTimeOffset.UtcNow.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
-        var backupPath = Path.Combine(paths.Backups, $"pre-migration-{version}-{stamp}.db");
+        var backupPath = Path.Combine(paths.Backups, $"pre-migration-{version}-{stamp}-{Guid.NewGuid():N}.db");
+        var temporary = backupPath + ".partial";
         var backupBuilder = new SqliteConnectionStringBuilder
         {
-            DataSource = backupPath,
+            DataSource = temporary,
             Mode = SqliteOpenMode.ReadWriteCreate,
+            Pooling = false,
         };
 
-        using var destination = new SqliteConnection(backupBuilder.ToString());
-        destination.Open();
-        source.BackupDatabase(destination);
+        try
+        {
+            // Close the destination handle before publishing a standalone restore point.
+            // A retry in the same second must leave earlier snapshots intact.
+            using (var destination = new SqliteConnection(backupBuilder.ToString()))
+            {
+                destination.Open();
+                source.BackupDatabase(destination);
+            }
+            File.Move(temporary, backupPath);
+        }
+        catch
+        {
+            try { File.Delete(temporary); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning("Partial database backup cleanup failed ({Category}).", error.GetType().Name);
+            }
+            throw;
+        }
     }
 
     private static async Task<int> GetUserVersionAsync(

@@ -273,8 +273,10 @@ Migrations are forward-only in production. Downgrade means restoring a compatibl
 ## SQLite schema v7
 
 Windows 1.4 Beta 1 rebuilds indexes inside the existing migration transaction.
-The v6 backup is created before the first change. No tables, item IDs, payloads,
-search text, settings or retention limits are rewritten. The first upgrade needs
+Each attempt to upgrade a v6 database finishes its own backup before the first
+change. The `pre-migration-6-*.db` file appears after SQLite closes the backup.
+The migration keeps the tables, item IDs, payloads, search text, settings and
+retention limits unchanged. The first upgrade needs
 space for that backup and the new indexes. Earlier Windows releases reject a v7
 database. A rollback requires the matching backup and does not include later edits.
 

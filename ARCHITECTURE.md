@@ -395,7 +395,7 @@ Use short-lived connections and explicit transactions. Serialize writes through 
   payloads/images/<sharded-id>.bin
   payloads/text/<sharded-id>.txt   only above inline threshold
   cache/thumbnails/<key>.img
-  backups/pre-migration-<version>.db
+  backups/pre-migration-<version>-<UTC timestamp>-<id>.db
   logs/
 ```
 
