@@ -89,15 +89,27 @@ internal static class DownloadStorage
         if (bytes < 0 || availableBytes < 0 || availableBytes < checked(bytes + 64L * 1024 * 1024))
             throw new IOException("Insufficient download disk space.");
     }
-    public static async Task WriteAsync<T>(string path, T value, CancellationToken token)
+    public static async Task WriteAsync<T>(string path, T value, CancellationToken token,
+        JsonSerializerOptions? options = null, int maximumBytes = int.MaxValue)
     {
         Safe(Path.GetDirectoryName(path)!, path);
         Safe(Path.GetDirectoryName(path)!, path + ".tmp");
+        bool fits;
         await using (var file = new FileStream(path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.Asynchronous | FileOptions.WriteThrough))
         {
-            await JsonSerializer.SerializeAsync(file, value, cancellationToken: token).ConfigureAwait(false);
-            await file.FlushAsync(token).ConfigureAwait(false);
-            file.Flush(true);
+            await JsonSerializer.SerializeAsync(file, value, options, token).ConfigureAwait(false);
+            fits = file.Position <= maximumBytes;
+            if (fits)
+            {
+                await file.FlushAsync(token).ConfigureAwait(false);
+                file.Flush(true);
+            }
+        }
+        if (!fits)
+        {
+            // Never replace a readable checkpoint with one the same reader rejects.
+            File.Delete(path + ".tmp");
+            throw new InvalidDataException("Oversized download metadata.");
         }
         File.Move(path + ".tmp", path, true);
     }

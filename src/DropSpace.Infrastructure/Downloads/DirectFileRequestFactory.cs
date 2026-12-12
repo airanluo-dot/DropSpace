@@ -5,10 +5,24 @@ namespace DropSpace.Infrastructure.Downloads;
 
 public static class DirectFileRequestFactory
 {
+    private const int MaximumUrlCharacters = 16384;
+
     public static bool TryParseUrl(string? value, out Uri? uri)
     {
         uri = null;
-        if (value is null || value.Length > 16384 || !Uri.TryCreate(value.Trim(), UriKind.Absolute, out var candidate) ||
+        return value is { Length: <= MaximumUrlCharacters } && TryParseHttp(value, out uri);
+    }
+
+    // Older journals stored the escaped AbsoluteUri even when the original
+    // address fit the input cap. Decode only to measure it, never for the GET.
+    internal static bool IsStoredUrl(string? value) => value is not null &&
+        (value.Length <= MaximumUrlCharacters || Uri.UnescapeDataString(value).Length <= MaximumUrlCharacters) &&
+        TryParseHttp(value, out _);
+
+    private static bool TryParseHttp(string value, out Uri? uri)
+    {
+        uri = null;
+        if (!Uri.TryCreate(value.Trim(), UriKind.Absolute, out var candidate) ||
             candidate.Scheme is not ("http" or "https") || candidate.Host.Length == 0 || candidate.UserInfo.Length != 0) return false;
         uri = candidate; return true;
     }
@@ -24,6 +38,8 @@ public static class DirectFileRequestFactory
         if (!Path.IsPathFullyQualified(directory)) throw new ArgumentException("An absolute output directory is required.");
         fileName = string.IsNullOrWhiteSpace(fileName) ? SuggestFileName(uri!) : fileName.Trim();
         if (fileName is "." or ".." || FileNameSanitizer.Shared.Sanitize(fileName) != fileName) throw new ArgumentException("Invalid file name.");
-        return new(Guid.NewGuid(), uri!.AbsoluteUri, Path.GetFullPath(directory), fileName);
+        var canonical = uri!.AbsoluteUri;
+        var address = canonical.Length <= MaximumUrlCharacters ? canonical : uri.OriginalString;
+        return new(Guid.NewGuid(), address, Path.GetFullPath(directory), fileName);
     }
 }

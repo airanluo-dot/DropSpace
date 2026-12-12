@@ -65,11 +65,21 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
         if (_progress.TryGetValue(snapshot.Id, out var pending))
         {
             var previous = pending.Snapshot;
-            if (previous.RunId > snapshot.RunId ||
-                previous.RunId == snapshot.RunId && (previous.UpdatedAt > snapshot.UpdatedAt ||
-                    previous.UpdatedAt == snapshot.UpdatedAt && pending.Sequence > incoming.Sequence)) return;
+            if (IsStale(incoming, previous.RunId, previous.State, pending.Sequence)) return;
         }
         _progress[snapshot.Id] = incoming;
+    }
+
+    // Progress is produced serially within a run. A retry keeps its original
+    // admission order, even if the wall clock moves backwards or repeats.
+    private static bool IsStale(PendingProgress pending, long run, DownloadTaskState state, long sequence)
+    {
+        var sample = pending.Snapshot;
+        if (sample.RunId != run) return sample.RunId < run;
+        if (pending.Sequence <= sequence) return true;
+        return sample.State == DownloadTaskState.DownloadingFile &&
+            state is DownloadTaskState.Paused or DownloadTaskState.Failed or DownloadTaskState.Finalizing or
+                DownloadTaskState.Completed or DownloadTaskState.Cancelled;
     }
 
     public Task EnqueueCriticalAsync(DownloadTaskSnapshot snapshot, CancellationToken cancellationToken = default)
@@ -136,7 +146,7 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
                                     pending.Sequence < critical.Sequence && pending.Snapshot.RunId <= snapshot.RunId)
                                     _progress.Remove(snapshot.Id);
                             }
-                            RecordCheckpoint(snapshot);
+                            RecordCheckpoint(snapshot, critical.Sequence);
                             _retryStarted.Remove(snapshot.Id);
                         }
                         else
@@ -187,13 +197,12 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
             }
             var snapshot = pending.Snapshot;
             if (_checkpoints.TryGetValue(snapshot.Id, out var latest) &&
-                (snapshot.RunId < latest.RunId ||
-                 (snapshot.RunId == latest.RunId && snapshot.UpdatedAt <= latest.UpdatedAt))) continue;
+                IsStale(pending, latest.RunId, latest.State, latest.Sequence)) continue;
 
             try
             {
                 await _repository.UpsertAsync(snapshot, CancellationToken.None).ConfigureAwait(false);
-                RecordCheckpoint(snapshot);
+                RecordCheckpoint(snapshot, pending.Sequence);
                 _retryStarted.Remove(snapshot.Id);
             }
             catch
@@ -239,7 +248,9 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
 
     private bool ShouldPersist(DownloadTaskSnapshot snapshot, long now)
     {
-        if (!_checkpoints.TryGetValue(snapshot.Id, out var checkpoint)) return true;
+        // Once admission closes, no newer sample can coalesce with this
+        // one. Flush it now, still respecting failed-write retry delays.
+        if (!IsAccepting || !_checkpoints.TryGetValue(snapshot.Id, out var checkpoint)) return true;
         if (snapshot.RunId != checkpoint.RunId ||
             snapshot.State != checkpoint.State ||
             snapshot.OperationState != checkpoint.OperationState)
@@ -250,13 +261,13 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
         return Stopwatch.GetElapsedTime(checkpoint.PersistedAt, now) >= ProgressCheckpointInterval;
     }
 
-    private void RecordCheckpoint(DownloadTaskSnapshot snapshot)
+    private void RecordCheckpoint(DownloadTaskSnapshot snapshot, long sequence)
     {
         _checkpoints[snapshot.Id] = new ProgressCheckpoint(
             snapshot.RunId,
             snapshot.State,
             snapshot.OperationState,
-            snapshot.UpdatedAt,
+            sequence,
             Stopwatch.GetTimestamp());
     }
 
@@ -315,6 +326,6 @@ public sealed class DownloadPersistenceWorker : IAsyncDisposable
         long RunId,
         DownloadTaskState State,
         DurableOperationState OperationState,
-        DateTimeOffset UpdatedAt,
+        long Sequence,
         long PersistedAt);
 }
