@@ -15,6 +15,9 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
     private readonly DownloadConnectionBudget _connections = connectionBudget ?? new();
     private readonly HttpTransferDeadline _deadline = new(idleTimeout);
     internal Action<string, long> CheckSpace { get; init; } = DownloadStorage.CheckSpace;
+    // The sequential transport can take ownership of an ignored Range request
+    // and its connection until the first attempt settles.
+    internal Func<HttpResponseMessage, IDisposable, Task<long>>? ReceiveWholeFileAsync { get; init; }
     private sealed record Identity(string Url, string ETag, long Length, int Parts);
     private sealed class RangeRejectedException : Exception { }
 
@@ -41,6 +44,15 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
             catch { response.Dispose(); throw; }
         }, retryPolicy, IsTransient, cancellationToken, (attempt, error, delay) =>
             progress?.Report(new(TrackType.File, 0, expectedBytes, Stage: DownloadStage.RetryWaiting, Attempt: attempt, ErrorCode: error.GetType().Name))).ConfigureAwait(false);
+        if (head.StatusCode == HttpStatusCode.OK && ReceiveWholeFileAsync is not null &&
+            !head.Content.Headers.Contains("Content-Range") && !HasEncoding(head) &&
+            head.Content.Headers.ContentLength is > 1 and var wholeLength &&
+            (expectedBytes is null || expectedBytes == wholeLength) && !File.Exists(stagingPath))
+        {
+            // A 200 with a full, declared body is already a sequential GET.
+            // Preserve the normal resume path if there is a partial on disk.
+            return await ReceiveWholeFileAsync(head, probeLease).ConfigureAwait(false);
+        }
         var range = head.Content.Headers.ContentRange;
         var tag = head.Headers.ETag;
         if (head.StatusCode != HttpStatusCode.PartialContent || range?.Unit != "bytes" ||
