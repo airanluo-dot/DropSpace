@@ -450,11 +450,12 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
             store.GetDataDirectory(manifest.Id), manifest, token.Token).ConfigureAwait(false);
         try
         {
-            var settings = await store.ReadSettingsAsync(manifest.Id, token.Token).ConfigureAwait(false);
-            var declared = manifest.Ui.Settings.ToDictionary(s => s.Id, s => settings.GetValueOrDefault(s.Id, s.DefaultValue));
-            if (manifest.Ui.Settings.Any(s => declared[s.Id].Length > 4096 || s.Kind == "boolean" && declared[s.Id] is not ("true" or "false")))
-                throw new InvalidDataException("ModuleSettingInvalid");
-            if (declared.Count > 0) await worker.RequestAsync("settings", JsonSerializer.SerializeToElement(declared), token.Token).ConfigureAwait(false);
+            if (manifest.Ui.Settings.Length > 0)
+            {
+                var settings = await store.ReadSettingsAsync(manifest.Id, token.Token).ConfigureAwait(false);
+                var values = ResolveSettings(manifest, settings);
+                await worker.RequestAsync("settings", JsonSerializer.SerializeToElement(values), token.Token).ConfigureAwait(false);
+            }
         }
         catch { await worker.DisposeAsync().ConfigureAwait(false); throw; }
         lock (_sync)
@@ -557,33 +558,72 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
         Notify();
     }
     public Task<Dictionary<string, string>> ReadSettingsAsync(string id, CancellationToken token) => store.ReadSettingsAsync(id, token);
-    public async Task WriteSettingAsync(string id, string key, string value, CancellationToken token)
+    public Task WriteSettingAsync(string id, string key, string value, CancellationToken token) =>
+        ApplySettingsAsync(id, null, new(StringComparer.Ordinal) { [key] = value }, token);
+
+    // Freeze a page edit before waiting for a concurrent operation. An update
+    // may replace this manifest while the retiring view is still on screen.
+    internal Task WriteSettingsAsync(ModuleManifest manifest, IReadOnlyDictionary<string, string> changes, CancellationToken token) =>
+        ApplySettingsAsync(manifest.Id, manifest, new(changes, StringComparer.Ordinal), token);
+
+    private static Dictionary<string, string> ResolveSettings(ModuleManifest manifest,
+        Dictionary<string, string>? stored, Dictionary<string, string>? changes = null)
+    {
+        var values = new Dictionary<string, string>(manifest.Ui.Settings.Length, StringComparer.Ordinal);
+        var applied = 0;
+        foreach (var setting in manifest.Ui.Settings)
+        {
+            string value;
+            if (changes is not null && changes.TryGetValue(setting.Id, out var edit))
+            {
+                applied++;
+                value = edit;
+            }
+            else value = stored?.GetValueOrDefault(setting.Id, setting.DefaultValue) ?? setting.DefaultValue;
+            if (value is null or { Length: > 4096 } || setting.Kind == "boolean" && value is not ("true" or "false"))
+                throw new InvalidDataException("ModuleSettingInvalid");
+            values.Add(setting.Id, value);
+        }
+        if (changes is not null && (applied == 0 || applied != changes.Count)) throw new InvalidDataException("ModuleSettingInvalid");
+        return values;
+    }
+
+    private async Task ApplySettingsAsync(string id, ModuleManifest? expected, Dictionary<string, string> changes, CancellationToken token)
     {
         await InitializeAsync().WaitAsync(token).ConfigureAwait(false);
         var slot = GetSlot(id);
         await slot.Gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            ModuleWorkerClient worker; long generation; ModuleSetting descriptor;
+            ModuleWorkerClient worker; long generation; ModuleManifest manifest;
             lock (_sync)
             {
-                if (slot.State != ModuleRunState.Running || !slot.Installation.Enabled || slot.Worker is null) throw new IOException("ModuleNotRunning");
-                descriptor = slot.Manifest!.Ui.Settings.Single(s => s.Id == key);
-                worker = slot.Worker; generation = slot.Generation;
+                if (slot.State != ModuleRunState.Running || !slot.Installation.Enabled || slot.Worker is null ||
+                    slot.Manifest is null || expected is not null && !ReferenceEquals(expected, slot.Manifest))
+                    throw new IOException("ModuleNotRunning");
+                manifest = slot.Manifest; worker = slot.Worker; generation = slot.Generation;
             }
-            if (value.Length > 4096 || descriptor.Kind == "boolean" && value is not ("true" or "false")) throw new InvalidDataException("ModuleSettingInvalid");
             using var stop = BeginCall(slot, token, generation);
-            var settings = await store.ReadSettingsAsync(id, stop.Token).ConfigureAwait(false);
-            var values = slot.Manifest!.Ui.Settings.ToDictionary(s => s.Id, s => settings.GetValueOrDefault(s.Id, s.DefaultValue));
-            values[key] = value;
+            // A full page provides every value. Partial agent updates preserve
+            // other declared settings and ignore removed declarations.
+            var settings = changes.Count < manifest.Ui.Settings.Length
+                ? await store.ReadSettingsAsync(id, stop.Token).ConfigureAwait(false) : null;
+            var values = ResolveSettings(manifest, settings, changes);
             await worker.RequestAsync("settings", JsonSerializer.SerializeToElement(values), stop.Token).ConfigureAwait(false);
             if (!IsCurrent(slot, generation)) throw new OperationCanceledException("ModuleResultExpired");
             try { await store.WriteSettingsAsync(id, values, stop.Token).ConfigureAwait(false); }
-            catch
+            catch (Exception error)
             {
                 // Acknowledged settings must not diverge from the durable preference after a failed write.
                 Retire(slot);
-                await StopWorkerAsync(slot).ConfigureAwait(false);
+                var stopped = await StopWorkerAsync(slot).ConfigureAwait(false);
+                lock (_sync)
+                {
+                    slot.State = ModuleRunState.Faulted;
+                    slot.Installation = slot.Installation with { ErrorCode = stopped ? OperationErrorCode(error) : "ModuleStopUnconfirmed" };
+                }
+                Notify();
+                if (!stopped) throw new IOException("ModuleStopUnconfirmed", error);
                 throw;
             }
         }
