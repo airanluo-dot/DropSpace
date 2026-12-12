@@ -856,7 +856,10 @@ public sealed class FeatureModuleRuntime(ModulePackageStore store, OfficialModul
                 if (--slot.Calls[source] == 0)
                 {
                     slot.Calls.Remove(source);
-                    if ((source != slot.Requests || runtime._disposed) && !slot.Canceling.Contains(source)) source.Dispose();
+                    // Disposal retires slots one at a time. A sibling's last
+                    // response may finish after shutdown starts but before
+                    // Retire takes ownership of that sibling's current source.
+                    if (source != slot.Requests && !slot.Canceling.Contains(source)) source.Dispose();
                 }
             }
         }
