@@ -8,7 +8,15 @@ public abstract class FilePreviewProviderBase(PreviewLimits limits, IItemContent
 {
     protected PreviewLimits Limits { get; } = limits.Validate();
 
-    protected IItemContentResolver ContentResolver { get; } = contentResolver;
+    protected internal IItemContentResolver ContentResolver { get; } = contentResolver;
+
+    public ValueTask<PreviewCapability> ProbeAsync(DropItemSnapshot item, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(ProbeResolved(item, ContentResolver.Resolve(item)));
+    }
+
+    protected internal abstract PreviewCapability ProbeResolved(DropItemSnapshot item, ResolvedItemContent content);
 
     private static readonly Encoding BigEndianUtf32 = new UTF32Encoding(bigEndian: true, byteOrderMark: true);
 

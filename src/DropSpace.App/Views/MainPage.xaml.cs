@@ -869,19 +869,6 @@ public sealed partial class MainPage : Page
             pageToken.ThrowIfCancellationRequested();
             content = await CreatePreviewContentAsync(descriptor, item, pageToken);
             pageToken.ThrowIfCancellationRequested();
-            if (descriptor.Kind == PreviewKind.Pdf && content is PdfPreviewHost)
-            {
-                try
-                {
-                    await _previews.CacheSuccessfulAsync(item, descriptor, cancellationToken: pageToken);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    // A cache failure must not hide a successfully rendered preview.
-                }
-            }
-
-            pageToken.ThrowIfCancellationRequested();
             if (XamlRoot is not { } xamlRoot)
             {
                 throw new InvalidOperationException("The preview dialog has no XamlRoot.");
@@ -1005,7 +992,7 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private static async Task<Image> RenderPdfPageAsync(
+    private static async Task<BitmapImage> RenderPdfPageAsync(
         PdfDocument document,
         int pageNumber,
         double maxWidth,
@@ -1040,13 +1027,7 @@ public sealed partial class MainPage : Page
         var bitmap = new BitmapImage();
         await NativeAsyncLifetime.AwaitAsync(bitmap.SetSourceAsync(output), cancellationToken, cancelXaml);
         cancellationToken.ThrowIfCancellationRequested();
-        return new Image
-        {
-            Source = bitmap,
-            MaxWidth = maxWidth,
-            MaxHeight = maxHeight,
-            Stretch = Stretch.Uniform,
-        };
+        return bitmap;
     }
 
     private sealed class PdfPreviewHost : Grid, IDisposable
@@ -1064,6 +1045,10 @@ public sealed partial class MainPage : Page
         private readonly ProgressRing _progress = new() { Width = 20, Height = 20, IsActive = false, Visibility = Visibility.Collapsed };
         private InMemoryRandomAccessStream? _input;
         private PdfDocument? _document;
+        // Retain just the last page of this document for back-and-forth
+        // navigation. Both bitmaps have the same bounded 640 x 520 target.
+        private BitmapImage? _lastBitmap;
+        private int _lastPage;
         private int _page = 1;
         private int _disposed;
         private bool _busy;
@@ -1122,6 +1107,7 @@ public sealed partial class MainPage : Page
             if (!_lifetime.TryRun(async token =>
                 {
                     _input = await NativeBufferStream.CreateAsync(_bytes, token);
+                    _bytes = [];
                     token.ThrowIfCancellationRequested();
                     _document = await NativeAsyncLifetime.AwaitAsync(PdfDocument.LoadFromStreamAsync(_input), token);
                     token.ThrowIfCancellationRequested();
@@ -1182,11 +1168,13 @@ public sealed partial class MainPage : Page
             UpdateNavigation();
             try
             {
-                var image = await RenderPdfPageAsync(_document, page, 640, 520, token, _cancelXaml);
+                var bitmap = page == _lastPage && _lastBitmap is { } retained
+                    ? retained : await RenderPdfPageAsync(_document, page, 640, 520, token, _cancelXaml);
                 token.ThrowIfCancellationRequested();
                 if (!IsActive) return;
-                _image.Source = image.Source;
-                image.Source = null;
+                _lastPage = _page;
+                _lastBitmap = _image.Source as BitmapImage;
+                _image.Source = bitmap;
                 _page = page;
                 _pageLabel.Text = _strings.Format("PdfPageIndicator", page, _document.PageCount);
             }
@@ -1215,6 +1203,7 @@ public sealed partial class MainPage : Page
             _progress.IsActive = false;
             _progress.Visibility = Visibility.Collapsed;
             _image.Source = null;
+            _lastBitmap = null;
             // The owner logs cleanup failures and retains its global slot. Observe
             // the terminal fault without blocking closure or releasing resources.
             _ = _lifetime.RetireAsync().ContinueWith(static failed => { _ = failed.Exception; },

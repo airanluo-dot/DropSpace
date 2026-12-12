@@ -19,14 +19,12 @@ public sealed class MediaPreviewProvider(IItemContentResolver contentResolver, P
 
     public int Priority => 70;
 
-    public ValueTask<PreviewCapability> ProbeAsync(DropItemSnapshot item, CancellationToken cancellationToken = default)
+    protected internal override PreviewCapability ProbeResolved(DropItemSnapshot item, ResolvedItemContent content)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        var content = ContentResolver.Resolve(item);
         var extension = content.Extension ?? string.Empty;
         var kind = AudioExtensions.Contains(extension) ? PreviewKind.Audio : VideoExtensions.Contains(extension) ? PreviewKind.Video : PreviewKind.Unknown;
         var canPreview = kind != PreviewKind.Unknown && content.HasReadablePath;
-        return ValueTask.FromResult(new PreviewCapability(canPreview, kind, Id, MimeFor(extension), canPreview ? null : "Unsupported or unreadable media type.", content.KnownBytes, null, null, null));
+        return new PreviewCapability(canPreview, kind, Id, MimeFor(extension), canPreview ? null : "Unsupported or unreadable media type.", content.KnownBytes, null, null, null);
     }
 
     public async Task<PreviewDescriptor> LoadAsync(PreviewRequest request, CancellationToken cancellationToken = default)

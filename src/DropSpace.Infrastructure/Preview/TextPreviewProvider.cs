@@ -22,18 +22,14 @@ public sealed class TextPreviewProvider(IItemContentResolver contentResolver, Pr
 
     public int Priority => 80;
 
-    public ValueTask<PreviewCapability> ProbeAsync(
-        DropItemSnapshot item,
-        CancellationToken cancellationToken = default)
+    protected internal override PreviewCapability ProbeResolved(DropItemSnapshot item, ResolvedItemContent content)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        var content = ContentResolver.Resolve(item);
         var extension = content.Extension ?? string.Empty;
         var isTextLike = item.Kind is ItemKind.Text or ItemKind.Code or ItemKind.Color || TextExtensions.Contains(extension);
         var canPreview = content.IsAvailable && isTextLike;
         var kind = extension is ".json" ? PreviewKind.Json : extension is ".md" or ".markdown" ? PreviewKind.Markdown :
             item.Kind == ItemKind.Code ? PreviewKind.Code : PreviewKind.Text;
-        return ValueTask.FromResult(new PreviewCapability(
+        return new PreviewCapability(
             canPreview,
             kind,
             Id,
@@ -42,7 +38,7 @@ public sealed class TextPreviewProvider(IItemContentResolver contentResolver, Pr
             content.KnownBytes,
             null,
             null,
-            null));
+            null);
     }
 
     public async Task<PreviewDescriptor> LoadAsync(

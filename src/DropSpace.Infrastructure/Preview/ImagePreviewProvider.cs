@@ -12,12 +12,8 @@ public sealed class ImagePreviewProvider(IItemContentResolver contentResolver, P
 
     public int Priority => 100;
 
-    public ValueTask<PreviewCapability> ProbeAsync(
-        DropItemSnapshot item,
-        CancellationToken cancellationToken = default)
+    protected internal override PreviewCapability ProbeResolved(DropItemSnapshot item, ResolvedItemContent content)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        var content = ContentResolver.Resolve(item);
         var extension = content.Extension ?? string.Empty;
         var canPreview = content.IsImage && content.HasReadablePath;
         var dimensions = canPreview
@@ -29,7 +25,7 @@ public sealed class ImagePreviewProvider(IItemContentResolver contentResolver, P
             canPreview = false;
         }
 
-        return ValueTask.FromResult(new PreviewCapability(
+        return new PreviewCapability(
             canPreview,
             PreviewKind.Image,
             Id,
@@ -38,7 +34,7 @@ public sealed class ImagePreviewProvider(IItemContentResolver contentResolver, P
             content.KnownBytes,
             dimensions.Width,
             dimensions.Height,
-            null));
+            null);
     }
 
     public async Task<PreviewDescriptor> LoadAsync(

@@ -9,14 +9,10 @@ public sealed partial class PdfPreviewProvider(IItemContentResolver contentResol
 
     public int Priority => 90;
 
-    public ValueTask<PreviewCapability> ProbeAsync(
-        DropItemSnapshot item,
-        CancellationToken cancellationToken = default)
+    protected internal override PreviewCapability ProbeResolved(DropItemSnapshot item, ResolvedItemContent content)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        var content = ContentResolver.Resolve(item);
         var canPreview = string.Equals(content.Extension, ".pdf", StringComparison.OrdinalIgnoreCase) && content.HasReadablePath;
-        return ValueTask.FromResult(new PreviewCapability(canPreview, PreviewKind.Pdf, Id, "application/pdf", canPreview ? null : "Not a readable PDF file.", content.KnownBytes, null, null, null));
+        return new PreviewCapability(canPreview, PreviewKind.Pdf, Id, "application/pdf", canPreview ? null : "Not a readable PDF file.", content.KnownBytes, null, null, null);
     }
 
     public async Task<PreviewDescriptor> LoadAsync(PreviewRequest request, CancellationToken cancellationToken = default)
