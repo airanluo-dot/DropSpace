@@ -484,16 +484,24 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
             BindSampler();
             _context.RSSetState(_rasterizerState);
 
+            // Rotation and both blur targets share one extent. All draws use
+            // triangles, and only the final pinch mesh changes the quad geometry.
+            SetViewport(_rotationSurface.Width, _rotationSurface.Height);
+            _context.IASetInputLayout(_quadInputLayout);
+            _context.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
+            BindVertexBuffer(_quadVertexBuffer, Marshal.SizeOf<QuadVertex>());
+            _context.IASetIndexBuffer(_quadIndexBuffer, Format.R16_UInt, 0);
+
             ID3D11ShaderResourceView lyricsBackdrop;
             ID3D11ShaderResourceView ordinaryBackdrop;
             bool needsOrdinaryBackdrop = lyricsModeMix < 0.9999f;
             bool needsLyricsBackdrop = lyricsModeMix > 0.0001f;
 
-            if (needsOrdinaryBackdrop && needsLyricsBackdrop)
+            // During a transition only the layer scales differ. With no pulse
+            // the complete shader inputs are identical, including blur radius.
+            if (needsOrdinaryBackdrop && needsLyricsBackdrop && lyricsImageScales != Vector4.One)
             {
-                // Only a transition needs two simultaneous blur outputs.
                 _ordinaryBlurSurface ??= CreateBlurSurface(_rotationSurface.Width, _rotationSurface.Height);
-                constants.ImageScales = Vector4.One;
                 _context.UpdateSubresource(in constants, _frameConstantBuffer);
                 RenderBackdropPass(_ordinaryBlurSurface);
                 ordinaryBackdrop = _ordinaryBlurSurface.ShaderResourceView;
@@ -638,6 +646,9 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
         private void RenderBackdropPass(RenderSurface verticalBlurTarget)
         {
             RenderRotationPass();
+            // The fullscreen vertex shader stays bound through both blur
+            // directions and the following fullscreen material draw.
+            _context.VSSetShader(_fullscreenVertexShader, null, 0);
             RenderBlurPass(
                 _rotationSurface.ShaderResourceView,
                 _horizontalBlurSurface,
@@ -650,16 +661,10 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
 
         private void RenderRotationPass()
         {
-            SetViewport(_rotationSurface.Width, _rotationSurface.Height);
             SetRenderTarget(_rotationSurface.RenderTargetView);
             _context.ClearRenderTargetView(
                 _rotationSurface.RenderTargetView,
                 new Color4(0f, 0f, 0f, 1f));
-            _context.IASetInputLayout(_quadInputLayout);
-            _context.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
-            BindVertexBuffer(_quadVertexBuffer, Marshal.SizeOf<QuadVertex>());
-            _context.IASetIndexBuffer(_quadIndexBuffer, Format.R16_UInt, 0);
-            _context.VSSetShader(_rotationVertexShader, null, 0);
             _context.PSSetShader(_rotationPixelShader, null, 0);
             BindPixelShaderResources(
                 _currentArtwork.ShaderResourceView,
@@ -679,13 +684,7 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
             RenderSurface target,
             ID3D11PixelShader shader)
         {
-            SetViewport(target.Width, target.Height);
             SetRenderTarget(target.RenderTargetView);
-            _context.IASetInputLayout(_quadInputLayout);
-            _context.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
-            BindVertexBuffer(_quadVertexBuffer, Marshal.SizeOf<QuadVertex>());
-            _context.IASetIndexBuffer(_quadIndexBuffer, Format.R16_UInt, 0);
-            _context.VSSetShader(_fullscreenVertexShader, null, 0);
             _context.PSSetShader(shader, null, 0);
             BindPixelShaderResources(source);
             _context.DrawIndexed(6, 0, 0);
@@ -730,11 +729,6 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
 
         private void DrawFullscreenMaterial(ID3D11PixelShader pixelShader)
         {
-            _context.IASetInputLayout(_quadInputLayout);
-            _context.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
-            BindVertexBuffer(_quadVertexBuffer, Marshal.SizeOf<QuadVertex>());
-            _context.IASetIndexBuffer(_quadIndexBuffer, Format.R16_UInt, 0);
-            _context.VSSetShader(_fullscreenVertexShader, null, 0);
             _context.PSSetShader(pixelShader, null, 0);
             _context.DrawIndexed(6, 0, 0);
         }
@@ -742,7 +736,6 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
         private void DrawPinchMesh(ID3D11PixelShader pixelShader)
         {
             _context.IASetInputLayout(_pinchInputLayout);
-            _context.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
             BindVertexBuffer(_pinchVertexBuffer, Marshal.SizeOf<AppleMusicPinchVertex>());
             _context.IASetIndexBuffer(_pinchIndexBuffer, Format.R16_UInt, 0);
             _context.VSSetShader(_pinchVertexShader, null, 0);

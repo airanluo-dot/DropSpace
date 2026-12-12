@@ -56,8 +56,9 @@ DropSpace modifications for 1.4 Beta 1 (2026-12-12)
   pixels before presenting. Both the mesh and pixel calculations are unchanged.
 - Remove per-frame event queries, flushes and CPU polling. Keep synchronized presentation
   and device recovery, including recovery from resize failures.
-- Reuse binding storage and matching blur textures. Create the additional blur output
-  only during a transition between lyrics and ordinary backgrounds.
+- Bind the shared quad and blur viewport once per frame. Reuse matching blur
+  textures and compute a second backdrop during a transition only when audio
+  changes the layer scales. Both composite inputs retain the same pixel values.
 - Precompile the twelve unchanged music shaders when FXC is available. The shared
   loader caches bytecode across windows and uses the original shader profiles and
   compiler flags in development builds without FXC.
