@@ -71,7 +71,7 @@ public sealed class NativeWidgetDataService(ILogger<NativeWidgetDataService> log
                     TimeSpan.FromMilliseconds(Environment.TickCount64), diskFree, networkAvailable);
                 Current = snapshot;
                 if (Changed is { } handlers)
-                    foreach (EventHandler<WidgetDataSnapshot> handler in handlers.GetInvocationList())
+                    foreach (var handler in Delegate.EnumerateInvocationList(handlers))
                         try { handler(this, snapshot); }
                         catch (Exception exception) { logger.LogDebug("Widget subscriber failed ({Category}).", exception.GetType().Name); }
             } while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false));

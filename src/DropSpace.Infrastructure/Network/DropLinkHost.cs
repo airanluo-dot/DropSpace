@@ -211,8 +211,8 @@ public sealed class DropLinkHost(
                 pendingSas = pending.Sas;
                 if (request.Decision == PairingDecision.Confirm && request.Confirmed)
                 {
-                    var handlers = PairingOffered?.GetInvocationList();
-                    var locallyConfirmed = handlers is not null && handlers.Length > 0;
+                    var handlers = PairingOffered;
+                    var locallyConfirmed = handlers is not null;
                     if (locallyConfirmed)
                     {
                         var incoming = new IncomingPairingOffer(
@@ -221,7 +221,7 @@ public sealed class DropLinkHost(
                             pending.LocalHello,
                             pending.Sas,
                             pending.ExpiresAtUtc);
-                        foreach (var handler in handlers!.Cast<Func<IncomingPairingOffer, CancellationToken, Task<bool>>>())
+                        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
                         {
                             locallyConfirmed &= await handler(incoming, cancellationToken).ConfigureAwait(false);
                         }
@@ -313,13 +313,13 @@ public sealed class DropLinkHost(
                     return Results.BadRequest(new ClipboardSyncResponse(false, "origin-device-mismatch"));
                 }
 
-                var handlers = ClipboardReceived?.GetInvocationList();
-                if (handlers is null || handlers.Length == 0)
+                var handlers = ClipboardReceived;
+                if (handlers is null)
                 {
                     return Results.Json(new ClipboardSyncResponse(false, ClipboardReceiverUnavailableException.ErrorCategory));
                 }
 
-                foreach (var handler in handlers.Cast<Func<ClipboardEnvelope, CancellationToken, Task>>())
+                foreach (var handler in Delegate.EnumerateInvocationList(handlers))
                 {
                     await handler(request.Envelope, cancellationToken).ConfigureAwait(false);
                 }
@@ -369,14 +369,14 @@ public sealed class DropLinkHost(
                     return Results.Json(new HandoffMessageResponse(request.Message.SessionId, false, "duplicate-session"));
                 }
 
-                var handlers = HandoffOffered?.GetInvocationList();
-                if (handlers is null || handlers.Length == 0)
+                var handlers = HandoffOffered;
+                if (handlers is null)
                 {
                     return Results.Json(new HandoffMessageResponse(request.Message.SessionId, false, "handoff-receiver-unavailable"));
                 }
 
                 var offer = new IncomingHandoffOffer(request.Message.SessionId, request.PeerId, request.Message);
-                foreach (var handler in handlers.Cast<Func<IncomingHandoffOffer, CancellationToken, Task<bool>>>())
+                foreach (var handler in Delegate.EnumerateInvocationList(handlers))
                 {
                     if (!await handler(offer, cancellationToken).ConfigureAwait(false))
                     {
@@ -789,9 +789,9 @@ public sealed class DropLinkHost(
         IncomingTransferOffer offer,
         CancellationToken cancellationToken)
     {
-        var handlers = TransferOffered?.GetInvocationList();
+        var handlers = TransferOffered;
         if (handlers is null) return;
-        foreach (var handler in handlers.Cast<Func<IncomingTransferOffer, CancellationToken, Task>>())
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
         {
             try
             {

@@ -1847,7 +1847,7 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
     private void PublishItemCaptured(DropItem item)
     {
         if (ItemCaptured is not { } handlers) return;
-        foreach (EventHandler<DropItem> handler in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
         {
             try { handler(this, item); }
             catch (Exception exception) { _logger.LogWarning(exception, "Clipboard item subscriber failed ({Category}).", exception.GetType().Name); }
@@ -1857,7 +1857,7 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
     private void PublishItemImported(DropItem item)
     {
         if (ItemImported is not { } handlers) return;
-        foreach (EventHandler<DropItem> handler in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
         {
             try
             {
@@ -1874,7 +1874,7 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
     {
         if (StatusChanged is not { } handlers) return;
         var status = CreateStatus(message, state);
-        foreach (EventHandler<ClipboardCaptureStatus> handler in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
         {
             try { handler(this, status); }
             catch (Exception exception) { _logger.LogWarning(exception, "Clipboard status subscriber failed ({Category}).", exception.GetType().Name); }

@@ -1069,7 +1069,7 @@ public sealed class DragSessionDetector : IDisposable, IAsyncDisposable
             return;
         }
 
-        foreach (EventHandler handler in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
         {
             try
             {
@@ -1089,7 +1089,7 @@ public sealed class DragSessionDetector : IDisposable, IAsyncDisposable
             return;
         }
 
-        foreach (EventHandler<DragSessionCandidate> handler in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
         {
             try
             {
@@ -1109,7 +1109,7 @@ public sealed class DragSessionDetector : IDisposable, IAsyncDisposable
             return;
         }
 
-        foreach (EventHandler<DragSessionCandidate> handler in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
         {
             try
             {
@@ -1129,7 +1129,7 @@ public sealed class DragSessionDetector : IDisposable, IAsyncDisposable
             return;
         }
 
-        foreach (EventHandler<long> handler in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
         {
             try
             {

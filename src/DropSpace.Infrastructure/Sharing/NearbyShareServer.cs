@@ -656,7 +656,7 @@ public sealed class NearbyShareServer : IAsyncDisposable
     {
         var handlers = SharesChanged;
         if (handlers is null) return;
-        foreach (EventHandler handler in handlers.GetInvocationList())
+        foreach (var handler in Delegate.EnumerateInvocationList(handlers))
         {
             try { handler(this, EventArgs.Empty); }
             catch (Exception exception)
