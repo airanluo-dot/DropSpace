@@ -44,11 +44,20 @@ public static class LyricsLanguagePolicy
     }
 
     private static string[] PhysicalLines(string text) => text.Split(['\r', '\n', '\u0085', '\u2028', '\u2029'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-    private static bool IsCreditLine(string text) => Credit.IsMatch(text) || SpacedCredit.IsMatch(text) || StructuredCredit.IsMatch(text);
-    public static bool IsCredit(string text)
+    private static bool IsCreditLine(ReadOnlySpan<char> text) => Credit.IsMatch(text) || SpacedCredit.IsMatch(text) || StructuredCredit.IsMatch(text);
+    public static bool IsCredit(string text) => IsCredit(text.AsSpan());
+
+    internal static bool IsCredit(ReadOnlySpan<char> text)
     {
-        var lines = PhysicalLines(text);
-        return lines.Length > 0 && lines.All(IsCreditLine);
+        var found = false;
+        foreach (var range in text.SplitAny("\r\n\u0085\u2028\u2029"))
+        {
+            var line = text[range].Trim();
+            if (line.IsEmpty) continue;
+            if (!IsCreditLine(line)) return false;
+            found = true;
+        }
+        return found;
     }
     // Sung interjections remain content. This compatibility method intentionally
     // supplies no exclusion list and is not a language recognizer.
