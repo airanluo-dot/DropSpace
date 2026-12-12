@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Frozen;
 using System.Security.Cryptography;
 using System.Text;
@@ -89,6 +90,44 @@ internal static class DownloadStorage
         if (bytes < 0 || availableBytes < 0 || availableBytes < checked(bytes + 64L * 1024 * 1024))
             throw new IOException("Insufficient download disk space.");
     }
+
+    // A full 64 KiB response header can expand sixfold as JSON escapes.
+    // Another 64 KiB covers the file identity and up to 512 missing ranges.
+    // The task journal has its own, smaller limit.
+    private const int MaximumReceiptBytes = (6 + 1) * 64 * 1024;
+    private static readonly JsonSerializerOptions ReceiptJson = new() { IgnoreReadOnlyProperties = true };
+
+    internal static Task WriteReceiptAsync<T>(string path, T value, CancellationToken token) =>
+        WriteAsync(path, value, token, ReceiptJson, MaximumReceiptBytes);
+
+    internal static async ValueTask<T?> ReadReceiptAsync<T>(string path, CancellationToken token) where T : class
+    {
+        if (!File.Exists(path)) return null;
+        await using var file = ReparseSafeFileOpen.OpenRead(path, bufferSize: 1);
+        var length = file.Length;
+        if (length is 0 or > MaximumReceiptBytes) return null;
+        var buffer = ArrayPool<byte>.Shared.Rent((int)length);
+        try
+        {
+            await file.ReadExactlyAsync(buffer.AsMemory(0, (int)length), token).ConfigureAwait(false);
+            if (file.Length != length) throw new InvalidDataException("Download receipt changed during recovery.");
+            return ReadJson<T>(buffer, (int)length);
+        }
+        catch (JsonException) { return null; }
+        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+    }
+
+    internal static T? ReadJson<T>(byte[] bytes, int length)
+    {
+        // The writer emits a UTF-8 object without a BOM. Preserve the
+        // previous reader's BOM detection for files from earlier installations.
+        if (length > 0 && bytes[0] == (byte)'{')
+            return JsonSerializer.Deserialize<T>(bytes.AsSpan(0, length));
+
+        using var reader = new StreamReader(new MemoryStream(bytes, 0, length, writable: false));
+        return JsonSerializer.Deserialize<T>(reader.ReadToEnd());
+    }
+
     public static async Task WriteAsync<T>(string path, T value, CancellationToken token,
         JsonSerializerOptions? options = null, int maximumBytes = int.MaxValue)
     {

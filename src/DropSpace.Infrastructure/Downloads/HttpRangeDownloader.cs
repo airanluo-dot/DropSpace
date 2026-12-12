@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging;
 using System.Net;
 using System.Net.Http.Headers;
 using DropSpace.Infrastructure.Storage;
-using System.Text.Json;
 using DropSpace.Core.Downloads;
 
 namespace DropSpace.Infrastructure.Downloads;
@@ -198,14 +197,8 @@ public sealed partial class HttpRangeDownloader(ILogger<HttpRangeDownloader>? lo
     {
         if (!File.Exists(path)) return (null, 0);
         var metadataPath = path + ".resume.json";
-        ResumeMetadata? metadata = null;
         DownloadStorage.Safe(Path.GetDirectoryName(path)!, metadataPath);
-        try
-        {
-            if (new FileInfo(metadataPath) is { Exists: true, Length: < 16384 })
-                metadata = JsonSerializer.Deserialize<ResumeMetadata>(await File.ReadAllTextAsync(metadataPath, token).ConfigureAwait(false));
-        }
-        catch (JsonException) { }
+        var metadata = await DownloadStorage.ReadReceiptAsync<ResumeMetadata>(metadataPath, token).ConfigureAwait(false);
         // A corrupted or weak validator must not reach If-Range. Restart the
         // sequential body rather than associating the partial with another file.
         var offset = metadata is not null && metadata.Identity == DownloadStorage.Identity(uri) &&
@@ -284,7 +277,7 @@ public sealed partial class HttpRangeDownloader(ILogger<HttpRangeDownloader>? lo
         // A fresh response without a strong validator cannot be resumed. A
         // validated append already has the matching sidecar.
         if (region is null && (!userFile || offset == 0 && tag is not null))
-            await DownloadStorage.WriteAsync(metadataPath, new ResumeMetadata(DownloadStorage.Identity(uri), tag, total), token).ConfigureAwait(false);
+            await DownloadStorage.WriteReceiptAsync(metadataPath, new ResumeMetadata(DownloadStorage.Identity(uri), tag, total), token).ConfigureAwait(false);
         else if (offset == 0 && File.Exists(metadataPath))
             File.Delete(DownloadStorage.Safe(Path.GetDirectoryName(path)!, metadataPath));
         await using var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);

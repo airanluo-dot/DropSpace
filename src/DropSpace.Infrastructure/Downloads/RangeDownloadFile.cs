@@ -1,4 +1,3 @@
-using System.Text.Json;
 using DropSpace.Infrastructure.Storage;
 using Microsoft.Win32.SafeHandles;
 using static DropSpace.Infrastructure.Downloads.HttpByteRangePlanner;
@@ -33,17 +32,6 @@ internal sealed class RangeDownloadFile : IDisposable
         Retained = identity.Length - missing.Sum(range => range.Length);
     }
 
-    private static async ValueTask<Identity?> ReadIdentityAsync(string metadata, CancellationToken token)
-    {
-        try
-        {
-            if (new FileInfo(metadata) is { Exists: true, Length: <= 64 * 1024 })
-                return JsonSerializer.Deserialize<Identity>(await File.ReadAllTextAsync(metadata, token).ConfigureAwait(false));
-        }
-        catch (JsonException) { }
-        return null;
-    }
-
     // A known hole makes scanning a preallocated, multi-GB region pointless.
     // This is only a hint to defer hashing. Reuse still requires a matching
     // live validator, and all regions must pass their independent pinned hash.
@@ -52,7 +40,7 @@ internal sealed class RangeDownloadFile : IDisposable
         var metadata = Path.Combine(staging + ".ranges", "identity.json");
         if (!File.Exists(metadata)) return false;
         metadata = ReparseSafePathPolicy.ResolveExistingContainedPath(Path.GetDirectoryName(staging)!, metadata);
-        return await ReadIdentityAsync(metadata, token).ConfigureAwait(false) is { Parts: 0, Missing.Length: > 0 } state &&
+        return await DownloadStorage.ReadReceiptAsync<Identity>(metadata, token).ConfigureAwait(false) is { Parts: 0, Missing.Length: > 0 } state &&
             state.AssemblyOffset == offset && state.Length == bytes && state.Url == DownloadStorage.Identity(uri) && Valid(state);
     }
 
@@ -79,11 +67,11 @@ internal sealed class RangeDownloadFile : IDisposable
                 if (RandomAccess.GetLength(prefixHandle) != prefix) throw new InvalidDataException("Download prefix changed.");
                 RandomAccess.FlushToDisk(prefixHandle);
                 old = identity with { Missing = [new(prefix, length - 1)], Written = prefix };
-                await DownloadStorage.WriteAsync(metadata, old, token).ConfigureAwait(false);
+                await DownloadStorage.WriteReceiptAsync(metadata, old, token).ConfigureAwait(false);
             }
             File.Move(original, path);
         }
-        else old = await ReadIdentityAsync(metadata, token).ConfigureAwait(false);
+        else old = await DownloadStorage.ReadReceiptAsync<Identity>(metadata, token).ConfigureAwait(false);
         if (old is not null && (old.Url != identity.Url || old.ETag != tag || old.Length != length)) old = null;
 
         // Standalone partials retain their original layout until verified.
@@ -159,19 +147,50 @@ internal sealed class RangeDownloadFile : IDisposable
         catch { handle.Dispose(); throw; }
     }
 
-    // A restart near completion may leave only one large hole. Share it from
-    // the first request, keeping every previously written interval untouched.
+    // A saved interval describes missing bytes, not a fixed connection.
+    // Collapse adjacent work from older checkpoints. Even with many small
+    // gaps, a large contiguous hole can use the remaining slice budget.
     private static ByteRange[] ResumePlan(ByteRange[] holes, long remaining, int connections)
     {
-        if (holes.Length >= connections || remaining < 512 * 1024) return holes;
-        var minimum = Math.Max(256 * 1024L, remaining / connections);
-        var ranges = new List<ByteRange>();
+        var size = Compact(holes);
+        if (size != holes.Length) Array.Resize(ref holes, size);
+        const long minimum = 256 * 1024;
+        if (connections <= 1 || remaining < 2 * minimum || holes.Length >= MaximumSlices) return holes;
+        var target = Math.Max(minimum, remaining / connections);
+        var extra = MaximumSlices - holes.Length;
+        List<ByteRange>? ranges = null;
+        for (var i = 0; i < holes.Length; i++)
+        {
+            var hole = holes[i];
+            var count = (int)Math.Min(1 + extra, Math.Round((double)hole.Length / target));
+            if (count < 2 || hole.Length < 2 * minimum)
+            {
+                ranges?.Add(hole);
+                continue;
+            }
+            if (ranges is null)
+            {
+                ranges = new(Math.Max(holes.Length, connections));
+                for (var j = 0; j < i; j++) ranges.Add(holes[j]);
+            }
+            var parts = Create(hole.Length, Math.Min(connections, count), minimum);
+            foreach (var part in parts)
+                ranges.Add(new(hole.From + part.From, hole.From + part.To));
+            extra -= parts.Count - 1;
+        }
+        return ranges?.ToArray() ?? holes;
+    }
+
+    private static int Compact(Span<ByteRange> holes)
+    {
+        var size = 0;
         foreach (var hole in holes)
         {
-            foreach (var part in Create(hole.Length, connections, minimum))
-                ranges.Add(new(hole.From + part.From, hole.From + part.To));
+            if (size > 0 && holes[size - 1].To + 1 == hole.From)
+                holes[size - 1] = new(holes[size - 1].From, hole.To);
+            else holes[size++] = hole;
         }
-        return ranges.ToArray();
+        return size;
     }
 
     private static async Task<ByteRange[]> ImportAsync(SafeFileHandle handle, string cache,
@@ -218,11 +237,25 @@ internal sealed class RangeDownloadFile : IDisposable
 
     public Task SaveAsync(CancellationToken token)
     {
-        var missing = Slices.Select(slice => new ByteRange(slice.Next, slice.End))
-            .Where(range => range.From <= range.To).OrderBy(range => range.From).ToArray();
-        var written = _identity.Length - missing.Sum(range => range.Length);
+        // Capture each completed-write boundary once, before the flush.
+        // Only a live redistribution can put the intervals out of order.
+        Span<ByteRange> holes = stackalloc ByteRange[Slices.Count]; // At most MaximumSlices (8 KiB).
+        var count = 0;
+        var written = _identity.Length;
+        var ordered = true;
+        foreach (var slice in Slices)
+        {
+            var from = slice.Next;
+            if (from > slice.End) continue;
+            if (count > 0 && from < holes[count - 1].From) ordered = false;
+            holes[count++] = new(from, slice.End);
+            written -= slice.End - from + 1;
+        }
+        holes = holes[..count];
+        if (!ordered) holes.Sort(static (a, b) => a.From.CompareTo(b.From));
+        var missing = holes[..Compact(holes)].ToArray();
         RandomAccess.FlushToDisk(Handle);
-        return DownloadStorage.WriteAsync(_metadata, _identity with { Missing = missing, Written = written }, token);
+        return DownloadStorage.WriteReceiptAsync(_metadata, _identity with { Missing = missing, Written = written }, token);
     }
 
     public void Discard()
