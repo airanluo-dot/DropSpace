@@ -1,12 +1,16 @@
 // Ported from NovaClip Beta8, b798c571dad1cae03c16129e4b4c43b85b428d7a.
-using System.Text;
+using System.Buffers;
 using DropSpace.Core.Downloads;
 
 namespace DropSpace.Infrastructure.Downloads;
 
 public sealed class FileNameSanitizer : IFileNameSanitizer
 {
-    private static readonly char[] InvalidCharacters = Path.GetInvalidFileNameChars().Concat(['<', '>', ':', '"', '/', '\\', '|', '?', '*']).Distinct().ToArray();
+    internal static FileNameSanitizer Shared { get; } = new();
+    // Include both control ranges, U+0000–001F and U+007F–009F, on every platform.
+    private static readonly SearchValues<char> InvalidCharacters = SearchValues.Create(
+        Path.GetInvalidFileNameChars().Concat(['<', '>', ':', '"', '/', '\\', '|', '?', '*'])
+            .Concat(Enumerable.Range(0, 0xA0).Select(i => (char)i).Where(char.IsControl)).Distinct().ToArray());
     private static readonly HashSet<string> ReservedNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
@@ -18,16 +22,24 @@ public sealed class FileNameSanitizer : IFileNameSanitizer
     public string Sanitize(string value, string fallback = "video")
     {
         var candidate = string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
-        var builder = new StringBuilder(candidate.Length);
-        foreach (var character in candidate)
+        if (candidate.AsSpan().ContainsAny(InvalidCharacters))
         {
-            builder.Append(InvalidCharacters.Contains(character) || char.IsControl(character) ? '_' : character);
+            candidate = string.Create(candidate.Length, candidate, static (output, source) =>
+            {
+                for (var i = 0; i < source.Length; i++)
+                    output[i] = InvalidCharacters.Contains(source[i]) ? '_' : source[i];
+            });
         }
 
-        candidate = builder.ToString().Trim().TrimEnd('.', ' ');
+        candidate = candidate.Trim();
+        candidate = candidate[..candidate.AsSpan().TrimEnd(". ").Length];
         if (candidate.Length == 0) candidate = fallback;
-        if (ReservedNames.Contains(candidate.Split('.', 2)[0].TrimEnd())) candidate = "_" + candidate;
-        return candidate.Length > 180 ? candidate[..180].TrimEnd('.', ' ') : candidate;
+        var dot = candidate.IndexOf('.');
+        var stem = dot >= 0 ? candidate.AsSpan(0, dot) : candidate.AsSpan();
+        if (ReservedNames.GetAlternateLookup<ReadOnlySpan<char>>().Contains(stem.TrimEnd())) candidate = "_" + candidate;
+        if (candidate.Length <= 180) return candidate;
+        var length = char.IsSurrogatePair(candidate, 179) ? 179 : 180;
+        return candidate.AsSpan(0, length).TrimEnd(". ").ToString();
     }
 
     public string GetAvailablePath(string directory, string fileName)

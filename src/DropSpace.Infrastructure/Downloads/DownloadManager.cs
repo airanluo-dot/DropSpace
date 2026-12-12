@@ -90,8 +90,8 @@ public sealed class DownloadManager : IAsyncDisposable
     }
     private void NotifyTask(DownloadTaskSnapshot snapshot)
     {
-        foreach (var observer in TaskChanged?.GetInvocationList() ?? [])
-            try { ((EventHandler<DownloadTaskSnapshot>)observer)(this, snapshot); }
+        foreach (var observer in Delegate.EnumerateInvocationList(TaskChanged))
+            try { observer(this, snapshot); }
             catch (Exception error) when (error is not OutOfMemoryException)
             { _logger?.LogWarning("Download observer failed: {Reason}", error.GetType().Name); }
     }
@@ -100,7 +100,7 @@ public sealed class DownloadManager : IAsyncDisposable
     private void TryHideStaging(string directory)
     {
         try { DownloadStorage.HideStagingDirectory(directory); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         { _logger?.LogWarning("Download working-directory visibility could not be updated: {Reason}", error.GetType().Name); }
     }
 
@@ -239,10 +239,17 @@ public sealed class DownloadManager : IAsyncDisposable
         try
         {
             var snapshot = item.Snapshot;
-            var marker = DownloadStorage.Safe(snapshot.Request.OutputDirectory, snapshot.OutputPath + ".dropspace-reservation");
-            item.Reservation ??= new(snapshot.Id, snapshot.OutputPath, marker);
-            await _reservations.ReleaseAsync(item.Reservation).ConfigureAwait(false);
-            item.Reservation = null;
+            // Recovery is a cleanup pass. Do not prepare a new download destination
+            // when the user has already removed the output directory.
+            var root = snapshot.Request.OutputDirectory;
+            var marker = snapshot.OutputPath + ".dropspace-reservation";
+            if (item.Reservation is not null || snapshot.CleanupPending || File.Exists(marker))
+            {
+                marker = ReparseSafePathPolicy.ResolveOwnedFilePathForDeletion(root, Path.GetRelativePath(root, marker));
+                item.Reservation ??= new(snapshot.Id, snapshot.OutputPath, marker);
+                await _reservations.ReleaseAsync(item.Reservation).ConfigureAwait(false);
+                item.Reservation = null;
+            }
             if (Directory.Exists(Path.GetDirectoryName(Staging(snapshot.Request))))
                 DownloadStorage.Clean(DownloadStorage.Safe(snapshot.Request.OutputDirectory, Staging(snapshot.Request)));
         }
@@ -256,8 +263,10 @@ public sealed class DownloadManager : IAsyncDisposable
         lock (_sync)
         {
             changed = item.Snapshot.CleanupPending != (cleanupError is not null) || item.Snapshot.CleanupErrorCode != cleanupError || item.Snapshot.ErrorCode is not null;
-            item.Snapshot = next = item.Snapshot with
-            { CleanupPending = cleanupError is not null, CleanupErrorCode = cleanupError, ErrorCode = null, UpdatedAt = DateTimeOffset.UtcNow };
+            if (changed)
+                item.Snapshot = item.Snapshot with
+                { CleanupPending = cleanupError is not null, CleanupErrorCode = cleanupError, ErrorCode = null, UpdatedAt = DateTimeOffset.UtcNow };
+            next = item.Snapshot;
         }
         if (cleanupError is not null) ScheduleCleanupRetry();
         if (changed)
