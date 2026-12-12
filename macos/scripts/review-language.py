@@ -194,7 +194,7 @@ def review(args, work):
     if (version["profile"] != "hy-q8-plain-resident-v1" or version["protocol"] != 1 or
             (capabilities["protocol"], capabilities["platform"], capabilities["architecture"]) != (1, "macos", "arm64")):
         raise SystemExit("Unexpected translation worker protocol")
-    driver = build_driver(work)
+    driver = args.driver.resolve() if args.driver else build_driver(work)
     mode, skip = ["none"], None
     if args.fetch_18b or args.model:
         if capabilities["reclaimableHostBytesEstimate"] < 4 * 1024**3:
@@ -221,6 +221,8 @@ def review(args, work):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", type=Path, default=ARCHIVE, help="Trusted local ZIP from package.py")
+    parser.add_argument("--build-driver", type=Path, help="Build the Swift host for a separate Apple Silicon runner")
+    parser.add_argument("--driver", type=Path, help="Swift host built by the same workflow against the matching sources")
     choice = parser.add_mutually_exclusive_group()
     choice.add_argument("--model", type=Path, help="Existing 1.8B Q8_0 GGUF with its matching license")
     choice.add_argument("--fetch-18b", action="store_true", help="Download the pinned 1.8B model and license into RUNNER_TEMP")
@@ -233,6 +235,9 @@ def main():
     if platform.system() != "Darwin" or platform.machine() != "arm64":
         parser.error("Use an Apple silicon Mac with the matching Swift Release build")
     with tempfile.TemporaryDirectory(prefix="DropSpaceLanguage-", dir=os.getenv("RUNNER_TEMP")) as folder:
+        if args.build_driver:
+            shutil.copy2(build_driver(Path(folder).resolve()), args.build_driver)
+            return
         receipt = review(args, Path(folder).resolve())
     print(json.dumps(receipt, ensure_ascii=False, indent=2))
 
