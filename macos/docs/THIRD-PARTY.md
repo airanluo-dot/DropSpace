@@ -29,3 +29,11 @@ The llama.cpp engine is compiled from commit
 candidates as `ThirdPartyLicenses/llama.cpp-LICENSE.txt`. Translation models are
 separate optional components; their license and attribution must accompany each
 component. A compiled engine does not establish model inference acceptance.
+
+## Music spectrum
+
+The six-band calibration, transient response and capsule motion follow the Windows
+port of [apple-like-waves](https://github.com/kmgcc/apple-like-waves/tree/d3c91f6ea8b0a4b12ec104e0681ad44d97938d77).
+Copyright (c) 2026 apple-like-waves contributors. The MIT license ships in
+`DropSpaceCore` resources as `apple-like-waves-MIT.txt`. macOS supplies its own
+Core Audio process capture, FFT integration and SwiftUI presentation.

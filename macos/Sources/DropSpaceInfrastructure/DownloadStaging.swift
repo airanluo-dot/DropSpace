@@ -21,6 +21,7 @@ struct DownloadFiles: Sendable {
     let staging: URL
     var ranges: URL { staging.appendingPathExtension("ranges") }
     var identity: URL { ranges.appendingPathComponent("identity.json") }
+    var body: URL { ranges.appendingPathComponent("body.bin") }
     init(staging: URL) throws {
         guard staging.isFileURL, !["", ".", ".."].contains(staging.lastPathComponent) else { throw DropSpaceError.invalid("Invalid download staging path") }
         // Resolve the parent only (including macOS's /var alias). The staging
@@ -49,19 +50,25 @@ struct DownloadFiles: Sendable {
         guard info.st_mode & S_IFMT == S_IFREG else { throw DropSpaceError.invalid("Download artifact is not a file") }
         return info.st_size
     }
-    func open(_ url: URL, append: Bool = false, reading: Bool = false) throws -> FileHandle {
+    func open(_ url: URL, append: Bool = false, reading: Bool = false, updating: Bool = false) throws -> FileHandle {
         try check(url)
-        let flags = (reading ? O_RDONLY : O_WRONLY | O_CREAT | (append ? O_APPEND : 0)) | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK
+        let flags = (reading ? O_RDONLY : (updating ? O_RDWR : O_WRONLY) | O_CREAT | (append ? O_APPEND : 0)) | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK
         let fd = Darwin.open(url.path, flags, 0o600)
         guard fd >= 0 else { throw Self.posix() }
         var info = stat()
         guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else { close(fd); throw DropSpaceError.invalid("Unsafe download artifact") }
-        if !reading && !append && ftruncate(fd, 0) != 0 { let error = Self.posix(); close(fd); throw error }
+        if !reading && !append && !updating && ftruncate(fd, 0) != 0 { let error = Self.posix(); close(fd); throw error }
         return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     }
     func remove(_ url: URL) throws {
         guard try size(url) != nil else { return }
         guard unlink(url.path) == 0 || errno == ENOENT else { throw Self.posix() }
+    }
+    /// Reuse the resolved parent when a caller opens a journal or receipt
+    /// through a profile alias such as /var. The file itself cannot be a link.
+    static func readFile(_ url: URL, maximum: Int) throws -> Data? {
+        let files = try Self(staging: url)
+        return try files.read(files.staging, maximum: maximum)
     }
     func read(_ url: URL, maximum: Int = 16384) throws -> Data? {
         guard let size = try size(url) else { return nil }
@@ -91,7 +98,8 @@ struct DownloadFiles: Sendable {
     func cleanRanges() throws {
         try check(ranges)
         guard FileManager.default.fileExists(atPath: ranges.path) else { return }
-        let known = [identity] + (0..<256).map(part)
+        let directory = try FileManager.default.contentsOfDirectory(atPath: ranges.path)
+        let known = ([identity, body] + (0..<256).map(part)).filter { directory.contains($0.lastPathComponent) }
         // Validate all known paths before deleting the first one.
         for url in known { _ = try size(url) }
         for url in known { try remove(url) }
@@ -102,7 +110,7 @@ struct DownloadFiles: Sendable {
         try check(ranges)
         guard FileManager.default.fileExists(atPath: ranges.path) else { return 0 }
         var total: Int64 = 0
-        let known = Set((0..<256).map { part($0).lastPathComponent })
+        let known = Set((0..<256).map { part($0).lastPathComponent } + [body.lastPathComponent])
         for name in try FileManager.default.contentsOfDirectory(atPath: ranges.path) where known.contains(name) {
             let (sum, overflow) = total.addingReportingOverflow(try size(ranges.appendingPathComponent(name)) ?? 0)
             guard !overflow else { throw DropSpaceError.limit("Download fragment size") }; total = sum

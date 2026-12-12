@@ -9,8 +9,8 @@ public enum LyricsGlowPolicy {
     }
     public static func aiEnabledChanged(_ enabled: Bool) -> String { enabled ? "aiLyrics" : "off" }
     public static func energy(_ spectrum: SpectrumFrame) -> Double {
-        guard spectrum.mode == .processLoopback, !spectrum.bands.isEmpty else { return 0 }
-        let levels = spectrum.bands.map(unit)
+        guard spectrum.mode == .processLoopback, !spectrum.responseBands.isEmpty else { return 0 }
+        let levels = spectrum.responseBands.map(unit)
         return 0.55 * sqrt(levels.reduce(0) { $0 + $1 * $1 } / Double(levels.count)) + 0.45 * (levels.max() ?? 0)
     }
 }

@@ -12,6 +12,7 @@ public actor LyricsCache {
     private var quota: Int64 = 1_000_000_000
     public private(set) var generation: UInt64 = 0
     public private(set) var executionGeneration: UInt64 = 0
+    public private(set) var migrationFailed = false
     public init(directory: URL) { root = directory }
 
     public func configure(maximumBytes: Int64) throws {
@@ -28,10 +29,10 @@ public actor LyricsCache {
               let document = try? JSONDecoder().decode(LyricsDocument.self, from: bytes), Self.valid(document) else { return nil }
         return document
     }
-    public func writeDocument(identity: String, document: LyricsDocument, generation: UInt64) throws {
+    public func writeDocument(identity: String, document: LyricsDocument, generation: UInt64, retiring oldIdentity: String? = nil) throws {
         guard Self.valid(document) else { return }
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-        try write(category: .source, identity: identity, bytes: encoder.encode(document), generation: generation)
+        try publish(.source, identity: identity, bytes: encoder.encode(document), generation: generation, retiring: oldIdentity)
     }
     public func read(category: Category, identity: String) throws -> Data? {
         try Task.checkCancellation()
@@ -56,7 +57,10 @@ public actor LyricsCache {
         _ = futimes(fd, nil)
         return bytes
     }
-    public func write(category: Category, identity: String, bytes: Data, generation run: UInt64) throws {
+    public func write(category: Category, identity: String, bytes: Data, generation: UInt64) throws {
+        try publish(category, identity: identity, bytes: bytes, generation: generation, retiring: nil)
+    }
+    private func publish(_ category: Category, identity: String, bytes: Data, generation run: UInt64, retiring oldIdentity: String?) throws {
         try Task.checkCancellation()
         guard bytes.count <= Self.maximumDocumentBytes else { throw DropSpaceError.limit("Lyrics cache entry exceeds 4 MiB") }
         guard quota > 0, generation == run, Int64(bytes.count) <= quota else { return }
@@ -80,7 +84,10 @@ public actor LyricsCache {
             }
         }
         guard fsync(fd) == 0 else { throw Self.posix() }
-        try trim(directory, to: quota - Int64(bytes.count), replacing: final, preserving: temporary)
+        // Budget for the state after publication. Keep the old-key entry
+        // readable if the replacement is cancelled or fails before rename.
+        let retiring = oldIdentity.flatMap { $0 == identity ? nil : Self.name(.source, $0) }
+        try trim(directory, to: quota - Int64(bytes.count), replacing: final, retiring: retiring, preserving: temporary)
         try Task.checkCancellation()
         var previous = stat()
         if fstatat(directory, final, &previous, AT_SYMLINK_NOFOLLOW) == 0 {
@@ -88,17 +95,27 @@ public actor LyricsCache {
         } else if errno != ENOENT { throw Self.posix() }
         guard renameat(directory, temporary, directory, final) == 0 else { throw Self.posix() }
         guard fsync(directory) == 0 else { throw Self.posix() }
+        // Only retire a Beta 1 entry after its replacement is durable. A failed
+        // refresh or a skipped write must leave the offline copy available.
+        if let old = retiring {
+            var info = stat()
+            if fstatat(directory, old, &info, AT_SYMLINK_NOFOLLOW) == 0 {
+                if info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
+                   unlinkat(directory, old, 0) != 0 && errno != ENOENT { migrationFailed = true }
+            } else if errno != ENOENT { migrationFailed = true }
+        }
     }
     public func clear() throws {
         // Actor ownership serializes publication and this fence. Queued old writers
         // cannot repopulate after clear; future inference also observes retirement.
         generation &+= 1; executionGeneration &+= 1
-        guard let directory = try openRoot(create: false) else { return }
+        guard let directory = try openRoot(create: false) else { migrationFailed = false; return }
         defer { close(directory) }
         for file in try files(directory) {
             try Task.checkCancellation()
             guard unlinkat(directory, file.name, 0) == 0 || errno == ENOENT else { throw Self.posix() }
         }
+        migrationFailed = false
     }
     public func usage() throws -> Int64 {
         guard let directory = try openRoot(create: false) else { return 0 }
@@ -129,12 +146,13 @@ public actor LyricsCache {
         }
         return result
     }
-    private func trim(_ directory: Int32, to maximum: Int64, replacing: String? = nil, preserving: String? = nil) throws {
+    private func trim(_ directory: Int32, to maximum: Int64, replacing: String? = nil,
+                      retiring: String? = nil, preserving: String? = nil) throws {
         let entries = try files(directory)
         for item in entries where item.name.hasSuffix(".tmp") && item.name != preserving {
             guard unlinkat(directory, item.name, 0) == 0 || errno == ENOENT else { throw Self.posix() }
         }
-        let retained = entries.filter { !$0.name.hasSuffix(".tmp") && $0.name != replacing }.sorted {
+        let retained = entries.filter { !$0.name.hasSuffix(".tmp") && $0.name != replacing && $0.name != retiring }.sorted {
             if $0.modified.tv_sec != $1.modified.tv_sec { return $0.modified.tv_sec < $1.modified.tv_sec }
             if $0.modified.tv_nsec != $1.modified.tv_nsec { return $0.modified.tv_nsec < $1.modified.tv_nsec }
             return $0.name < $1.name
@@ -153,14 +171,13 @@ public actor LyricsCache {
         name.range(of: #"^(source|ai)-[0-9A-Fa-f]{64}\.lyrics-cache(?:\.[0-9A-Fa-f]{32}\.tmp)?$"#, options: .regularExpression) != nil
     }
     private static func valid(_ value: LyricsDocument) -> Bool {
-        guard !value.lines.isEmpty, value.lines.count <= 10000, let match = value.match,
+        guard LyricsSelection.usable(value), value.lines.count <= 10000, let match = value.match,
               !(match.candidateID ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, match.duration.isFinite, match.score.isFinite else { return false }
-        var last = -Double.infinity
+        var last = 0.0
         for line in value.lines {
             guard line.start.isFinite, line.end.isFinite, line.start >= last, line.end >= line.start, line.words.count <= 2048 else { return false }; last = line.start
-            var previous = -Double.infinity
             for word in line.words {
-                guard word.start.isFinite, word.end.isFinite, word.start >= previous, word.end >= word.start else { return false }; previous = word.start
+                guard word.start.isFinite, word.end.isFinite, word.start >= 0, word.end >= word.start else { return false }
             }
         }
         return true

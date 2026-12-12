@@ -1,5 +1,7 @@
 # Full application experience correspondence
 
+> Historical Beta 1 record. See the [0.1.0 Beta 2 comparison](beta2/PARITY.md) for Windows 1.4.0 Beta 1 coverage and [the Mac source map](../README.md) for the current build.
+
 Reference: Windows `v0.3.2-beta.7`, commit `1cd4620dd58a67b0963b73487743137813b8864a`. This is an acceptance register, not a declaration of completion. It extends `ISLAND-EXPERIENCE.md` to **every page, subpage, dialog and setting**. The user's clarified requirement preserves functional grouping, order, hierarchy, relative position, proportions, interaction and state changes. Native macOS material, window mechanisms and permission APIs are adaptations; they do not justify replacing the product with a different arrangement.
 
 Each row needs both a working service and actual native interaction evidence. A stored setting, a declared control, a compiled target or an isolated rule test cannot close a row. Source review and Windows executable visual comparison are separate evidence types. No complete row below is accepted yet.

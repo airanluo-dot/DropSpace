@@ -21,7 +21,7 @@ export function validateMacManifest(manifest, release) {
       manifest.architecture !== "arm64" || manifest.bundleID !== "io.github.airanluo-dot.DropSpace.macOS" ||
       !/^[1-9]\d*$/.test(manifest.bundleVersion ?? "") ||
       !/^\d+\.\d+(?:\.\d+)?$/.test(manifest.minimumOS ?? "") || Number(manifest.minimumOS.split(".")[0]) < 26 ||
-      manifest.windowsBaseline !== "v0.3.2-beta.7" || manifest.signing !== "ad-hoc" || manifest.notarized !== false ||
+      typeof manifest.windowsBaseline !== "string" || !MAC_TAG.test(`macos-${manifest.windowsBaseline}`) || manifest.signing !== "ad-hoc" || manifest.notarized !== false ||
       manifest.channel !== (tag.includes("-beta.") ? "beta" : "stable") ||
       typeof manifest.releaseNotes !== "string" || Buffer.byteLength(manifest.releaseNotes) > 65536 ||
       manifest.releaseURL !== `${prefix}tag/${tag}`) throw new TypeError("Invalid macOS update manifest.");

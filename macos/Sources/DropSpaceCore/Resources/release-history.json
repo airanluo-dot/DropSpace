@@ -1,0 +1,37 @@
+[
+  {
+    "tag": "macos-v0.1.0-beta.2",
+    "date": "2026-12-12",
+    "en": [
+      "Quick retrieval searches files, clipboard history and results from the Island.",
+      "Choose Side by Side or Layered for Island content around the camera.",
+      "A separate music window shows synchronized lyrics and playback controls."
+    ],
+    "zh-CN": [
+      "灵动岛可快速查找文件、剪贴板和处理结果。",
+      "灵动岛贴合摄像头时，可选「并排」或「分层」布局。",
+      "独立音乐窗口可看同步歌词、控制播放。"
+    ],
+    "zh-TW": [
+      "動態島可快速搜尋檔案、剪貼簿與處理結果。",
+      "動態島貼合相機時，可選「並排」或「分層」佈局。",
+      "獨立音樂視窗可看同步歌詞、控制播放。"
+    ]
+  },
+  {
+    "tag": "macos-v0.1.0-beta.1",
+    "date": "2026-10-21",
+    "en": [
+      "The first Mac beta brings Temporary Space, clipboard history and a menu bar Island.",
+      "Added timed Apple Music lyrics, resumable downloads and nearby sharing."
+    ],
+    "zh-CN": [
+      "首个 Mac 测试版，支持临时空间、剪贴板历史和菜单栏灵动岛。",
+      "支持 Apple Music 同步歌词、断点下载和附近分享。"
+    ],
+    "zh-TW": [
+      "首個 Mac 測試版，支援暫存空間、剪貼簿記錄和選單欄動態島。",
+      "支援 Apple Music 同步歌詞、斷點下載和附近分享。"
+    ]
+  }
+]

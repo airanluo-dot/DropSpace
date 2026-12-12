@@ -21,38 +21,48 @@ actor InternetShareStaging {
         try TransferFileSystem.write(Self.marker(id, count), to: owner)
         guard fsync(owner.raw) == 0, fsync(directory.raw) == 0, fsync(parent.raw) == 0 else { throw TransferFileSystem.posix() }
     }
-    func stage(_ sources: [ShareSource]) throws {
+    func stage(_ sources: [ShareSource], progress: @Sendable (Int64) async -> Void) async throws -> [String] {
         guard sources.count == count, snapshots.isEmpty else { throw DropSpaceError.invalid("Share staging input count") }
         try ownership()
+        var hashes: [String] = [], staged: Int64 = 0
+        var nextReport = ContinuousClock.now.advanced(by: .milliseconds(100))
         for (index, source) in sources.enumerated() {
-            try Task.checkCancellation(); try source.validate()
+            try Task.checkCancellation()
             let output = try TransferDescriptor(openat(directory.raw, Self.name(index), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600))
             let input: TransferDescriptor?, original: TransferSource?
             switch source.storage {
-            case .file(let url):
-                let file = try TransferFileSystem.file(url), info = try file.info()
-                guard info.st_size == source.length else { throw DropSpaceError.invalid("Share source length changed") }
-                input = file; original = TransferSource(url: url, info: info)
+            case .file(let snapshot):
+                let file = try TransferFileSystem.file(snapshot.url)
+                try snapshot.validate(file.info())
+                input = file; original = snapshot
             case .bytes: input = nil; original = nil
             }
             var digest = SHA256(), offset: Int64 = 0
             while offset < source.length {
                 try Task.checkCancellation()
-                let length = Int(min(81920, source.length - offset))
+                let length = Int(min(512 * 1024, source.length - offset))
                 var bytes: Data
                 if let input { bytes = try TransferFileSystem.read(input, offset: offset, count: length) }
                 else if case .bytes(let data) = source.storage { bytes = data.subdata(in: Int(offset)..<(Int(offset) + length)) }
                 else { throw DropSpaceError.invalid("Share source reader") }
                 defer { bytes.resetBytes(in: bytes.startIndex..<bytes.endIndex) }
                 digest.update(data: bytes); try TransferFileSystem.write(bytes, to: output); offset += Int64(length)
+                staged += Int64(length)
+                if ContinuousClock.now >= nextReport {
+                    await progress(staged)
+                    nextReport = .now.advanced(by: .milliseconds(100))
+                }
             }
             if let input, let original { try original.validate(input.info()) }
             let hash = digest.finalize().map { String(format: "%02x", $0) }.joined()
-            guard hash == source.sha256, try output.info().st_size == source.length else { throw DropSpaceError.invalid("Share source changed during staging") }
+            guard source.sha256 == nil || hash == source.sha256, try output.info().st_size == source.length else { throw DropSpaceError.invalid("Share source changed during staging") }
+            hashes.append(hash)
             guard fsync(output.raw) == 0 else { throw TransferFileSystem.posix() }
             snapshots[index] = try TransferSource(url: root.appendingPathComponent(id.dropLinkN).appendingPathComponent(Self.name(index)), info: output.info())
         }
         guard fsync(directory.raw) == 0 else { throw TransferFileSystem.posix() }; try ownership()
+        await progress(staged)
+        return hashes
     }
     func read(index: Int, offset: Int64, count: Int) throws -> Data {
         try ownership()

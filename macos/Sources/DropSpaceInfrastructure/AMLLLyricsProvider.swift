@@ -13,6 +13,7 @@ public actor AMLLLyricsProvider: LyricsSource {
     }
     public func query(_ query: LyricsQuery, progress: LyricsSourceProgress) async throws -> LyricsDocument {
         try Task.checkCancellation()
+        if query.bypassProviderResponseCache { await clearResponseCache() }
         let parameters = [("musicName", LyricsMatcher.searchTitle(query.title)), ("pageSize", "100")]
         let wide = try Self.data(await http.get(LyricsHTTP.url("https://api.amll.dev/v1/lyrics/search", parameters)))
         var candidates = try Self.candidates(wide, query: query)
@@ -36,15 +37,17 @@ public actor AMLLLyricsProvider: LyricsSource {
                     text = value
                 }
                 try Task.checkCancellation()
-                let document = try await progress.prepare(LyricsParser.parse(text, provider: kind).binding(candidate, to: query), query: query)
+                var parsed = try LyricsParser.parse(text, provider: kind)
+                parsed.providerDataRevision = 1
+                let document = try await progress.prepare(parsed.binding(candidate, to: query), query: query)
                 if !document.lines.isEmpty {
                     store(id, text, generation: run)
-                    if !LyricsSelection.needsLookup(document, target: query.preferredTranslationLanguage) { return document }
-                    if original.lines.isEmpty { original = document }
+                    original = LyricsSelection.choose(original, document, query: query, primary: kind)
                 }
             } catch { if !LyricsCandidateFailure.canContinue(error) { throw error }; failure = error }
         }
-        if let failure { throw failure }; return original
+        if let failure, LyricsSelection.needsLookup(original, target: query.preferredTranslationLanguage) { throw failure }
+        return original
     }
     private static func data(_ root: LyricsJSON) throws -> LyricsJSON {
         guard root.isObject, case .number = root["status"] else { throw DropSpaceError.invalid("Unsupported AMLL response wrapper") }
@@ -61,7 +64,7 @@ public actor AMLLLyricsProvider: LyricsSource {
         var matches: [LyricsMatch] = []
         for item in value["items"].array {
             try Task.checkCancellation()
-            func strings(_ field: String) -> [String] { item[field].array.prefix(16).compactMap { if case .string(let text) = $0 { return text }; return nil } }
+            func strings(_ field: String) -> [String] { Array(item[field].array.compactMap { if case .string(let text) = $0 { return text }; return nil }.prefix(16)) }
             let titles = strings("musicNames"), artist = strings("artistNames").joined(separator: "; "), album = strings("albumNames").joined(separator: "; ")
             guard LyricsMatcher.artistCandidates(query).contains(where: { LyricsMatcher.areArtistCreditsCompatible($0, artist) }),
                   !titles.contains(where: { LyricsMatcher.hasVersionConflict(query.title, $0) }) else { continue }
@@ -73,8 +76,8 @@ public actor AMLLLyricsProvider: LyricsSource {
             if let best, best.score >= 4, !item["id"].text.isEmpty { matches.append(best) }
         }
         var seen = Set<String>()
-        let ordered = matches.enumerated().sorted { $0.element.score == $1.element.score ? $0.offset < $1.offset : $0.element.score > $1.element.score }.map(\.element)
-        return Array(ordered.filter { seen.insert($0.candidateID!).inserted }.prefix(3))
+        let ordered = LyricsSelection.ordered(matches, query: query) { $0 }
+        return Array(ordered.filter { seen.insert($0.candidateID!).inserted }.prefix(LyricsSelection.maximumCandidates))
     }
     private func store(_ id: String, _ text: String, generation run: Int) {
         let bytes = text.utf16.count * 2

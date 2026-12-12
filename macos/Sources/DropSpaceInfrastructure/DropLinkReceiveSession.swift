@@ -10,8 +10,10 @@ actor DropLinkReceiveSession {
     private var finalization: Task<TransferCompleteResponse, Never>?
     private var retired = false
     private var received: [UUID: Set<Int32>] = [:]
+    private let itemsByID: [UUID: TransferItemManifest]
     init(record: DropLinkTransferRecord, repository: DropLinkTransferRepository, files: TransferReceiveFiles) {
         self.record = record; peer = record.peer; self.repository = repository; self.files = files
+        itemsByID = Dictionary(uniqueKeysWithValues: record.manifest.items.map { ($0.id, $0) })
     }
     private func mutation<T: Sendable>(_ operation: @Sendable (isolated DropLinkReceiveSession) async throws -> T) async throws -> T {
         let permit = try await gate.acquire()
@@ -46,7 +48,7 @@ actor DropLinkReceiveSession {
     func chunk(item id: UUID, index: Int32, body: Data, hash: String, now: Date = Date()) async throws -> DropLinkHTTPResponse {
         try await mutation { owner in
             guard !owner.retired, [.accepted, .transferring].contains(owner.record.state) else { return Self.error(409, "transfer-not-accepted") }
-            guard let item = owner.record.manifest.items.first(where: { $0.id == id }), let count = item.chunkCount, index >= 0, index < count else { return Self.error(400, "chunk-invalid") }
+            guard let item = owner.itemsByID[id], let count = item.chunkCount, index >= 0, index < count else { return Self.error(400, "chunk-invalid") }
             let expected = min(Int64(owner.record.manifest.chunkBytes), item.size - Int64(index) * Int64(owner.record.manifest.chunkBytes))
             guard body.count == expected else { return Self.error(400, "chunk-length-invalid") }
             do {

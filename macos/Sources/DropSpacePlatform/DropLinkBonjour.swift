@@ -9,8 +9,7 @@ public struct DropLinkNetworkInterface: Sendable, Equatable {
     public let address: String
     public let index: UInt32
     public static func isPrivate(_ address: String) -> Bool {
-        let parts = address.split(separator: ".").compactMap { UInt8($0) }
-        return parts.count == 4 && (parts[0] == 10 || parts[0] == 192 && parts[1] == 168 || parts[0] == 172 && (16...31).contains(parts[1]))
+        NearbySharePolicy.isPrivate(address)
     }
     public static func preferred() throws -> Self {
         var list: UnsafeMutablePointer<ifaddrs>?
@@ -37,6 +36,34 @@ public struct DropLinkNetworkInterface: Sendable, Equatable {
             return $0.name == $1.name ? $0.address < $1.address : $0.name < $1.name
         }
         guard let chosen = result.first else { throw DropSpaceError.unavailable("No reachable private IPv4 network is available") }; return chosen
+    }
+}
+
+/// Listen for address changes as well as interface switches. A path can remain
+/// satisfied across a DHCP renewal while the old listener address disappears.
+@MainActor public final class DropLinkNetworkObserver {
+    private static let changed = Notification.Name("DropSpace.DropLink.AddressChanged")
+    private var session: SCDynamicStore?
+    private var token: (any NSObjectProtocol)?
+    public init() {}
+
+    public func start(_ changed: @escaping @MainActor @Sendable () -> Void) {
+        guard session == nil else { return }
+        let name = Self.changed
+        guard let store = SCDynamicStoreCreate(nil, "DropSpace.DropLink" as CFString, { store, _, _ in
+            NotificationCenter.default.post(name: Notification.Name("DropSpace.DropLink.AddressChanged"), object: store)
+        }, nil) else { return }
+        let keys = ["State:/Network/Global/IPv4"] as CFArray
+        let patterns = ["State:/Network/Interface/[^/]+/IPv4"] as CFArray
+        guard SCDynamicStoreSetNotificationKeys(store, keys, patterns), SCDynamicStoreSetDispatchQueue(store, .main) else { return }
+        session = store
+        token = NotificationCenter.default.addObserver(forName: name, object: store, queue: .main) { _ in
+            MainActor.assumeIsolated { changed() }
+        }
+    }
+    public func stop() {
+        if let session { SCDynamicStoreSetDispatchQueue(session, nil); self.session = nil }
+        if let token { NotificationCenter.default.removeObserver(token); self.token = nil }
     }
 }
 
@@ -115,6 +142,7 @@ public struct DropLinkNetworkInterface: Sendable, Equatable {
         services[key]?.stop(); services[key] = service; service.delegate = self; service.resolve(withTimeout: 3)
     }
     public func netServiceBrowser(_ browser: NetServiceBrowser, didRemove service: NetService, moreComing: Bool) {
+        guard self.browser === browser else { return }
         let key = serviceKey(service)
         services.removeValue(forKey: key)?.stop()
         if let id = serviceDevices.removeValue(forKey: key), !serviceDevices.values.contains(id) { devices[id] = nil }

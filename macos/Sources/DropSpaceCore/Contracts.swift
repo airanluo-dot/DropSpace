@@ -27,9 +27,20 @@ public struct MediaSnapshot: Equatable, Sendable {
     public var duration: Double = 0
     public var position: Double = 0
     public var playing = false
+    /// A player announcement can provide labels, never trusted media requests.
+    public var isBroadcastOnly = false
+    /// Announcement labels are visible only in app UI, never in commands,
+    /// lyric queries, downloads or local automation responses.
+    public var connectedSession: MediaSnapshot { isBroadcastOnly ? MediaSnapshot() : self }
     public var canSeek = false
+    public var positionEstimated = false
     public var canPlayPause = false
-    public var canSkip = false
+    public var canSkipPrevious = false
+    public var canSkipNext = false
+    public var canSkip: Bool {
+        get { canSkipPrevious && canSkipNext }
+        set { canSkipPrevious = newValue; canSkipNext = newValue }
+    }
     public var artwork: Data?
     public var observedAt = Date()
     public var observedUptime = ProcessInfo.processInfo.systemUptime
@@ -37,9 +48,13 @@ public struct MediaSnapshot: Equatable, Sendable {
     public var marqueePosition: Double?
     public var timelineRevision: UInt64 = 0
     public init() {}
+    /// Accessibility may expose real transport controls without a recording.
+    /// Keep its source label out of lyrics queries and artwork identity.
+    public var hasSession: Bool { !title.isEmpty || !sourceID.isEmpty && (canPlayPause || canSkipPrevious || canSkipNext) }
+    public var displayTitle: String { title.isEmpty ? sourceName : title }
     public var trackID: String { [sourceID, sourceTrackID, title, artist, album].joined(separator: "\u{1f}") }
     public func interpolatedPosition(uptime: Double = ProcessInfo.processInfo.systemUptime) -> Double {
-        guard position.isFinite else { return 0 }
+        guard !isBroadcastOnly, position.isFinite else { return 0 }
         // A stalled public scripting source cannot establish unlimited progress.
         // Keep the existing two-second interpolation bound and use a monotonic
         // clock so wall-clock changes cannot seek a visible lyric.

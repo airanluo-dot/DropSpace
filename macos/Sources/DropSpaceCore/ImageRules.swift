@@ -28,5 +28,6 @@ public enum ImageRules {
         try validate(width:result.0,height:result.1)
         return result
     }
-    public static func canEncodeQR(_ text: String) -> Bool { !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && text.utf16.count <= 1600 && text.utf8.count <= 1600 }
+    public static let maximumQRBytes = 1600
+    public static func canEncodeQR(_ text: String) -> Bool { !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && text.utf8.count <= maximumQRBytes }
 }

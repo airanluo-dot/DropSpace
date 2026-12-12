@@ -1,14 +1,14 @@
 import Foundation
 
 public enum Baseline {
-    public static let windowsVersion = "v0.3.2-beta.7"
-    public static let commit = "1cd4620dd58a67b0963b73487743137813b8864a"
-    public static let version = "v0.1.0-beta.1"
-    public static let display = "v0.1.0 Beta 1 — Native macOS beta · Windows v0.3.2 Beta 7 reference"
+    public static let windowsVersion = "v1.4.0-beta.1"
+    public static let commit = "5bc2a79ebeb024bd0ddedbd14368f20086b1395b"
+    public static let version = "v0.1.0-beta.2"
+    public static let display = "v0.1.0 Beta 2"
     public static let bundleID = "io.github.airanluo-dot.DropSpace.macOS"
 }
 
-public enum ItemSource: Int, Codable, CaseIterable, Sendable { case space = 1, clipboard = 2 }
+public enum ItemSource: Int, Codable, CaseIterable, Sendable { case space = 1, clipboard = 2, recent = 3 }
 public enum ItemKind: Int, Codable, CaseIterable, Sendable {
     case unknown = 0, file, folder, text, image, url, color, code
 }
@@ -20,6 +20,8 @@ public struct FileReference: Codable, Equatable, Sendable {
     public var bookmark: Data?
     public var volumeID: String?
     public var size: Int64?
+    public var modifiedAt: Date?
+    public var caseSensitive: Bool?
     public var availabilityReason: FileAvailabilityReason?
     public var lastCheckedAt: Date?
     public init(path: String, bookmark: Data? = nil, volumeID: String? = nil, size: Int64? = nil) {
@@ -36,6 +38,10 @@ public struct DropItem: Identifiable, Codable, Equatable, Sendable {
     public var isPinned: Bool
     public var status: ItemStatus
     public var text: String?
+    /// Present on trimmed list projections only. Never use the preview as the payload.
+    public var deferredTextLength: Int?
+    public var image: ImageDetails?
+    public var recent: RecentItemMetadata?
     public var file: FileReference?
     public var payloadPath: String?
     public var fingerprint: String?
@@ -55,7 +61,7 @@ public struct DropItem: Identifiable, Codable, Equatable, Sendable {
     }
     public var searchText: String { ContentRules.searchText(title: title,body: text ?? file?.path) }
 }
-public struct ItemQuery: Sendable {
+public struct ItemQuery: Equatable, Sendable {
     public var source: ItemSource?
     public var kind: ItemKind?
     public var status: ItemStatus?
@@ -72,7 +78,7 @@ public struct UndoReceipt: Identifiable, Codable, Sendable {
     public let count: Int
     public let kind: Kind
     public let pinValue: Bool?
-    public enum Kind: String, Codable, Sendable { case remove, pin }
+    public enum Kind: String, Codable, Sendable { case remove, pin, clear }
     public init(id: UUID = UUID(), expiresAt: Date, count: Int, kind: Kind, pinValue: Bool? = nil) {
         self.id = id; self.expiresAt = expiresAt; self.count = count; self.kind = kind; self.pinValue = pinValue
     }

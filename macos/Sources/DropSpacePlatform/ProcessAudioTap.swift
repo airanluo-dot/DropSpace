@@ -7,7 +7,9 @@ public struct AudioProcessIdentity: Sendable, Equatable {
     public let pid: Int32
     public let bundleID: String
     public let launchedAt: Date
-    public init(pid: Int32, bundleID: String, launchedAt: Date) {
+    public let bundlePath: String?
+    public init(pid: Int32, bundleID: String, launchedAt: Date, bundlePath: String? = nil) {
+        self.bundlePath = bundlePath
         self.pid = pid; self.bundleID = bundleID; self.launchedAt = launchedAt
     }
 }
@@ -35,14 +37,15 @@ private final class AudioSampleBuffer: @unchecked Sendable {
 /// Owns a private, unmuted, process-only tap. No endpoint/global fallback.
 /// Failed cleanup retains handles for retry; a new tap cannot bypass that state.
 public actor ProcessAudioTap {
+    private var boundProcesses: [AudioObjectID] = []
     private var tap: AudioObjectID = 0
     private var device: AudioObjectID = 0
     private var io: AudioDeviceIOProcID?
     private var running = false
     private var samples: AudioSampleBuffer?
-    private var analyzer = SpectrumAnalyzer(sampleRate: 44_100)
+    private var analyzer: SpectrumAnalyzer?
     private var sampleRate = 44_100.0
-    private var scratch = [Float](repeating: 0, count: 16_384)
+    private var scratch: [Float] = []
     private var last = SpectrumFrame()
     private var dropped: UInt64 = 0
     private var lastTrace = 0.0
@@ -56,8 +59,8 @@ public actor ProcessAudioTap {
     public func start(_ source: AudioProcessIdentity) throws {
         try stop()
         try Task.checkCancellation()
-        let process = try Self.processObject(source)
-        let description = CATapDescription(monoMixdownOfProcesses: [process])
+        let processes = try Self.processObjects(source)
+        let description = CATapDescription(monoMixdownOfProcesses: processes)
         description.name = "DropSpace player spectrum"
         description.uuid = UUID()
         description.isPrivate = true
@@ -84,7 +87,7 @@ public actor ProcessAudioTap {
             var tapSize = UInt32(MemoryLayout<CFArray?>.size)
             try Self.check(withUnsafeMutablePointer(to: &taps) { AudioObjectGetPropertyData(device, &tapAddress, 0, nil, &tapSize, $0) }, "read-tap-binding")
             guard taps as? [String] == [tapUID] else { throw ProcessAudioError.system(operation: "tap-binding", code: -1) }
-            trace("bound process=\(process) requested=\(description.uuid.uuidString) actual=\(tapUID)")
+            trace("bound processes=\(processes) requested=\(description.uuid.uuidString) actual=\(tapUID)")
             let input: AudioStreamBasicDescription = try Self.property(device, kAudioDevicePropertyStreamFormat, scope: kAudioObjectPropertyScopeInput, initial: AudioStreamBasicDescription())
             try Self.validate(input)
             guard input.mSampleRate == sampleRate else { throw ProcessAudioError.unsupportedFormat }
@@ -99,9 +102,11 @@ public actor ProcessAudioTap {
             }, "create-io")
             try Task.checkCancellation()
             // Reconfirm the HAL identity immediately before beginning capture.
-            guard try Self.processObject(source) == process else { throw ProcessAudioError.sourceUnavailable }
+            guard try Self.processObjects(source) == processes else { throw ProcessAudioError.sourceUnavailable }
+            boundProcesses = processes
             try Self.check(AudioDeviceStart(device, io), "start")
             running = true; analyzer = SpectrumAnalyzer(sampleRate: sampleRate)
+            scratch = [Float](repeating: 0, count: 16_384)
             last = .init(mode: .processLoopback); dropped = 0; packetTime = 0
             let token = epoch
             drainTask = Task { [weak self] in
@@ -132,7 +137,7 @@ public actor ProcessAudioTap {
             // Do not join FFT windows across missing packets.
             dropped = totalDropped; analyzer = SpectrumAnalyzer(sampleRate: sampleRate); last = .init(mode: .processLoopback)
         } else {
-            for index in 0..<count { if let frame = analyzer.add(Double(scratch[index])) { last = frame } }
+            for index in 0..<count { if let frame = analyzer?.add(Double(scratch[index])) { last = frame } }
         }
         packetTime = DSSpectrumBufferLastPacketTime(samples.pointer)
         #if DEBUG
@@ -147,6 +152,10 @@ public actor ProcessAudioTap {
     }
     public func stop() throws {
         epoch &+= 1; drainTask?.cancel(); drainTask = nil
+        // Stop the real-time producer first. Even if a HAL teardown needs to
+        // be retried, no more audio can enter the queue or analysis buffers.
+        if let samples { DSSpectrumBufferInvalidate(samples.pointer) }
+        analyzer = nil; scratch = []; last = .init(); packetTime = 0
         if running {
             let code = AudioDeviceStop(device, io)
             try Self.check(code, "stop")
@@ -170,7 +179,38 @@ public actor ProcessAudioTap {
             tap = 0
         }
         if samples != nil { trace("stopped tap=0 device=0 io=nil") }
-        samples = nil; last = .init()
+        samples = nil; boundProcesses = []
+    }
+    func matchesCurrentProcesses(_ source: AudioProcessIdentity) -> Bool {
+        (try? Self.processObjects(source)) == boundProcesses
+    }
+
+    private static func processObjects(_ source: AudioProcessIdentity) throws -> [AudioObjectID] {
+        var objects: [AudioObjectID] = []
+        if let main = try? processObject(source) { objects.append(main) }
+        if let path = source.bundlePath {
+            let system = AudioObjectID(kAudioObjectSystemObject)
+            var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyProcessObjectList,
+                mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+            var size: UInt32 = 0
+            if AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr, size > 0 {
+                let stride = MemoryLayout<AudioObjectID>.stride
+                var all = [AudioObjectID](repeating: 0, count: Int(size) / stride)
+                let result = all.withUnsafeMutableBytes {
+                    AudioObjectGetPropertyData(system, &address, 0, nil, &size, $0.baseAddress!)
+                }
+                if result == noErr {
+                    for audio in all.prefix(Int(size) / stride) where audio != objects.first {
+                        if let pid = try? property(audio, kAudioProcessPropertyPID, initial: Int32(0)),
+                           DSPlayerOwnsAudioHelper(source.pid, pid, path) != 0 {
+                            objects.append(audio)
+                        }
+                    }
+                }
+            }
+        }
+        guard !objects.isEmpty else { throw ProcessAudioError.sourceUnavailable }
+        return objects.sorted()
     }
     static func processObject(_ source: AudioProcessIdentity) throws -> AudioObjectID {
         guard source.pid > 0, !source.bundleID.isEmpty else { throw ProcessAudioError.sourceUnavailable }

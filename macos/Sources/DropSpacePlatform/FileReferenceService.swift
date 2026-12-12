@@ -60,16 +60,35 @@ public actor FileReferenceService {
     }
     public func prepare(_ urls: [URL], source: ItemSource, settings: AppSettings) async throws -> IntakeResult {
         var batch = try FileIntake.Batch(count: urls.count, source: source, settings: settings)
-        for url in urls {
+        // Inspect bounded groups concurrently. Apply the capture quota and
+        // duplicate policy in input order, independent of per-volume latency.
+        for start in stride(from: 0, to: urls.count, by: 8) {
             try Task.checkCancellation()
             guard !stopped else { throw CancellationError() }
             if batch.stopped { break }
-            do {
-                // Intake and availability share the same native worker budgets.
-                let candidate = try await run(remote: remotePath(url.path)) { try FileIntake.inspect(url, source: source) }
-                batch.accept(candidate)
-            } catch is CancellationError { throw CancellationError() }
-            catch { batch.reject(url, error: error) }
+            let range = start..<min(start + 8, urls.count)
+            let results = try await withThrowingTaskGroup(of: (Int, Result<DropItem, any Error>).self) { group in
+                for index in range {
+                    let url = urls[index], remote = remotePath(url.path)
+                    group.addTask {
+                        do {
+                            let value = try await self.run(remote: remote) { try FileIntake.inspect(url, source: source) }
+                            return (index, .success(value))
+                        } catch is CancellationError { throw CancellationError() }
+                        catch { return (index, .failure(error)) }
+                    }
+                }
+                var page: [(Int, Result<DropItem, any Error>)] = []
+                for try await result in group { page.append(result) }
+                return page.sorted { $0.0 < $1.0 }
+            }
+            for (index, result) in results {
+                if batch.stopped { break }
+                switch result {
+                case .success(let candidate): batch.accept(candidate)
+                case .failure(let error): batch.reject(urls[index], error: error)
+                }
+            }
         }
         return batch.finish()
     }

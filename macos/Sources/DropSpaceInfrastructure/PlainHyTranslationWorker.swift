@@ -24,7 +24,7 @@ public actor PlainHyTranslationWorker {
     private static let logger = Logger(subsystem: "io.github.airanluo-dot.DropSpace.macOS", category: "lyrics-runtime")
     public static let engineCommit = "7fe450e19305b828c199d602c23a8337aaa1f03b"
     private static let gate = PlainHyInferenceGate()
-    private let models: AIModelStore
+    private let models: AIModelStore?
     private let queue = DispatchQueue(label: "app.dropspace.lyrics.translation", qos: .utility)
     private let engine: PlainHyEngine
     private var lease: AIModelLease?
@@ -49,10 +49,11 @@ public actor PlainHyTranslationWorker {
         Self.logger.warning("Local inference failed: model=\(failure.modelID, privacy: .public) requested=\(failure.requestedBackend, privacy: .public) attempted=\(failure.attemptedBackend, privacy: .public) reason=\(failure.reason?.rawValue ?? "external", privacy: .public) exit=\(failure.exit?.status ?? -1) signal=\(failure.exit?.wasSignal ?? false) hostStopped=\(failure.exit?.terminatedByHost ?? false). Detail=\(failure.detail, privacy: .private)")
     }
 
-    public init(executable: URL, models: AIModelStore) {
+    public init(executable: URL, models: AIModelStore?) {
         self.models = models; engine = PlainHyEngine(executable: executable)
     }
     public func inferenceIdentity(modelID: String) async throws -> String {
+        guard let models else { throw PlainHyWorkerFailure.modelNotReady }
         let model = try models.catalog.model(modelID)
         let binary = try await perform { try $0.fingerprint() }
         let value = [model.fullsha, binary, Self.engineCommit, model.workerProfile, PlainHyLyrics.version,
@@ -74,7 +75,7 @@ public actor PlainHyTranslationWorker {
             guard revision == run else { throw CancellationError() }
             active = nil; lastExecution = value
             runtimeStatus.current = nil
-            runtimeStatus.last = .init(backend: value.backend, modelID: modelID, at: Date(), processID: value.processID)
+            runtimeStatus.last = .init(backend: value.backend, modelID: modelID, at: Date(), processID: value.processID, usedCPUFallback: value.usedCPUFallback)
             await publishStatus()
             idle = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(60)); await self?.stopIfIdle(run) } catch { }
@@ -96,6 +97,7 @@ public actor PlainHyTranslationWorker {
         }
     }
     private func execute(prompt: String, modelID: String, preferMetal: Bool, cancellation: PlainHyCancellation, revision run: Int) async throws -> PlainHyExecution {
+        guard let models else { throw PlainHyWorkerFailure.modelNotReady }
         let preference = modelID + (preferMetal ? ":metal" : ":cpu")
         if configuration != preference {
             await closeSession(); retryMetalAfter.removeAll(); configuration = preference
@@ -135,6 +137,7 @@ public actor PlainHyTranslationWorker {
                 let eligible: Bool
                 switch error as? PlainHyWorkerFailure {
                 case .runtimeLoad, .pipeFailure, .decodeFailure: eligible = true
+                case .requestDeadline: eligible = runtimeStatus.current?.phase == .starting
                 default: eligible = false
                 }
                 let fallback = metal && attempt == 0 && eligible && ContinuousClock.now < deadline
@@ -196,7 +199,7 @@ public actor PlainHyTranslationWorker {
     }
     @discardableResult private func closeSession() async -> PlainHyProcessExit? {
         let exit = await withCheckedContinuation { continuation in queue.async { [engine] in continuation.resume(returning: engine.stop()) } }
-        if let owned = lease { lease = nil; await models.release(owned) }
+        if let owned = lease { lease = nil; await models?.release(owned) }
         return exit
     }
     private func perform<T: Sendable>(_ body: @escaping @Sendable (PlainHyEngine) throws -> T) async throws -> T {
@@ -300,9 +303,8 @@ private final class PlainHyEngine: @unchecked Sendable {
         return digest.finalize().map { String(format: "%02x", $0) }.joined()
     }
     func admit(_ model: AIModelDescriptor) throws {
-        let maximum: UInt64 = model.id == "hy-mt2-7b-q8-plain-beta" ? 12 * 1024 * 1024 * 1024 : 3 * 1024 * 1024 * 1024
         guard !pressure.isRaised else { throw PlainHyWorkerFailure.memoryPressure }
-        guard Self.availableMemory() >= maximum + 1024 * 1024 * 1024 else { throw PlainHyWorkerFailure.unavailableMemory }
+        guard Self.availableMemory() >= model.startupMemoryBytes else { throw PlainHyWorkerFailure.unavailableMemory }
     }
     func inspectIdle() throws {
         guard process?.isRunning == true else { throw PlainHyWorkerFailure.pipeFailure }
@@ -312,7 +314,7 @@ private final class PlainHyEngine: @unchecked Sendable {
         let key = lease.model.fullsha + ":" + backend
         if sessionKey != key || process?.isRunning != true {
             stop(); try check(cancellation, deadline: deadline)
-            limit = lease.model.id == "hy-mt2-7b-q8-plain-beta" ? 12 * 1024 * 1024 * 1024 : 3 * 1024 * 1024 * 1024
+            limit = lease.model.residentMemoryLimit
             _ = try fingerprint()
             let child = Process(), incoming = Pipe(), outgoing = Pipe()
             child.executableURL = executable
@@ -327,7 +329,11 @@ private final class PlainHyEngine: @unchecked Sendable {
             for fd in [input!.fileDescriptor, output!.fileDescriptor] {
                 guard fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK) == 0, fcntl(fd, F_SETNOSIGPIPE, 1) == 0 else { throw PlainHyWorkerFailure.pipeFailure }
             }
-            let ready = try read(cancellation, deadline: deadline)
+            // Cold shader compilation can stall before the first frame. Reserve
+            // the final 20 s for teardown and CPU fallback. A ready worker still
+            // uses the full request deadline for decoding.
+            let readyBy = backend == "metal" ? deadline.advanced(by: .seconds(-20)) : deadline
+            let ready = try read(cancellation, deadline: readyBy)
             guard ready.protocol == 1, ready.ready == true, ready.selectionProtocol == 2, ready.backend == backend,
                   ready.modelProfile == lease.model.workerProfile, ready.engineCommit == PlainHyTranslationWorker.engineCommit else { throw PlainHyWorkerFailure.invalidRuntime }
             sessionKey = key

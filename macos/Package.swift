@@ -8,6 +8,7 @@ let package = Package(
         .library(name: "DropSpaceCore", targets: ["DropSpaceCore"]),
         .library(name: "DropSpaceInfrastructure", targets: ["DropSpaceInfrastructure"]),
         .library(name: "DropSpacePlatform", targets: ["DropSpacePlatform"]),
+        .executable(name: "DropSpaceAgentClient", targets: ["DropSpaceAgentClient"]),
         .executable(name: "DropSpaceUpdateHelper", targets: ["DropSpaceUpdateHelper"]),
         .executable(name: "DropSpaceModuleSample", targets: ["DropSpaceModuleSample"]),
     ],
@@ -18,6 +19,7 @@ let package = Package(
         .target(name: "DropSpaceCore", resources: [.copy("Resources")]),
         .target(name: "DropSpaceInfrastructure", dependencies: ["DropSpaceCore", "CSQLite", "CZlib"]),
         .target(name: "DropSpacePlatform", dependencies: ["DropSpaceCore", "DropSpaceInfrastructure", "CSpectrumBuffer"]),
+        .executableTarget(name: "DropSpaceAgentClient", dependencies: ["DropSpaceCore", "DropSpaceInfrastructure"]),
         .executableTarget(name: "DropSpaceUpdateHelper", dependencies: ["DropSpaceCore", "DropSpaceInfrastructure"]),
         .executableTarget(name: "DropSpaceModuleSample", dependencies: ["DropSpaceCore"], path: "Modules/Sample/Worker"),
     ]

@@ -17,18 +17,10 @@ public actor SettingsStore: SettingsPersistence {
     private let file: URL
     public init(file: URL) { self.file = file }
     public func load() throws -> AppSettings {
-        guard FileManager.default.fileExists(atPath: file.path) else { return AppSettings() }
+        guard FileManager.default.fileExists(atPath: file.path) else { return try AppSettings().validated() }
         let data = try Data(contentsOf: file)
         guard data.count <= 2 * 1024 * 1024 else { throw DropSpaceError.storage("Settings file exceeds limit; original was preserved") }
-        let stored = try JSONSerialization.jsonObject(with: data)
-        let defaults = try JSONSerialization.jsonObject(with: JSONEncoder().encode(AppSettings()))
-        func merge(_ base: Any, _ value: Any) -> Any {
-            guard var base = base as? [String: Any], let value = value as? [String: Any] else { return value }
-            for (key,item) in value { base[key] = base[key].map { merge($0,item) } ?? item }
-            return base
-        }
-        let merged = try JSONSerialization.data(withJSONObject: merge(defaults,stored))
-        return try JSONDecoder().decode(AppSettings.self,from: merged).validated()
+        return try SettingsMerge.decodeStored(data)
     }
     public func save(_ settings: AppSettings) throws {
         let validated = try settings.validated()
@@ -68,6 +60,17 @@ public actor PayloadStore {
         guard attributes?[.type] as? FileAttributeType != .typeSymbolicLink else { throw DropSpaceError.invalid("Linked payload") }
         return value
     }
+    public func availability(_ name: String) throws -> FileAvailability {
+        let value = try url(name)
+        do {
+            guard try value.resourceValues(forKeys: [.isReadableKey]).isReadable == true else {
+                return .init(status: .unavailable, reason: .accessDenied)
+            }
+            return .init(status: .available, resolvedURL: value)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return .init(status: .missing, reason: .missing)
+        } catch { return .init(status: .unavailable, reason: .storageUnavailable) }
+    }
     public func remove(_ name: String) throws {
         let value = try url(name)
         if (try? value.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
@@ -82,11 +85,20 @@ public actor PayloadStore {
         if unlinkat(fd,name,0) != 0 && errno != ENOENT { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
     }
     public func reconcile(_ store: ItemStore) async throws {
-        for name in try await store.pendingCleanup() {
-            do {
-                if try await store.payloadIsReferenced(name) { continue }
-                try remove(name); try await store.finishCleanup(name)
-            } catch { try await store.finishCleanup(name,error: String(describing: type(of: error))) }
+        // Work in key order so one failed deletion cannot starve a later
+        // payload. A cancelled pass leaves the remaining work in SQLite.
+        var cursor = ""
+        while true {
+            let names = try await store.pendingCleanup(after: cursor)
+            guard let last = names.last else { break }
+            var removed: [String] = [], failures: [String: String] = [:]
+            for name in names {
+                try Task.checkCancellation()
+                do { try remove(name); removed.append(name) }
+                catch { failures[name] = String(describing: type(of: error)) }
+            }
+            try await store.finishCleanup(removed, failures: failures)
+            cursor = last
         }
     }
 }

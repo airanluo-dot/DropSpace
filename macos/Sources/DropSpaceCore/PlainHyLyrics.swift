@@ -56,27 +56,28 @@ public enum PlainHyLyrics {
             sourceLanguage: line.sourceLanguage, target: LyricsLanguagePolicy.target(target), segments: LyricsLanguagePolicy.parts(document)[index]))
     }
     public static func removeIneligible(_ input: LyricsDocument, target: String) -> LyricsDocument {
+        guard input.lines.contains(where: { $0.translationOrigin == .localAI }) else { return input }
         var document = input
         let parts = LyricsLanguagePolicy.canTranslate(input, target: target) ? LyricsLanguagePolicy.parts(input) : input.lines.map { _ in [] }
         for index in document.lines.indices {
             let line = document.lines[index]
             guard line.translationOrigin == .localAI else { continue }
             if parts[index].isEmpty || LyricsLanguagePolicy.target(line.translationLanguage) != LyricsLanguagePolicy.target(target) ||
-                line.localAIAdmissionKey != (try? admissionKey(input, index: index, target: target)) { document.lines[index] = restoreNative(line) }
+                line.localAIAdmissionKey != (try? admissionKey(input, index: index, target: target)) { document.translationRows[index] = restoreNative(line) }
         }
         return document
     }
     public static func markStates(_ input: LyricsDocument, target: String) -> LyricsDocument {
         let source = removeIneligible(input, target: target); var document = source
         let admitted = Set(eligible(source, target: target))
+        let matchingProvider = source.translationAdmission?.decision == .providerTarget && LyricsLanguagePolicy.current(source, target: target)
         for index in document.lines.indices {
             let line = source.lines[index]
-            let provider = hasTargetProvider(line, target: target) || LyricsLanguagePolicy.current(source, target: target) &&
-                source.translationAdmission?.decision == .providerTarget && line.translationOrigin == .provider && !trim(line.secondary ?? "").isEmpty
+            let provider = hasTargetProvider(line, target: target) || matchingProvider && line.translationOrigin == .provider && !trim(line.secondary ?? "").isEmpty
             let local = admitted.contains(index) && line.translationOrigin == .localAI && !trim(line.secondary ?? "").isEmpty &&
                 LyricsLanguagePolicy.target(line.translationLanguage) == LyricsLanguagePolicy.target(target) && line.localAIAdmissionKey == (try? admissionKey(source, index: index, target: target))
-            document.lines[index].translationState = provider || local ? .translated : admitted.contains(index) ? .pending : .skipped
-            document.lines[index].translationReason = provider ? "provider-target-translation" : local ? "local-ai-complete" :
+            document.translationRows[index].translationState = provider || local ? .translated : admitted.contains(index) ? .pending : .skipped
+            document.translationRows[index].translationReason = provider ? "provider-target-translation" : local ? "local-ai-complete" :
                 admitted.contains(index) ? "awaiting-translation" : LyricsTextPolicy.isCredit(line.text) ? "credit" : source.translationAdmission?.reason ?? "whole-track-not-prepared"
         }
         return document
@@ -99,7 +100,7 @@ public enum PlainHyLyrics {
                 line.translationLanguageIsExplicit = false; line.localAIAdmissionKey = try admissionKey(source, index: index, target: target)
                 line.translationState = .translated; line.translationReason = "local-ai-complete"
             }
-            result.lines[index] = line
+            result.translationRows[index] = line
         }
         return result
     }
@@ -119,16 +120,16 @@ public enum PlainHyLyrics {
             if output.translationOrigin == .localAI, !trim(output.secondary ?? "").isEmpty,
                LyricsLanguagePolicy.target(output.translationLanguage) == LyricsLanguagePolicy.target(target),
                let key = try? admissionKey(result, index: index, target: target), output.localAIAdmissionKey == key {
-                result.lines[index].secondary = output.secondary
-                result.lines[index].translationOrigin = output.translationOrigin
-                result.lines[index].translationLanguage = output.translationLanguage
-                result.lines[index].translationLanguageIsExplicit = false
-                result.lines[index].originalProviderTranslation = output.originalProviderTranslation
-                result.lines[index].localAIAdmissionKey = output.localAIAdmissionKey
-                result.lines[index].translationState = output.translationState
-                result.lines[index].translationReason = output.translationReason
+                result.translationRows[index].secondary = output.secondary
+                result.translationRows[index].translationOrigin = output.translationOrigin
+                result.translationRows[index].translationLanguage = output.translationLanguage
+                result.translationRows[index].translationLanguageIsExplicit = false
+                result.translationRows[index].originalProviderTranslation = output.originalProviderTranslation
+                result.translationRows[index].localAIAdmissionKey = output.localAIAdmissionKey
+                result.translationRows[index].translationState = output.translationState
+                result.translationRows[index].translationReason = output.translationReason
             } else if output.translationState == .failed || output.translationState == .skipped, line.translationOrigin != .localAI {
-                result.lines[index].translationState = output.translationState; result.lines[index].translationReason = output.translationReason
+                result.translationRows[index].translationState = output.translationState; result.translationRows[index].translationReason = output.translationReason
             }
         }
         return result
@@ -138,13 +139,12 @@ public enum PlainHyLyrics {
             LyricsLanguagePolicy.target($0.translationLanguage) == LyricsLanguagePolicy.target(target) && !exact(trim($0.text), trim($0.secondary ?? "")) }
     }
     public static func nextLine(_ document: LyricsDocument, pending: Set<Int>, position: Double) -> Int? {
-        let current = document.lines.lastIndex { $0.start <= position }
-        if let current, pending.contains(current), document.lines[current].end <= document.lines[current].start || position < document.lines[current].end { return current }
-        return pending.sorted { left, right in
+        if position.isFinite, let current = document.timeline.at(position).active, pending.contains(current) { return current }
+        return pending.min { left, right in
             let a = document.lines[left], b = document.lines[right]
             if (a.start > position) != (b.start > position) { return a.start > position }
             return a.start == b.start ? left < right : a.start < b.start
-        }.first
+        }
     }
     public static func cacheIdentity(query: LyricsQuery, source: LyricsDocument, target: String, inference: String) throws -> String {
         guard inference.range(of: "^[0-9a-fA-F]{64}$", options: .regularExpression) != nil else { throw DropSpaceError.invalid("Pinned inference identity is required") }
@@ -173,8 +173,11 @@ public enum PlainHyLyrics {
         line.originalProviderTranslation = nil; line.localAIAdmissionKey = nil; return line
     }
     private static func hasTargetProvider(_ line: LyricLine, target: String) -> Bool {
-        guard line.translationOrigin == .provider, line.translationLanguageIsExplicit == true else { return false }
-        return LyricsLanguagePolicy.trustedProviderTarget(LyricsDocument(lines: [line], provider: .localLrc), target: target)
+        guard line.translationOrigin == .provider, line.translationLanguageIsExplicit == true, let text = line.secondary,
+              !LyricsTextPolicy.isCredit(line.text) else { return false }
+        let language = LyricsLanguagePolicy.target(target)
+        return !language.isEmpty && LyricsLanguagePolicy.target(line.translationLanguage) == language &&
+            LyricsLanguagePolicy.isTrusted(text, language: language)
     }
     private static func trim(_ value: String) -> String { value.trimmingCharacters(in: .whitespacesAndNewlines) }
     private static func exact(_ left: String, _ right: String) -> Bool { left.utf8.elementsEqual(right.utf8) }

@@ -37,6 +37,7 @@ public actor DropLinkHTTPServer {
     private let identity: DropLinkIdentity
     private let admit: Admission
     private let handler: Handler
+    private let invalidated: @Sendable (String) async -> Void
     private let queue = DispatchQueue(label: "DropSpace.DropLink.Listener")
     private var listener: NWListener?
     private var starting: CheckedContinuation<URL, any Error>?
@@ -46,8 +47,10 @@ public actor DropLinkHTTPServer {
     private var stopping = false
     private var generation = UUID()
     private var shutdown: Task<Void, Never>?
-    public init(identity: DropLinkIdentity, admit: @escaping Admission, handler: @escaping Handler) {
+    public init(identity: DropLinkIdentity, admit: @escaping Admission, handler: @escaping Handler,
+                onInvalidated: @escaping @Sendable (String) async -> Void = { _ in }) {
         self.identity = identity; self.admit = admit; self.handler = handler
+        invalidated = onInvalidated
     }
     public func start(address: String, port: UInt16 = 0) async throws -> URL {
         if let endpoint { return endpoint }
@@ -92,7 +95,9 @@ public actor DropLinkHTTPServer {
             guard let url = parts.url else { starting?.resume(throwing: DropSpaceError.invalid("DropLink bound address")); starting = nil; current.cancel(); return }
             endpoint = url; starting?.resume(returning: url); starting = nil
         case .failed(let error), .waiting(let error):
+            let wasReady = endpoint != nil && !stopping
             starting?.resume(throwing: error); starting = nil; endpoint = nil; current.cancel()
+            if wasReady { Task { await invalidated(error.localizedDescription) } }
         case .cancelled:
             starting?.resume(throwing: CancellationError()); starting = nil; endpoint = nil
         default: break

@@ -32,7 +32,10 @@ public struct IslandMotion: Sendable {
     public var expanded: Double { min(1, max(0, channels[6].value)) }
     public var animating: Bool { channels.contains { !$0.settled } }
     public init() {}
-    public mutating func target(_ geometry: IslandGeometry, state: IslandState, reduced: Bool) {
+    public mutating func target(_ geometry: IslandGeometry, state: IslandState, reduced: Bool, startWidth: Double? = nil) {
+        // The camera gap belongs to the compact window frame, never to the
+        // content spring. Re-express the current width when changing layouts.
+        if let startWidth { channels[0].value = max(1, startWidth) }
         let visible = state != .hidden && state != .dismissing
         let values = [geometry.width, geometry.height, geometry.radius, visible ? 1.0 : 0,
                       state == .compact ? 1 : 0, state == .dragApproaching || state == .dragReady ? 1 : 0, state == .expanded ? 1 : 0]

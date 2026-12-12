@@ -1,6 +1,32 @@
 import Foundation
 
-public enum ClipboardPayloadKind: Int, Sendable { case text = 1, url, image }
+public extension AppSettings {
+    func clipboardMode(for peer: UUID) -> ClipboardSyncMode {
+        clipboardPeerModes.first { UUID(uuidString: $0.key) == peer }?.value ?? .off
+    }
+    mutating func setClipboardMode(_ mode: ClipboardSyncMode?, for peer: UUID) {
+        clipboardPeerModes = clipboardPeerModes.filter { UUID(uuidString: $0.key) != peer }
+        clipboardPeerModes[peer.uuidString] = mode
+    }
+}
+
+public enum ClipboardPayloadKind: Int, Sendable {
+    case text = 1, url, image
+
+    public var capability: PeerCapabilities {
+        switch self {
+        case .text: .clipboardText
+        case .url: .clipboardURL
+        case .image: .clipboardImage
+        }
+    }
+    public func supportsAutomatic(_ mode: ClipboardSyncMode) -> Bool {
+        switch self {
+        case .text, .url: mode == .textAndURL || mode == .textURLAndImage
+        case .image: mode == .textURLAndImage
+        }
+    }
+}
 public struct ClipboardEnvelope: Codable, Sendable {
     public var eventId: UUID
     public var originDeviceId: UUID

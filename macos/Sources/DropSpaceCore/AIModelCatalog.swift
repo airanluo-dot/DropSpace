@@ -17,6 +17,8 @@ public struct AIModelDescriptor: Codable, Equatable, Identifiable, Sendable {
     public let licenseFiles: [String]
     public var id: String { modelId }
     public var workerProfile: String { id == "hy-mt2-7b-q8-plain-beta" ? "hy-mt2-7b-q8" : "hy-mt2-1.8b-q8" }
+    public var residentMemoryLimit: UInt64 { (id == "hy-mt2-7b-q8-plain-beta" ? 12 : 3) << 30 }
+    public var startupMemoryBytes: UInt64 { residentMemoryLimit + (1 << 30) }
     public var downloadDeadline: Duration { id == "hy-mt2-7b-q8-plain-beta" ? .seconds(7200) : .seconds(1800) }
 }
 public struct AIModelCatalog: Sendable {
@@ -43,6 +45,9 @@ public struct AIModelCatalog: Sendable {
         guard let model = models.first(where: { $0.id == id }) else { throw DropSpaceError.invalid("Unknown or retired translation model") }; return model
     }
     public func licenses(_ model: AIModelDescriptor) -> [AIModelAsset] { supportingAssets.filter { model.licenseFiles.contains($0.name) } }
+    public func downloadBytes(_ model: AIModelDescriptor) -> Int64 {
+        licenses(model).reduce(model.fullsize) { $0 + $1.bytes }
+    }
     public static func trusted(_ url: URL) -> Bool {
         guard url.scheme?.lowercased() == "https", url.port == nil || url.port == 443, url.user == nil, url.password == nil else { return false }
         let host = url.host?.lowercased()

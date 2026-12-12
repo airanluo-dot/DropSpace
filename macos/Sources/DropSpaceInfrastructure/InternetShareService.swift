@@ -2,7 +2,12 @@ import Foundation
 import CryptoKit
 import DropSpaceCore
 
+public enum InternetShareProgress: Sendable, Equatable {
+    case staging(sent: Int64, total: Int64), waiting, creating, uploading(sent: Int64, total: Int64), cleaning
+}
+
 public actor InternetShareService {
+    public typealias Progress = @Sendable (InternetShareProgress) async -> Void
     typealias BackendFactory = @Sendable (URL, DownloadBudget) throws -> any ShareBackendClient
     public nonisolated let isConfigured: Bool
     private let endpoint: URL?, store: InternetShareStore, stagingRoot: URL, budget: DownloadBudget
@@ -29,11 +34,18 @@ public actor InternetShareService {
         if initialization == nil { initialization = Task { try await self.recover() } }
         do { try await initialization!.value } catch { initialization = nil; throw error }
     }
-    public func records() async throws -> [InternetShareRecord] { try await store.records() }
-    public func create(_ sources: [ShareSource], enabled: Bool, lifetime: TimeInterval = 86400) async throws -> ShareDescriptor {
+    public func records() async throws -> [InternetShareRecord] {
+        let values = try await store.records()
+        let now = Date()
+        guard values.contains(where: { $0.expiresAt <= now && $0.state != .reserved && $0.state != .revoked }) else { return values }
+        try await store.recoverExpired(now: now)
+        return try await store.records()
+    }
+    public func create(_ sources: [ShareSource], enabled: Bool, lifetime: TimeInterval = 86400, using backend: URL? = nil,
+                       progress: @escaping Progress = { _ in }) async throws -> ShareDescriptor {
         guard !stopped else { throw DropSpaceError.unavailable("Internet sharing is shutting down") }
         guard enabled else { throw DropSpaceError.unavailable("Internet Share is disabled in settings") }
-        guard let endpoint else { throw DropSpaceError.unavailable("Internet Share requires DROPSPACE_SHARE_BACKEND_URL to name an HTTPS backend") }
+        guard let endpoint = backend ?? endpoint, ShareBackendSession.safe(endpoint) else { throw DropSpaceError.unavailable("Internet Share requires an HTTPS backend") }
         let call = UUID(); calls.insert(call); defer { finishCall(call) }
         guard lifetime.isFinite, lifetime > 0, lifetime <= 7 * 86400, (1...100).contains(sources.count) else { throw DropSpaceError.invalid("Internet share lifetime or item count") }
         var total: Int64 = 0
@@ -47,24 +59,30 @@ public actor InternetShareService {
         let record = try await store.reserve(endpoint: endpoint, expires: Date().addingTimeInterval(lifetime), count: sources.count, bytes: total, name: sources[0].name)
         // Register the owned task before its first suspension. Shutdown and
         // caller cancellation retire this same task; no detached upload remains.
-        let task = Task { try await self.perform(record, sources: sources, lifetime: lifetime) }
+        let task = Task { try await self.perform(record, sources: sources, lifetime: lifetime, progress: progress) }
         uploads[record.id] = task
         defer { uploads[record.id] = nil }
         if stopped { task.cancel() }
         return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
     }
-    private func perform(_ reservation: InternetShareRecord, sources: [ShareSource], lifetime: TimeInterval) async throws -> ShareDescriptor {
+    private func perform(_ reservation: InternetShareRecord, sources: [ShareSource], lifetime: TimeInterval,
+                         progress: @escaping Progress) async throws -> ShareDescriptor {
         var record = reservation
         var remoteAttempted = false
         do {
             try Task.checkCancellation()
+            await progress(.staging(sent: 0, total: reservation.totalBytes))
             let staging = try InternetShareStaging(root: stagingRoot, id: record.id, count: sources.count)
-            try await staging.stage(sources)
+            let digests = try await staging.stage(sources) { sent in
+                await progress(.staging(sent: sent, total: reservation.totalBytes))
+            }
+            await progress(.waiting)
             let permit = try await budget.transfers.acquire(deadline: .now.advanced(by: .seconds(1800)))
             let result: ShareDescriptor
             do {
                 try Task.checkCancellation()
                 let backend = try backendFactory(record.endpoint, budget)
+                await progress(.creating)
                 record = try await store.beginCreation(record.id, lifetime: lifetime); remoteAttempted = true
                 let session = try await backend.create(id: record.id, expires: record.expiresAt, count: record.itemCount, bytes: record.totalBytes)
                 try session.validate(origin: record.endpoint); retainedSessions[record.id] = session
@@ -73,14 +91,16 @@ public actor InternetShareService {
                 let durable = Task { try await self.store.attach(session, id: record.id) }
                 try await durable.value; try Task.checkCancellation()
                 let key = ShareCrypto.createMasterKey()
-                let items = sources.map { source in
+                let items = zip(sources, digests).map { source, hash in
                     EncryptedShareManifestItem(fileID: UUID(), name: source.name, mime: source.mime, length: source.length,
-                        chunks: Int32(source.length == 0 ? 0 : 1 + (source.length - 1) / Int64(ShareLimits.chunkPlainBytes)), hash: source.sha256,
+                        chunks: Int32(source.length == 0 ? 0 : 1 + (source.length - 1) / Int64(ShareLimits.chunkPlainBytes)), hash: hash,
                         noncePrefix: SymmetricKey(size: .bits128).withUnsafeBytes { Data($0.prefix(8)) })
                 }
                 let manifest = try ShareCrypto.encryptManifest(key: key, share: record.id, items: items)
                 guard manifest.count <= ShareLimits.maxManifestBytes else { throw DropSpaceError.limit("Encrypted share manifest") }
                 try await backend.upload(session: session, name: "manifest.bin", ciphertext: manifest)
+                var sent: Int64 = 0
+                await progress(.uploading(sent: sent, total: record.totalBytes))
                 for (index, item) in items.enumerated() {
                     var digest = SHA256(), offset: Int64 = 0
                     for chunk in 0..<item.chunkCount {
@@ -91,10 +111,13 @@ public actor InternetShareService {
                         let ciphertext = try ShareCrypto.encryptChunk(key: key, share: record.id, file: item.fileId, index: chunk, plaintext: plain, noncePrefix: item.noncePrefix)
                         try await backend.upload(session: session, name: item.fileId.dropLinkN + ".\(chunk).bin", ciphertext: ciphertext)
                         offset += Int64(plain.count)
+                        sent += Int64(plain.count)
+                        await progress(.uploading(sent: sent, total: record.totalBytes))
                     }
                     guard digest.finalize().map({ String(format: "%02x", $0) }).joined() == item.sha256 else { throw DropSpaceError.invalid("Staged share bytes changed during upload") }
                 }
                 try Task.checkCancellation()
+                guard record.expiresAt > Date() else { throw URLError(.timedOut) }
                 let base = session.downloadBaseUrl.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
                 guard let url = URL(string: base + "/s/" + record.id.dropLinkN + "#k=" + (try ShareCrypto.fragment(key))) else { throw DropSpaceError.invalid("Secure share URL") }
                 try await store.transition(record.id, to: .completed)
@@ -102,10 +125,12 @@ public actor InternetShareService {
                 await budget.transfers.release(permit)
             } catch { await budget.transfers.release(permit); throw error }
             // Cleanup is independent of a caller that cancelled after the commit.
+            await progress(.cleaning)
             await independentCleanup(record)
             if Task.isCancelled || stopped {
                 throw CancellationError()
             }
+            guard result.expiresAt > Date() else { throw URLError(.timedOut) }
             retainedSessions[record.id] = nil
             return result
         } catch {

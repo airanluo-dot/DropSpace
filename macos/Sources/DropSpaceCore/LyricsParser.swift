@@ -2,8 +2,9 @@ import Foundation
 
 public enum TtmlTimingMode: Sendable { case automatic, absolute, parentRelative }
 
-/// Bounded native implementation of the frozen LyricsParser's three input dialects.
+/// Shared timing policy for LRC, YRC and TTML, including simultaneous vocals.
 public enum LyricsParser {
+    public static let timingRevision = 2
     public static let maximumCharacters = 2 * 1024 * 1024
     private static let maximumLines = 10000
     private static let stamp = #"((?:\d{1,3}:)?\d{1,3}:\d{1,2}(?:[.,]\d{1,3})?)"#
@@ -28,27 +29,26 @@ public enum LyricsParser {
         }
         var lines = Array(ordered(try read(text)).prefix(maximumLines))
         let translations = try (secondary?.isEmpty == false ? ordered(read(secondary!)) : [])
-        var matches = Array(repeating: -1, count: lines.count), original = 0
-        if !lines.isEmpty {
-            for index in translations.indices {
-                let start = translations[index].start
-                while original + 1 < lines.count && abs(lines[original + 1].start - start) <= abs(lines[original].start - start) { original += 1 }
-                let distance = abs(lines[original].start - start), previous = matches[original]
-                if distance <= 0.250 && (previous < 0 || distance < abs(lines[original].start - translations[previous].start)) { matches[original] = index }
+        var matches = Array(repeating: -1, count: lines.count)
+        // Keep simultaneous lead and backing translations in their own lanes.
+        if !translations.isEmpty {
+            for backing in [false, true] {
+                let originals = lines.indices.filter { (lines[$0].isBackground == true) == backing }
+                guard !originals.isEmpty else { continue }
+                var cursor = 0
+                for index in translations.indices where (translations[index].isBackground == true) == backing {
+                    let start = translations[index].start
+                    func distance(_ index: Int) -> Double { abs(lines[index].start - start) }
+                    while cursor + 1 < originals.count && distance(originals[cursor+1]) <= distance(originals[cursor]) { cursor += 1 }
+                    let original = originals[cursor], previous = matches[original]
+                    if distance(original) <= 0.250 && (previous < 0 || distance(original) < abs(lines[original].start - translations[previous].start)) {
+                        matches[original] = index
+                    }
+                }
             }
         }
         for index in lines.indices {
             var line = lines[index]
-            if index + 1 < lines.count, lines[index + 1].start > line.start,
-               line.end <= line.start || lines[index + 1].start < line.end {
-                line.end = lines[index + 1].start
-                if line.timeBasis != .untimed { line.timeBasis = .timed }
-            }
-            if line.end <= line.start { line.end = line.start + 5; line.timeBasis = .estimatedEnd }
-            line.words = line.words.compactMap { word in
-                var value = word; value.end = word.end > word.start ? min(word.end, line.end) : line.end
-                return value.end > value.start ? value : nil
-            }
             if matches[index] >= 0 {
                 let translation = translations[matches[index]]
                 line.secondary = translation.text
@@ -77,9 +77,10 @@ public enum LyricsParser {
                     let start = milliseconds(group(stamp, 1, value)), duration = milliseconds(group(stamp, 2, value))
                     return LyricWord(slice(value, stamp.range.location + stamp.range.length, index + 1 < stamps.count ? stamps[index + 1].range.location : value.utf16.count), start: start, end: start + duration)
                 }
-                if !words.isEmpty {
+                let duration = milliseconds(group(yrc, 2, value))
+                if !words.isEmpty, duration > 0 {
                     let start = milliseconds(group(yrc, 1, value))
-                    output.append(LyricLine(start: start, end: start + milliseconds(group(yrc, 2, value)), text: words.map(\.text).joined(), words: words))
+                    output.append(LyricLine(start: start, end: start + duration, text: words.map(\.text).joined(), words: words))
                 }
                 continue
             }
@@ -89,16 +90,31 @@ public enum LyricsParser {
             }
             let content = slice(value, last.range.location + last.range.length, value.utf16.count)
             let wordTimes = matches(wordStamp, content)
-            let words = wordTimes.prefix(2048).enumerated().map { index, stamp in
-                LyricWord(slice(content, stamp.range.location + stamp.range.length, index + 1 < wordTimes.count ? wordTimes[index + 1].range.location : content.utf16.count),
-                          start: timestamp(group(stamp, 1, content)), end: index + 1 < wordTimes.count ? timestamp(group(wordTimes[index + 1], 1, content)) : 0)
+            let firstStart = timestamp(group(firstTime, 1, value))
+            var words: [LyricWord] = [], lineEnd = firstStart
+            if let first = wordTimes.first {
+                let leading = slice(content, 0, first.range.location)
+                let start = timestamp(group(first, 1, content))
+                if !leading.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && start >= firstStart {
+                    words.append(LyricWord(leading, start: firstStart, end: start))
+                }
+            }
+            for (index, stamp) in wordTimes.prefix(2048).enumerated() where words.count < 2048 {
+                let next = index + 1 < wordTimes.count ? wordTimes[index+1] : nil
+                let text = slice(content, NSMaxRange(stamp.range), next?.range.location ?? content.utf16.count)
+                let start = timestamp(group(stamp, 1, content))
+                if next == nil && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    if start > firstStart { lineEnd = start }
+                } else {
+                    words.append(LyricWord(text, start: start, end: next.map { timestamp(group($0, 1, content)) } ?? .infinity))
+                }
             }
             let plain = wordStamp.stringByReplacingMatches(in: content, range: NSRange(content.startIndex..., in: content), withTemplate: "").trimmingCharacters(in: .whitespacesAndNewlines)
             if plain.isEmpty { boundaries += times.prefix(64).map { timestamp(group($0, 1, value)) }; continue }
             for time in times.prefix(64) {
-                let start = timestamp(group(time, 1, value)), shift = start - timestamp(group(firstTime, 1, value))
-                let occurrence = words.map { word in LyricWord(word.text, start: word.start + shift, end: word.end > word.start ? word.end + shift : 0) }
-                output.append(LyricLine(start: start, end: start, text: plain, words: occurrence))
+                let start = timestamp(group(time, 1, value)), shift = start - firstStart
+                let occurrence = words.map { word in LyricWord(word.text, start: word.start + shift, end: word.end + shift) }
+                output.append(LyricLine(start: start, end: lineEnd + shift, text: plain, words: occurrence))
             }
             if output.count >= maximumLines { break }
         }
@@ -106,31 +122,53 @@ public enum LyricsParser {
             var line = LyricLine(start: 0, end: 86400, text: plainLines.joined(separator: "\n").replacingOccurrences(of: #"\s+$"#, with: "", options: .regularExpression))
             line.timeBasis = .untimed; output.append(line)
         }
+        if output.first?.timeBasis == .untimed { return output }
+        boundaries += output.map(\.start)
         boundaries.sort()
-        for index in output.indices {
-            var low = 0, high = boundaries.count
-            while low < high { let mid = (low + high) / 2; if boundaries[mid] <= output[index].start { low = mid + 1 } else { high = mid } }
-            if low < boundaries.count, output[index].end <= output[index].start || boundaries[low] < output[index].end { output[index].end = boundaries[low] }
-        }
-        if offset < 0 { output.removeAll { $0.end > $0.start && $0.end + offset <= 0 } }
-        if offset != 0 {
-            for index in output.indices {
-                output[index].start = max(0, output[index].start + offset); output[index].end = max(0, output[index].end + offset)
-                output[index].words = output[index].words.map { LyricWord($0.text, start: max(0, $0.start + offset), end: max(0, $0.end + offset)) }
+        // Positive LRC offset advances playback. Resolve implicit endpoints before
+        // clipping to zero so finished lines and words cannot reappear.
+        return output.compactMap { row in
+            var line = row
+            if line.end == line.start {
+                let next = nextBoundary(after: line.start, in: boundaries)
+                line.end = next ?? line.start + 5
+                if next == nil { line.timeBasis = .estimatedEnd }
             }
+            guard line.end > offset else { return nil }
+            line.words = line.words.compactMap { word in
+                let end = min(word.end, line.end)
+                guard end > word.start && end > offset || end == word.start && word.start >= offset else { return nil }
+                return LyricWord(word.text, start: max(0, word.start - offset), end: max(0, end - offset))
+            }
+            line.start = max(0, line.start - offset); line.end -= offset
+            return line
         }
-        return output
+    }
+
+    private static func nextBoundary(after start: Double, in sorted: [Double]) -> Double? {
+        var low = 0, high = sorted.count
+        while low < high {
+            let mid = (low + high) / 2
+            if sorted[mid] <= start { low = mid + 1 } else { high = mid }
+        }
+        return low == sorted.count ? nil : sorted[low]
     }
 
     private static func ttml(_ text: String, provider: LyricsProvider, timing: TtmlTimingMode) throws -> [LyricLine] {
         let tree = try LyricXMLTree(text)
-        let absolute = timing == .absolute || (timing == .automatic && (provider == .amll || tree.root?.attributes.contains { $0.key.hasPrefix("xmlns") && $0.value.lowercased().contains("itunes.apple.com") } == true))
+        let apple = tree.root?.attributes.contains {
+            $0.key.hasPrefix("xmlns") && ($0.value.lowercased().contains("itunes.apple.com") ||
+                $0.value == "http://music.apple.com/lyric-ttml-internal")
+        } == true
+        let absolute = timing == .absolute || (timing == .automatic && (provider == .amll || apple))
+        let paragraphs = tree.paragraphs.prefix(maximumLines).map { paragraph -> (LyricXMLNode, Double, Double) in
+            let parent = absolute ? 0 : paragraph.ancestors.reduce(0.0) { $0 + timestamp($1.attributes["begin"] ?? "0s") }
+            return (paragraph, parent, parent + timestamp(paragraph.attributes["begin"] ?? "0s"))
+        }
+        let starts = paragraphs.map(\.2).sorted()
         var result: [LyricLine] = []
-        for paragraph in tree.paragraphs.prefix(maximumLines) {
-            try Task.checkCancellation()
-            let parentStart = absolute ? 0 : paragraph.ancestors.reduce(0) { $0 + timestamp($1.attributes["begin"] ?? "0s") }
-            let start = parentStart + timestamp(paragraph.attributes["begin"] ?? "0s")
-            let end = resolvedEnd(paragraph, start: start, origin: parentStart, fallback: start + 5)
+        func readLine(_ paragraph: LyricXMLNode, start: Double, end declaredEnd: Double, fallback: Double, backing: Bool) {
+            guard declaredEnd > start, result.count < maximumLines else { return }
             var primary = "", romanization = "", translations: [(String, String?)] = [], words: [LyricWord] = []
             func read(_ child: LyricXMLNode.Child, _ parentStart: Double, _ parentEnd: Double) {
                 switch child {
@@ -140,31 +178,61 @@ public enum LyricsParser {
                     if node.isRuby { return }
                     if node.isRomanization { romanization += node.text; return }
                     if node.isTranslation {
-                        if !node.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { translations.append((node.text, translationLanguage(node))) }
+                        let text = node.text
+                        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { translations.append((text, translationLanguage(node))) }
                         return
                     }
-                    let start = node.attributes["begin"].map { timestamp($0) + (absolute ? 0 : parentStart) } ?? parentStart
-                    let end = resolvedEnd(node, start: start, origin: absolute ? 0 : parentStart, fallback: parentEnd)
-                    if node.children.allSatisfy({ if case .text = $0 { return true }; return false }) {
-                        let value = node.text; primary += value
-                        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if node.attributes["begin"] != nil, !trimmed.isEmpty, end > start { words.append(LyricWord(trimmed, start: start, end: end)) }
-                    } else { for child in node.children { read(child, start, end) } }
+                    let origin = absolute ? 0 : parentStart
+                    let childStart = node.attributes["begin"].map { timestamp($0) + origin } ?? parentStart
+                    let childEnd = resolvedEnd(node, start: childStart, origin: origin, fallback: parentEnd)
+                    if node.isBackground {
+                        readLine(node, start: childStart, end: childEnd, fallback: childStart + 5, backing: true)
+                        return
+                    }
+                    let start = max(parentStart, childStart), end = min(parentEnd, childEnd)
+                    let previousWords = words.count, textStart = primary.utf8.count
+                    for child in node.children { read(child, start, end) }
+                    if node.attributes["begin"] != nil, end > start, words.count == previousWords, words.count < 2048,
+                       primary.utf8.count > textStart {
+                        let text = String(decoding: primary.utf8.dropFirst(textStart), as: UTF8.self)
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !text.isEmpty { words.append(LyricWord(text, start: start, end: end)) }
+                    }
                 }
             }
-            for child in paragraph.children { read(child, start, end) }
+            for child in paragraph.children { read(child, start, declaredEnd) }
             let value = primary.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !value.isEmpty else { continue }
+            guard !value.isEmpty, result.count < maximumLines else { return }
+            var end = declaredEnd, estimated = false
+            if !end.isFinite {
+                end = words.isEmpty ? fallback : start
+                estimated = words.isEmpty
+                for index in words.indices {
+                    if !words[index].end.isFinite {
+                        words[index].end = fallback > words[index].start ? fallback : words[index].start + 5
+                        estimated = true
+                    }
+                    end = max(end, words[index].end)
+                }
+            }
             let translation = translations.map(\.0).joined().trimmingCharacters(in: .whitespacesAndNewlines)
             let second = translation.isEmpty ? romanization.trimmingCharacters(in: .whitespacesAndNewlines) : translation
             var line = LyricLine(start: start, end: end, text: value, secondary: second.isEmpty ? nil : second, words: words)
-            if paragraph.attributes["end"] == nil && paragraph.attributes["dur"] == nil { line.timeBasis = .estimatedEnd }
+            if estimated { line.timeBasis = .estimatedEnd }
+            if backing { line.isBackground = true }
             line.sourceLanguage = sourceLanguage(paragraph)
             let languages = Set(translations.map(\.1))
             line.translationOrigin = translation.isEmpty ? .none : .provider
             line.translationLanguage = !translation.isEmpty && languages.count == 1 ? languages.first! : nil
             line.translationLanguageIsExplicit = !translation.isEmpty && line.translationLanguage != nil
             result.append(line)
+        }
+        for (paragraph, parent, start) in paragraphs {
+            try Task.checkCancellation()
+            if result.count >= maximumLines { break }
+            let end = resolvedEnd(paragraph, start: start, origin: parent, fallback: .infinity)
+            let fallback = min(nextBoundary(after: start, in: starts) ?? .infinity, start + 5)
+            readLine(paragraph, start: start, end: end, fallback: fallback, backing: paragraph.isBackground)
         }
         return result
     }
@@ -173,7 +241,7 @@ public enum LyricsParser {
         paragraph.visitText { text, parent in
             guard text.unicodeScalars.contains(where: CharacterSet.letters.contains) else { return }
             let chain = [parent] + parent.ancestors
-            if chain.prefix(while: { $0 !== paragraph }).contains(where: { $0.isTranslation || $0.isRomanization || $0.isRuby }) { return }
+            if chain.prefix(while: { $0 !== paragraph }).contains(where: { $0.isTranslation || $0.isRomanization || $0.isRuby || $0.isBackground }) { return }
             guard let language = LyricsTextPolicy.normalizedLanguage(chain.compactMap { $0.attributes["xml:lang"] }.first) else { unknown = true; return }
             languages.insert(language)
         }
@@ -193,9 +261,9 @@ public enum LyricsParser {
         return !unknown && languages.count == 1 ? languages.first : nil
     }
     private static func resolvedEnd(_ node: LyricXMLNode, start: Double, origin: Double, fallback: Double) -> Double {
-        if let end = node.attributes["end"] { return max(start, origin + timestamp(end)) }
-        if let duration = node.attributes["dur"] { return start + timestamp(duration) }
-        return fallback
+        var end = node.attributes["end"].map { origin + timestamp($0) } ?? fallback
+        if let duration = node.attributes["dur"] { end = min(end, start + timestamp(duration)) }
+        return max(start, end)
     }
     private static func matches(_ regex: NSRegularExpression, _ value: String) -> [NSTextCheckingResult] { regex.matches(in: value, range: NSRange(value.startIndex..., in: value)) }
     private static func first(_ regex: NSRegularExpression, _ value: String) -> NSTextCheckingResult? { regex.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) }
@@ -224,6 +292,7 @@ private final class LyricXMLNode {
     var text: String { children.map { switch $0 { case .text(let text): text; case .element(let node): node.text } }.joined() }
     func localAttribute(_ name: String) -> String? { attributes.first { $0.key.components(separatedBy: ":").last?.lowercased() == name }?.value }
     var roles: [String] { (localAttribute("role") ?? "").lowercased().replacingOccurrences(of: "-", with: "").replacingOccurrences(of: "_", with: "").split(whereSeparator: \.isWhitespace).map(String.init) }
+    var isBackground: Bool { roles.contains("xbg") }
     var isRomanization: Bool { roles.contains { $0 == "xroman" || $0 == "pinyin" || $0.contains("transliteration") || $0.contains("romanization") } }
     var isTranslation: Bool { roles.contains { $0.contains("translation") } }
     var isRuby: Bool { ["text", "textcontainer"].contains(localAttribute("ruby")?.lowercased() ?? "") }

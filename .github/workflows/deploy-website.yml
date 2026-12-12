@@ -20,6 +20,11 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      macos_tag:
+        description: Published macOS tag to verify after deploying from main
+        required: false
+        type: string
 permissions: {}
 
 concurrency:
@@ -68,7 +73,9 @@ jobs:
           path: website/_source/dist
 
   deploy:
-    if: github.event_name != 'pull_request'
+    # Pages accepts deployments from main. Validate the Mac tag's build above,
+    # then use the existing manual deployment on main for the public site.
+    if: github.event_name != 'pull_request' && !(github.event_name == 'release' && startsWith(github.event.release.tag_name, 'macos-v'))
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -93,7 +100,7 @@ jobs:
       - name: Verify live Release and website metadata
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          PUBLISHED_TAG: ${{ github.event.release.tag_name }}
+          PUBLISHED_TAG: ${{ inputs.macos_tag || github.event.release.tag_name }}
         shell: bash
         run: |
           expected_tag="$(tr -d '\r\n' < RELEASE_VERSION)"

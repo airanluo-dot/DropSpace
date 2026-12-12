@@ -7,42 +7,65 @@ public enum NeteaseTransportCommand: String, Sendable, CaseIterable {
     case play, pause, previous, next
 }
 
-/// A deliberately narrow public-menu adapter. It never invents track metadata,
-/// a timeline, artwork or an audio-source identity from transport controls.
+/// The DLC card and the media session use the same player owner. The same
+/// public menu and semantic playback adapter also handles QQ Music and Kugou.
 @MainActor @Observable public final class NativeNeteaseControls {
-    public enum State: Sendable { case notInspected, notInstalled, notRunning, needsPermission, available, noControls, failed }
+    public enum State: String, Sendable { case notInspected, notInstalled, notRunning, disconnected, needsPermission, available, noControls, failed }
     public nonisolated static let bundleID = "com.netease.163music"
+    public nonisolated static let sources: Set<String> = [bundleID, "com.tencent.QQMusicMac", "com.kugou.mac.Music"]
+    public let sourceID: String
     public private(set) var state = State.notInspected
     public private(set) var version: String?
     public private(set) var commands = Set<NeteaseTransportCommand>()
     public private(set) var busy = false
     public private(set) var errorCode: Int32?
-    private let adapter = NeteaseMenuAdapter()
-    private var work: Task<Void, Never>?
-    private var observation: Task<Void, Never>?
-    private var revision = 0
-    private var closed = false
-    private var processID: pid_t?
-    private var processStartedAt: Date?
+    public private(set) var connected = false
+    public private(set) var hasMetadata = false
+    public private(set) var hasTimeline = false
+    public private(set) var canSeek = false
+    @ObservationIgnored private let adapter = AccessiblePlayerBridge()
+    @ObservationIgnored private var work: Task<AccessiblePlayerReading, Error>?
+    @ObservationIgnored private var cleanup: Task<Void, Never>?
+    @ObservationIgnored private var revision = 0
+    @ObservationIgnored private var closed = false
+    @ObservationIgnored private var process: AccessiblePlayerIdentity?
+    @ObservationIgnored private var lastReading: AccessiblePlayerReading?
+    @ObservationIgnored private var visible = false
 
-    public init() {}
-    public func setVisible(_ visible: Bool) {
-        observation?.cancel(); observation = nil
-        guard visible, !closed else { return }
-        inspect()
-        observation = Task { [weak self] in
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(1)) } catch { return }
-                guard let self, !closed else { return }
-                // Uses the same single operation slot; never overlaps a command.
-                inspect()
-            }
-        }
+    public convenience init() { self.init(sourceID: Self.bundleID) }
+    init(sourceID: String) { self.sourceID = sourceID }
+
+    func configure(_ enabled: Bool) {
+        guard !closed, enabled != connected else { return }
+        connected = enabled
+        reset()
+        if visible { inspect() }
     }
-    public func inspect() { begin(nil) }
+
+    public func setVisible(_ visible: Bool) {
+        self.visible = visible
+        if visible { inspect() }
+    }
+
+    public func inspect() {
+        Task { [weak self] in await self?.refresh() }
+    }
+    public func reconnect() async {
+        guard !closed, connected else { return }
+        reset()
+        await refresh()
+    }
+    public func refresh() async {
+        guard !closed, !busy else { return }
+        busy = true
+        defer { busy = false }
+        _ = try? await read()
+    }
+
     public func perform(_ command: NeteaseTransportCommand) {
-        guard commands.contains(command) else { return }
-        begin(command)
+        guard commands.contains(command), !busy, connected else { return }
+        let track = lastReading?.snapshot.trackID
+        Task { [weak self] in _ = try? await self?.read(.transport(command), expected: track) }
     }
     public func requestPermission() {
         guard !closed else { return }
@@ -50,149 +73,120 @@ public enum NeteaseTransportCommand: String, Sendable, CaseIterable {
         inspect()
     }
     public func openPlayer() {
-        guard !closed, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.bundleID) else { return }
-        // Launch only the application the user explicitly selected.
+        guard !closed, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: sourceID) else { return }
         NSWorkspace.shared.openApplication(at: url, configuration: .init()) { [weak self] _, _ in
             Task { @MainActor [weak self] in self?.inspect() }
         }
     }
-    private func begin(_ command: NeteaseTransportCommand?) {
-        guard !closed, !busy else { return }
-        revision &+= 1; let run = revision, expectedPID = processID, expectedStart = processStartedAt
-        busy = true; errorCode = nil
-        work = Task { [weak self] in
-            guard let self else { return }
-            defer { if revision == run { busy = false; work = nil } }
-            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.bundleID) else {
-                state = .notInstalled; commands = []; processID = nil; version = nil; return
-            }
-            version = Bundle(url: url)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-            guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: Self.bundleID).first else {
-                state = .notRunning; commands = []; processID = nil; return
-            }
-            let pid = app.processIdentifier, launched = app.launchDate
-            guard command == nil || expectedPID == pid && expectedStart == launched else { commands = []; state = .noControls; return }
-            guard AXIsProcessTrusted() else { state = .needsPermission; commands = []; processID = pid; return }
-            do {
-                let result = try await adapter.inspect(pid: pid, launched: launched, command: command)
-                try Task.checkCancellation()
-                guard !closed, revision == run,
-                      let current = NSRunningApplication(processIdentifier: pid),
-                      current.bundleIdentifier == Self.bundleID, current.launchDate == launched else { return }
-                commands = result; processID = pid; processStartedAt = launched
-                state = result.isEmpty ? .noControls : .available
-            } catch is CancellationError { }
-            catch {
-                guard !closed, revision == run else { return }
-                commands = []; errorCode = (error as? NeteaseAXFailure)?.code
-                state = AXIsProcessTrusted() ? .failed : .needsPermission
-            }
+
+    func snapshot() async throws -> AccessiblePlayerReading? {
+        guard connected else { return nil }
+        return try await read()
+    }
+    func command(_ command: MediaCommand, expected: MediaSnapshot) async throws {
+        guard connected else { throw DropSpaceError.unavailable("The player connection was disabled") }
+        let action: AccessiblePlayerAction
+        switch command {
+        case .playPause: action = .transport(expected.playing ? .pause : .play)
+        case .next: action = .transport(.next)
+        case .previous: action = .transport(.previous)
+        case .seek(let seconds): action = .seek(seconds)
+        }
+        guard try await read(action, expected: expected.trackID) != nil else {
+            throw DropSpaceError.unavailable("Playback control unavailable")
         }
     }
-    public func shutdown() async {
-        closed = true; revision &+= 1
-        let observer = observation; observation = nil; observer?.cancel()
-        let old = work; work = nil; old?.cancel(); await old?.value
-        await observer?.value
-        busy = false; commands = []; processID = nil; processStartedAt = nil
+
+    func playerDidExit() {
+        if process != nil { reset() }
+        if (visible || connected) && state != .notInstalled && state != .notRunning { state = .notRunning }
     }
-}
 
-private struct NeteaseAXFailure: Error { var code: Int32 }
-
-/// AX calls stay off MainActor. Each object has its own messaging timeout; the
-/// public API does not inherit an application's timeout onto child objects.
-private actor NeteaseMenuAdapter {
-    private struct Control { let element: AXUIElement; let action: String }
-    func inspect(pid: pid_t, launched: Date?, command: NeteaseTransportCommand?) async throws -> Set<NeteaseTransportCommand> {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
-        let app = AXUIElementCreateApplication(pid)
-        let controls = try controls(app, deadline: deadline)
-        if let command {
-            guard let control = controls[command] else { throw NeteaseAXFailure(code: AXError.actionUnsupported.rawValue) }
-            try check(deadline)
-            // Recheck process identity immediately before the sole action.
-            guard let current = NSRunningApplication(processIdentifier: pid),
-                  current.bundleIdentifier == NativeNeteaseControls.bundleID,
-                  current.launchDate == launched else { throw CancellationError() }
-            let error = AXUIElementPerformAction(control.element, control.action as CFString)
-            guard error == .success else { throw NeteaseAXFailure(code: error.rawValue) }
-            // AX action success only acknowledges delivery. This player changes
-            // its menu asynchronously; observe the opposite transport state
-            // before publishing it. Never replay an unconfirmed action.
-            while true {
-                try check(deadline)
-                guard let current = NSRunningApplication(processIdentifier: pid),
-                      current.bundleIdentifier == NativeNeteaseControls.bundleID,
-                      current.launchDate == launched else { throw CancellationError() }
-                let fresh = Set(try self.controls(app, deadline: deadline).keys)
-                let expected: NeteaseTransportCommand? = command == .play ? .pause : command == .pause ? .play : nil
-                if expected == nil || fresh.contains(expected!) && !fresh.contains(command) { return fresh }
-                try await Task.sleep(for: .milliseconds(50))
-            }
+    private func read(_ action: AccessiblePlayerAction? = nil, expected: String? = nil) async throws -> AccessiblePlayerReading? {
+        guard !closed else { throw CancellationError() }
+        let run = revision
+        if let cleanup { await cleanup.value }
+        while let work {
+            let latest = try await work.value
+            if action == nil { return latest }
         }
-        return Set(controls.keys)
-    }
-    private func check(_ deadline: ContinuousClock.Instant) throws {
         try Task.checkCancellation()
-        guard ContinuousClock.now < deadline else { throw NeteaseAXFailure(code: AXError.cannotComplete.rawValue) }
-    }
-    private func value(_ element: AXUIElement, _ key: String, deadline: ContinuousClock.Instant) throws -> CFTypeRef? {
-        try check(deadline)
-        AXUIElementSetMessagingTimeout(element, 0.15)
-        var value: CFTypeRef?
-        let status = AXUIElementCopyAttributeValue(element, key as CFString, &value)
-        guard status == .success || status == .attributeUnsupported || status == .noValue else { throw NeteaseAXFailure(code: status.rawValue) }
-        return value
-    }
-    private func children(_ element: AXUIElement, deadline: ContinuousClock.Instant) throws -> [AXUIElement] {
-        try check(deadline); AXUIElementSetMessagingTimeout(element, 0.15)
-        var count = 0
-        let counted = AXUIElementGetAttributeValueCount(element, kAXChildrenAttribute as CFString, &count)
-        if counted == .attributeUnsupported || counted == .noValue { return [] }
-        guard counted == .success else { throw NeteaseAXFailure(code: counted.rawValue) }
-        // Never advertise an unambiguous action from a truncated menu.
-        guard count <= 32 else { throw NeteaseAXFailure(code: AXError.cannotComplete.rawValue) }
-        guard count > 0 else { return [] }
-        var list: CFArray?
-        let status = AXUIElementCopyAttributeValues(element, kAXChildrenAttribute as CFString, 0, count, &list)
-        guard status == .success || status == .attributeUnsupported || status == .noValue else { throw NeteaseAXFailure(code: status.rawValue) }
-        return (list as? [AXUIElement]) ?? []
-    }
-    private func controls(_ app: AXUIElement, deadline: ContinuousClock.Instant) throws -> [NeteaseTransportCommand: Control] {
-        guard let raw = try value(app, kAXMenuBarAttribute, deadline: deadline),
-              CFGetTypeID(raw) == AXUIElementGetTypeID() else { return [:] }
-        let bar = unsafeDowncast(raw, to: AXUIElement.self)
-        var groups: [AXUIElement] = []
-        for item in try children(bar, deadline: deadline) {
-            if try value(item, kAXTitleAttribute, deadline: deadline) as? String == "控制" { groups.append(item) }
+        guard !closed, run == revision else { throw CancellationError() }
+        let apps = NSRunningApplication.runningApplications(withBundleIdentifier: sourceID).filter { !$0.isTerminated }
+        guard let app = apps.first, apps.count == 1, let start = app.launchDate else {
+            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: sourceID)
+            version = url.flatMap { Bundle(url: $0)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String }
+            clear(url == nil ? .notInstalled : apps.isEmpty ? .notRunning : .noControls)
+            return nil
         }
-        guard groups.count == 1 else { return [:] }
-        var pending = [(groups[0], 0)], visited = 0
-        var found: [NeteaseTransportCommand: [Control]] = [:]
-        let titles: [String: NeteaseTransportCommand] = ["播放": .play, "暂停": .pause, "上一个": .previous, "下一个": .next]
-        while !pending.isEmpty, visited < 48 {
-            try check(deadline)
-            let (element, depth) = pending.removeFirst(); visited += 1
-            let role = try value(element, kAXRoleAttribute, deadline: deadline) as? String
-            if role == kAXMenuItemRole,
-               let title = try value(element, kAXTitleAttribute, deadline: deadline) as? String,
-               let command = titles[title],
-               (try value(element, kAXEnabledAttribute, deadline: deadline) as? Bool) == true {
-                var names: CFArray?
-                AXUIElementSetMessagingTimeout(element, 0.15)
-                let status = AXUIElementCopyActionNames(element, &names)
-                if status == .success, let actions = names as? [String],
-                   let action = [kAXPressAction, kAXPickAction].first(where: { actions.contains($0) }) {
-                    found[command, default: []].append(.init(element: element, action: action))
+        let identity = AccessiblePlayerIdentity(bundle: sourceID, name: app.localizedName ?? sourceID,
+            pid: app.processIdentifier, launched: start)
+        if process != identity {
+            if action != nil { throw CancellationError() }
+            version = app.bundleURL.flatMap { Bundle(url: $0)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String }
+            process = identity
+        }
+        // Inspection before opt-in reports only installation and version.
+        guard connected else { clear(.disconnected); return nil }
+        guard AXIsProcessTrusted() else { clear(.needsPermission); return nil }
+        if action != nil { busy = true }
+        let includeMetadata = connected, adapter = adapter
+        let operation = Task {
+            // Clear the slot before waking either a poll or a queued command.
+            defer {
+                if revision == run {
+                    work = nil
+                    if action != nil { busy = false }
                 }
             }
-            if depth < 3, role == kAXMenuBarItemRole || role == kAXMenuRole {
-                for child in try children(element, deadline: deadline) { pending.append((child, depth + 1)) }
+            do {
+                let result = try await adapter.read(identity, includeMetadata: includeMetadata, action: action, expected: expected)
+                guard !closed, revision == run, identity.current else { throw CancellationError() }
+                lastReading = result
+                errorCode = nil
+                commands = result.commands
+                hasMetadata = !result.snapshot.title.isEmpty
+                hasTimeline = result.snapshot.duration > 0
+                canSeek = result.snapshot.canSeek
+                state = result.snapshot.hasSession ? .available : .noControls
+                return result
+            } catch is CancellationError { throw CancellationError() }
+            catch {
+                if revision == run { clear(AXIsProcessTrusted() ? .failed : .needsPermission, code: (error as? PlayerAXFailure)?.code) }
+                throw error
             }
         }
-        guard pending.isEmpty else { throw NeteaseAXFailure(code: AXError.cannotComplete.rawValue) }
-        // Duplicate semantic controls are ambiguous, not permission to pick one.
-        return found.compactMapValues { $0.count == 1 ? $0.first : nil }
+        work = operation
+        if action == nil { return try await operation.value }
+        return try await withTaskCancellationHandler {
+            try await operation.value
+        } onCancel: { operation.cancel() }
+    }
+    private func clear(_ state: State, code: Int32? = nil) {
+        self.state = state; errorCode = code
+        lastReading = nil; commands = []
+        hasMetadata = false; hasTimeline = false; canSeek = false
+    }
+
+    private func reset() {
+        revision &+= 1
+        clear(.notInspected)
+        busy = false; process = nil
+        let old = work, prior = cleanup, adapter = adapter
+        work = nil; old?.cancel()
+        cleanup = Task {
+            await prior?.value
+            _ = try? await old?.value
+            await adapter.disconnect()
+        }
+    }
+    func drain() async {
+        await cleanup?.value
+        _ = try? await work?.value
+    }
+    public func shutdown() async {
+        closed = true; connected = false; visible = false
+        reset()
+        await drain()
     }
 }

@@ -4,9 +4,11 @@ The official ten-language static website for [DropSpace](https://github.com/aira
 
 ## Pages and language selection
 
-The Mac website is currently hidden in both builds. The homepage offers the three Windows packages, and the former Mac address redirects to the homepage and is excluded from the sitemap. The public updater feeds remain available to installed clients.
+The homepage keeps the three Windows package choices together. Its Mac links open the dedicated [Mac page](https://airanluo-dot.github.io/DropSpace/macos/) with a channel label, a separate release history, chip and OS requirements, DMG and ZIP downloads, checksums, and installation and upgrade instructions. The generic header button takes visitors to the download options. On a detected Windows desktop it retains the direct stable installer shortcut. The explicitly labelled Windows download always opens that installer.
 
-When enabled via `showMacWebsite` in `src/platform.js`, the independent Mac page is `https://airanluo-dot.github.io/DropSpace/macos/`. Mac downloads appear only when a validated `macos-v…` GitHub release and its exact asset manifest exist. Mac stable/beta feeds live under `/api/macos/v1/`; Windows `/api/v1/` and its downloads remain unchanged. Mac distribution is locally ad-hoc signed, without Developer ID or Apple notarization, and the page describes Apple’s per-app opening method. Platform detection only suggests a platform and never asserts chip/system compatibility.
+Both builds use `macWebsiteRelease` in `src/platform.js`. The page and sitemap entry become available with a validated public Mac Beta 2 or later. A Windows-only snapshot or the historical Beta 1 feed retains the previous redirect. The Windows update routes stay under `/api/v1/` and the Mac routes under `/api/macos/v1/`, even when the Mac page is hidden. The Mac illustration combines native music and Island windows with sample lyrics and a simulated camera area. Not notarized by Apple. No Developer ID signature. Locally ad-hoc signed.
+
+After publishing a Mac release, run `gh workflow run deploy-website.yml --ref main -f macos_tag=macos-v0.1.0-beta.2` with its exact tag. The protected Pages environment permits deployments from main. This invocation verifies the published Mac assets and feeds alongside the current Windows Stable.
 
 The official homepage is `https://airanluo-dot.github.io/DropSpace/`; its changelog is `https://airanluo-dot.github.io/DropSpace/changelog/`. Each content page has one canonical address shared by all ten languages. Canonicals and the sitemap list only these pages; there are no language-specific `hreflang` promises.
 

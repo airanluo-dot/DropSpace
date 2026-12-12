@@ -1,6 +1,6 @@
 import Foundation
 
-/// Frozen NativeIslandSettingsPolicy and MusicPage source-selection semantics.
+/// NativeIslandSettingsPolicy and MusicPage source-selection semantics.
 /// Platform application identities replace AUMIDs, not the allow-list rules.
 public enum MediaSourcePolicy {
     public static func normalized(_ sources: [String], limit: Int = 128) -> [String] {
@@ -23,6 +23,10 @@ public enum MediaSourcePolicy {
     }
     public static func displayed(available: [String], settings: IslandActivitySettings) -> [String] {
         normalized(available + settings.allowedMediaSourceAppIDs, limit: 512)
+    }
+    public static func setAccessibility(_ source: String, enabled: Bool, settings: inout IslandActivitySettings) {
+        settings.accessibilityPlayerIDs.removeAll { $0.caseInsensitiveCompare(source) == .orderedSame }
+        if enabled { settings.accessibilityPlayerIDs.append(source) }
     }
     public static func setAll(_ all: Bool, available: [String], settings: inout IslandActivitySettings) {
         settings.useMediaSourceAllowList = !all

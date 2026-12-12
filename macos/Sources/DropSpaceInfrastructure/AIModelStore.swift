@@ -5,6 +5,7 @@ import DropSpaceCore
 
 public struct AIModelInspection: Sendable {
     public var installed: Bool
+    public var hasArtifacts: Bool
     public var artifactBytes: Int64
     public var enabled: Bool
     public var pendingCleanup: Bool
@@ -14,6 +15,7 @@ public struct AIModelProgress: Sendable {
     public var phase: Phase
     public var received: Int64
     public var total: Int64
+    public var metrics: DownloadMetrics?
 }
 public struct AIModelLease: Sendable {
     public let id: UUID
@@ -27,7 +29,7 @@ public actor AIModelStore {
     public nonisolated let catalog: AIModelCatalog
     private let root: URL
     private let downloader: HTTPDownloader
-    private let gate = DownloadPermitPool(limit: 1)
+    private let gates: [String: DownloadPermitPool]
     private var leases: [UUID: String] = [:]
     private struct State: Codable {
         var disabled: Set<String> = []
@@ -36,7 +38,10 @@ public actor AIModelStore {
     }
     private var state: State
     public init(directory: URL, budget: DownloadBudget) throws {
-        catalog = try AIModelCatalog(); root = directory; downloader = HTTPDownloader(budget: budget)
+        let catalog = try AIModelCatalog()
+        self.catalog = catalog
+        gates = Dictionary(uniqueKeysWithValues: catalog.models.map { ($0.id, DownloadPermitPool(limit: 1)) })
+        root = directory; downloader = HTTPDownloader(budget: budget)
         try Self.validateRoot(directory)
         let file = directory.appendingPathComponent("models-state.json")
         if let bytes = try Self.readSmall(file, maximum: 16384) { state = try JSONDecoder().decode(State.self, from: bytes) }
@@ -47,8 +52,13 @@ public actor AIModelStore {
         // trust, and must remain responsive while a long transfer owns the gate.
         let model = try catalog.model(id); try Self.validateRoot(root)
         var bytes: Int64 = 0
+        var hasArtifacts = false
         for url in owned(model) {
-            let sum = bytes.addingReportingOverflow(try Self.size(url) ?? 0)
+            // A cancelled sparse reservation may occupy zero physical bytes
+            // but must still expose Resume and Delete in the component list.
+            guard let size = try Self.size(url, allocated: url == assembly(model)) else { continue }
+            hasArtifacts = true
+            let sum = bytes.addingReportingOverflow(size)
             guard !sum.overflow else { throw DropSpaceError.limit("Model inventory size overflow") }; bytes = sum.partialValue
         }
         for url in [assembly(model)] + model.parts.map({ partURL(model, $0) }) {
@@ -58,12 +68,14 @@ public actor AIModelStore {
         }
         let licensesPresent = try catalog.licenses(model).allSatisfy { try Self.size(license($0)) == $0.bytes }
         let installed = try Self.size(final(model)) == model.fullsize && licensesPresent && !state.pendingRemoval.contains(id)
-        return AIModelInspection(installed: installed, artifactBytes: bytes, enabled: !state.disabled.contains(id), pendingCleanup: state.pendingRemoval.contains(id) || state.pendingFragments?.contains(id) == true)
+        return AIModelInspection(installed: installed, hasArtifacts: hasArtifacts || bytes > 0, artifactBytes: bytes,
+                                 enabled: !state.disabled.contains(id),
+                                 pendingCleanup: state.pendingRemoval.contains(id) || state.pendingFragments?.contains(id) == true)
     }
     public func setEnabled(_ id: String, _ enabled: Bool) async throws {
+        guard let gate = gates[id] else { throw DropSpaceError.invalid("Unknown model") }
         let permit = try await gate.acquire()
         do {
-            _ = try catalog.model(id)
             guard !leases.values.contains(id) else { throw DropSpaceError.unavailable("Stop translation before changing this component") }
             var next = state
             if enabled { next.disabled.remove(id) } else { next.disabled.insert(id) }
@@ -80,6 +92,7 @@ public actor AIModelStore {
         try await acquireLease(id, verifyModel: false)
     }
     private func acquireLease(_ id: String, verifyModel: Bool) async throws -> AIModelLease {
+        guard let gate = gates[id] else { throw DropSpaceError.invalid("Unknown model") }
         let permit = try await gate.acquire()
         do {
             let model = try catalog.model(id)
@@ -99,6 +112,8 @@ public actor AIModelStore {
 
     public func install(_ id: String, consent: Bool, progress: @escaping @Sendable (AIModelProgress) async -> Void = { _ in }) async throws {
         guard consent else { throw DropSpaceError.invalid("Explicit model download consent is required") }
+        // Installing one model must not block lyric translation with another.
+        guard let gate = gates[id] else { throw DropSpaceError.invalid("Unknown model") }
         let model = try catalog.model(id), permit = try await gate.acquire()
         do {
             try await withThrowingTaskGroup(of: Void.self) { group in
@@ -112,59 +127,88 @@ public actor AIModelStore {
     private func installOwned(_ model: AIModelDescriptor, progress: @escaping @Sendable (AIModelProgress) async -> Void) async throws {
         try Self.validateRoot(root)
         guard !state.pendingRemoval.contains(model.id) else { throw DropSpaceError.unavailable("Finish pending model cleanup before installation") }
-        await progress(.init(phase: .checking, received: 0, total: model.fullsize))
+        let total = catalog.downloadBytes(model)
+        await progress(.init(phase: .checking, received: 0, total: total))
         var valid = try await verify(final(model), bytes: model.fullsize, hash: model.fullsha)
+        let output = assembly(model)
+        let singleDigest = model.parts.count == 1 && model.parts[0].sha256 == model.fullsha
+        var unfinished: AIModelAsset?
         if !valid {
             guard !leases.values.contains(model.id) else { throw DropSpaceError.unavailable("Translation worker still owns this model") }
-            if try await verify(assembly(model), bytes: model.fullsize, hash: model.fullsha) {
-                try publish(assembly(model), to: final(model)); valid = true
+            if let size = try Self.size(output) {
+                if size > model.fullsize { try deleteOwned(output) }
+                else if let allocated = try Self.size(output, allocated: true), allocated < size {
+                    // Parts are written in order. Avoid hashing an entire
+                    // sparse assembly before resuming its one active part.
+                    unfinished = try model.parts.first {
+                        try DownloadRangeFile.hasMissingBytes(staging: partURL(model, $0), source: $0.url)
+                    }
+                }
+            }
+            if !singleDigest, unfinished == nil, try await verify(output, bytes: model.fullsize, hash: model.fullsha) {
+                try publish(output, to: final(model)); valid = true
             }
         }
         if !valid {
-            var verified = Set<String>(), completed: Int64 = 0, retained: Int64 = 0
+            var completed: Int64 = 0
             for part in model.parts {
-                let url = partURL(model, part)
-                let size = try Self.size(url) ?? 0
-                if try await verify(url, bytes: part.bytes, hash: part.sha256) { verified.insert(part.name); completed += part.bytes; retained += part.bytes }
-                else if size >= part.bytes { try deleteOwned(url); try deleteOwned(url.appendingPathExtension("resume.json")) }
-                else { retained += size }
-            }
-            try deleteOwned(assembly(model))
-            var disk = statfs()
-            guard statfs(root.path, &disk) == 0 else { throw Self.posix() }
-            let needed = max(0, model.fullsize * 2 - retained) + 64 * 1024 * 1024
-            guard UInt64(disk.f_bavail) * UInt64(disk.f_bsize) >= UInt64(needed) else { throw DropSpaceError.storage("Insufficient space for model fragments and assembly") }
-            for part in model.parts where !verified.contains(part.name) {
-                let offset = completed
-                try await downloader.download(source: part.url, staging: partURL(model, part), expectedBytes: part.bytes, sha256: part.sha256, maximumBytes: part.bytes, trusted: AIModelCatalog.trusted, progress: { received, _ in
-                    await progress(.init(phase: received == part.bytes ? .verifying : .downloading, received: offset + received, total: model.fullsize))
-                })
+                try Task.checkCancellation()
+                let offset = completed, staging = partURL(model, part)
+                let region = DownloadRegion(url: output, offset: offset, length: part.bytes)
+                // A previous launch can have verified earlier parts before it
+                // stopped. Only the pinned digest proves that a region is done.
+                let reusable = part == unfinished ? false : try await diskTask { try region.verify(hash: part.sha256) }
+                if !reusable {
+                    try await downloader.downloadModelPart(part, staging: staging, into: region) { sample in
+                        await progress(Self.packageProgress(sample, offset: offset, total: total))
+                    }
+                }
                 completed += part.bytes
-                // A complete, hash-verified part no longer needs resumable range
-                // copies before the full-model assembly reserves its own space.
-                try DownloadStaging.cleanSidecars(partURL(model, part))
+                try DownloadStaging.clean(staging)
+                await progress(.init(phase: .verifying, received: completed, total: total))
             }
-            await progress(.init(phase: .merging, received: completed, total: model.fullsize))
-            let sourceFiles = model.parts.map { partURL(model, $0) }, assembly = assembly(model)
-            if sourceFiles.count == 1 { try publish(sourceFiles[0], to: assembly) }
-            else { try await diskTask { try Self.assemble(sourceFiles, output: assembly, bytes: model.fullsize, hash: model.fullsha) } }
+            // For a single part the verified region is the full model. A
+            // multipart model additionally needs the digest of the assembly.
+            let verified = singleDigest ? try Self.size(output) == model.fullsize :
+                try await verify(output, bytes: model.fullsize, hash: model.fullsha)
+            guard verified else {
+                throw DropSpaceError.invalid("Assembled model checksum mismatch")
+            }
             try Task.checkCancellation()
-            await progress(.init(phase: .publishing, received: completed, total: model.fullsize))
-            try publish(assembly, to: final(model))
+            await progress(.init(phase: .publishing, received: completed, total: total))
+            try publish(output, to: final(model))
         }
+        var received = model.fullsize
         for asset in catalog.licenses(model) {
             if try await !verify(license(asset), bytes: asset.bytes, hash: asset.sha256) {
-                try await downloader.download(source: asset.url, staging: license(asset), expectedBytes: asset.bytes, sha256: asset.sha256, maximumBytes: asset.bytes, trusted: AIModelCatalog.trusted)
+                let offset = received
+                try await downloader.download(source: asset.url, staging: license(asset), expectedBytes: asset.bytes, sha256: asset.sha256,
+                    maximumBytes: asset.bytes, trusted: AIModelCatalog.trusted, metrics: { sample in
+                        await progress(Self.packageProgress(sample, offset: offset, total: total))
+                    })
             }
+            received += asset.bytes
+            await progress(.init(phase: .verifying, received: received, total: total))
         }
         try Task.checkCancellation()
         // Persist the cleanup responsibility before deleting retained fragments.
         // A valid model remains usable if cleanup fails or the app exits midway.
         var next = state; next.pendingFragments = (next.pendingFragments ?? []).union([model.id]); try save(next)
         try? clearFragments(model)
-        await progress(.init(phase: .completed, received: model.fullsize, total: model.fullsize))
+        await progress(.init(phase: .completed, received: received, total: total))
+    }
+    /// The package includes its licenses. Completion of one file is still a
+    /// verification step until every part has passed the manifest checks.
+    private static func packageProgress(_ sample: DownloadMetrics, offset: Int64, total: Int64) -> AIModelProgress {
+        var transfer = sample
+        transfer.received += offset
+        transfer.total = total
+        let verifying = sample.stage == .verifying || sample.stage == .completed
+        if verifying { transfer.stage = .verifying }
+        return .init(phase: verifying ? .verifying : .downloading, received: transfer.received, total: total, metrics: transfer)
     }
     public func remove(_ id: String) async throws {
+        guard let gate = gates[id] else { throw DropSpaceError.invalid("Unknown model") }
         let permit = try await gate.acquire()
         do {
             let model = try catalog.model(id)
@@ -176,10 +220,10 @@ public actor AIModelStore {
             await gate.release(permit)
         } catch { await gate.release(permit); throw error }
     }
-    public func retryPendingCleanup() async {
-        for id in state.pendingRemoval { try? await remove(id) }
-        for id in state.pendingFragments ?? [] {
-            guard let permit = try? await gate.acquire() else { return }
+    public func retryPendingCleanup(only target: String? = nil) async {
+        for id in state.pendingRemoval where target == nil || id == target { try? await remove(id) }
+        for id in state.pendingFragments ?? [] where target == nil || id == target {
+            guard let gate = gates[id], let permit = try? await gate.acquire() else { continue }
             if let model = try? catalog.model(id) { try? clearFragments(model) }
             await gate.release(permit)
         }
@@ -201,7 +245,9 @@ public actor AIModelStore {
     }
     private func license(_ asset: AIModelAsset) -> URL { root.appendingPathComponent(asset.sha256 + ".license.txt") }
     private func transient(_ model: AIModelDescriptor) -> [URL] {
-        ([assembly(model)] + model.parts.map { partURL(model, $0) }).flatMap { [$0, $0.appendingPathExtension("resume.json")] } + catalog.licenses(model).map { license($0).appendingPathExtension("resume.json") }
+        let parts = [assembly(model)] + model.parts.map { partURL(model, $0) }
+        let transfers = parts + catalog.licenses(model).map(license)
+        return parts + transfers.flatMap { [$0.appendingPathExtension("resume.json"), $0.appendingPathExtension("request.json")] }
     }
     private func owned(_ model: AIModelDescriptor) -> [URL] { [final(model)] + transient(model) + catalog.licenses(model).map(license) }
     private func save(_ value: State) throws {
@@ -252,10 +298,13 @@ public actor AIModelStore {
         let fd = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { throw posix() }; close(fd)
     }
-    private static func size(_ url: URL) throws -> Int64? {
+    private static func size(_ url: URL, allocated: Bool = false) throws -> Int64? {
         var value = stat()
         guard lstat(url.path, &value) == 0 else { if errno == ENOENT { return nil }; throw posix() }
         guard value.st_mode & S_IFMT == S_IFREG, value.st_nlink == 1, value.st_size >= 0 else { throw DropSpaceError.invalid("Unsafe model artifact") }
+        // A range writer reserves the logical length up front. Sparse holes
+        // do not count as installed model bytes in the storage readout.
+        if allocated { return min(Int64(value.st_size), Int64(value.st_blocks) * 512) }
         return value.st_size
     }
     private static func openRead(_ url: URL) throws -> FileHandle {
@@ -271,22 +320,6 @@ public actor AIModelStore {
         let file = try openRead(url); defer { try? file.close() }
         let result = try file.read(upToCount: maximum + 1) ?? Data()
         guard result.count <= maximum else { throw DropSpaceError.limit("Model state grew beyond limit") }; return result
-    }
-    private static func assemble(_ sources: [URL], output: URL, bytes: Int64, hash: String) throws {
-        let fd = open(output.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw posix() }
-        let destination = FileHandle(fileDescriptor: fd, closeOnDealloc: true); defer { try? destination.close() }
-        var digest = SHA256(), count: Int64 = 0
-        for source in sources {
-            let input = try openRead(source); defer { try? input.close() }
-            while let buffer = try input.read(upToCount: 131072), !buffer.isEmpty {
-                try Task.checkCancellation(); count += Int64(buffer.count)
-                guard count <= bytes else { throw DropSpaceError.limit("Model assembly exceeds catalog") }
-                digest.update(data: buffer); try destination.write(contentsOf: buffer)
-            }
-        }
-        try destination.synchronize()
-        guard count == bytes, digest.finalize().map({ String(format: "%02x", $0) }).joined() == hash else { throw DropSpaceError.invalid("Assembled model checksum mismatch") }
     }
     private static func posix() -> POSIXError { POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
 }

@@ -1,6 +1,5 @@
 import Foundation
 import Darwin
-import CryptoKit
 import DropSpaceCore
 
 public struct TransferPublicationFailure: Error, Sendable {
@@ -72,7 +71,7 @@ actor TransferReceiveFiles {
     func write(item: TransferItemManifest, index: Int32, body: Data, hash: String) throws -> Bool {
         try checkOwnership()
         guard body.count == (try length(item, index)) else { throw DropSpaceError.invalid("chunk-length-mismatch") }
-        guard hash.utf8.count == 64, hash.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }), Digests.sha256(body) == hash else { throw DropSpaceError.invalid("chunk-integrity") }
+        guard hash.utf8.count == 64, hash.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { throw DropSpaceError.invalid("chunk-integrity") }
         let name = part(item.id, index); var old = stat()
         if fstatat(directory.raw, name, &old, AT_SYMLINK_NOFOLLOW) == 0 {
             guard old.st_mode & S_IFMT == S_IFREG, old.st_nlink == 1, old.st_size == body.count else { throw DropSpaceError.invalid("Unsafe existing transfer chunk") }
@@ -82,10 +81,14 @@ actor TransferReceiveFiles {
         }
         guard errno == ENOENT else { throw TransferFileSystem.posix() }
         let temporary = ".part-" + UUID().dropLinkN
-        let output = try TransferDescriptor(openat(directory.raw, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600))
+        let output = try TransferDescriptor(openat(directory.raw, temporary, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600))
         defer { unlinkat(directory.raw, temporary, 0) }
         try TransferFileSystem.write(body, to: output); try Task.checkCancellation()
         guard fsync(output.raw) == 0 else { throw TransferFileSystem.posix() }
+        // HTTP already authenticated the incoming bytes. Verify the staged
+        // bytes independently before acknowledging this chunk in the ledger.
+        guard try output.info().st_size == body.count,
+              try TransferFileSystem.hash(output, size: Int64(body.count)) == hash else { throw DropSpaceError.invalid("chunk-integrity") }
         guard linkat(directory.raw, temporary, directory.raw, name, 0) == 0 else { throw TransferFileSystem.posix() }
         guard unlinkat(directory.raw, temporary, 0) == 0, fsync(directory.raw) == 0 else { throw TransferFileSystem.posix() }
         return true
@@ -96,9 +99,8 @@ actor TransferReceiveFiles {
         let target = destination.appendingPathComponent(path), parentURL = target.deletingLastPathComponent()
         let outputParent = try TransferFileSystem.directory(parentURL, create: true)
         let temporary = ".dropspace-" + UUID().dropLinkN + ".tmp"
-        let output = try TransferDescriptor(openat(outputParent.raw, temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600))
+        let output = try TransferDescriptor(openat(outputParent.raw, temporary, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600))
         defer { unlinkat(outputParent.raw, temporary, 0) }
-        var digest = SHA256()
         for index in 0..<(item.chunkCount ?? 0) {
             try Task.checkCancellation()
             let input = try TransferDescriptor(openat(directory.raw, part(item.id, index), O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK))
@@ -106,13 +108,13 @@ actor TransferReceiveFiles {
             guard info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1, info.st_size == count else { throw DropSpaceError.invalid("Transfer fragment changed") }
             var offset = 0
             while offset < count {
-                let bytes = try TransferFileSystem.read(input, offset: Int64(offset), count: min(81920, count - offset))
-                digest.update(data: bytes); try TransferFileSystem.write(bytes, to: output); offset += bytes.count
+                let bytes = try TransferFileSystem.read(input, offset: Int64(offset), count: min(512 * 1024, count - offset))
+                try TransferFileSystem.write(bytes, to: output); offset += bytes.count
             }
         }
-        let hash = digest.finalize().map { String(format: "%02x", $0) }.joined()
-        guard hash == item.sha256.lowercased(), try output.info().st_size == item.size else { throw DropSpaceError.invalid("Transfer file integrity") }
         guard fsync(output.raw) == 0 else { throw TransferFileSystem.posix() }
+        guard try output.info().st_size == item.size,
+              try TransferFileSystem.hash(output, size: item.size) == item.sha256.lowercased() else { throw DropSpaceError.invalid("Transfer file integrity") }
         try Task.checkCancellation(); try checkOwnership()
         let currentParent = try TransferFileSystem.directory(parentURL), before = try outputParent.info(), current = try currentParent.info()
         guard before.st_dev == current.st_dev, before.st_ino == current.st_ino else { throw DropSpaceError.invalid("Transfer destination moved") }

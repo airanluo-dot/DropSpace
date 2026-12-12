@@ -2,7 +2,11 @@ import Foundation
 
 public enum WidgetID: String, Codable, CaseIterable, Sendable {
     case clock, calendar, resourceUsage, settings, battery, uptime, stopwatch, clipboardPause
-    case utcClock, focusTimer, countdown, diskSpace, networkStatus, calculator, pinnedItems, weekProgress
+    case utcClock, focusTimer, countdown, diskSpace, networkStatus, calculator, pinnedItems, weekProgress, musicWindow
+    public var titleKey: String {
+        self == .settings ? "WidgetSettingsName" : "Widget" + rawValue.prefix(1).uppercased() + rawValue.dropFirst() + ".Text"
+    }
+    public var defaultSize: WidgetSize { WidgetLayout.default.expanded.first { $0.id == self }?.size ?? sizes[0] }
     public var sizes: [WidgetSize] {
         switch self {
         case .clock: [.init(1,1), .init(2,1), .init(2,2)]
@@ -27,12 +31,57 @@ public struct WidgetPlacement: Codable, Identifiable, Equatable, Sendable {
     public func overlaps(_ other: Self) -> Bool {
         column < other.column + other.size.columns && other.column < column + size.columns && row < other.row + other.size.rows && other.row < row + size.rows
     }
-    public var valid: Bool { column >= 0 && row >= 0 && column <= 8 - size.columns && row <= 4 - size.rows && id.sizes.contains(size) }
+    public var valid: Bool { id.sizes.contains(size) && column >= 0 && row >= 0 && column <= 8 - size.columns && row <= 4 - size.rows }
 }
 public struct WidgetLayout: Codable, Equatable, Sendable {
     public var expanded: [WidgetPlacement]
     public var compact: [WidgetID?]
     public static let `default` = WidgetLayout(expanded: [.init(.clock,0,0,2,1), .init(.calendar,2,0,2,2), .init(.resourceUsage,4,0,2,1), .init(.settings,0,1,1,1), .init(.battery,6,0,2,1), .init(.uptime,4,1,2,1), .init(.stopwatch,0,2,2,1), .init(.clipboardPause,7,1,1,1)], compact: [.clock, nil, .resourceUsage])
+    /// The library uses the same first-free placement and default size as a click to add.
+    /// A library of all 17 tiles can occupy more than four rows.
+    public var library: [WidgetPlacement] {
+        var entries = [WidgetPlacement]()
+        for id in WidgetID.allCases where !expanded.contains(where: { $0.id == id }) {
+            let size = id.defaultSize
+            for cell in 0...entries.count * 8 * 2 {
+                let item = WidgetPlacement(id, cell % 8, cell / 8, size.columns, size.rows)
+                if item.column + size.columns <= 8 && !entries.contains(where: { $0.overlaps(item) }) {
+                    entries.append(item)
+                    break
+                }
+            }
+        }
+        return entries
+    }
+    /// A pointer drop is exact. Click/keyboard insertion can use the first free slot.
+    public mutating func place(_ id: WidgetID, column: Int, row: Int, exact: Bool = true) -> Bool {
+        if var item = expanded.first(where: { $0.id == id }) {
+            item.column = column
+            item.row = row
+            return move(item)
+        }
+        guard let item = slot(id, size: id.defaultSize, preferredColumn: column, preferredRow: row),
+              !exact || (item.column == column && item.row == row) else { return false }
+        expanded.append(item)
+        return true
+    }
+    public mutating func resize(_ id: WidgetID, to size: WidgetSize) -> Bool {
+        guard let item = expanded.first(where: { $0.id == id }), id.sizes.contains(size) else { return false }
+        // Prefer the existing origin, then the nearest valid position in reading order.
+        func distance(_ cell: Int) -> Int { abs(cell % 8 - item.column) + abs(cell / 8 - item.row) }
+        for cell in (0..<32).sorted(by: { distance($0) < distance($1) }) {
+            if move(.init(id, cell % 8, cell / 8, size.columns, size.rows)) { return true }
+        }
+        return false
+    }
+    public mutating func setCompact(_ widget: WidgetID?, at index: Int) {
+        guard compact.indices.contains(index) else { return }
+        if let widget, let previous = compact.firstIndex(of: widget) {
+            compact.swapAt(previous, index)
+        } else {
+            compact[index] = widget
+        }
+    }
     public func normalized() -> Self {
         var result = Self(expanded: [], compact: [nil,nil,nil])
         for item in expanded where !result.expanded.contains(where: { $0.id == item.id }) {

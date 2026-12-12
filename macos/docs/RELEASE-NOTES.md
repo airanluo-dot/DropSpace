@@ -1,33 +1,33 @@
-# DropSpace for macOS v0.1.0 Beta 1
+# DropSpace for macOS 0.1.0 Beta 2
 
-A native SwiftUI/AppKit public beta for everyday use, using Windows v0.3.2 Beta 7 as a functional reference. This is not a complete 1:1 port.
+- Quick retrieval searches files, clipboard history and results from the Island.
+- Choose Side by Side or Layered for Island content around the camera.
+- A separate music window shows synchronized lyrics and playback controls.
 
-Requires macOS 26 or later on Apple Silicon. Intel Macs are not supported. Current runtime validation is on macOS 27.0.1; macOS 26 has not been exercised on a physical machine.
+## More changes since Beta 1
 
-## Everyday workflows
+- Search large histories, expand file batches and see pinned items in the Island and the main window. Retry opening the workspace after fixing a storage or settings error.
+- Adjust the Island for each display, switch to Liquid Glass and use the native settings toolbar to customize shortcuts, file handling, clipboard capture and playback.
+- Resume interrupted downloads, adjust connections automatically and transfer files and clipboard items between paired devices.
+- Use local lyrics or find timed lyrics from supported providers. Local translation can resume unfinished lines after a resource interruption.
 
-- Temporary Space stores references to files and folders, with preview, open, copy, reveal, pin, remove and undo. Removing a reference does not delete its source.
-- Clipboard history supports text, links and images, pause/resume, search and cleanup.
-- Native main window, menu bar and expandable Island with saved preferences.
-- Apple Music integration, timed lyrics and optional local Hy-MT2 1.8B translation using CPU or Metal. Translation requires downloading the model; it is not included in the installer.
-- Resumable downloads, component management, local file actions and nearby sharing.
+## Installation
 
-## Known limitations
+This build requires an Apple Silicon Mac running macOS 26 or later. Compare the DMG or ZIP with `SHA256SUMS-macos.txt` before use. Copy DropSpace to Applications, eject the DMG, then open the copied application.
 
-- QQ Music login is deferred. Other players expose only the capabilities their public interfaces support.
-- DropLink cross-device interoperability and automatic installation of updates are experimental. Physical Windows interoperability is not validated.
-- Internet sharing requires a configured service; no hosted service is included.
-- 7B inference is not validated on the 16 GiB test Mac. Use the 1.8B model.
-- Clipboard polling can miss intermediate rapid changes. Grant requested permissions only for features you use.
-- Ad-hoc updates may require renewed per-app Automation or Accessibility permissions.
-- Full display/system coverage and comprehensive human review of all ten languages are deferred.
+**Not notarized by Apple. No Developer ID signature. Locally ad-hoc signed.** If macOS blocks a copy you trust, follow [Apple's per-app instructions](https://support.apple.com/en-us/102445). Leave system-wide protections enabled. Stop if macOS reports malware or damage.
 
-## Installation and updates
+## Upgrading from Beta 1
 
-**Not notarized by Apple. No Developer ID signature. Locally ad-hoc signed for bundle integrity.**
+Quit DropSpace and back up the entire `~/Library/Application Support/DropSpace/macOS` folder before replacing the app. On first launch Beta 2 upgrades the workspace database. It saves a pre-upgrade SQLite snapshot beside the database. The snapshot excludes separate payload files. To return to Beta 1, restore the entire earlier profile while both applications are closed. Beta 1 cannot read the upgraded database.
 
-Download the Mac DMG and compare its SHA-256 with `SHA256SUMS-macos.txt`. Copy DropSpace to Applications, eject the DMG and open the copied app. If blocked and you trust this download, use System Settings → Privacy & Security → Open Anyway, then confirm Open. A managed Mac may disallow this exception. Stop if macOS reports malware or damaged software.
+Use the Mac DMG for this upgrade. The Beta 1 updater can reject the new release metadata because the Windows reference version has changed.
 
-Do not disable Gatekeeper, SIP or global security protections. See [Apple's guidance](https://support.apple.com/en-us/102445).
+## System features
 
-For updates, download the newer **Mac** DMG, quit DropSpace, replace only the app bundle and reopen it. Preserve its separate application-support data directory. Windows and Mac packages, versions and update feeds are separate. Automatic updates are not advertised as verified.
+- Automatic positioning combines the screen’s safe areas with system window geometry and activity signals. A system surface can hide its live bounds. Use extra spacing in Island settings when necessary. The vertical view and expanded panel sit below the reserved area. On other displays, spacing follows the usable screen area and Island scale. Manual positions are saved per display.
+- Optional contour measurement uses Screen Recording access to examine only the opacity of a selected system menu bar window near the camera. It is off by default and independent of optical glass. macOS can exclude protected surfaces from capture.
+- The Island is black by default, independently of the workspace theme. Liquid Glass, ink gradients and acrylic use native materials. Optional optical effects need Screen Recording access to sample the area behind the Island. Audio spectrum, media control, notification banners and device connections have separate permission requirements.
+- Player controls and timing depend on the connected application. Local AI translation needs a separate model download and sufficient memory. The included fastText model identifies languages.
+- When connecting to Windows 1.4.0 Beta 1, start pairing from the Mac. The Windows sender currently limits new pairing requests to Windows peers. Confirm the same six digits on both devices.
+- Internet sharing needs a compatible HTTPS backend. A managed Mac can restrict local-network discovery, automation or software installation. An ad-hoc update can require renewing permissions for this app.

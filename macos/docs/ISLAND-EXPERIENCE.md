@@ -1,5 +1,7 @@
 # Island and Settings experience acceptance
 
+> Historical Beta 1 record. See the [0.1.0 Beta 2 comparison](beta2/ISLAND.md) for Windows 1.4.0 Beta 1 coverage and [the Mac source map](../README.md) for the current build.
+
 Frozen source: Windows `v0.3.2-beta.7`, `1cd4620dd58a67b0963b73487743137813b8864a`.
 User clarification: macOS supplies native materials and platform mechanisms. Other visible layout, proportions, hierarchy, controls, timing, states and interactions must follow the actual Windows implementation. A generic native form or a panel shell is not an accepted substitute. This register is a release gate; no entire row below is accepted until its stated runtime evidence exists.
 

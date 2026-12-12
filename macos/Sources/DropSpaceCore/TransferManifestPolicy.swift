@@ -3,6 +3,10 @@ import Foundation
 public enum TransferFilenameRules: Sendable { case windows, macOS }
 public enum TransferManifestPolicy {
     public static func create(session: UUID = UUID(), items: [TransferItemManifest], limits: TransferLimits = .init(), now: Date = Date(), filenames: TransferFilenameRules = .windows) throws -> TransferManifest {
+        let total = try validateItems(session: session, items: items, limits: limits, filenames: filenames)
+        return .init(session: session, items: items, total: total, now: now, chunkBytes: Int32(limits.chunkBytes))
+    }
+    private static func validateItems(session: UUID, items: [TransferItemManifest], limits: TransferLimits, filenames: TransferFilenameRules) throws -> Int64 {
         try limits.validate()
         guard session != .zero, (1...limits.maxItems).contains(items.count) else { throw DropSpaceError.limit("Transfer item count or session") }
         var total: Int64 = 0, ids = Set<UUID>(), paths = Set<[UInt32]>()
@@ -20,13 +24,13 @@ public enum TransferManifestPolicy {
             guard !overflow else { throw DropSpaceError.limit("Transfer byte count overflow") }; total = sum
         }
         guard total <= limits.maxTotalBytes else { throw DropSpaceError.limit("Transfer total bytes") }
-        return .init(session: session, items: items, total: total, now: now, chunkBytes: Int32(limits.chunkBytes))
+        return total
     }
     public static func validate(_ manifest: TransferManifest, limits: TransferLimits = .init(), filenames: TransferFilenameRules = .windows) throws {
-        guard manifest.protocol.major == 1, Int32(exactly: manifest.protocol.minor) != nil, let date = timestamp(manifest.createdAtUtc) else { throw DropSpaceError.invalid("Transfer protocol or timestamp") }
+        guard manifest.protocol.major == 1, Int32(exactly: manifest.protocol.minor) != nil, timestamp(manifest.createdAtUtc) != nil else { throw DropSpaceError.invalid("Transfer protocol or timestamp") }
         var limits = limits; limits.chunkBytes = Int(manifest.chunkBytes)
-        let expected = try create(session: manifest.sessionId, items: manifest.items, limits: limits, now: date, filenames: filenames)
-        guard expected.totalBytes == manifest.totalBytes else { throw DropSpaceError.invalid("Transfer total") }
+        let total = try validateItems(session: manifest.sessionId, items: manifest.items, limits: limits, filenames: filenames)
+        guard total == manifest.totalBytes else { throw DropSpaceError.invalid("Transfer total") }
     }
     public static func normalizeRelativePath(_ path: String, maximum: Int = 1024, filenames: TransferFilenameRules = .windows) throws -> String {
         var value = path.replacingOccurrences(of: "\\", with: "/")
@@ -40,7 +44,7 @@ public enum TransferManifestPolicy {
                 scalar.value == 0 || filenames == .windows && (scalar.value < 32 || "<>:\"|?*".unicodeScalars.contains(scalar))
             }
         }) else { throw DropSpaceError.invalid("Transfer path segment") }
-        return segments.joined(separator: "/")
+        return value.contains("//") ? segments.joined(separator: "/") : value
     }
     public static func safeDisplayName(_ name: String) throws -> String {
         let value = trim(name.replacingOccurrences(of: "\0", with: " ")).replacingOccurrences(of: "\\", with: "/")

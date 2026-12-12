@@ -1,9 +1,8 @@
 # macOS Beta distribution policy
 
-Approved by the owner on 2026-10-20. The Mac version is independently numbered
-`v0.1.0 Beta 1`, with Windows `v0.3.2 Beta 7` as its functional reference. Supported
-hardware is Apple Silicon; the minimum system is macOS 26. Intel and Windows
-packages are not interchangeable.
+The Mac release tag is `macos-v0.1.0-beta.2`. Its Windows reference is
+`v1.4.0-beta.1`. It requires an Apple Silicon Mac running macOS 26 or later.
+Windows and Mac packages have separate version numbers and application formats.
 
 The application and every embedded executable use local **ad-hoc code signing**.
 This detects changes to the signed contents. It does **not** establish the
@@ -14,9 +13,9 @@ notarization. All public Mac download and release surfaces must say:
 
 Chinese disclosure: **未获 Apple 公证、无 Developer ID 签名；使用本地 ad-hoc 签名。**
 
-## Installation instructions to validate against the final download
+## Install the Mac beta
 
-1. Download the Mac DMG from the official website or its linked GitHub Release.
+1. Obtain the Mac DMG and the matching checksum file from the same build.
    Compare its SHA-256 with that release's `SHA256SUMS-macos.txt` when checking
    download integrity. A checksum is not Apple identity authentication.
 2. Open the DMG, then drag DropSpace into Applications (or your own Applications
@@ -53,8 +52,11 @@ be relabeled as a passing Gatekeeper check. Record the actual warning, per-app
 exception, copied location, launch, restart and update behavior on each tested
 system. The policy initially had no downloaded-install evidence. On 2026-10-21, the public Beta 1 DMG was downloaded with Chrome quarantine, copied using Finder, and opened through the documented per-app Open Anyway flow with owner administrator authentication on macOS27.0.1. The welcome window and subsequent isolated workspace launch were observed; no global protection was disabled. Other OS versions remain unverified.
 
-The 2026-10-21 owner-approved [Beta 1 release gate](BETA1-RELEASE.md) governs acceptance. Basic daily workflows and package/download integrity must pass; advanced differences are disclosed in known issues without individual approval. This is not a complete 1:1 port. Use `macos-v…` Git tags and `/api/macos/v1/` feeds; leave Windows `v…` tags, assets and `/api/v1/` feeds intact.
+Earlier Beta 1 results are historical evidence. Beta 2 has a separate [comparison and verification record](beta2/PARITY.md).
+Mac releases use `macos-v…` tags and `/api/macos/v1/` feeds. Windows packages keep the `v…` tags and `/api/v1/` feeds.
 
 ## Manual updates
 
-Download the newer Mac DMG from the official Mac page or linked GitHub Release. Quit DropSpace, replace only the application bundle in Applications, then reopen it. Keep the separate application-support data directory. Renew per-app permissions if macOS requests them. Automatic update implementation is not yet accepted for public use and must not be advertised as verified.
+Quit DropSpace and back up the whole `~/Library/Application Support/DropSpace/macOS` folder. Replace the application in Applications and reopen it. Renew per-app permissions if requested. Beta 2 creates a pre-migration SQLite backup before upgrading a Beta 1 database. Older versions cannot open the new schema. To downgrade, quit the app and restore the complete previous profile, including payloads and preferences. The SQLite backup alone covers database records.
+
+Beta 1 can reject a manifest with a later Windows reference, so use the DMG for this upgrade.

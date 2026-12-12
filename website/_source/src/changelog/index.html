@@ -22,7 +22,12 @@
 <body>
 {{SITE_HEADER}}
   <main class="changelog-page shell" id="main">
-    <header><h1 data-i18n="ui.changelog">Changelog</h1></header>
+    <header><h1 data-i18n="ui.changelog">Changelog</h1>
+      <a class="mac-link" data-mac-link href="../macos/#history">
+        <span data-i18n="mac.history">Mac release history</span>
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+      </a>
+    </header>
     <div data-release-entries>{{RELEASE_ENTRIES}}</div>
   </main>
 {{SITE_FOOTER}}

@@ -46,6 +46,15 @@ public enum QQMusicCookiePolicy {
         }
         return result
     }
+    /// Only this app's isolated, in-memory QQ Music login view supplies these
+    /// cookies. Browser profiles and exported credential files are never read.
+    public static func loginSession(_ cookies: [HTTPCookie]) -> [QQMusicCookie] {
+        validated(cookies.compactMap { cookie in
+            guard names.contains(cookie.name), cookie.path == "/" else { return nil }
+            return QQMusicCookie(name: cookie.name, value: cookie.value, domain: cookie.domain.lowercased(),
+                path: cookie.path, expires: cookie.expiresDate?.timeIntervalSince1970, httpOnly: cookie.isHTTPOnly)
+        })
+    }
     static func current(_ cookie: QQMusicCookie, now: Date) -> Bool {
         cookie.expires.map { $0 > floor(now.timeIntervalSince1970) } ?? true
     }
@@ -115,10 +124,11 @@ public struct QQMusicKeychainStorage: QQMusicCredentialStorage {
     public func remove() async throws { try await keychain.remove("qqmusic.session.v1") }
 }
 public struct QQMusicSessionStatus: Sendable, Equatable {
-    public enum State: Sendable { case signedOut, saved, connected, expired, rejected, storageError }
+    public enum State: String, Sendable { case signedOut, saved, connected, expired, rejected, storageError }
     public let state: State
     public let hasSavedSession: Bool
     public let generation: UInt64
+    fileprivate let confirmation: UInt64
 }
 public struct QQMusicAccessError: Error, Sendable, LocalizedError {
     public let code: Int
@@ -134,10 +144,11 @@ public actor QQMusicSession {
     private var loaded = false
     private var state = QQMusicSessionStatus.State.signedOut
     private var generation: UInt64 = 0
+    private var confirmation: UInt64 = 0
     private var rateLimitUntil = Date.distantPast
     public init(storage: any QQMusicCredentialStorage = QQMusicKeychainStorage()) { self.storage = storage }
     public var status: QQMusicSessionStatus {
-        .init(state: state, hasSavedSession: !cookies.isEmpty || state == .storageError, generation: generation)
+        .init(state: state, hasSavedSession: !cookies.isEmpty || state == .storageError, generation: generation, confirmation: confirmation)
     }
     public func isCurrent(_ run: UInt64) -> Bool { generation == run }
     public func load(now: Date = Date()) async throws {
@@ -180,24 +191,28 @@ public actor QQMusicSession {
             await gate.release(token)
         } catch { await gate.release(token); throw error }
     }
-    public func allowExplicitRetry(now: Date = Date()) {
-        if QQMusicCookiePolicy.usable(cookies, now: now) { state = .saved }
-    }
-    public func credentials(for url: URL, now: Date = Date()) async throws -> QQMusicRequestCredentials {
+    public func credentials(for url: URL, now: Date = Date(), verifying: Bool = false) async throws -> QQMusicRequestCredentials {
         guard QQMusicCookiePolicy.trusted(url) else { throw DropSpaceError.invalid("Untrusted QQ Music credential destination") }
         try await load(now: now)
         try Task.checkCancellation()
         if now < rateLimitUntil { throw QQMusicAccessError(code: 429) }
         if !cookies.isEmpty && !QQMusicCookiePolicy.usable(cookies, now: now) { state = .expired }
-        if state == .expired || state == .rejected { throw QQMusicAccessError(code: 2001) }
+        if state == .expired || state == .rejected && !verifying { throw QQMusicAccessError(code: 2001) }
         return QQMusicCookiePolicy.request(cookies, url: url, generation: generation, now: now)
     }
     public func reportAccess(generation run: UInt64, accepted: Bool, code: Int? = nil, now: Date = Date()) {
         guard generation == run else { return }
         if !accepted && code == 429 { rateLimitUntil = now.addingTimeInterval(30); return }
         guard QQMusicCookiePolicy.usable(cookies, now: now), state != .storageError else { return }
-        if accepted { state = .connected }
+        if accepted { state = .connected; confirmation &+= 1 }
         else if [1000, 2001, 101010, 401].contains(code ?? 0) { state = .expired }
+    }
+    func verificationRefused(_ attempt: QQMusicSessionStatus) {
+        // A parallel successful lookup is stronger evidence than a forbidden
+        // verification request. Neither can change a replaced session.
+        guard generation == attempt.generation, confirmation == attempt.confirmation,
+              state == .saved || state == .connected else { return }
+        state = .rejected
     }
     public func applyResponseCookies(_ headers: [String], from url: URL, generation run: UInt64, now: Date = Date()) async throws {
         guard QQMusicCookiePolicy.trusted(url) else { return }

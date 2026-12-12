@@ -30,6 +30,9 @@ public struct IslandActivitySettings: Codable, Equatable, Sendable {
     public var showArtwork = true
     public var showProgress = true
     public var showSpectrum = true
+    public var matchSpectrumToArtwork = false
+    public var accessibilityPlayerIDs: [String] = []
+    public var previewPlayerIDs: [String] = []
     public var showLyricsInCompact = true
     public var compactDynamicWidth = true
     public var allowedMediaSourceAppIDs: [String] = []
@@ -53,6 +56,7 @@ public struct LyricsSettings: Codable, Equatable, Sendable {
     public var provider: LyricsProvider = .netEase
     public var backupProvider: LyricsProvider?
     public var searchRemainingProviders = true
+    public var showMusicWindowNextLine = false
     public var secondaryLyrics = false
     public var showAiLyricsLabel = true
     public var wordSyncedHighlighting = true
@@ -64,10 +68,28 @@ public struct LyricsSettings: Codable, Equatable, Sendable {
     public var localLrcDirectory = ""
     public init() {}
 }
+public enum IslandIdleContent: String, Codable, CaseIterable, Sendable { case empty, logo, clock }
+public enum IslandOrientation: String, Codable, CaseIterable, Sendable { case horizontal, vertical }
+public enum IslandCameraLayout: String, Codable, CaseIterable, Sendable { case sideBySide, layered }
+public enum IslandGlassStyle: String, Codable, CaseIterable, Sendable { case solid, acrylic, glass, ink, invertedInk }
+public enum IslandGlassRefreshRate: Int, Codable, CaseIterable, Sendable { case standard, high, veryHigh, ultra }
 public struct IslandAppearanceSettings: Codable, Equatable, Sendable {
-    public var theme: Theme = .system
     public var resident = false
-    public var showLogoWhenIdle = false
+    public var idleContent = IslandIdleContent.empty
+    public var orientation = IslandOrientation.horizontal
+    public var glassStyle = IslandGlassStyle.solid
+    public var glassTint: Double = 0
+    public var opticalGlassEnabled = false
+    public var liquidGlassBlur: Double = 2
+    public var liquidGlassRefraction: Double = 100
+    public var liquidGlassRefractionWidth: Double = 200
+    public var liquidGlassDispersion: Double = 75
+    public var liquidGlassDarkOverlay: Double = 0
+    public var liquidGlassRefreshRate = IslandGlassRefreshRate.standard
+    public var measureNativeIsland = false
+    public var cameraLayout = IslandCameraLayout.sideBySide
+    public var nativeIslandPadding: Double = 0
+    public var hideIslandWhenMusicWindowVisible = false
     public var forceShowOverFullscreen = false
     public var hideDelayMilliseconds = 3000
     public var compactScale: Double = 1
@@ -77,6 +99,7 @@ public struct IslandAppearanceSettings: Codable, Equatable, Sendable {
 }
 public struct SystemActivitySettings: Codable, Equatable, Sendable {
     public var showApplicationNotifications = false
+    public var mirrorVisibleBanners = false
     public var showVolumeChanges = false
     public init() {}
 }
@@ -88,10 +111,12 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var islandContentPriority = "music"
     public var systemActivities = SystemActivitySettings()
     public var widgets = WidgetSettings()
+    public var automaticDownloadConnections = true
     public var maxDownloadConnections = 64
     public var maxConcurrentDownloads = 2
     public var downloadSpeedLimitBytesPerSecond: Int64 = 0
     public var defaultDownloadDirectory = ""
+    public var recentFiles = RecentFileSettings()
     public var privacyChoicesCompleted = false
     public var clipboardPaused = false
     public var captureImages = true
@@ -109,6 +134,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var theme: Theme = .system
     public var language = "system"
     public var lyricsTranslationTarget: LyricsTarget = .en
+    public var lyricsTranslationTargetExplicit = false
     public var closeBehavior: CloseBehavior = .hideToMenuBar
     public var closeExplanationShown = false
     public var launchPage = "space"
@@ -118,6 +144,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var overlayPlacements: [String: MonitorPlacement] = [:]
     public var quickActionPreferences: [String: QuickActionPreference] = ["file": .init(), "image": .init(), "text": .init(), "url": .init()]
     public var quickPanelHotkey = "Cmd+Shift+Space"
+    public var musicWindowHotkey = ""
     public var keyboardShortcuts: [String: String] = [:]
     public var smartDragExcludedProcesses: [String] = []
     public var autoCheckForUpdates = true
@@ -125,17 +152,20 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var autoInstallUpdates = false
     public var updateChannel: UpdateChannel = (try? MacVersion("macos-" + Baseline.version))?.beta == nil ? .stable : .beta
     public var lastUpdateCheck: Date?
+    public var showFileRelaySettingsPage = false
+    public var showDeviceSharingSettingsPage = false
     public var enableDeviceHandoff = false
     public var enableCrossDeviceClipboard = false
     public var enableNearbySharing = false
     public var enableInternetSharing = false
+    public var internetShareBackendURL: String?
     public var defaultClipboardSyncMode: ClipboardSyncMode = .off
     public var clipboardPeerModes: [String: ClipboardSyncMode] = [:]
     public init() {}
     public static let languages = ["en-US", "zh-CN", "zh-TW", "ja-JP", "ko-KR", "de-DE", "fr-FR", "es-ES", "pt-BR", "ru-RU"]
     public static let shortcutDefaults = ["Space": "Cmd+1", "Clipboard": "Cmd+2", "Pinned": "Cmd+3", "Search": "Cmd+F", "SearchAlternate": "Cmd+L", "Settings": "Cmd+Shift+S", "SettingsAlternate": "Cmd+,", "Undo": "Cmd+Z"]
     public func shortcut(_ id: String) -> String { keyboardShortcuts[id] ?? Self.shortcutDefaults[id] ?? "" }
-    public func validated() throws -> AppSettings {
+    public func validated(replacing previous: AppSettings? = nil) throws -> AppSettings {
         func require(_ ok: Bool, _ name: String) throws { if !ok { throw DropSpaceError.invalid(name) } }
         try require(version == 1, "Unsupported settings version")
         try require((1...256).contains(maxDownloadConnections) && (1...3).contains(maxConcurrentDownloads), "Download concurrency")
@@ -154,15 +184,44 @@ public struct AppSettings: Codable, Equatable, Sendable {
             let selected = $0.value.actions.compactMap { $0 }
             return ["file", "image", "text", "url"].contains($0.key) && $0.value.actions.count <= 3 && Set(selected).count == selected.count
         }, "Quick actions")
-        try require(Hotkey.parse(quickPanelHotkey) != nil, "Global shortcut")
+        // Beta 1 allowed bindings that collide with native menu commands. Keep
+        // reading those profiles and changing unrelated settings. Check only
+        // new combinations submitted from the recorder or an Agent.
+        func shortcutChange(_ value: String, from old: String?) -> Hotkey? {
+            guard let chord = Hotkey.parse(value) else { return nil }
+            if let old, chord.isFixedCommand, Hotkey.parse(old) != chord { return nil }
+            return chord
+        }
+        guard let panelShortcut = shortcutChange(quickPanelHotkey, from: previous?.quickPanelHotkey) else {
+            throw DropSpaceError.invalid("Global shortcut")
+        }
         try require(keyboardShortcuts.keys.allSatisfy { Self.shortcutDefaults[$0] != nil }, "Unknown shortcut")
         let gestures = try Self.shortcutDefaults.keys.map { id -> String in
-            guard let chord = Hotkey.parse(shortcut(id)) else { throw DropSpaceError.invalid("Shortcut: " + id) }
+            guard let chord = shortcutChange(shortcut(id), from: previous?.shortcut(id)) else { throw DropSpaceError.invalid("Shortcut: " + id) }
             return chord.canonical
         }
         try require(Set(gestures).count == gestures.count, "Duplicate shortcut")
-        try require(!gestures.contains(Hotkey.parse(quickPanelHotkey)!.canonical), "Global and window shortcut conflict")
+        try require(!gestures.contains(panelShortcut.canonical), "Global and window shortcut conflict")
         var result = self
+        if !["space", "clipboard", "pinned", "recent", "music"].contains(launchPage) { result.launchPage = "space" }
+        if !musicWindowHotkey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            guard let musicShortcut = shortcutChange(musicWindowHotkey, from: previous?.musicWindowHotkey),
+                  musicShortcut != panelShortcut, !gestures.contains(musicShortcut.canonical) else {
+                throw DropSpaceError.invalid("Invalid or conflicting music window shortcut")
+            }
+            result.musicWindowHotkey = musicShortcut.canonical
+        } else { result.musicWindowHotkey = "" }
+        if !lyricsTranslationTargetExplicit {
+            result.lyricsTranslationTarget = Localizer(language).language.hasPrefix("zh") ? .zh : .en
+        }
+        result.recentFiles = recentFiles.validated()
+        result.internetShareBackendURL = ShareServiceAddress.parse(internetShareBackendURL)?.absoluteString
+        result.showFileRelaySettingsPage = showFileRelaySettingsPage || result.recentFiles.hasEnabledFolders
+        // UI and Agent edits enable handoff explicitly. A stale profile must
+        // never start a listener, or show clipboard sync as active, on its own.
+        result.enableCrossDeviceClipboard = enableDeviceHandoff && enableCrossDeviceClipboard
+        result.showDeviceSharingSettingsPage = showDeviceSharingSettingsPage || enableDeviceHandoff ||
+            enableCrossDeviceClipboard || enableNearbySharing || enableInternetSharing
         if !["off","aiLyrics","music"].contains(lyrics.glowMode) { result.lyrics.glowMode = "off" }
         if lyrics.localLrcDirectory.utf16.count > 32767 { result.lyrics.localLrcDirectory = "" }
         if !["music","space"].contains(islandContentPriority) { result.islandContentPriority = "music" }
@@ -174,12 +233,23 @@ public struct AppSettings: Codable, Equatable, Sendable {
         if lyrics.backupProvider == .localLrc || lyrics.backupProvider == result.lyrics.provider { result.lyrics.backupProvider = nil }
         if !["hy-mt2-18-q8-plain-beta", "hy-mt2-7b-q8-plain-beta"].contains(lyrics.aiModelID) { result.lyrics.aiModelID = "hy-mt2-18-q8-plain-beta" }
         if !["automatic", "metal", "cpu"].contains(lyrics.gpuBackend) { result.lyrics.gpuBackend = "automatic" }
-        result.islandAppearance.hideDelayMilliseconds = min(10000, max(0, Int((Double(islandAppearance.hideDelayMilliseconds) / 1000).rounded()) * 1000))
+        result.islandAppearance.hideDelayMilliseconds = Int((Double(min(10000, max(0, islandAppearance.hideDelayMilliseconds))) / 1000).rounded()) * 1000
+        result.islandAppearance.nativeIslandPadding = min(240, max(0, islandAppearance.nativeIslandPadding))
+        result.islandAppearance.glassTint = min(1, max(0, islandAppearance.glassTint))
+        result.islandAppearance.liquidGlassBlur = min(30, max(0, islandAppearance.liquidGlassBlur))
+        result.islandAppearance.liquidGlassRefraction = min(400, max(0, islandAppearance.liquidGlassRefraction))
+        result.islandAppearance.liquidGlassRefractionWidth = min(300, max(50, islandAppearance.liquidGlassRefractionWidth))
+        result.islandAppearance.liquidGlassDispersion = min(100, max(0, islandAppearance.liquidGlassDispersion))
+        result.islandAppearance.liquidGlassDarkOverlay = min(200, max(0, islandAppearance.liquidGlassDarkOverlay))
+        result.islandActivity.accessibilityPlayerIDs = MediaSourcePolicy.normalized(islandActivity.accessibilityPlayerIDs)
+        result.islandActivity.previewPlayerIDs = MediaSourcePolicy.normalized(islandActivity.previewPlayerIDs).filter {
+            MediaPlayerPreview.notifications[$0] != nil
+        }
         result.islandAppearance.compactScale = islandAppearance.compactScale.isFinite ? min(2, max(0.5, islandAppearance.compactScale)) : 1
         result.islandAppearance.expandedScale = islandAppearance.expandedScale.isFinite ? min(2, max(0.5, islandAppearance.expandedScale)) : 1
         result.islandActivity.allowedMediaSourceAppIDs = MediaSourcePolicy.normalized(islandActivity.allowedMediaSourceAppIDs)
         result.widgets.layout = widgets.layout.normalized()
-        result.quickPanelHotkey = Hotkey.parse(quickPanelHotkey)!.canonical
+        result.quickPanelHotkey = panelShortcut.canonical
         return result
     }
 }
@@ -187,6 +257,13 @@ public struct Hotkey: Equatable, Sendable {
     public let modifiers: [String]
     public let key: String
     public var canonical: String { (modifiers + [key]).joined(separator: "+") }
+    fileprivate var isFixedCommand: Bool {
+        switch canonical {
+        case "Cmd+Q", "Cmd+O", "Cmd+N", "Cmd+W", "Cmd+M", "Cmd+H", "Cmd+Shift+Z",
+             "Cmd+A", "Cmd+X", "Cmd+C", "Cmd+V": true
+        default: false
+        }
+    }
     public static func parse(_ value: String) -> Hotkey? {
         guard value.count <= 128 else { return nil }
         let parts = value.split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }

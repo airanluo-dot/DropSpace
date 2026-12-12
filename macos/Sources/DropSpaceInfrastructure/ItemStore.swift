@@ -2,122 +2,128 @@ import Foundation
 import DropSpaceCore
 
 public actor ItemStore: ItemRepository {
-    private let db: SQLiteConnection
+    let db: SQLiteConnection
+    private var referenceID: UUID?
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
-    public init(directory: URL) throws {
+    let storage = ItemStorage()
+    let hasFTS: Bool
+    public init(directory: URL, onUpgrade: (@Sendable () -> Void)? = nil) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         db = try SQLiteConnection(url: directory.appendingPathComponent("workspace.sqlite"))
-        let version = Int(try db.rows("PRAGMA user_version").first?["user_version"] ?? "0") ?? 0
-        guard version <= 1 else { throw DropSpaceError.storage("Database belongs to a newer version; original data was preserved.") }
-        if version == 0 {
-            try db.transaction {
-                try db.execute("CREATE TABLE items(id TEXT PRIMARY KEY, source INTEGER NOT NULL, kind INTEGER NOT NULL, pinned INTEGER NOT NULL, created REAL NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, body TEXT NOT NULL)")
-                try db.execute("CREATE INDEX items_source_created ON items(source,created DESC)")
-                try db.execute("CREATE INDEX items_pinned_created ON items(pinned,created DESC)")
-                try db.execute("CREATE TABLE undo(slot INTEGER PRIMARY KEY CHECK(slot=1), receipt TEXT NOT NULL, originals TEXT NOT NULL)")
-                try db.execute("CREATE TABLE cleanup(path TEXT PRIMARY KEY, attempts INTEGER NOT NULL DEFAULT 0, error TEXT)")
-                try db.execute("PRAGMA user_version=1")
-            }
-        }
-        // Additive local schema: a lease precedes every promised-file write.
-        // Active leases are excluded from ordinary cleanup while AppKit writes.
-        try db.execute("CREATE TABLE IF NOT EXISTS owned_imports(id TEXT PRIMARY KEY, paths TEXT NOT NULL)")
-    }
-    public func items(_ query: ItemQuery = .init()) throws -> [DropItem] {
-        var whereParts = ["hidden=0"]; var args: [SQLValue] = []
-        if let source = query.source { whereParts.append("source=?"); args.append(.integer(Int64(source.rawValue))) }
-        if let kind = query.kind { whereParts.append("kind=?"); args.append(.integer(Int64(kind.rawValue))) }
-        if query.pinnedOnly { whereParts.append("pinned=1") }
-        let rows = try db.rows("SELECT body FROM items WHERE " + whereParts.joined(separator: " AND ") + " ORDER BY created DESC,id DESC", args)
-        var items = try rows.map { try decode(DropItem.self,$0["body"]!) }
-        if let status = query.status { items = items.filter { $0.status == status } }
-        let text = ContentRules.normalizeSearch(query.text)
-        if !text.isEmpty {
-            func rank(_ item: DropItem) -> Int { item.searchText == text ? 0 : item.searchText.hasPrefix(text) ? 1 : 2 }
-            items = items.filter { $0.searchText.contains(text) }.sorted { a,b in
-                let ar = rank(a),br = rank(b)
-                if ar != br { return ar < br }
-                if a.createdAt != b.createdAt { return a.createdAt > b.createdAt }
-                return a.id.uuidString > b.id.uuidString
-            }
-        }
-        return Array(items.prefix(max(0,query.limit)))
-    }
-    public func visibleCount(source: ItemSource) throws -> Int {
-        Int(try db.rows("SELECT COUNT(*) AS count FROM items WHERE hidden=0 AND source=?", [.integer(Int64(source.rawValue))]).first?["count"] ?? "0") ?? 0
-    }
-    public func item(_ id: UUID) throws -> DropItem? {
-        try db.rows("SELECT body FROM items WHERE id=? AND hidden=0", [.text(id.uuidString)]).first
-            .map { try decode(DropItem.self, $0["body"]!) }
+        hasFTS = try storage.prepare(db, in: directory, onUpgrade: onUpgrade)
     }
     public func refreshFileStatus(expected: DropItem, availability: FileAvailability) throws -> FileStatusRefresh {
         try Task.checkCancellation()
         return try db.transaction {
-            guard var current = try item(expected.id) else { return .init(accepted: false, current: nil) }
-            guard let reference = expected.file, let currentReference = current.file,
-                  reference.hasSameIdentity(as: currentReference), expected.kind == current.kind,
-                  expected.payloadPath == current.payloadPath else { return .init(accepted: false, current: current) }
-            let changed = expected.status != availability.status || reference.availabilityReason != availability.reason
+            guard var current = try card(expected.id) else { return .init(accepted: false, current: nil) }
+            let sameFile = expected.file.flatMap { reference in
+                current.file.map { reference.hasSameIdentity(as: $0) }
+            } ?? (expected.file == nil && current.file == nil && expected.payloadPath != nil)
+            guard sameFile, expected.kind == current.kind, expected.payloadPath == current.payloadPath else {
+                return .init(accepted: false, current: current)
+            }
+            // Only the stability owner may promote a waiting relay record.
+            if current.status == .processing, current.recent != nil {
+                return .init(accepted: false, current: current)
+            }
+            let reason = expected.file == nil ? nil : availability.reason
+            let observed = availability.observed
+            let changed = expected.status != availability.status || expected.file?.availabilityReason != reason
+                || (current.payloadPath == nil && observed != nil && observed != expected.file)
             if changed {
                 guard current.revision == expected.revision else { return .init(accepted: false, current: current) }
+                let previousKey = current.file?.lookupKey
+                if let observed, let original = current.file, current.payloadPath == nil {
+                    if observed.path != original.path { current.title = URL(fileURLWithPath: observed.path).lastPathComponent }
+                    current.file = observed
+                }
                 current.status = availability.status; current.file?.availabilityReason = availability.reason
                 current.file?.lastCheckedAt = availability.checkedAt; current.revision += 1
-                try put(current, insert: false)
+                if current.file?.lookupKey == previousKey, current.file?.path == expected.file?.path {
+                    try storage.writeState(current, to: db)
+                } else { try put(current, insert: false) }
             }
             // Reconfirm storage even when metadata was unchanged. Another window
             // may have replaced/hidden this reference while the filesystem blocked.
-            return .init(accepted: current.status == availability.status && current.file?.availabilityReason == availability.reason, current: current)
+            return .init(accepted: current.status == availability.status && current.file?.availabilityReason == reason, current: current)
         }
     }
     public func markUsed(_ ids: [UUID], now: Date = Date()) throws {
         try Task.checkCancellation()
         try db.transaction {
             for id in Set(ids) {
-                guard var current = try item(id) else { continue }
+                guard var current = try card(id) else { continue }
                 current.lastUsedAt = now; current.revision += 1
-                try put(current, insert: false)
+                try storage.writeState(current, to: db)
             }
         }
     }
-    /// Batch commands deliberately bypass the current filtered/paged projection.
-    public func batch(_ id: UUID) throws -> [DropItem] {
-        try db.rows("SELECT body FROM items WHERE hidden=0 AND json_extract(body,'$.batchID')=? ORDER BY created DESC,id DESC", [.text(id.uuidString)])
-            .map { try decode(DropItem.self, $0["body"]!) }
-            .sorted { ($0.batchIndex ?? Int.max) < ($1.batchIndex ?? Int.max) }
-    }
     public func toggleBatchPin(_ id: UUID, now: Date = Date()) throws -> UndoReceipt? {
-        let members = try batch(id)
-        return try setPinned(members.map(\.id), pinned: members.contains { !$0.isPinned }, now: now)
+        let members = try batchSelection(id)
+        return try setPinned(members.map(\.id), pinned: members.contains { !$0.pinned }, now: now)
     }
     public func removeBatch(_ id: UUID, now: Date = Date()) throws -> UndoReceipt? {
-        try remove(batch(id).map(\.id), now: now)
+        try remove(batchSelection(id).map(\.id), now: now)
     }
     public func insert(_ items: [DropItem]) throws {
         try Task.checkCancellation()
         try db.transaction { for item in items { try put(item, insert: true) } }
     }
-    /// MainViewModel.AddPathsBatchAsync commits ordinary references separately.
-    /// A file-specific write failure must not discard the rest of the selection.
+    /// Re-adding a reference restores only that row during Undo. New rows
+    /// share one commit, with independent savepoints for partial success.
     public func insertFileCandidates(_ candidates: [DropItem]) throws -> ItemImportResult {
-        var accepted: [DropItem] = [], rejected = 0
-        for candidate in candidates {
-            try Task.checkCancellation()
-            guard candidate.source == .space, candidate.file != nil, candidate.payloadPath == nil else {
-                throw DropSpaceError.invalid("Reference intake requires ordinary Space files")
+        try db.transaction {
+            if let pending = try pendingUndo(), pending.expiresAt <= Date() { try finalizeCore() }
+            var additions: [DropItem] = [], reused: [DropItem] = []
+            var seen = Set<String>()
+            for item in candidates {
+                try Task.checkCancellation()
+                guard item.source == .space, let file = item.file, item.payloadPath == nil else {
+                    throw DropSpaceError.invalid("Reference intake requires ordinary Space files")
+                }
+                guard seen.insert(file.pathKey).inserted else { continue }
+                guard let match = try referenceMatch(file, onlySpace: true, hidden: nil) else {
+                    additions.append(item)
+                    continue
+                }
+                var current = match.item
+                if match.hidden {
+                    current.revision += 1
+                    try storage.writeState(current, to: db)
+                    try db.execute("UPDATE items SET hidden=0 WHERE id=?", [.text(current.id.uuidString)])
+                    try db.execute("DELETE FROM undo_members WHERE id=?", [.text(current.id.uuidString)])
+                }
+                reused.append(current)
             }
-            var item = candidate; item.batchIndex = accepted.count
-            do {
-                try db.transaction { try put(item, insert: true) }
-                accepted.append(item)
-            } catch let error as DropSpaceError {
-                switch error {
-                case .storage, .invalid: rejected += 1
-                default: throw error
+            if reused.count > 0, let receipt = try pendingUndo(), receipt.kind == .remove {
+                let count = Int(try db.rows("SELECT COUNT(*) AS n FROM undo_members").first?["n"] ?? "0") ?? 0
+                if count == 0 { try db.execute("DELETE FROM undo") }
+                else if count != receipt.count {
+                    let updated = UndoReceipt(id: receipt.id, expiresAt: receipt.expiresAt, count: count, kind: .remove)
+                    try db.execute("UPDATE undo SET receipt=?", [.text(try encode(updated))])
                 }
             }
+            var accepted: [DropItem] = [], rejected = 0
+            for var item in additions {
+                try Task.checkCancellation()
+                item.batchIndex = accepted.count; item.batchCount = additions.count
+                try db.execute("SAVEPOINT candidate")
+                do {
+                    try put(item, insert: true)
+                    accepted.append(item)
+                } catch let error as DropSpaceError {
+                    switch error {
+                    case .storage, .invalid:
+                        try db.execute("ROLLBACK TO candidate")
+                        rejected += 1
+                    default: throw error
+                    }
+                }
+                try db.execute("RELEASE candidate")
+            }
+            return .init(items: accepted + reused, rejected: rejected)
         }
-        return .init(items: accepted, rejected: rejected)
     }
     public func replace(_ item: DropItem) throws {
         try db.transaction {
@@ -130,13 +136,8 @@ public actor ItemStore: ItemRepository {
             try put(item,insert: false)
         }
     }
-    private func put(_ item: DropItem, insert: Bool) throws {
-        let body = try encode(item)
-        if insert {
-            try db.execute("INSERT INTO items(id,source,kind,pinned,created,body) VALUES(?,?,?,?,?,?)",[.text(item.id.uuidString),.integer(Int64(item.source.rawValue)),.integer(Int64(item.kind.rawValue)),.integer(item.isPinned ? 1 : 0),.double(item.createdAt.timeIntervalSince1970),.text(body)])
-        } else {
-            try db.execute("UPDATE items SET source=?,kind=?,pinned=?,created=?,body=? WHERE id=?",[.integer(Int64(item.source.rawValue)),.integer(Int64(item.kind.rawValue)),.integer(item.isPinned ? 1 : 0),.double(item.createdAt.timeIntervalSince1970),.text(body),.text(item.id.uuidString)])
-        }
+    func put(_ item: DropItem, insert: Bool) throws {
+        try storage.write(item, to: db, insert: insert)
     }
     public func remove(_ ids: [UUID], now: Date = Date()) throws -> UndoReceipt? {
         try mutate(ids, now: now, kind: .remove, pinned: nil)
@@ -144,48 +145,69 @@ public actor ItemStore: ItemRepository {
     public func setPinned(_ ids: [UUID], pinned: Bool, now: Date = Date()) throws -> UndoReceipt? {
         try mutate(ids, now: now, kind: .pin, pinned: pinned)
     }
+    public func prepareClear(_ range: ClipboardClearRange, now: Date = Date(), calendar: Calendar = .current) throws -> ClipboardClearRequest {
+        let from = range.from(now: now, calendar: calendar)
+        var clause = "source=? AND pinned=0 AND hidden=0 AND created<=?"
+        var values: [SQLValue] = [.integer(Int64(ItemSource.clipboard.rawValue)), .double(now.timeIntervalSince1970)]
+        if let from { clause += " AND created>=?"; values.append(.double(from.timeIntervalSince1970)) }
+        let ids = try db.rows("SELECT id FROM items WHERE " + clause, values, cancellable: true)
+            .compactMap { $0["id"].flatMap(UUID.init(uuidString:)) }
+        return .init(range: range, ids: ids)
+    }
+    public func clearClipboard(_ request: ClipboardClearRequest, now: Date = Date()) throws -> UndoReceipt? {
+        try mutate(request.ids, now: now, kind: .clear, pinned: nil)
+    }
     private func mutate(_ ids: [UUID], now: Date, kind: UndoReceipt.Kind, pinned: Bool?) throws -> UndoReceipt? {
         guard !ids.isEmpty else { return try pendingUndo() }
         return try db.transaction {
+            let keys = try encode(ids)
+            var members = "SELECT id,pinned FROM items WHERE hidden=0 AND id IN (SELECT value FROM json_each(?))"
+            if let pinned { members += pinned ? " AND pinned=0" : " AND pinned=1" }
+            // The confirmation owns the original IDs. New arrivals and items
+            // pinned since the sheet was opened cannot be removed by Clear.
+            if kind == .clear { members += " AND source=\(ItemSource.clipboard.rawValue) AND pinned=0" }
+            guard try !db.rows(members + " LIMIT 1", [.text(keys)]).isEmpty else { return try pendingUndo() }
+            try Task.checkCancellation()
             try finalizeCore()
-            var originals: [DropItem] = []
-            for id in Set(ids) {
-                guard let body = try db.rows("SELECT body FROM items WHERE id=? AND hidden=0",[.text(id.uuidString)]).first?["body"] else { continue }
-                let original = try decode(DropItem.self,body)
-                if let pinned, original.isPinned == pinned { continue }
-                originals.append(original)
-                if let pinned { var item = original; item.isPinned = pinned; item.revision += 1; try put(item,insert: false) }
-                else { try db.execute("UPDATE items SET hidden=1 WHERE id=?",[.text(id.uuidString)]) }
-            }
-            guard !originals.isEmpty else { return nil }
-            let receipt = UndoReceipt(expiresAt: now.addingTimeInterval(8),count: originals.count,kind: kind,pinValue: pinned)
-            try db.execute("INSERT INTO undo(slot,receipt,originals) VALUES(1,?,?)",[.text(try encode(receipt)),.text(try encode(originals))])
+            try db.execute("INSERT INTO undo_members(id,pinned) " + members, [.text(keys)])
+            let count = Int(try db.rows("SELECT COUNT(*) AS n FROM undo_members").first?["n"] ?? "0") ?? 0
+            if let pinned { try writePinState(pinned) }
+            else { try db.execute("UPDATE items SET hidden=1 WHERE id IN (SELECT id FROM undo_members)") }
+            let receipt = UndoReceipt(expiresAt: now.addingTimeInterval(8), count: count, kind: kind, pinValue: pinned)
+            try db.execute("INSERT INTO undo(slot,receipt,originals) VALUES(1,?,'[]')", [.text(try encode(receipt))])
             return receipt
         }
     }
+    private func writePinState(_ pinned: Bool?) throws {
+        let value = pinned.map { $0 ? "1" : "0" } ?? "(SELECT pinned FROM undo_members WHERE id=items.id)"
+        try db.execute("""
+            UPDATE items SET pinned=\(value),
+                body=json_set(body,'$.isPinned',json(CASE WHEN \(value) THEN 'true' ELSE 'false' END),
+                    '$.revision',json_extract(body,'$.revision')+1)
+            WHERE id IN (SELECT id FROM undo_members)
+            """)
+        try db.execute("UPDATE item_lookup SET revision=revision+1 WHERE id IN (SELECT id FROM undo_members)")
+    }
     public func undo(_ token: UUID, now: Date = Date()) throws {
         try db.transaction {
-            guard let row = try db.rows("SELECT receipt,originals FROM undo WHERE slot=1").first else { throw DropSpaceError.unavailable("Undo expired") }
-            let receipt = try decode(UndoReceipt.self,row["receipt"]!)
-            guard receipt.id == token, now < receipt.expiresAt else { throw DropSpaceError.unavailable("Undo expired") }
-            let originals = try decode([DropItem].self,row["originals"]!)
-            for original in originals {
-                if receipt.kind == .pin {
-                    guard let body = try db.rows("SELECT body FROM items WHERE id=? AND hidden=0",[.text(original.id.uuidString)]).first?["body"] else { continue }
-                    var current = try decode(DropItem.self,body)
-                    current.isPinned = original.isPinned; current.revision += 1
-                    try put(current,insert: false)
-                } else {
-                    try put(original,insert: false)
-                    try db.execute("UPDATE items SET hidden=0 WHERE id=?",[.text(original.id.uuidString)])
-                }
+            guard let receipt = try pendingUndo(), receipt.id == token, now < receipt.expiresAt else {
+                throw DropSpaceError.unavailable("Undo expired")
             }
+            if receipt.kind == .pin { try writePinState(nil) }
+            else {
+                try db.execute("""
+                    UPDATE items SET hidden=0,body=json_set(body,'$.revision',json_extract(body,'$.revision')+1)
+                    WHERE hidden=1 AND id IN (SELECT id FROM undo_members)
+                    """)
+                try db.execute("UPDATE item_lookup SET revision=revision+1 WHERE id IN (SELECT id FROM undo_members)")
+            }
+            try db.execute("DELETE FROM undo_members")
             try db.execute("DELETE FROM undo")
         }
     }
     public func pendingUndo() throws -> UndoReceipt? {
         guard let body = try db.rows("SELECT receipt FROM undo WHERE slot=1").first?["receipt"] else { return nil }
-        return try decode(UndoReceipt.self,body)
+        return try decode(UndoReceipt.self, body)
     }
     public func finalizeUndo(now: Date = Date()) throws {
         if let receipt = try pendingUndo(), receipt.expiresAt <= now { try db.transaction { try finalizeCore() } }
@@ -196,40 +218,58 @@ public actor ItemStore: ItemRepository {
             if let id = row["id"].flatMap(UUID.init(uuidString:)) { try abandonOwnedImport(id) }
         }
         guard let receipt = try pendingUndo() else { return }
-        if receipt.kind == .remove && now < receipt.expiresAt { try undo(receipt.id,now: now) }
+        if receipt.kind != .pin && now < receipt.expiresAt { try undo(receipt.id, now: now) }
         else { try db.transaction { try finalizeCore() } }
     }
     private func finalizeCore() throws {
-        for row in try db.rows("SELECT body FROM items WHERE hidden=1") {
-            if let path = try decode(DropItem.self,row["body"]!).payloadPath {
-                // Only app-owned payload paths are ever queued. References are not deleted.
-                try db.execute("INSERT OR IGNORE INTO cleanup(path) VALUES(?)",[.text(path)])
-            }
-        }
         try db.execute("DELETE FROM items WHERE hidden=1")
+        try db.execute("DELETE FROM undo_members")
         try db.execute("DELETE FROM undo")
     }
-    public func applyRetention(days: Int, count: Int, now: Date = Date()) throws {
-        var query = ItemQuery(source: .clipboard); query.limit = Int.max
-        let pending = try db.rows("SELECT originals FROM undo WHERE slot=1").first?["originals"]
-        let protected = Set(try pending.map { try decode([DropItem].self,$0).map(\.id) } ?? [])
-        let ids = ItemPolicy.expired(try items(query),cutoff: now.addingTimeInterval(-Double(days) * 86400),limit: count).filter { !protected.contains($0) }
+    public func protectReference(_ id: UUID?) { referenceID = id }
+    @discardableResult public func applyRetention(days: Int, count: Int, now: Date = Date()) throws -> Set<UUID> {
+        try expire(source: .clipboard, days: days, count: count, now: now)
+    }
+    public func applyRecentRetention(_ settings: RecentFileSettings, now: Date = Date()) throws -> Set<UUID> {
+        try expire(source: .recent, days: settings.retentionDays, count: settings.countLimit, now: now)
+    }
+    private func expire(source: ItemSource, days: Int, count: Int, now: Date) throws -> Set<UUID> {
+        let criteria = source == .recent ? "AND NOT EXISTS(SELECT 1 FROM item_lookup l WHERE l.id=i.id AND l.payload IS NOT NULL)" : ""
+        // Rank only eligible items. Neither a pending unpin nor an open reference
+        // should displace another record from the retention budget.
+        let rows = try db.rows("""
+            WITH eligible AS (
+                SELECT i.id,i.created,ROW_NUMBER() OVER (ORDER BY i.created DESC,i.id DESC) AS n
+                FROM items i WHERE i.source=? AND i.hidden=0 AND i.pinned=0 AND i.id!=?
+                AND i.id NOT IN (SELECT id FROM undo_members) \(criteria)
+            )
+            DELETE FROM items WHERE id IN (SELECT id FROM eligible WHERE created<? OR n>?) RETURNING id
+            """, [.integer(Int64(source.rawValue)), .text(referenceID?.uuidString ?? ""),
+                  .double(now.timeIntervalSince1970 - Double(days) * 86_400), .integer(Int64(count))])
+        return Set(rows.compactMap { $0["id"].flatMap(UUID.init(uuidString:)) })
+    }
+    public func pendingCleanup(after: String = "") throws -> [String] {
+        try db.rows("""
+            SELECT c.path FROM cleanup c WHERE c.path > ?
+            AND NOT EXISTS(SELECT 1 FROM item_lookup l WHERE l.payload=c.path)
+            AND NOT EXISTS(SELECT 1 FROM owned_imports o, json_each(o.paths) p WHERE p.value=c.path)
+            ORDER BY c.path LIMIT 128
+            """, [.text(after)]).compactMap { $0["path"] }
+    }
+    func finishCleanup(_ successes: [String], failures: [String: String]) throws {
         try db.transaction {
-            for id in ids {
-                if let body = try db.rows("SELECT body FROM items WHERE id=? AND hidden=0",[.text(id.uuidString)]).first?["body"], let path = try decode(DropItem.self,body).payloadPath {
-                    try db.execute("INSERT OR IGNORE INTO cleanup(path) VALUES(?)",[.text(path)])
-                }
-                try db.execute("DELETE FROM items WHERE id=? AND hidden=0",[.text(id.uuidString)])
+            if !successes.isEmpty {
+                try db.execute("DELETE FROM cleanup WHERE path IN (SELECT value FROM json_each(?))", [.text(try encode(successes))])
             }
+            for (name, error) in failures { try finishCleanup(name, error: error) }
         }
     }
-    public func pendingCleanup() throws -> [String] { try db.rows("SELECT path FROM cleanup ORDER BY attempts LIMIT 100").compactMap { $0["path"] } }
     public func finishCleanup(_ path: String, error: String? = nil) throws {
         if let error { try db.execute("UPDATE cleanup SET attempts=attempts+1,error=? WHERE path=?",[.text(error),.text(path)]) }
         else { try db.execute("DELETE FROM cleanup WHERE path=?",[.text(path)]) }
     }
     public func payloadIsReferenced(_ path: String) throws -> Bool {
-        try db.rows("SELECT body FROM items").contains { try decode(DropItem.self,$0["body"]!).payloadPath == path }
+        try !db.rows("SELECT 1 FROM item_lookup WHERE payload=? LIMIT 1", [.text(path)]).isEmpty
     }
     public func beginOwnedImport(_ lease: OwnedImportLease) throws {
         try Task.checkCancellation()
@@ -279,5 +319,5 @@ public actor ItemStore: ItemRepository {
         return try decode([String].self, value)
     }
     private func encode<T: Encodable>(_ value: T) throws -> String { String(decoding: try encoder.encode(value),as: UTF8.self) }
-    private func decode<T: Decodable>(_ type: T.Type, _ text: String) throws -> T { try decoder.decode(type,from: Data(text.utf8)) }
+    func decode<T: Decodable>(_ type: T.Type, _ text: String) throws -> T { try decoder.decode(type,from: Data(text.utf8)) }
 }

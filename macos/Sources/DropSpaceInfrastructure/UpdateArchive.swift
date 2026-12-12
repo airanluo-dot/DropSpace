@@ -83,7 +83,7 @@ public enum UpdateArchive {
 }
 
 public enum AppBundleIntegrity {
-    public static func verify(_ url: URL, manifest: MacUpdateManifest? = nil) throws {
+    public static func verify(_ url: URL, manifest: MacUpdateManifest? = nil, installed: Bool = false) throws {
         let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
         guard values.isDirectory == true, values.isSymbolicLink != true,
               let info = try PropertyListSerialization.propertyList(from: Data(contentsOf: url.appendingPathComponent("Contents/Info.plist")), format: nil) as? [String: Any],
@@ -91,8 +91,14 @@ public enum AppBundleIntegrity {
               info["CFBundleExecutable"] as? String == "DropSpace" else {
             throw DropSpaceError.invalid("Unexpected application identity")
         }
+        if installed, info["DropSpaceReleaseTag"] as? String != "macos-" + Baseline.version {
+            throw DropSpaceError.invalid("DropSpace changed while preparing this update")
+        }
         if let manifest {
+            let version = try MacVersion(manifest.tag)
             guard info["DropSpaceReleaseTag"] as? String == manifest.tag,
+                  info["DropSpaceWindowsBaseline"] as? String == manifest.windowsBaseline,
+                  info["CFBundleShortVersionString"] as? String == "\(version.major).\(version.minor).\(version.patch)",
                   info["CFBundleVersion"] as? String == manifest.bundleVersion,
                   info["LSMinimumSystemVersion"] as? String == manifest.minimumOS else {
                 throw DropSpaceError.invalid("Application metadata does not match update manifest")

@@ -42,6 +42,10 @@ import Observation
         cancelled.insert(id); task.cancel()
     }
 
+    public func cancelAll() {
+        for id in tasks.keys { cancel(id) }
+    }
+
     public func shutdown() async {
         closed = true
         let pending = Array(tasks.values)

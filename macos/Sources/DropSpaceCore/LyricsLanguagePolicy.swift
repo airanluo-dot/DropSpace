@@ -1,5 +1,29 @@
 import Foundation
 import CryptoKit
+import Synchronization
+
+/// Session-only language data is shared by value copies that change just the
+/// translation presentation. A new source, timing, or provider payload gets
+/// a fresh projection. Each property is populated only when actually needed.
+final class LyricsLanguageData: Sendable {
+    final class Once<Value: Sendable>: Sendable {
+        private let storage = Mutex<Value?>(nil)
+        func get(_ compute: () -> Value) -> Value {
+            storage.withLock { current in
+                if let current { return current }
+                let result = compute(); current = result
+                return result
+            }
+        }
+    }
+    let parts = Once<[[String]]>()
+    let original = Once<String>()
+    let translation = Once<String>()
+    let identity = Once<String>()
+    let songSample = Once<String>()
+    let translationSample = Once<String>()
+    let targets = Once<Set<String>>()
+}
 
 public enum LyricsLanguageRole: String, Codable, Sendable { case original, providerTranslation }
 public enum LyricsWholeTrackDecision: String, Codable, Sendable { case noContent, originalTarget, providerTarget, allowAI }
@@ -52,6 +76,9 @@ public enum LyricsLanguagePolicy {
         text.components(separatedBy: CharacterSet(charactersIn: "\r\n\u{85}\u{2028}\u{2029}")).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
     }
     public static func parts(_ document: LyricsDocument) -> [[String]] {
+        document.languageData.parts.get { projectRows(document) }
+    }
+    private static func projectRows(_ document: LyricsDocument) -> [[String]] {
         var rows = document.lines.map { line in
             physicalLines(line.text).map { timestamp.stringByReplacingMatches(in: $0, range: NSRange($0.startIndex..., in: $0), withTemplate: "").trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty && !LyricsTextPolicy.isCredit($0) }
         }
@@ -73,6 +100,10 @@ public enum LyricsLanguagePolicy {
         return line.originalProviderTranslation
     }
     public static func sample(_ document: LyricsDocument, role: LyricsLanguageRole) -> String {
+        let slot = role == .original ? document.languageData.songSample : document.languageData.translationSample
+        return slot.get { makeSample(document, role: role) }
+    }
+    private static func makeSample(_ document: LyricsDocument, role: LyricsLanguageRole) -> String {
         let pieces: [String]
         if role == .original { pieces = parts(document).flatMap { $0 } }
         else { pieces = document.lines.filter { !LyricsTextPolicy.isCredit($0.text) }.compactMap(providerTranslation).flatMap { physicalLines($0.text) } }
@@ -85,10 +116,19 @@ public enum LyricsLanguagePolicy {
     public static func trustedProviderTarget(_ document: LyricsDocument, target language: String) -> Bool {
         let normalized = target(language)
         guard !normalized.isEmpty else { return false }
-        let text = document.lines.filter { !LyricsTextPolicy.isCredit($0.text) }.compactMap(providerTranslation).filter { $0.languageIsExplicit == true && target($0.language) == normalized }.map(\.text).joined(separator: " ")
+        return document.languageData.targets.get {
+            var text: [String: String] = [:]
+            for line in document.lines {
+                guard let native = providerTranslation(line), native.languageIsExplicit == true, !LyricsTextPolicy.isCredit(line.text) else { continue }
+                text[target(native.language), default: ""] += native.text
+            }
+            return Set(text.compactMap { language, payload in isTrusted(payload, language: language) ? language : nil })
+        }.contains(normalized)
+    }
+    static func isTrusted(_ text: String, language: String) -> Bool {
         let letters = text.unicodeScalars.filter(isLetter)
         guard !letters.isEmpty else { return false }
-        switch normalized {
+        switch language {
         case "zh": return letters.contains { (0x3400...0x9fff).contains($0.value) || (0x20000...0x323af).contains($0.value) } && !letters.contains { (0x3040...0x30ff).contains($0.value) }
         case "en": let latin = letters.filter { (0x41...0x24f).contains($0.value) }.count; return latin > 0 && Double(latin) >= Double(letters.count) / 2
         default: return true
@@ -105,11 +145,14 @@ public enum LyricsLanguagePolicy {
         else if trustedProviderTarget(document, target: language) || predictedProvider { decision = .providerTarget }
         else { decision = .allowAI }
         if decision == .providerTarget && predictedProvider {
+            // Inference can supply missing language tags, changing the provider
+            // revision. Never reuse the input's cached projection after that edit.
+            document.resetLanguageData()
             for index in document.lines.indices {
                 let line = document.lines[index]
                 if line.translationOrigin == .provider, !(line.secondary ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                    line.translationLanguageIsExplicit == false || (line.translationLanguage ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    document.lines[index].translationLanguage = normalized; document.lines[index].translationLanguageIsExplicit = false
+                    document.translationRows[index].translationLanguage = normalized; document.translationRows[index].translationLanguageIsExplicit = false
                 }
             }
         }
@@ -146,15 +189,24 @@ public enum LyricsLanguagePolicy {
             var artist: String?; var album: String?; var duration: Double?; var canonicalTitle: String?; var revision: Int
         }
         let match = document.match
-        return hash(Identity(provider: document.provider, candidateID: match?.candidateID, trackIdentity: match?.trackIdentity, title: match?.title, artist: match?.artist, album: match?.album, duration: match?.duration, canonicalTitle: match?.canonicalTitle, revision: document.providerDataRevision))
+        return document.languageData.identity.get {
+            hash(Identity(provider: document.provider, candidateID: match?.candidateID, trackIdentity: match?.trackIdentity, title: match?.title,
+                          artist: match?.artist, album: match?.album, duration: match?.duration, canonicalTitle: match?.canonicalTitle,
+                          revision: document.providerDataRevision))
+        }
     }
     public static func originalRevision(_ document: LyricsDocument) -> String {
-        struct Line: Encodable { var occurrence: Int; var text: String; var start: Double; var end: Double; var language: String? }
-        return hash(document.lines.enumerated().map { Line(occurrence: $0.offset, text: $0.element.text, start: $0.element.start, end: $0.element.end, language: $0.element.sourceLanguage) })
+        struct Line: Encodable { var occurrence: Int; var text: String; var start: Double; var end: Double; var language: String?; var isBackground: Bool? }
+        return document.languageData.original.get {
+            hash(document.lines.enumerated().map { Line(occurrence: $0.offset, text: $0.element.text, start: $0.element.start,
+                end: $0.element.end, language: $0.element.sourceLanguage, isBackground: $0.element.isBackground) })
+        }
     }
     public static func translationRevision(_ document: LyricsDocument) -> String {
         struct Line: Encodable { var occurrence: Int; var translation: LyricsProviderTranslation }
-        return hash(document.lines.enumerated().compactMap { item in providerTranslation(item.element).map { Line(occurrence: item.offset, translation: $0) } })
+        return document.languageData.translation.get {
+            hash(document.lines.enumerated().compactMap { item in providerTranslation(item.element).map { Line(occurrence: item.offset, translation: $0) } })
+        }
     }
     private static func hash<T: Encodable>(_ value: T) -> String {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]

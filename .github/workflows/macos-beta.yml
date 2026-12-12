@@ -1,0 +1,138 @@
+name: macOS Beta candidate
+on:
+  push:
+    branches: [codex/macos-0.1.0-beta.2]
+    paths: ['macos/**', '.github/workflows/macos-beta.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-build-${{ github.ref }}-${{ contains(github.event.head_commit.message, '[inspect]') && 'review' || 'candidate' }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Inspect native toolchain
+        run: |
+          test "$(uname -m)" = arm64
+          xcodebuild -version
+          xcrun swift --version
+          cmake --version
+          xcrun --show-sdk-version
+          echo "CMAKE_BIN=$(command -v cmake)" >> "$GITHUB_ENV"
+      - name: Compile Swift package and type-check native app
+        if: "!contains(github.event.head_commit.message, '[inspect]') && (!contains(github.event.head_commit.message, '[language]') || contains(github.event.head_commit.message, '[package]'))"
+        run: macos/scripts/check-native.sh
+      - name: Review the requested windows in an isolated profile
+        if: contains(github.event.head_commit.message, '[inspect]')
+        run: macos/scripts/check-native.sh --review-windows
+      - name: Resolve native control symbols in AppKit
+        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[inspect]') }}
+        run: python3 macos/scripts/review-symbols.py
+      - name: Preserve the explicitly requested native window review
+        if: always() && contains(github.event.head_commit.message, '[inspect]')
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Native-windows-${{ github.sha }}
+          path: macos/build/window-review/
+          if-no-files-found: warn
+          retention-days: 3
+      - name: Review two isolated DropLink endpoints
+        if: contains(github.event.head_commit.message, '[link]')
+        run: python3 macos/scripts/review-droplink.py
+      - name: Prepare the native shader compiler
+        if: contains(github.event.head_commit.message, '[package]') || github.event_name == 'workflow_dispatch'
+        run: |
+          if ! xcrun metal -v > /dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          xcrun metal -v
+      - name: Build and verify Apple Silicon package
+        id: package
+        if: contains(github.event.head_commit.message, '[package]') || github.event_name == 'workflow_dispatch'
+        run: |
+          python3 macos/scripts/package.py --output macos/dist/candidate
+          cd macos/dist/candidate
+          shasum -a 256 -c SHA256SUMS-macos.txt
+      - name: Keep candidate without publishing a release
+        if: contains(github.event.head_commit.message, '[package]') || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: DropSpace-macOS-arm64-${{ github.sha }}
+          path: macos/dist/candidate/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Review a Beta 1 profile with the installed candidate
+        if: ${{ !cancelled() && steps.package.outcome == 'success' && contains(github.event.head_commit.message, '[upgrade]') }}
+        run: python3 macos/scripts/review-upgrade.py
+      - name: Check the Beta 1 update boundary, installation and rollback
+        if: ${{ !cancelled() && steps.package.outcome == 'success' && contains(github.event.head_commit.message, '[swap]') }}
+        run: |
+          curl --fail --location --proto '=https' --proto-redir '=https' --silent --show-error \
+            -o "$RUNNER_TEMP/DropSpace-macOS-beta1.zip" \
+            https://github.com/airanluo-dot/DropSpace/releases/download/macos-v0.1.0-beta.1/DropSpace-macOS-arm64.zip
+          python3 macos/scripts/review-swap.py --beta1-zip "$RUNNER_TEMP/DropSpace-macOS-beta1.zip"
+      - name: Link the native language host against the candidate's Swift sources
+        if: contains(github.event.head_commit.message, '[language]')
+        run: |
+          if [[ ! -f macos/dist/candidate/DropSpace-macOS-arm64.zip ]]; then
+            # A language-only retry can reuse the immediate parent's package
+            # only when no shipping inputs have changed.
+            git diff --exit-code HEAD^ HEAD -- . ':!.github/workflows/macos-beta.yml' ':!macos/scripts/review-language.py'
+            swift build --package-path macos -c release --target DropSpaceInfrastructure
+          fi
+          python3 macos/scripts/review-language.py --build-driver "$RUNNER_TEMP/Review"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: contains(github.event.head_commit.message, '[language]')
+        with:
+          name: Review-host
+          path: ${{ runner.temp }}/Review
+          if-no-files-found: error
+          retention-days: 1
+
+  language:
+    needs: native
+    if: contains(github.event.head_commit.message, '[language]')
+    runs-on: macos-26
+    timeout-minutes: 40
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: Review-host
+          path: ${{ runner.temp }}
+      - name: Retrieve the candidate from this branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGED: ${{ contains(github.event.head_commit.message, '[package]') }}
+        run: |
+          sha="$GITHUB_SHA"
+          if [[ "$PACKAGED" != true ]]; then sha=$(git rev-parse HEAD^); fi
+          name="DropSpace-macOS-arm64-$sha"
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name" \
+            --jq '.artifacts[] | select(.expired == false and .workflow_run.head_branch == env.GITHUB_REF_NAME and .workflow_run.head_repository_id == .workflow_run.repository_id) | .workflow_run.id' | head -1)
+          test -n "$run"
+          gh run download "$run" -n "$name" -D macos/dist/candidate
+          cd macos/dist/candidate
+          test "$(jq -r .sourceCommit build-receipt.json)" = "$sha"
+          shasum -a 256 -c SHA256SUMS-macos.txt
+      - name: Review the packaged language workers and optional 1.8B translation
+        run: |
+          chmod +x "$RUNNER_TEMP/Review"
+          python3 macos/scripts/review-language.py --driver "$RUNNER_TEMP/Review" --fetch-18b

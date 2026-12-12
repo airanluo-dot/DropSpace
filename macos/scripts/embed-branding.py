@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import plistlib
 from pathlib import Path
 import shutil
 import subprocess
@@ -19,6 +20,14 @@ if hashlib.sha256(source.read_bytes()).hexdigest() != manifest['sha256']:
 destination = args.app / 'Contents/Resources'
 destination.mkdir(parents=True, exist_ok=True)
 shutil.copy2(source, destination / 'DropSpaceLogo.png')
+# Finder and permission dialogs are localized by macOS before the app loads
+# its own language preference. Bundle the matching system tables as well.
+for language, messages in json.loads((root / 'localization/system-strings.json').read_text()).items():
+    folder = destination / (language + '.lproj')
+    folder.mkdir(exist_ok=True)
+    services = {'Add to DropSpace': messages.pop('Add to DropSpace')}
+    for filename, table in [('InfoPlist', messages), ('ServicesMenu', services)]:
+        (folder / (filename + '.strings')).write_bytes(plistlib.dumps(table, fmt=plistlib.FMT_BINARY))
 with tempfile.TemporaryDirectory(prefix='dropspace-icon-') as temporary:
     iconset = Path(temporary) / 'DropSpace.iconset'
     iconset.mkdir()

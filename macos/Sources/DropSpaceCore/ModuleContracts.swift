@@ -331,7 +331,7 @@ public enum ModuleContract {
     }
     public static func validate(_ manifest: ModuleManifest, installed: [String: ModuleInstallation], systemVersion: OperatingSystemVersion) throws {
         func require(_ condition: @autoclosure () -> Bool, _ code: String) throws { if !condition() { throw DropSpaceError.invalid(code) } }
-        try require(manifest.manifestVersion == 1 && manifest.protocolVersion == protocolVersion && manifest.uiVersion == 1 && manifest.minimumHostInterface <= hostInterface && manifest.maximumHostInterface >= hostInterface, "HostInterfaceRequired")
+        try require(manifest.manifestVersion == 1 && manifest.protocolVersion == protocolVersion && manifest.uiVersion == 1 && manifest.minimumHostInterface <= hostInterface && manifest.maximumHostInterface >= hostInterface, "HostInterfaceRequired:\(manifest.minimumHostInterface)")
         guard validID(manifest.id), version(manifest.version) != nil, manifest.publisher == "airanluo-dot/DropSpace",
               manifest.system == "macos", manifest.architecture == "arm64", let minimum = manifest.minimumMacOSVersion.flatMap({ version($0, os: true) }),
               ![systemVersion.majorVersion, systemVersion.minorVersion, systemVersion.patchVersion].lexicographicallyPrecedes(minimum) else { throw DropSpaceError.invalid("ModuleIncompatible") }
@@ -342,9 +342,8 @@ public enum ModuleContract {
             try require(capability.fallback == "omit", "OptionalFallbackRequired")
         }
         for dependency in manifest.dependencies {
-            guard dependency.id != manifest.id, validID(dependency.id), let lower = version(dependency.minimumVersion),
-                  let upper = version(dependency.maximumVersionExclusive), let current = (installed[dependency.id]?.version).flatMap({ version($0) }),
-                  !current.lexicographicallyPrecedes(lower), current.lexicographicallyPrecedes(upper) else { throw DropSpaceError.invalid("DependencyUnavailable:" + dependency.id) }
+            guard dependency.id != manifest.id, validID(dependency.id), let current = installed[dependency.id]?.version,
+                  dependency.supports(current) else { throw DropSpaceError.invalid("DependencyUnavailable:" + dependency.id) }
         }
         try require(manifest.data.version >= 1 && manifest.data.minimumReadableVersion >= 1 && manifest.data.minimumReadableVersion <= manifest.data.version && manifest.data.maximumReadableVersion >= manifest.data.version, "InvalidDataFormat")
         try require((1...128).contains(manifest.files.count) && manifest.files.contains(where: { $0.path == manifest.entryPoint }) && !manifest.entryPoint.lowercased().hasSuffix(".exe") &&

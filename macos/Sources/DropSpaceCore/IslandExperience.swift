@@ -15,7 +15,7 @@ public struct IslandExperienceSnapshot: Equatable, Sendable {
     public var revision: Int64 = 0
 }
 
-/// Port of frozen IslandExperienceCoordinator / IslandPresencePolicy. All time
+/// Shared IslandExperienceCoordinator / IslandPresencePolicy. All time
 /// comes from the caller; a media refresh cannot restart an existing hide clock.
 public struct IslandExperience: Sendable {
     public private(set) var current = IslandExperienceSnapshot()
@@ -25,6 +25,7 @@ public struct IslandExperience: Sendable {
     public private(set) var fileState: IslandState = .hidden
     private var mediaAvailable = false, mediaPlaying = false, manual = false, expanded = false
     private var resident = false, allows = true, dismissed = false, hideCompleted = false
+    private var suppressForMusicWindow = false
     private var mediaIdentity: String?
     private var page: IslandPage = .files
     private var selected = false
@@ -33,7 +34,13 @@ public struct IslandExperience: Sendable {
     private var delay = 3000
     public init() {}
     public var manuallyOpen: Bool { manual && expanded }
-    public mutating func updateSettings(_ appearance: IslandAppearanceSettings, priority: String, fullscreenAllows: Bool, now: Date) {
+    public mutating func updateSettings(_ appearance: IslandAppearanceSettings, priority: String, fullscreenAllows: Bool,
+                                        musicWindowVisible: Bool = false, musicWindowActivated: Bool = false, now: Date) {
+        let suppress = musicWindowVisible && appearance.hideIslandWhenMusicWindowVisible
+        if suppress && (!suppressForMusicWindow || (musicWindowActivated && manuallyOpen)) {
+            manual = false; expanded = false; hideStarted = nil; hideCompleted = false; hideGeneration += 1
+        }
+        suppressForMusicWindow = suppress
         resident = appearance.resident; delay = min(10_000, max(0, Int((Double(appearance.hideDelayMilliseconds) / 1000).rounded()) * 1000))
         allows = fullscreenAllows
         if self.priority != priority { self.priority = priority; selected = false }
@@ -50,7 +57,7 @@ public struct IslandExperience: Sendable {
         if count > fileCount { dismissed = false }
         if fileCount > 0 && count == 0 && page == .files { selected = false }
         fileCount = count
-        if count == 0 { expandedDropActive = false; if fileState == .compact { fileState = .dismissing } }
+        if count == 0 { if fileState == .compact { fileState = .dismissing } }
         else if fileState == .hidden || fileState == .dismissing { fileState = .compact }
         reconcile(now)
     }
@@ -113,13 +120,16 @@ public struct IslandExperience: Sendable {
         case .files: variant = fileCount == 1 ? .singleFile : fileCount > 1 ? .multipleFiles : .emptyWake
         case .none: variant = .idle
         }
-        let desired = (resident || mediaPlaying || manuallyOpen || files || dragging || hasNotification || hasVolume) && (allows || manuallyOpen) && !dismissed
+        let musicSuppressed = suppressForMusicWindow && !manuallyOpen && !dragging
+        let desired = (resident || mediaPlaying || manuallyOpen || files || dragging || hasNotification || hasVolume) &&
+            (allows || manuallyOpen || dragging) && !dismissed && !musicSuppressed
         if desired {
             if hideStarted != nil { hideStarted = nil; hideGeneration += 1 }; hideCompleted = false
             if state == .hidden { state = .compact }
         } else {
+            if musicSuppressed { expanded = false; hideStarted = nil }
             if hideCompleted { state = .hidden }
-            else if dismissed { state = current.state == .hidden ? .hidden : .dismissing }
+            else if dismissed || musicSuppressed { state = current.state == .hidden ? .hidden : .dismissing }
             else if hideStarted != nil || current.state != .hidden && current.state != .dismissing {
                 if hideStarted == nil { hideStarted = now; hideGeneration += 1 }
                 state = current.state == .dismissing || now >= hideStarted!.addingTimeInterval(Double(delay) / 1000) ? .dismissing : .compact
@@ -135,6 +145,7 @@ public struct IslandExperience: Sendable {
 }
 
 public struct IslandGeometry: Equatable, Sendable {
+    public static let placementEditor = IslandGeometry(width: 400, height: 96, radius: 22)
     public var width: Double, height: Double, radius: Double
     public init(width: Double, height: Double, radius: Double) { self.width = width; self.height = height; self.radius = radius }
     public static func files(_ state: IslandState) -> Self {
@@ -150,9 +161,9 @@ public struct IslandGeometry: Equatable, Sendable {
         switch variant {
         case .singleFile: .init(width: 340, height: 64, radius: 32)
         case .multipleFiles: .init(width: 200, height: 64, radius: 32)
-        case .emptyWake: .init(width: 88, height: 40, radius: 20)
+        case .emptyWake, .idle: .init(width: 40 * 290.0 / 110, height: 40, radius: 20)
         case .activity: .init(width: 400, height: 80, radius: 40)
-        case .idle, .music: .init(width: 180, height: 40, radius: 20)
+        case .music: .init(width: 180, height: 40, radius: 20)
         }
     }
 }

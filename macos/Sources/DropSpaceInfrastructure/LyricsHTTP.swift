@@ -36,13 +36,14 @@ public indirect enum LyricsJSON: Codable, Sendable {
 }
 public struct LyricsHTTPError: Error, LocalizedError, Sendable {
     public let status: Int
+    public var retryAfter: Double? = nil
     public var errorDescription: String? { "Lyrics source returned HTTP \(status)" }
 }
 public protocol LyricsTransport: Sendable {
     func request(_ url: URL, json: Data?, referer: URL?) async throws -> LyricsJSON
 }
 public protocol QQMusicAuthenticatedTransport: LyricsTransport {
-    func requestQQMusic(json: Data, credentials: QQMusicRequestCredentials, session: QQMusicSession) async throws -> LyricsJSON
+    func requestQQMusic(json: Data, search: Bool, credentials: QQMusicRequestCredentials, session: QQMusicSession) async throws -> LyricsJSON
 }
 public extension LyricsTransport {
     func get(_ url: URL, referer: URL? = nil) async throws -> LyricsJSON { try await request(url, json: nil, referer: referer) }
@@ -53,6 +54,7 @@ private final class LyricsRedirectDelegate: NSObject, URLSessionTaskDelegate, Se
 }
 public actor LyricsHTTP: LyricsTransport, QQMusicAuthenticatedTransport {
     private struct QQAuthorization: Sendable {
+        let search: Bool
         let credentials: QQMusicRequestCredentials
         let session: QQMusicSession
     }
@@ -60,8 +62,7 @@ public actor LyricsHTTP: LyricsTransport, QQMusicAuthenticatedTransport {
     private let session: URLSession
     private let netEaseGate = DownloadPermitPool(limit: 1)
     private var netEaseNext = ContinuousClock.now
-    private var searchCooldown = ContinuousClock.now
-    private var lyricCooldown = ContinuousClock.now
+    private var health = LyricsRequestHealth()
     private static let hosts: Set<String> = ["music.163.com", "c.y.qq.com", "u.y.qq.com", "lyrics.kugou.com", "songsearch.kugou.com", "lrclib.net", "api.amll.dev"]
     public init(budget: DownloadBudget) {
         self.budget = budget
@@ -81,20 +82,22 @@ public actor LyricsHTTP: LyricsTransport, QQMusicAuthenticatedTransport {
     public func request(_ url: URL, json: Data? = nil, referer: URL? = nil) async throws -> LyricsJSON {
         try await request(url, json: json, referer: referer, qq: nil)
     }
-    public func requestQQMusic(json: Data, credentials: QQMusicRequestCredentials, session: QQMusicSession) async throws -> LyricsJSON {
+    public func requestQQMusic(json: Data, search: Bool, credentials: QQMusicRequestCredentials, session: QQMusicSession) async throws -> LyricsJSON {
         try await request(URL(string: "https://u.y.qq.com/cgi-bin/musicu.fcg")!, json: json,
-                          referer: URL(string: "https://y.qq.com/"), qq: .init(credentials: credentials, session: session))
+                          referer: URL(string: "https://y.qq.com/"), qq: .init(search: search, credentials: credentials, session: session))
     }
+    public func retryTransientFailures(_ provider: LyricsProvider) { health.retryTransientFailures(provider) }
     private func request(_ url: URL, json: Data?, referer: URL?, qq: QQAuthorization?) async throws -> LyricsJSON {
         guard Self.trusted(url) else { throw DropSpaceError.invalid("Untrusted lyrics host") }
-        let netEase = url.host == "music.163.com", search = url.path.localizedCaseInsensitiveContains("search")
-        if netEase {
+        try Task.checkCancellation()
+        let endpoint = LyricsRequestHealth.Endpoint(url, qqSearch: qq?.search)
+        var revision = try health.admit(endpoint)
+        if endpoint.provider == .netEase {
             let permit = try await netEaseGate.acquire()
             do {
-                guard ContinuousClock.now >= (search ? searchCooldown : lyricCooldown) else { throw DropSpaceError.unavailable("NetEase request cooldown is active") }
                 if ContinuousClock.now < netEaseNext { try await Task.sleep(until: netEaseNext, clock: .continuous) }
                 try Task.checkCancellation()
-                guard ContinuousClock.now >= (search ? searchCooldown : lyricCooldown) else { throw DropSpaceError.unavailable("NetEase request cooldown is active") }
+                revision = try health.admit(endpoint)
                 netEaseNext = .now.advanced(by: .milliseconds(500)); await netEaseGate.release(permit)
             } catch { await netEaseGate.release(permit); throw error }
         }
@@ -106,15 +109,13 @@ public actor LyricsHTTP: LyricsTransport, QQMusicAuthenticatedTransport {
                 defer { group.cancelAll() }
                 return try await group.next()!
             }
-            if netEase, [405, 429].contains(Int(result["code"].number)) { cooldown(search: search) }
+            try Task.checkCancellation()
+            health.received(result, endpoint: endpoint, revision: revision, catalog: url.host == "songsearch.kugou.com")
             await budget.connections.release(connection); return result
         } catch {
-            if netEase, (error as? LyricsHTTPError)?.status == 429 { cooldown(search: search) }
+            if !Task.isCancelled { health.received(error, endpoint: endpoint, revision: revision) }
             await budget.connections.release(connection); throw error
         }
-    }
-    private func cooldown(search: Bool) {
-        if search { searchCooldown = .now.advanced(by: .seconds(30)) } else { lyricCooldown = .now.advanced(by: .seconds(30)) }
     }
     private func fetch(_ source: URL, json: Data?, referer: URL?, qq: QQAuthorization?) async throws -> LyricsJSON {
         var url = source
@@ -150,7 +151,9 @@ public actor LyricsHTTP: LyricsTransport, QQMusicAuthenticatedTransport {
                       Self.trusted(next), next.host?.lowercased() == url.host?.lowercased() else { throw DropSpaceError.invalid("Untrusted or excessive lyrics redirect") }
                 url = next; continue
             }
-            guard (200..<300).contains(http.statusCode) else { throw LyricsHTTPError(status: http.statusCode) }
+            guard (200..<300).contains(http.statusCode) else {
+                throw LyricsHTTPError(status: http.statusCode, retryAfter: LyricsRequestHealth.retryAfter(http.value(forHTTPHeaderField: "Retry-After")))
+            }
             guard response.expectedContentLength <= 3 * 1024 * 1024 else { throw DropSpaceError.limit("Lyrics response exceeds limit") }
             var bytes = Data(), charged = 0
             for try await byte in stream {

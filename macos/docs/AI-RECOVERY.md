@@ -1,5 +1,7 @@
 # AI lyric recovery and inline Music controls
 
+> Historical Beta 1 evidence. See the [Beta 2 implementation and verification record](beta2/LYRICS.md) for current behavior.
+
 Fixed source: Windows `v0.3.2-beta.7`,
 `1cd4620dd58a67b0963b73487743137813b8864a`.
 This is scoped implementation/validation evidence, not complete AI or Mac parity.

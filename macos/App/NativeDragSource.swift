@@ -22,14 +22,16 @@ extension View {
         })
     }
     func nativeDragSource(space: String, prepare: @escaping @MainActor (UUID) async throws -> [NativeDragContent],
-                          failure: @escaping @MainActor (String) -> Void) -> some View {
-        modifier(NativeDragSourceModifier(space: space, prepare: prepare, failure: failure))
+                          failure: @escaping @MainActor (String) -> Void,
+                          dragging: @escaping @MainActor (Bool) -> Void = { _ in }) -> some View {
+        modifier(NativeDragSourceModifier(space: space, prepare: prepare, failure: failure, dragging: dragging))
     }
 }
 private struct NativeDragSourceModifier: ViewModifier {
     let space: String
     let prepare: @MainActor (UUID) async throws -> [NativeDragContent]
     let failure: @MainActor (String) -> Void
+    let dragging: @MainActor (Bool) -> Void
     @State private var regions: [UUID: CGRect] = [:]
     func body(content: Content) -> some View {
         content.coordinateSpace(name: space)
@@ -38,7 +40,7 @@ private struct NativeDragSourceModifier: ViewModifier {
                 GeometryReader { geometry in
                     let origin = geometry.frame(in: .global).origin
                     NativeDragBridge(regions: regions.mapValues { $0.offsetBy(dx: -origin.x, dy: -origin.y) },
-                                     prepare: prepare, failure: failure)
+                                     prepare: prepare, failure: failure, dragging: dragging)
                         .frame(width: geometry.size.width, height: geometry.size.height)
                 }
             }
@@ -48,18 +50,28 @@ private struct NativeDragBridge: NSViewRepresentable {
     let regions: [UUID: CGRect]
     let prepare: @MainActor (UUID) async throws -> [NativeDragContent]
     let failure: @MainActor (String) -> Void
+    let dragging: @MainActor (Bool) -> Void
     func makeNSView(context: Context) -> NativeDragView { NativeDragView() }
     func updateNSView(_ view: NativeDragView, context: Context) {
-        view.regions = regions; view.prepare = prepare; view.failure = failure
+        view.regions = regions; view.prepare = prepare; view.failure = failure; view.presence = dragging
     }
     static func dismantleNSView(_ view: NativeDragView, coordinator: ()) { view.retire() }
 }
+protocol WorkspaceDragOrigin: AnyObject {}
+
 /// Observes only this view's window and row regions. Normal clicks, buttons,
 /// context menus and selection stay with SwiftUI; only an admitted drag is owned.
-private final class NativeDragView: NSView, NSDraggingSource {
+private final class NativeDragView: NSView, NSDraggingSource, WorkspaceDragOrigin {
     var regions: [UUID: CGRect] = [:]
     var prepare: (@MainActor (UUID) async throws -> [NativeDragContent])?
     var failure: (@MainActor (String) -> Void)?
+    var presence: (@MainActor (Bool) -> Void)?
+    private var interactionActive = false
+    private func setInteraction(_ value: Bool) {
+        guard interactionActive != value else { return }
+        interactionActive = value
+        presence?(value)
+    }
     private var monitor: Any?
     private var down: (id: UUID, point: CGPoint)?
     private var latestDrag: NSEvent?
@@ -109,10 +121,12 @@ private final class NativeDragView: NSView, NSDraggingSource {
         latestDrag = event
         guard preparation == nil, let prepare else { return nil }
         let run = generation
+        setInteraction(true)
         preparation = Task { [weak self] in
             defer {
                 if let self, generation == run {
                     preparation = nil; self.down = nil; latestDrag = nil
+                    if !dragging { setInteraction(false) }
                 }
             }
             do {
@@ -156,8 +170,10 @@ private final class NativeDragView: NSView, NSDraggingSource {
     }
     private func cancelPreparation() {
         generation += 1; preparation?.cancel(); preparation = nil; down = nil; latestDrag = nil
+        if !dragging { setInteraction(false) }
     }
     func retire() {
+        dragging = false
         cancelPreparation()
         if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
     }

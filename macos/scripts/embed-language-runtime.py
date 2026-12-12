@@ -36,6 +36,12 @@ licenses = args.app / 'Contents/Resources/ThirdPartyLicenses'
 for directory in [helpers, models, licenses]: directory.mkdir(parents=True, exist_ok=True)
 subprocess.run(['/usr/bin/python3', str(root / 'scripts/embed-branding.py'), '--app', str(args.app)], check=True)
 subprocess.run(['/bin/zsh', str(root / 'scripts/build-module-guardian.sh')], check=True)
+for name in ('DropSpaceAgentClient', 'DropSpaceUpdateHelper'):
+    executable = helpers / name
+    shutil.copy2(root / 'build' / name, executable)
+    executable.chmod(0o755)
+    subprocess.run(['/usr/bin/codesign', '--force', '--sign', '-', '--timestamp=none', str(executable)], check=True)
+shutil.copy2(root / 'docs/DISTRIBUTION.md', args.app / 'Contents/Resources/Distribution.md')
 guardian = root / 'build/module-guardian/module-guardian'
 shutil.copy2(guardian, helpers / guardian.name)
 (helpers / guardian.name).chmod(0o755)

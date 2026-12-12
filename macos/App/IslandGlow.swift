@@ -51,7 +51,9 @@ private struct GlowSurface: View {
         panel.ignoresMouseEvents = true; panel.hidesOnDeactivate = false; panel.isFloatingPanel = true
         panel.isExcludedFromWindowsMenu = true; panel.setAccessibilityHidden(true)
         panel.level = owner.level
-        panel.contentView = NSHostingView(rootView: GlowSurface(presentation: presentation))
+        let host = NSHostingView(rootView: GlowSurface(presentation: presentation))
+        host.sizingOptions = []; host.safeAreaRegions = []
+        panel.contentView = host
         for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification, NSWindow.didChangeOcclusionStateNotification] {
             observers.append(NotificationCenter.default.addObserver(forName: name, object: owner, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.refresh() }
@@ -82,15 +84,35 @@ private struct GlowSurface: View {
         if track != media.trackID { track = media.trackID; audio.reset() }
         let lyrics = model.settings.lyrics
         let surface = (island.snapshot.state == .compact || island.snapshot.state == .expanded) && island.motion.opacity > 0.01
-        let translation = markers.values.compactMap(\.value).first { $0.isCurrentVisible(in: island) }
-        eligible = LyricsGlowPolicy.eligible(mode: lyrics.glowMode, playing: media.playing && !media.title.isEmpty,
+        let playing = media.playing && !media.isBroadcastOnly && !media.title.isEmpty
+        let translation = surface && playing && lyrics.glowMode == "aiLyrics"
+            ? markers.values.lazy.compactMap(\.value).first { $0.isCurrentVisible(in: island) } : nil
+        eligible = LyricsGlowPolicy.eligible(mode: lyrics.glowMode, playing: playing,
             islandVisible: surface, translationVisible: translation != nil,
             origin: translation?.origin ?? .none, translation: translation?.text)
         reduced = model.settings.overlayMotion == .reduced ||
             model.settings.overlayMotion == .system && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        model.spectrum.setGlow(audioOwner, eligible: eligible)
+        model.spectrum.setGlow(audioOwner, eligible: eligible && !reduced)
         geometry()
+        if reduced, eligible, panel.isVisible, isSettled(simplified: lyrics.simplifiedGlow) {
+            timer?.invalidate(); timer = nil
+            return
+        }
         if eligible || envelope.state.brightness > 0 { start() }
+    }
+    /// With motion reduced, the envelope can finish its fade without any
+    /// further color or band changes. Compare to the envelope's own final
+    /// output so a slow fade cannot be mistaken for a stationary frame.
+    private func isSettled(simplified: Bool) -> Bool {
+        var target = envelope
+        target.advance(eligible: true, energy: 0, seconds: 5, reducedMotion: true, simplified: simplified)
+        return Self.quantized(target.state) == presentation.value
+    }
+    private static func quantized(_ state: LyricsGlowVisualState) -> LyricsGlowVisualState {
+        var value = state
+        value.brightness = (value.brightness * 1024).rounded(.toNearestOrEven) / 1024
+        value.simplification = (value.simplification * 1024).rounded(.toNearestOrEven) / 1024
+        return value
     }
     private func start() {
         guard timer == nil else { return }
@@ -108,14 +130,11 @@ private struct GlowSurface: View {
         let spectrum = model.spectrum.frame
         if eligible && !reduced {
             audio.advance(energy: LyricsGlowPolicy.energy(spectrum),
-                          bands: spectrum.mode == .processLoopback ? spectrum.bands : [], seconds: seconds)
+                          bands: spectrum.mode == .processLoopback ? spectrum.responseBands : [], seconds: seconds)
         } else { audio.reset() }
         envelope.advance(eligible: eligible, energy: audio.energy, seconds: seconds, reducedMotion: reduced,
                          bands: audio.bands, simplified: model.settings.lyrics.simplifiedGlow)
-        var value = envelope.state
-        // Same sub-byte presentation coalescing as the baseline rasterizer.
-        value.brightness = (value.brightness * 1024).rounded(.toNearestOrEven) / 1024
-        value.simplification = (value.simplification * 1024).rounded(.toNearestOrEven) / 1024
+        let value = Self.quantized(envelope.state)
         if value != presentation.value { presentation.value = value }
         if value.brightness > 0, let owner, owner.isVisible {
             if panel.parent == nil { owner.addChildWindow(panel, ordered: .below) }
@@ -139,7 +158,8 @@ private struct GlowSurface: View {
         if presentation.size != owner.frame.size { presentation.size = owner.frame.size }
         if presentation.radius != island.motion.radius { presentation.radius = island.motion.radius }
         panel.alphaValue = owner.alphaValue
-        panel.collectionBehavior = owner.collectionBehavior
+        if panel.level != owner.level { panel.level = owner.level }
+        if panel.collectionBehavior != owner.collectionBehavior { panel.collectionBehavior = owner.collectionBehavior }
     }
     private func hideImmediately() {
         eligible = false; island?.model?.spectrum.setGlow(audioOwner, eligible: false)
@@ -159,6 +179,11 @@ private struct GlowSurface: View {
 private final class GlowPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        // The outer glow can extend above the display. Clip that part at the
+        // screen edge without moving the shader origin away from its owner.
+        frameRect
+    }
 }
 
 /// The secondary text supplies actual view bounds, not just document existence.
@@ -169,12 +194,20 @@ struct GlowTranslationPresence: NSViewRepresentable {
     var active: Bool
     func makeNSView(context: Context) -> GlowTranslationView { GlowTranslationView() }
     func updateNSView(_ view: GlowTranslationView, context: Context) {
-        view.track = model.media.snapshot.trackID; view.start = line.start; view.text = line.secondary ?? ""
+        let track = model.media.snapshot.trackID, text = line.secondary ?? ""
+        guard view.active != active || view.track != track || view.start != line.start || view.text != text ||
+              view.origin != line.translationOrigin || view.compact != compact ||
+              view.glow !== (active ? model.island?.glow : nil) else { return }
+        view.track = track; view.start = line.start; view.text = text
         view.origin = line.translationOrigin; view.compact = compact; view.active = active
         Task { @MainActor [weak view, weak model] in
             guard let view else { return }
-            if view.glow !== model?.island?.glow { view.glow?.unregister(view); view.glow = model?.island?.glow }
-            view.glow?.register(view)
+            let target = view.active ? model?.island?.glow : nil
+            if view.glow !== target {
+                view.glow?.unregister(view)
+                view.glow = target
+                target?.register(view)
+            } else { target?.refresh() }
         }
     }
     static func dismantleNSView(_ view: GlowTranslationView, coordinator: ()) { view.active = false; view.glow?.unregister(view); view.glow = nil }
@@ -188,11 +221,35 @@ final class GlowTranslationView: NSView {
     var origin = LyricsTranslationOrigin.none
     var compact = false, active = false
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); glow?.refresh() }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        center.removeObserver(self, name: NSView.boundsDidChangeNotification, object: nil)
+        center.removeObserver(self, name: NSView.frameDidChangeNotification, object: self)
+        if let window {
+            postsFrameChangedNotifications = true
+            center.addObserver(self, selector: #selector(visibilityChanged),
+                               name: NSView.frameDidChangeNotification, object: self)
+            center.addObserver(self, selector: #selector(visibilityChanged),
+                               name: NSWindow.didChangeOcclusionStateNotification, object: window)
+            if let clip = enclosingScrollView?.contentView {
+                clip.postsBoundsChangedNotifications = true
+                center.addObserver(self, selector: #selector(visibilityChanged),
+                                   name: NSView.boundsDidChangeNotification, object: clip)
+            }
+        }
+        glow?.refresh()
+    }
+    // The translation may belong to a separate camera-side panel or move
+    // out of a scroll viewport while its text and the owner frame stay put.
+    @objc private func visibilityChanged(_ note: Notification) { glow?.refresh() }
+    override func viewDidHide() { super.viewDidHide(); glow?.refresh() }
+    override func viewDidUnhide() { super.viewDidUnhide(); glow?.refresh() }
     func isCurrentVisible(in island: IslandController) -> Bool {
         guard active, let model = island.model, model.settings.lyrics.enabled, model.settings.lyrics.secondaryLyrics,
               track == model.media.snapshot.trackID, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              window?.identifier?.rawValue == "dropspace-island", window?.occlusionState.contains(.visible) == true,
+              window?.identifier?.rawValue.hasPrefix("dropspace-island") == true, window?.occlusionState.contains(.visible) == true,
               !isHiddenOrHasHiddenAncestor, alphaValue > 0.01, !visibleRect.isEmpty, let content = window?.contentView,
               convert(visibleRect, to: content).intersects(content.bounds) else { return false }
         if compact {

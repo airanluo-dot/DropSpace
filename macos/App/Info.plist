@@ -3,16 +3,18 @@
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 <key>CFBundleName</key><string>DropSpace</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>CFBundleDisplayName</key><string>DropSpace</string>
 <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>DropSpace.icns</string>
 <key>CFBundleShortVersionString</key><string>0.1.0</string>
-<key>CFBundleVersion</key><string>1</string>
-<key>DropSpaceReleaseTag</key><string>macos-v0.1.0-beta.1</string>
-<key>DropSpaceVersionLabel</key><string>v0.1.0 Beta 1</string>
-<key>DropSpaceWindowsBaseline</key><string>v0.3.2 Beta 7</string>
+<key>CFBundleVersion</key><string>2</string>
+<key>DropSpaceReleaseTag</key><string>macos-v0.1.0-beta.2</string>
+<key>DropSpaceVersionLabel</key><string>v0.1.0 Beta 2</string>
+<key>DropSpaceWindowsBaseline</key><string>v1.4.0-beta.1</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
+<key>NSPrefersDisplaySafeAreaCompatibilityMode</key><false/>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>NSAppleEventsUsageDescription</key><string>DropSpace reads track information and controls playback only in players you explicitly connect.</string>
@@ -20,6 +22,14 @@
 <key>NSLocalNetworkUsageDescription</key><string>DropSpace discovers and transfers items to devices you choose on your local network.</string>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>
 <key>NSBonjourServices</key><array><string>_dropspace._tcp</string></array>
-<key>NSServices</key><array><dict><key>NSMenuItem</key><dict><key>default</key><string>Add to DropSpace</string></dict><key>NSMessage</key><string>addToDropSpace</string><key>NSPortName</key><string>DropSpace</string><key>NSSendTypes</key><array><string>public.file-url</string><string>public.utf8-plain-text</string></array></dict></array>
+<key>NSServices</key><array><dict>
+    <key>NSMenuItem</key><dict><key>default</key><string>Add to DropSpace</string></dict>
+    <key>NSMessage</key><string>addToDropSpace</string>
+    <key>NSPortName</key><string>DropSpace</string>
+    <key>NSSendTypes</key><array>
+        <string>public.file-url</string><string>public.url</string><string>public.utf8-plain-text</string>
+        <string>public.png</string><string>public.jpeg</string><string>public.heic</string><string>public.tiff</string>
+    </array>
+</dict></array>
 <key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Files</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Alternate</string><key>LSItemContentTypes</key><array><string>public.item</string></array></dict></array>
 </dict></plist>

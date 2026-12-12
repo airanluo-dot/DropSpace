@@ -1,0 +1,3821 @@
+{
+  "tag": "v1.4.0-beta.1",
+  "baseline": "5bc2a79ebeb024bd0ddedbd14368f20086b1395b",
+  "counts": {
+    "branding": 59,
+    "identity": 1,
+    "installer": 12,
+    "localization": 21,
+    "modules": 15,
+    "share-worker": 7,
+    "src": 631,
+    "tools": 15
+  },
+  "files": [
+    {
+      "path": "branding/SOURCE_MANIFEST.json",
+      "bytes": 1913,
+      "sha256": "0801ec049390396b872714972b53710858963b205e92bfbcba2f73176202ad3e"
+    },
+    {
+      "path": "branding/generated/docs/DropSpace-Logo-Black.png",
+      "bytes": 121300,
+      "sha256": "043c1f8804e71052d6e78517a28252e6d1d93bed9e952d4232bd0765821b7297"
+    },
+    {
+      "path": "branding/generated/docs/DropSpace-Logo-Transparent.png",
+      "bytes": 106799,
+      "sha256": "32e28e0675f8d1c8b656714f7cf23d61e01844173bf26e4688869d108bb853ac"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/README.md",
+      "bytes": 756,
+      "sha256": "2b88700f2f85e260f0483819030dbcf89f67b82bd83d12c6ff1002cc51b7706c"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/website/dropspace-logo.png",
+      "bytes": 121300,
+      "sha256": "043c1f8804e71052d6e78517a28252e6d1d93bed9e952d4232bd0765821b7297"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/website/favicon.png",
+      "bytes": 35217,
+      "sha256": "2de52d0240e910c5d1b1deaa887bd65e1cedd4a7db125182684f86afdd371a35"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/website/og-image.png",
+      "bytes": 46135,
+      "sha256": "4ad3de97c7eb28ef97ba0ed70dc0d8a988280ecd92725cfaa7002d3efcfd7b51"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/AppIcon.ico",
+      "bytes": 145174,
+      "sha256": "4695661e20957c7d7bffff33325d72c715ee832c5f94f41a60c62021fe7fb1cf"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/LockScreenLogo.scale-200.png",
+      "bytes": 2284,
+      "sha256": "e08db4e7258796869a592eeba94edd2a2e2bcef231fe4dec815728ed38039fe8"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/SplashScreen.scale-100.png",
+      "bytes": 187466,
+      "sha256": "1111b26f175e3d99b911d572ec91ae23fa41872549c2e2bcf054bb375162e492"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/SplashScreen.scale-125.png",
+      "bytes": 290614,
+      "sha256": "9d8bc2965592bb93ad8f7b76906f3f527d36fc47657d43c70e07d69e5b21c4f9"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/SplashScreen.scale-150.png",
+      "bytes": 411258,
+      "sha256": "0e038d4f3a86225677c5f2e1e0c22e4e169036b289d77763071f0c9dcacf4ae3"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/SplashScreen.scale-200.png",
+      "bytes": 691849,
+      "sha256": "0a265aa582592d39084d29781b5c8fadf59f7350f4e52ac439709f2eff622840"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/SplashScreen.scale-400.png",
+      "bytes": 2318487,
+      "sha256": "a001444c87e399d3c66b52186b209552e6304cac8896c39fb45147e4706908dd"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Square150x150Logo.scale-100.png",
+      "bytes": 14291,
+      "sha256": "935b65a968455287a101040142c07de317f3ae74a8eb4a14a4e42aa150b214e1"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Square150x150Logo.scale-125.png",
+      "bytes": 20941,
+      "sha256": "146b3d8712720a69ddfa3ef2f58a39e252e6fb0e7dc6cd1e26172f9beb4b01db"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Square150x150Logo.scale-150.png",
+      "bytes": 28351,
+      "sha256": "45abf5bc1c3342b0f0bf990f5a03ef1c4269dddf96953280db3f308ca1f39c48"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Square150x150Logo.scale-200.png",
+      "bytes": 46400,
+      "sha256": "495ada7191b43cc3590a3d90f158b8cb5f45ed2e0a0ad3f96397f2b85a29c25f"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Square150x150Logo.scale-400.png",
+      "bytes": 162780,
+      "sha256": "ebc91dcf0ff15766397a1da771a933a717b05532c5b999cf428973dcb5403027"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Square44x44Logo.scale-100.png",
+      "bytes": 2004,
+      "sha256": "2ef994e6906e5bf8759567780c25b5e7159d6deff2241c62e62872a08bfa0aaa"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Square44x44Logo.scale-125.png",
+      "bytes": 2809,
+      "sha256": "9eb95d59a02092a1fda943eb339f654ee2c4df925c9ca393ec77c0ea310c4dca"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Square44x44Logo.scale-150.png",
+      "bytes": 3732,
+      "sha256": "cd4b82acc1fe6d365617749fd29c3b503fea30a321d1fcf93637a7e6ecf57e8a"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Square44x44Logo.scale-200.png",
+      "bytes": 5905,
+      "sha256": "a60d2ec7be0be6556002e6460a06a5138987fcfb934d816729977a6325124957"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Square44x44Logo.scale-400.png",
+      "bytes": 18700,
+      "sha256": "002dba451879ccdb7f5a6186389b3364aaf0ea692f51436857c328cab292a5a6"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Square44x44Logo.targetsize-16_altform-unplated.png",
+      "bytes": 590,
+      "sha256": "7001917a7c074ed9822cdba69792b21a344e5fe6b7506d4812ced0f7b1d7d2cf"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Square44x44Logo.targetsize-20_altform-unplated.png",
+      "bytes": 760,
+      "sha256": "2d40334d2dd1f5f7b951a7ff8cce0eef0113e30422467396c27f7984ff4baeb9"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Square44x44Logo.targetsize-24_altform-unplated.png",
+      "bytes": 960,
+      "sha256": "afac7ca0bd78cb1e6a5e580521da05d5b9519f95047eec62e930a77464105488"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Square44x44Logo.targetsize-256_altform-unplated.png",
+      "bytes": 35217,
+      "sha256": "2de52d0240e910c5d1b1deaa887bd65e1cedd4a7db125182684f86afdd371a35"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Square44x44Logo.targetsize-30_altform-unplated.png",
+      "bytes": 1316,
+      "sha256": "e0ab79123ce9f3c258f8b82db4744a90ad331897a651b846a6c84015a4798f6b"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Square44x44Logo.targetsize-32_altform-unplated.png",
+      "bytes": 1252,
+      "sha256": "e572a5a66f74a5953a583171edac5a75c6108228fe1458593bcc5984031e95c8"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Square44x44Logo.targetsize-36_altform-unplated.png",
+      "bytes": 1483,
+      "sha256": "2debed85ba56d2081abab7f70011bf3caacbe25b6e4b1859a6300b99ab0de9ff"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Square44x44Logo.targetsize-40_altform-unplated.png",
+      "bytes": 1744,
+      "sha256": "e09600748a3295d2c12e5d4e6582aa2f0b2b04b34823057582b0a266e6f2cef6"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Square44x44Logo.targetsize-44_altform-unplated.png",
+      "bytes": 2004,
+      "sha256": "85fb69492bb4df7353af81ba629431c020c9bc38195f7c452f8d6daacc7619c2"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Square44x44Logo.targetsize-48_altform-unplated.png",
+      "bytes": 2284,
+      "sha256": "e08db4e7258796869a592eeba94edd2a2e2bcef231fe4dec815728ed38039fe8"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Square44x44Logo.targetsize-60_altform-unplated.png",
+      "bytes": 3215,
+      "sha256": "cf75a854a39cb76d25f350a10a0dc69a460aab559dd89b70c9324242e465b154"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Square44x44Logo.targetsize-64_altform-unplated.png",
+      "bytes": 3550,
+      "sha256": "3ec8b64bf6202507f8d8a989792bd07a25ba3864a30dae2ceeb36e17946dc798"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Square44x44Logo.targetsize-72_altform-unplated.png",
+      "bytes": 4272,
+      "sha256": "d508e718ce31385d64bbd9e194562e19d9b504ed737f76d1f31e52863c97496c"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Square44x44Logo.targetsize-80_altform-unplated.png",
+      "bytes": 5043,
+      "sha256": "ded3e77fefae22b62fc3ae01335a3e77ea98b034cf9c383b8299e6fde3ad6d86"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Square44x44Logo.targetsize-96_altform-unplated.png",
+      "bytes": 6770,
+      "sha256": "182d8ec540960ece954bd280a0b8063a9925ec9e58e54f5cab6f281ed8333191"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/StoreLogo.png",
+      "bytes": 2432,
+      "sha256": "dfc006972fd2fa185d9492a76ea3b8fa12cf841485394003bf6192ff2d0c1d14"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/StoreLogo.scale-100.png",
+      "bytes": 2432,
+      "sha256": "dfc006972fd2fa185d9492a76ea3b8fa12cf841485394003bf6192ff2d0c1d14"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/StoreLogo.scale-125.png",
+      "bytes": 3392,
+      "sha256": "28a3166e6c333f9ee8d096239e32857180dd8539d310477870ef4ba8af4418b8"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/StoreLogo.scale-150.png",
+      "bytes": 4570,
+      "sha256": "2d23f61e8512a5f088595f2d35f7c7b281e5f500914378aa09b3f98eb919bf4e"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/StoreLogo.scale-200.png",
+      "bytes": 7264,
+      "sha256": "b30dc98f18a91e817210e79ae3541ba1307bb61feea47c445487ea488bcb597d"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/StoreLogo.scale-400.png",
+      "bytes": 23265,
+      "sha256": "3242134604f210b38bcb8c8d486d37546ba962fc840db4c2c0ddf55aa5d661b7"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Wide310x150Logo.scale-100.png",
+      "bytes": 47787,
+      "sha256": "d19558d25086f7daf82a3805bd770fad8889cc2a98f120fcfb238e3acaa72a18"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Wide310x150Logo.scale-125.png",
+      "bytes": 74034,
+      "sha256": "8cca49830202fb424181748325be32f4aca2a5bfa2c3c4bf5ed7777d48a2d6cc"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Wide310x150Logo.scale-150.png",
+      "bytes": 106241,
+      "sha256": "2c7ccbe32e8cd51a886713a16380076e6414deb7030f5f8fa613ca2fd0ea12dc"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Wide310x150Logo.scale-200.png",
+      "bytes": 187466,
+      "sha256": "8fa31e9f6b11eb47926502b14f4ece2c74f438f11c28a34f3a2f89f1848d4a37"
+    },
+    {
+      "path": "branding/legacy/runtime-black-v1/windows/Wide310x150Logo.scale-400.png",
+      "bytes": 691849,
+      "sha256": "0a265aa582592d39084d29781b5c8fadf59f7350f4e52ac439709f2eff622840"
+    },
+    {
+      "path": "branding/master/black/DropSpace-Black-Main-Original.png",
+      "bytes": 836450,
+      "sha256": "519664732432643022331a7c9b1c57dcedac361f09500691512738aef5bb73bf"
+    },
+    {
+      "path": "branding/master/black/DropSpace-Black-Main-Resampled-2048.png",
+      "bytes": 1510119,
+      "sha256": "319470a340b5402537ff4a6dc7c4c80fe41d1e4a08cf850d08bf3eb2f6e393ac"
+    },
+    {
+      "path": "branding/master/black/DropSpace-Black-Main-Resampled-4096.png",
+      "bytes": 3183002,
+      "sha256": "431710f7e7447a6bda4a861ec64667aef366f5c5fffca4fd681bbe964321a8f6"
+    },
+    {
+      "path": "branding/master/transparent/DropSpace-Logo-Transparent-Final.png",
+      "bytes": 1849151,
+      "sha256": "25330466ffe4b593dbe33e4c28327833210d676418a3a61d68c1dd403e8ae8e0"
+    },
+    {
+      "path": "branding/master/white/DropSpace-White-Backup-Original.png",
+      "bytes": 966590,
+      "sha256": "d463f19661b2eb4e9a86f261f3a6363385b0936cb9947d0c5b80a71b36e221b2"
+    },
+    {
+      "path": "branding/master/white/DropSpace-White-Backup-Resampled-2048.png",
+      "bytes": 1671007,
+      "sha256": "6ee681eeb56f0bd889bd4665d3d0f16b4d5177ca254f4225d92417017110b156"
+    },
+    {
+      "path": "branding/master/white/DropSpace-White-Backup-Resampled-4096.png",
+      "bytes": 3327801,
+      "sha256": "d6f95ca369fdb05851d224f6614a9ff73d6ebc3e8622bcb96b92859116f3f0ae"
+    },
+    {
+      "path": "branding/master/说明.txt",
+      "bytes": 161,
+      "sha256": "5bef96f8f352c0c99843ed0c15f0ca56eced2ed155adf9c82b5bcfaa39e206e0"
+    },
+    {
+      "path": "branding/text-gradients.json",
+      "bytes": 595,
+      "sha256": "e3151f9c1771989f19667ddf323490ea4e71e1299339b2758a65edd037e5d9cf"
+    },
+    {
+      "path": "identity/AppxManifest.xml.template",
+      "bytes": 2258,
+      "sha256": "4ae826a5894a3f6393cfab9e1fdbb29adea4930313f5002d768af812e9d9b8c5"
+    },
+    {
+      "path": "installer/DropSpace.Identity.ps1",
+      "bytes": 944,
+      "sha256": "f3baa426562dabf2f01536cb0e088545c2c555deb430a7443a7aa1be751a7e2f"
+    },
+    {
+      "path": "installer/DropSpace.iss",
+      "bytes": 17185,
+      "sha256": "576bff6e41fc87f873263d62b20dd39022fd7bf903e37e5a0b527f2233da7f40"
+    },
+    {
+      "path": "installer/localization/de-DE.isl",
+      "bytes": 1328,
+      "sha256": "c1f5f1c844275cadd53d2c7ac07d51db03d6e583a00a1002b2d23b2c42308505"
+    },
+    {
+      "path": "installer/localization/en-US.isl",
+      "bytes": 1071,
+      "sha256": "c80519e7da54ff977593f21f8e0b6262004ea396939cedd3fe754e289abb659b"
+    },
+    {
+      "path": "installer/localization/es-ES.isl",
+      "bytes": 1294,
+      "sha256": "a6741d64b84d68c51d0dc68ffc26a862abcec116420ec33b498913ac5659e03e"
+    },
+    {
+      "path": "installer/localization/fr-FR.isl",
+      "bytes": 1405,
+      "sha256": "eed1917efb96136e014076fbdb5b43d984982314b86ed9a9be4905cbc622b12a"
+    },
+    {
+      "path": "installer/localization/ja-JP.isl",
+      "bytes": 1524,
+      "sha256": "e10723995711b6d723d6e5fb30c560b4dd09fc319370775746ce3cdbc6567e3a"
+    },
+    {
+      "path": "installer/localization/ko-KR.isl",
+      "bytes": 1332,
+      "sha256": "a3eb9af64a77f941f4776cd89d8d04cc2e7de837bd4e680ea05e376659ef3699"
+    },
+    {
+      "path": "installer/localization/pt-BR.isl",
+      "bytes": 1322,
+      "sha256": "3130eb0ef54254a117323efd220bfb0906ed0b299f2de28eb6dc7f89c0225d49"
+    },
+    {
+      "path": "installer/localization/ru-RU.isl",
+      "bytes": 1772,
+      "sha256": "842133254128adec8227694b48a0959f19a6d3e0f37bbbe71d9784cf1d0b00cc"
+    },
+    {
+      "path": "installer/localization/zh-CN.isl",
+      "bytes": 1078,
+      "sha256": "a8034d4c9ca046ee8985b790cff2c0bbd3778a0ea746211c49dbf8f23b806992"
+    },
+    {
+      "path": "installer/localization/zh-TW.isl",
+      "bytes": 1078,
+      "sha256": "d8bd6020850735b5b68a6f49abb81ea24a736436506f0a28038ca83e8b476323"
+    },
+    {
+      "path": "localization/languages.json",
+      "bytes": 3388,
+      "sha256": "76d3bbc52831ed249874ccd7a7f43b5102bc376601d8a058a4883916b1eec922"
+    },
+    {
+      "path": "localization/policy.json",
+      "bytes": 23122,
+      "sha256": "a091626be0f3d82c8c5e0c6e0a988d73e153f88e6f1b4d4df48c43bd41da7a70"
+    },
+    {
+      "path": "localization/release-history.json",
+      "bytes": 53252,
+      "sha256": "40e4b94457c2728935acf24037e5b373955ea0c25f2fc3d927ecd97bf169814a"
+    },
+    {
+      "path": "localization/reviews/app/de-DE.json",
+      "bytes": 200414,
+      "sha256": "bcaa8d00a0f170b649133492efc6d48b1616002b5d9a97bf196cc96742c9b405"
+    },
+    {
+      "path": "localization/reviews/app/es-ES.json",
+      "bytes": 200414,
+      "sha256": "4f298269cfde7bc5439b49a13081f306dac7f53a9877c0bcae3cef844f19b275"
+    },
+    {
+      "path": "localization/reviews/app/fr-FR.json",
+      "bytes": 200414,
+      "sha256": "6ca16f7a7a5ed366b740fe49e2a5ed15349dde4cfff1b3f20f36ca2422903315"
+    },
+    {
+      "path": "localization/reviews/app/ja-JP.json",
+      "bytes": 200414,
+      "sha256": "ce9c54d323b5593ebf5dbf3b9f271661bc381023f1bf9058b585d8494f1b0616"
+    },
+    {
+      "path": "localization/reviews/app/ko-KR.json",
+      "bytes": 200414,
+      "sha256": "c4fb8677fb6d54523b3d3104f36ebfce0160ea4c21fdff4fc812f6c2c88383cb"
+    },
+    {
+      "path": "localization/reviews/app/pt-BR.json",
+      "bytes": 200414,
+      "sha256": "b543fb5d9168c3460996685d090b83ef66890f8483332e0f56d350d5f3210371"
+    },
+    {
+      "path": "localization/reviews/app/ru-RU.json",
+      "bytes": 200414,
+      "sha256": "c597fa91a98daf3b1e3d534134b6114cfdab2d33128782f3657920e189e083a8"
+    },
+    {
+      "path": "localization/reviews/app/zh-CN.json",
+      "bytes": 200414,
+      "sha256": "e4805ccbc3e96fa7223222c7318e413bac0fc3b7838bf8af377fe8b384ca0757"
+    },
+    {
+      "path": "localization/reviews/app/zh-TW.json",
+      "bytes": 200414,
+      "sha256": "fba5ca532347e3154fdb9a1cb42021a781c7f031d838f41adc67d0aed8f16d0d"
+    },
+    {
+      "path": "localization/reviews/website/de-DE.json",
+      "bytes": 53049,
+      "sha256": "d001a7c08a3c75b23f46da900cfa54f7c3685e39a170b5ce23568cd72b89bc97"
+    },
+    {
+      "path": "localization/reviews/website/es-ES.json",
+      "bytes": 53004,
+      "sha256": "2f0553befd678fa772b67dd437b1f10dd6dec8fb04a7ed575a734f639e4b21be"
+    },
+    {
+      "path": "localization/reviews/website/fr-FR.json",
+      "bytes": 53004,
+      "sha256": "0dbff01abdb4dff38baf2c9595a08b5d1e23141bf15fed886aaec8298580107c"
+    },
+    {
+      "path": "localization/reviews/website/ja-JP.json",
+      "bytes": 53047,
+      "sha256": "78866c63eb8161338c8ee217cc7c4b361572b65533815f080db52e773417e395"
+    },
+    {
+      "path": "localization/reviews/website/ko-KR.json",
+      "bytes": 53047,
+      "sha256": "e6b36743381dd1aeb57a323c93d95904d0e127acae121483a1d2686c4d97a3d3"
+    },
+    {
+      "path": "localization/reviews/website/pt-BR.json",
+      "bytes": 53047,
+      "sha256": "976f10575b3ea7228f4c4dabd516b4a38ab5ce1f774f2abb55daa7f70a01a429"
+    },
+    {
+      "path": "localization/reviews/website/ru-RU.json",
+      "bytes": 53047,
+      "sha256": "0145723487203ef352098e45c7e304a3e8a6557b1d96af9c1f08953049032926"
+    },
+    {
+      "path": "localization/reviews/website/zh-CN.json",
+      "bytes": 52865,
+      "sha256": "4d584a3b177ac87c920fbc89698a9c20b7468876c53413e6805b1cc65c813b28"
+    },
+    {
+      "path": "localization/reviews/website/zh-TW.json",
+      "bytes": 52865,
+      "sha256": "0c6f701c5982045b2030a212abb667f14b23949b2395bac5b18444d271629a0e"
+    },
+    {
+      "path": "modules/catalog.json",
+      "bytes": 43,
+      "sha256": "b9200584d618aaed7cb9a01d2f7a36c73f8562af6733cddb93f5ca791410901b"
+    },
+    {
+      "path": "modules/check-module-resources.mjs",
+      "bytes": 5724,
+      "sha256": "c6017c015a3954be5b3e13ee66ab2244e8617d5f684f1647a02aec676c0c4d38"
+    },
+    {
+      "path": "modules/sample/Build-Package.ps1",
+      "bytes": 390,
+      "sha256": "5e271101766ca236175f6978046641f52c47d20adce145efdae1e9ad2428d819"
+    },
+    {
+      "path": "modules/sample/DropSpace.Module.Sample.csproj",
+      "bytes": 846,
+      "sha256": "65d28885a3eb9fd616a6516e7e88904c0dbb0f01d0ca379e9b121dfcd07178ed"
+    },
+    {
+      "path": "modules/sample/README.md",
+      "bytes": 1143,
+      "sha256": "92ef037609647bdbf038f1e365681a31f7fbe302d5daf287f6f347304d425dbd"
+    },
+    {
+      "path": "modules/sample/fixture-catalog.json",
+      "bytes": 362,
+      "sha256": "2a8fc541c1c676af1b8e33476195a8172f79730372fd0d0b786eae162291b839"
+    },
+    {
+      "path": "modules/sample/packages.lock.json",
+      "bytes": 346,
+      "sha256": "153f51ffde15bc97f21f1e93b6bbc0bcdea4148ec4777f18ea50f063f04c238d"
+    },
+    {
+      "path": "modules/templates/worker/Build-Package.ps1",
+      "bytes": 4143,
+      "sha256": "5c748c51fb214339c2292362d067547ad44565bb16a0e0fea8ce54befda4c982"
+    },
+    {
+      "path": "modules/templates/worker/DropSpace.Module.Worker.csproj",
+      "bytes": 784,
+      "sha256": "dd270e2f84e8c515529f7212c15ef4b697d8bc857946285fd8950b4e8f12d4ab"
+    },
+    {
+      "path": "modules/templates/worker/ModuleIdentity.cs",
+      "bytes": 213,
+      "sha256": "016e6f94922ea3e8ca7d1747fe2151b872f86a0d687637328330171a17e1a601"
+    },
+    {
+      "path": "modules/templates/worker/Program.cs",
+      "bytes": 6348,
+      "sha256": "6f927080962059709f4aced1f8b73967a4c7cb785a2231436e0456d68cb1f22c"
+    },
+    {
+      "path": "modules/templates/worker/README.md",
+      "bytes": 7558,
+      "sha256": "48c900202e432dac1aa3dbd5e1168f1f79ce0fffb01bc0236561d9a5a60251d4"
+    },
+    {
+      "path": "modules/templates/worker/localization-reviews.json",
+      "bytes": 30840,
+      "sha256": "e6fe92cf51d741b4430e24156ba9b5b8ac9594adf64119765a8b8ea48a91676a"
+    },
+    {
+      "path": "modules/templates/worker/module.template.json",
+      "bytes": 6106,
+      "sha256": "d48508dedc0f63dd24a60e3e3732263c35a3ad52bbbb1f7ccba11a081c596719"
+    },
+    {
+      "path": "modules/templates/worker/packages.lock.json",
+      "bytes": 346,
+      "sha256": "153f51ffde15bc97f21f1e93b6bbc0bcdea4148ec4777f18ea50f063f04c238d"
+    },
+    {
+      "path": "share-worker/README.md",
+      "bytes": 2907,
+      "sha256": "b98d4487d69dd6a0a1f1fda095c678447ed0d5f595786ca30041ea93c9496e56"
+    },
+    {
+      "path": "share-worker/package.json",
+      "bytes": 124,
+      "sha256": "d9e81c4bb4bc98207b6fc02f907d36801e9e2517e2a90510852491fe6e31ee7c"
+    },
+    {
+      "path": "share-worker/src/index.js",
+      "bytes": 37944,
+      "sha256": "3b148ced05a24056039f039784564a88133b41887f74d60cca513e214ba15949"
+    },
+    {
+      "path": "share-worker/src/policy.js",
+      "bytes": 585,
+      "sha256": "c001f229752f642b4c700f6e0e4c3b9e08402c7349cbd9f3a17d4e6aea30b49e"
+    },
+    {
+      "path": "share-worker/src/protocol.js",
+      "bytes": 305,
+      "sha256": "dc993e138598bfe9b3750efc717db798f2231576aee0e132c4cd99bd0b5f119e"
+    },
+    {
+      "path": "share-worker/test/worker.test.mjs",
+      "bytes": 777,
+      "sha256": "ecbc2b73f94f734ac8476d346130ac3d4d112332ebee7b2caaa05212872b363f"
+    },
+    {
+      "path": "share-worker/wrangler.toml.example",
+      "bytes": 728,
+      "sha256": "45a1e576f6fc9a80e4bfd22000f4b997e71e666ad58d7a0cdc2443ace990b795"
+    },
+    {
+      "path": "src/DropSpace.App/App.xaml",
+      "bytes": 977,
+      "sha256": "3c92263374f3ebcc0b38ce51f94605e35b663cee1a16499c4843ac033d413445"
+    },
+    {
+      "path": "src/DropSpace.App/App.xaml.cs",
+      "bytes": 65523,
+      "sha256": "394ded4b68c0fc37b07ddd7513a3b5d963f5dfc254d759c3d845a0199ceb0e7a"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/AgentIntegration/dropspace-agent/SKILL.md",
+      "bytes": 1532,
+      "sha256": "4c4a132ad1cc8204baebd1a149d9672e8303e1c5f107429eceda1e99af1128a8"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/AgentIntegration/dropspace-agent/agents/openai.yaml",
+      "bytes": 236,
+      "sha256": "2b67bd5ad7b579256b1f32cb713af23c854d06620499a4c9d36c1d2ebfaf8fa7"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/AgentIntegration/dropspace-agent/references/commands.md",
+      "bytes": 2585,
+      "sha256": "8337ec2e0f0e006d420884588166519cc1af0815221af08fcbff76a7fadee139"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/AgentIntegration/dropspace-agent/references/connection.md",
+      "bytes": 3054,
+      "sha256": "b9d67f5c07e3f020499864bc8c698b4ee0d0c410a073afcbc08fbbe7208f90a1"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/AgentIntegration/dropspace-agent/scripts/Invoke-DropSpace.ps1",
+      "bytes": 13095,
+      "sha256": "587ee929911da61f642f9776e0c3fec73e84ef87c32d47bd16d7200fb47aa222"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/AgentIntegration/dropspace-agent/scripts/dropspace-mcp.mjs",
+      "bytes": 10494,
+      "sha256": "b596f9a245ee9b2beee7356a94bd1c917617a21c89027f5b1b646d627e606842"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/AppIcon.ico",
+      "bytes": 51668,
+      "sha256": "cd7a2a3fa2875f173a7e2880ac96ddbaafdde5ba28b44cff717d4ddef2a7405e"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/LockScreenLogo.scale-200.png",
+      "bytes": 1933,
+      "sha256": "fa1ecab08bb8e0cee727782ce1a15cecc8bb85a413818d5dd253423124969046"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/MusicIcons/Lyrics.svg",
+      "bytes": 1136,
+      "sha256": "887ddc4469df53b75d350965d7f0d3cb5e0468bf1acc13b76a55c593fd8fe7a7"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/MusicIcons/README.md",
+      "bytes": 737,
+      "sha256": "f06c9087e1e12a3fa67dc61ad780c53037a476d688eedce0a4d2183028ca9c25"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/MusicIcons/Translation.svg",
+      "bytes": 3771,
+      "sha256": "742250c23c0731a31547768b9f7c55a7df959127bba4fad7454a29594196d8e2"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/SplashScreen.scale-100.png",
+      "bytes": 25845,
+      "sha256": "ba6c121314786bcd6971627ab4e625607d205c9d9224df29281aeaf5ce9de34f"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/SplashScreen.scale-125.png",
+      "bytes": 38181,
+      "sha256": "ad9ea9a4ca4525e59176fce3143c1fbb5977ae0eb1000f251ef88f2fc16d9168"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/SplashScreen.scale-150.png",
+      "bytes": 52320,
+      "sha256": "ec396f543a168127bbe40e09de8e00a68859b2a27410e3d203af040f6b31154d"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/SplashScreen.scale-200.png",
+      "bytes": 86001,
+      "sha256": "29728fd7caf4c86a18643d4426b0fd4f60a8a5df7d7238f8aeeab6b720fe1d8b"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/SplashScreen.scale-400.png",
+      "bytes": 281972,
+      "sha256": "a9cb257f8d75a465ab672b400af23c5baf40fa50b5aa3d77afd8b38fbb5d86ad"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Square150x150Logo.scale-100.png",
+      "bytes": 13005,
+      "sha256": "fdae8b2c2c37805fc359775249f4e00e122924f4fcd00152ab5dd4102c3bc67e"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Square150x150Logo.scale-125.png",
+      "bytes": 19107,
+      "sha256": "c02d12a8c2a7e948b8c6ce36fadd43629112d00794a49a5ed0c871b444a4f976"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Square150x150Logo.scale-150.png",
+      "bytes": 25976,
+      "sha256": "ef1d2b8a59449fb7ff98f7164b66205eb6ad557a150bed4269b5631a0437ce80"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Square150x150Logo.scale-200.png",
+      "bytes": 42726,
+      "sha256": "0bd3713085ec326b17ebbb8cd6da76e91a41a6a12302728517c15756c624f659"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Square150x150Logo.scale-400.png",
+      "bytes": 140068,
+      "sha256": "44800784ad4161ce8d4628fa5e3a1c21d033a977600d10b70d92e4e0686e1d4e"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Square44x44Logo.scale-100.png",
+      "bytes": 1697,
+      "sha256": "7f4c6332d0ea3786ad0c1c5b04b9fbad81019d39b7f01afb433bd955601c849e"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Square44x44Logo.scale-125.png",
+      "bytes": 2389,
+      "sha256": "e1d7da464d884e27b33895ef2f501bd0c5ddc5b039fdaa432c6798943bec9b27"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Square44x44Logo.scale-150.png",
+      "bytes": 3336,
+      "sha256": "805f27348087bb658450f24d9f074777516de5d0bce1878c412c64bcdca57226"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Square44x44Logo.scale-200.png",
+      "bytes": 5387,
+      "sha256": "c73a12f4693a2e51414c9d517555fe8a9725f19cbf36420dddf8f2e80ed1d099"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Square44x44Logo.scale-400.png",
+      "bytes": 17131,
+      "sha256": "ff9fd2ad8b22e04bd80ff50338658e067524f818c3cacbe2039adcf24c69c746"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Square44x44Logo.targetsize-16_altform-unplated.png",
+      "bytes": 366,
+      "sha256": "3207c8f144b818d6c7303291c9acba05c5b766e22042c30159054908efe4eedd"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Square44x44Logo.targetsize-20_altform-unplated.png",
+      "bytes": 474,
+      "sha256": "38cbc8ca0108efa5e318dd38965b63a716e2658b5bae8c03d3e4a81c7edaa2d4"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Square44x44Logo.targetsize-24_altform-unplated.png",
+      "bytes": 628,
+      "sha256": "bf98886f6975d61670619ebd2bcc62e361ea8f0dc1b63d986fe8478107e993c2"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Square44x44Logo.targetsize-256_altform-unplated.png",
+      "bytes": 32556,
+      "sha256": "17eab182ebf1105221c6b3b04f580f7abb2158c5f1827bc0161991a0679b7050"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Square44x44Logo.targetsize-30_altform-unplated.png",
+      "bytes": 879,
+      "sha256": "6b71233ecf5ee6c25fea7666d3c4a7ad0eb9266c64bbf47668e3dad77631f94a"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Square44x44Logo.targetsize-32_altform-unplated.png",
+      "bytes": 1008,
+      "sha256": "b379ce55375d3f624792752eb091f33a435618ceca122eb7a18d118d34803840"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Square44x44Logo.targetsize-36_altform-unplated.png",
+      "bytes": 1175,
+      "sha256": "b1fcd840ebb2bcb0de6e9bc7339c89c148cb1f867157c226e560272577640002"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Square44x44Logo.targetsize-40_altform-unplated.png",
+      "bytes": 1398,
+      "sha256": "9a40238c630d831de3d845ed9644ca810c48b6bba83156c6dbe375428ceee8d9"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Square44x44Logo.targetsize-44_altform-unplated.png",
+      "bytes": 1697,
+      "sha256": "7f4c6332d0ea3786ad0c1c5b04b9fbad81019d39b7f01afb433bd955601c849e"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Square44x44Logo.targetsize-48_altform-unplated.png",
+      "bytes": 1933,
+      "sha256": "fa1ecab08bb8e0cee727782ce1a15cecc8bb85a413818d5dd253423124969046"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Square44x44Logo.targetsize-60_altform-unplated.png",
+      "bytes": 2843,
+      "sha256": "03cbe3f15b65a849f7df4ab2ee21f4e6b9fc910ca50b1e74bde8877897684a11"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Square44x44Logo.targetsize-64_altform-unplated.png",
+      "bytes": 3177,
+      "sha256": "52b9a8a6891367a7d6234f2694f098becc082d2a325314c00c5c35586c60e995"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Square44x44Logo.targetsize-72_altform-unplated.png",
+      "bytes": 3930,
+      "sha256": "6d46d128aaa08e24b358f6beb812abcefc75005e8d8c0ca723b2a9153f69a57a"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Square44x44Logo.targetsize-80_altform-unplated.png",
+      "bytes": 4557,
+      "sha256": "0b6fcbe1245e37ff77d02b1dafd6eaeadcc073ca82e792edc4cac08ef0dd6f61"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Square44x44Logo.targetsize-96_altform-unplated.png",
+      "bytes": 6188,
+      "sha256": "edbf8f18942614aced2d86ce57856887c8e4e838a67a4b98a237367ca13599b4"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/StoreLogo.png",
+      "bytes": 2047,
+      "sha256": "b4662a91974adc956efe6205317f45ada3485ed700021c454f30354e7cd03474"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/StoreLogo.scale-100.png",
+      "bytes": 2047,
+      "sha256": "b4662a91974adc956efe6205317f45ada3485ed700021c454f30354e7cd03474"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/StoreLogo.scale-125.png",
+      "bytes": 3104,
+      "sha256": "5f70331035a9191f6bebc1840738e992c77217c3126563c74af3645dfea3b243"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/StoreLogo.scale-150.png",
+      "bytes": 4160,
+      "sha256": "9a813923ce5129738115c6abf41aa5b8d2142189e4788e294e11d3064f90c234"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/StoreLogo.scale-200.png",
+      "bytes": 6598,
+      "sha256": "15c487e58e445df1ccfedc6da548be81ec02c76290cea41c745a020c2f79866e"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/StoreLogo.scale-400.png",
+      "bytes": 21306,
+      "sha256": "873fa12550d1c4ba0cf39816e5bf439ba4711bef470d4f9a3ffce4c4f6a03aee"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Wide310x150Logo.scale-100.png",
+      "bytes": 7865,
+      "sha256": "c265cef3523cd288a831b22b2e549e9d6d7e036ea03411b29cae8ab01f9418ca"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Wide310x150Logo.scale-125.png",
+      "bytes": 11613,
+      "sha256": "d59a5d37163abe6296ec123fc4c9b38d39faf00590824b806d9fb135f240de55"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Wide310x150Logo.scale-150.png",
+      "bytes": 15786,
+      "sha256": "c9f50be080b6f2569db363dbe4ace9ba44ccd5171ed4ca12c6fc5893cbea91c6"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Wide310x150Logo.scale-200.png",
+      "bytes": 25845,
+      "sha256": "ba6c121314786bcd6971627ab4e625607d205c9d9224df29281aeaf5ce9de34f"
+    },
+    {
+      "path": "src/DropSpace.App/Assets/Wide310x150Logo.scale-400.png",
+      "bytes": 86001,
+      "sha256": "29728fd7caf4c86a18643d4426b0fd4f60a8a5df7d7238f8aeeab6b720fe1d8b"
+    },
+    {
+      "path": "src/DropSpace.App/Converters/BoolToVisibilityConverter.cs",
+      "bytes": 632,
+      "sha256": "660813b963ff3bd0863a2aa943d6e10c8e842966a6b3522b585af8acbf972b9b"
+    },
+    {
+      "path": "src/DropSpace.App/Converters/NullToVisibilityConverter.cs",
+      "bytes": 636,
+      "sha256": "a8c82528a091c643fd650be327c6434b41c8b91d1ae3b1e8a97abf7fc588d4aa"
+    },
+    {
+      "path": "src/DropSpace.App/DropSpace.App.csproj",
+      "bytes": 14951,
+      "sha256": "b9d95c258bce53002683ee89ca7b9ca1b550a06c4419fcc07f2d8de8e5eb3f3b"
+    },
+    {
+      "path": "src/DropSpace.App/DropSpace.rc",
+      "bytes": 784,
+      "sha256": "4c37a172f139a20690c365917e64c25ea3356999eea300cc7260f9a1d60fd69f"
+    },
+    {
+      "path": "src/DropSpace.App/MainWindow.xaml",
+      "bytes": 836,
+      "sha256": "efa595598d36de118c39c95c4bc1ab8c844074bba70e477fa73594e1ea929945"
+    },
+    {
+      "path": "src/DropSpace.App/MainWindow.xaml.cs",
+      "bytes": 19352,
+      "sha256": "dcddabf5e3368e0a47462d0e68915c7f010562664c5366243dcba522720c538d"
+    },
+    {
+      "path": "src/DropSpace.App/OverlayWindow.Diagnostics.cs",
+      "bytes": 6000,
+      "sha256": "9c7085317e3073d232ca03a6ca1895bd010b8af81f5ba67459c78edc2609c212"
+    },
+    {
+      "path": "src/DropSpace.App/OverlayWindow.Retrieval.cs",
+      "bytes": 4519,
+      "sha256": "1d35283c2f5aad3427ce5dc1ce2d5588e0f3a10cb0bb47a84ee4e5c728060e0b"
+    },
+    {
+      "path": "src/DropSpace.App/OverlayWindow.Taskbar.cs",
+      "bytes": 5047,
+      "sha256": "9fa59e581fe18cc7c2d05de1e22e9813afc3455ce97949d96d7af91758ff9c2a"
+    },
+    {
+      "path": "src/DropSpace.App/OverlayWindow.TaskbarCompact.cs",
+      "bytes": 14508,
+      "sha256": "a0a79a58902365c15752acb88e69c20e2926b47f127a9c26e584def94bfaa4ff"
+    },
+    {
+      "path": "src/DropSpace.App/OverlayWindow.xaml",
+      "bytes": 19744,
+      "sha256": "13a6c0cbc4b13990cc23236a396d774d51ad340894ac3c52e1efcfa75451bc0a"
+    },
+    {
+      "path": "src/DropSpace.App/OverlayWindow.xaml.cs",
+      "bytes": 130485,
+      "sha256": "0ab915097e7cd10c3c636be39ee69e7c6e27fb832b27afc76bbff8802bc81648"
+    },
+    {
+      "path": "src/DropSpace.App/Package.appxmanifest",
+      "bytes": 2885,
+      "sha256": "6bd5ab5e1f438e249850d810caea884f8c803ceb56eb0f2320075e7fcce58ffe"
+    },
+    {
+      "path": "src/DropSpace.App/Properties/AssemblyInfo.cs",
+      "bytes": 94,
+      "sha256": "8647d4c00aaae79d348ed88db01462778689e59aa705ab5801f04e6d49a50362"
+    },
+    {
+      "path": "src/DropSpace.App/Properties/launchSettings.json",
+      "bytes": 94,
+      "sha256": "16a3cf64e158f5a83f59cbd046cf5782c0553f8bc63662202e590f470bb7d1bf"
+    },
+    {
+      "path": "src/DropSpace.App/Services/AcrylicCoverageBackdropTarget.cs",
+      "bytes": 5857,
+      "sha256": "e192484a1aa1b9c6f3c3ad7530660b62bd9c5baaafcff356021df2d50baae592"
+    },
+    {
+      "path": "src/DropSpace.App/Services/AcrylicCoverageMask.cs",
+      "bytes": 13255,
+      "sha256": "973ed9366d7fe1d807ac54716836cda7faaef8191c02947ab6d8b36c3a170dec"
+    },
+    {
+      "path": "src/DropSpace.App/Services/AcrylicShutterBlur.cs",
+      "bytes": 10179,
+      "sha256": "263d60c797fa008a911bad61d67b3e1b273ca020c4eaf1c47747f7192830da89"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Agent/AgentSkillPackageService.cs",
+      "bytes": 6577,
+      "sha256": "389f02bcb0f4423961cbefeeb500f04d4858c21644028148906eefaf383b99d0"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Agent/AppAgentDesktopControl.cs",
+      "bytes": 1575,
+      "sha256": "089ae621a222f717cde5a71046d0e80ee75a0027cc82b01579f11dfbdb9832d6"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Agent/AppAgentDispatcher.cs",
+      "bytes": 8275,
+      "sha256": "2138a9dde995ee42d2e612bbdb6b1907a85e8c4675e51932356557fcb3b1fdff"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Agent/ContentAgentDomain.cs",
+      "bytes": 18710,
+      "sha256": "814a417843def66c9227472294372e3317d4348411cfd4ca8cfbda8d8eb2fe4b"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Agent/DesktopAgentDomain.cs",
+      "bytes": 10684,
+      "sha256": "5999c7805a24c4d834eef4a86bf743dad17e3e095b7720a81b4b411f97a737b1"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Agent/MediaAgentDomain.cs",
+      "bytes": 8699,
+      "sha256": "c83e61b0b3fceda80cfff533ee1eb9062c3e18feb54f2e603254fe3dd2c6745d"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Agent/PackagesAgentDomain.cs",
+      "bytes": 10745,
+      "sha256": "81a9c8b8c11a80b641278d1dce0649fa32b3a82b22d061bd30673254c0e7c35b"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Agent/TransferAgentDomain.cs",
+      "bytes": 11520,
+      "sha256": "5a8839be9091067a20d855c11c4392c815d9d5be9e03b7f6bab68038fa6be0eb"
+    },
+    {
+      "path": "src/DropSpace.App/Services/AppLanguageService.cs",
+      "bytes": 2034,
+      "sha256": "547706f1288f732db3e45f6c54dcc5dcb2b18bf8e264b84e01f3a534af56f5ab"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Audio/ProcessLoopbackInterop.cs",
+      "bytes": 3377,
+      "sha256": "4b11a56c7bc4a9e6966737a8cbf6bfe350bd2fa10582a4cf7526f03588d0720e"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Audio/WindowsProcessLoopbackService.cs",
+      "bytes": 10874,
+      "sha256": "8f4f8847c31bbf0832c2c0c385dcfb045dd0dfb53af0697984a8d5c60d09ab59"
+    },
+    {
+      "path": "src/DropSpace.App/Services/AuthenticodeTrustedUpdateVerifier.cs",
+      "bytes": 5164,
+      "sha256": "e911203dc0bf29017f04a1a9c1d620d9484f755ef44d5a2b79da5e1093d441bf"
+    },
+    {
+      "path": "src/DropSpace.App/Services/BackdropLifetimeSmoke.cs",
+      "bytes": 2423,
+      "sha256": "42a48cb3d6352db10917a3f9c34ebecaaf1983573b932893c0f02b4165efdb4c"
+    },
+    {
+      "path": "src/DropSpace.App/Services/BrandText.cs",
+      "bytes": 2768,
+      "sha256": "8121758ff7aca7eef39764677a02a59b07974e607c2fd9b6d2c63cbc59017811"
+    },
+    {
+      "path": "src/DropSpace.App/Services/CardTextDrag.cs",
+      "bytes": 1110,
+      "sha256": "05963f20bb448bd593f16f7978f22306c6f732ca6b8979c906b111463c180f2f"
+    },
+    {
+      "path": "src/DropSpace.App/Services/ClipboardAccessPolicy.cs",
+      "bytes": 1466,
+      "sha256": "6d487e19b50161114346ebeceb85b80b51cd7c8bbe70931e2c241cde091982d2"
+    },
+    {
+      "path": "src/DropSpace.App/Services/ClipboardCaptureDiagnostics.cs",
+      "bytes": 12058,
+      "sha256": "22eea4d77d7f65c7923e1e0617ff5b5dff29619de2c6b613a3c4902ed0af6797"
+    },
+    {
+      "path": "src/DropSpace.App/Services/ClipboardCaptureService.cs",
+      "bytes": 87675,
+      "sha256": "943b88244e80b2aa85d8c731bdb0cbe9ea47b7945eb2e55a1cbff0ced0ac461d"
+    },
+    {
+      "path": "src/DropSpace.App/Services/ClipboardImageReadLifetime.cs",
+      "bytes": 3957,
+      "sha256": "62bc199832891a2ab97f0a2af31f5745d33940f2cdfa7c995670b02c6234ba81"
+    },
+    {
+      "path": "src/DropSpace.App/Services/ClipboardIntegrationSmoke.cs",
+      "bytes": 20527,
+      "sha256": "a05dbde09ddbed351101baa412ec412b2a8e3db1970d4f1c7a2dd121d8b711d5"
+    },
+    {
+      "path": "src/DropSpace.App/Services/ClipboardNotificationService.cs",
+      "bytes": 6191,
+      "sha256": "e84dc9991f4b89064dcafda34bd94100eead6a461979474c46cf9f2427997756"
+    },
+    {
+      "path": "src/DropSpace.App/Services/ClipboardProviderReadLifetime.cs",
+      "bytes": 2170,
+      "sha256": "b18070add544050d2d36d589240b0665f8bd189ca2b5ce1d8e9d3189368aeac1"
+    },
+    {
+      "path": "src/DropSpace.App/Services/CompositionEffectDescriptions.cs",
+      "bytes": 14898,
+      "sha256": "3bbed9238739bf4c3246d61c96e1db1c68a3865b5ae5c798b7b519c316842c8c"
+    },
+    {
+      "path": "src/DropSpace.App/Services/CrashDiagnosticsService.cs",
+      "bytes": 2741,
+      "sha256": "c2ef8415be01929e7b516053d340a0ec4b58da9c4b974dea5d299d46dfc25204"
+    },
+    {
+      "path": "src/DropSpace.App/Services/CrossDeviceClipboardService.cs",
+      "bytes": 16184,
+      "sha256": "0fa48364d444dcd33d78cc72bb49b5c608df04cabe7938184c23de5c6b86f88e"
+    },
+    {
+      "path": "src/DropSpace.App/Services/DeploymentModeService.cs",
+      "bytes": 1681,
+      "sha256": "1075fb92db1ed5e27ba370bfa099123d8a8a5bee0dfc5282428a87773d310e3e"
+    },
+    {
+      "path": "src/DropSpace.App/Services/DeviceHandoffSendLifetime.cs",
+      "bytes": 9637,
+      "sha256": "23ce43c0e0b03d40348d513b4430809bb6c5d766dc2317f399853795677d68c1"
+    },
+    {
+      "path": "src/DropSpace.App/Services/DeviceHandoffSendTracker.cs",
+      "bytes": 12703,
+      "sha256": "991249a97b668c1c8e0f55b29f1486ea9dda3694fe8eb8c58633ddaae98c82be"
+    },
+    {
+      "path": "src/DropSpace.App/Services/DeviceHandoffService.cs",
+      "bytes": 15110,
+      "sha256": "ea33c56118f4b6a8ca1cfcdaa1f04baaa4cc21ab8dd3ae45e904dcd7553f0442"
+    },
+    {
+      "path": "src/DropSpace.App/Services/DeviceHandoffUseCase.cs",
+      "bytes": 2959,
+      "sha256": "c665b345903365747673f0db360b74a60af0cfa7011f7be0ea1f8c97c7b37343"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Diagnostics/AgentIntegrationCheck.SettingsNavigation.cs",
+      "bytes": 12874,
+      "sha256": "abe136b80c48862d02f74ce9ef3e5a6b311c5985c69475ef25e27a71ab3e2e0f"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Diagnostics/AgentIntegrationCheck.cs",
+      "bytes": 17465,
+      "sha256": "b5d3a8c711b0ee2c84f689ee00427146f85d06b24fe2293cad4a18af3ad59b14"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.DesktopEvidence.cs",
+      "bytes": 22209,
+      "sha256": "060962ec21f44efb108595151cb5fb09b9e725409a23e1fa3d80c7a56aefab1e"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.Evidence.cs",
+      "bytes": 13293,
+      "sha256": "8cf060fcffff8f0f604e6d292e6a1ef5a931243bf33f927a089647d46ad29785"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.Fixture.cs",
+      "bytes": 6164,
+      "sha256": "6b3d0122b3ff6dfc73f9e87fdcf165a60528c3396c45f6da53a9aec6abdde1e7"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.OverlayLifecycle.cs",
+      "bytes": 15922,
+      "sha256": "9483316583a9a61a0d5cbd766533a45e67a2017e187409ac8d226615d6b652f6"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.TimerVisual.cs",
+      "bytes": 16462,
+      "sha256": "48495dfd6facc4132bceaa6d57a14af0d4ff754681a996721bf03298be75762b"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.cs",
+      "bytes": 30614,
+      "sha256": "db8168509a45242f38d823c8179067815dc14524000d5285b95917f4347cb64a"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Diagnostics/FeatureModuleUiSmoke.cs",
+      "bytes": 19759,
+      "sha256": "e61209fe0ac4025166f5d758ff6e2f152b48d1f4788e33130c9439d1d75f6b47"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Diagnostics/FeatureModuleUiSmokeFixture.cs",
+      "bytes": 8355,
+      "sha256": "f9629404c3a93dc467a0e7fa0c453e6fd0102fe52aec594802f819e59672194a"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Diagnostics/LiquidGlassCheck.cs",
+      "bytes": 18208,
+      "sha256": "184808ef4935f56624ae2c45cdf50754f541c2d81a483dad65d7b176f6b90d63"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Diagnostics/LocalDeliveryCheck.Retrieval.cs",
+      "bytes": 8506,
+      "sha256": "f0922371662d42843259ceda3b3e7a918a1f0c37b9def35be0848a2d356ea596"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Diagnostics/LocalDeliveryCheck.cs",
+      "bytes": 13644,
+      "sha256": "503f8a6922a54edaf0fd890c3a286d2ff38bdefd6a679231944114bcbecc8ff0"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Diagnostics/LyricsLanguageSmoke.cs",
+      "bytes": 4348,
+      "sha256": "2677e9cc6bc6e2dee5cbe49e8dfd014836e32c9f83169d8f8a26f4ccc62a05a2"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Diagnostics/MusicSessionProbe.cs",
+      "bytes": 21475,
+      "sha256": "475b35202bc02fb2a6cf35d50405eb591596f561e52d12905875c7492c716b1c"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Diagnostics/MusicVisualSmoke.cs",
+      "bytes": 48083,
+      "sha256": "7074cc62de5f1bc3e4fe92d563c280498fa727964bad4817e04795e8f1e6b072"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Diagnostics/MusicVisualSmokeOptions.cs",
+      "bytes": 3325,
+      "sha256": "e45c11ec1c0e3b952cbb038c55bdfa96b87e3a812e437e5154aa52469eb51cb4"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Diagnostics/MusicWindowCheck.Beta2.cs",
+      "bytes": 15065,
+      "sha256": "97383b89e2a0ae002182ba5d326ca5e2a29d84d9f021d045dd4c9274d135a4f1"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Diagnostics/MusicWindowCheck.Interlude.cs",
+      "bytes": 7451,
+      "sha256": "8b770980778033d9c10db77586f579df21d1676e9a7a3cf3794cbea6dc1296c4"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Diagnostics/MusicWindowCheck.Layout.cs",
+      "bytes": 6444,
+      "sha256": "81169c30c81fb75d69992f98b81a5aa5c521c9c7b3eed6c17b7a3145a36b8065"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Diagnostics/MusicWindowCheck.Performance.cs",
+      "bytes": 5622,
+      "sha256": "c31ea1b56714568e487beb21c7f562efcefaf147a4f64c133eb8f6886ef37af8"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Diagnostics/MusicWindowCheck.Portrait.cs",
+      "bytes": 22123,
+      "sha256": "c8ea963d965780d6d35398c909a12ab8d7412789f0c8de4ce605966c15253110"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Diagnostics/MusicWindowCheck.cs",
+      "bytes": 41745,
+      "sha256": "622ec3d23483d9619cf3e634a30c905c1e6cd10fc7af331922f69c6e8e663c00"
+    },
+    {
+      "path": "src/DropSpace.App/Services/DispatcherQueueExtensions.cs",
+      "bytes": 1805,
+      "sha256": "6dba755f3e123eb9f53b3a349797894c6cea51308d93faea6c3b9aa54c964a6c"
+    },
+    {
+      "path": "src/DropSpace.App/Services/DisplayIdentityService.cs",
+      "bytes": 9308,
+      "sha256": "187ed0921f88225db00789783ec34885b9296afed46005c87a88bbc08580d71b"
+    },
+    {
+      "path": "src/DropSpace.App/Services/DisplayTopologyWatcher.cs",
+      "bytes": 5318,
+      "sha256": "fed7a68e54191aee7550f5b6685bb466fd7e43ab7268bddae55b2d4faa48d1d4"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Dlc/AiModelDlcProvider.cs",
+      "bytes": 2248,
+      "sha256": "882cb7c11c7cb51b56ae6b214765828d4d4e7ec136b6fbf7ce9362b183ce1701"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Dlc/CudaRuntimeDlcProvider.cs",
+      "bytes": 2455,
+      "sha256": "6c8aa29ee808778f394d931a5cb19d161215128d218f31f053fd167c22af7793"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Dlc/DlcManagerService.cs",
+      "bytes": 17002,
+      "sha256": "b1cf815cdae57851e79fe47d7b5f9cd11017f38137bcf8c684a8234312a10a4a"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Dlc/DlcProgressPresentation.cs",
+      "bytes": 1092,
+      "sha256": "d44973b5072629a02ca3413e81f426001ccc9a5d4a02d816d774ee29385fae24"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Dlc/FeatureModuleRuntime.cs",
+      "bytes": 51773,
+      "sha256": "a745c5f2f74ecc2d9bd67c6902435717340947b8de410114d180c7b47125cea3"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Dlc/NeteaseComponentsDlcProvider.cs",
+      "bytes": 6816,
+      "sha256": "2415854f842acaf2679b881ce9dd1c4e2dbecff55fb8d3d468ef28e072af25a3"
+    },
+    {
+      "path": "src/DropSpace.App/Services/DragSessionDetector.cs",
+      "bytes": 73444,
+      "sha256": "518c3b130d52ef4371a4accf4d3f40ebef9276fa8c1de33f02bf7415cc976344"
+    },
+    {
+      "path": "src/DropSpace.App/Services/DragStorageItemService.cs",
+      "bytes": 3343,
+      "sha256": "82370cb737ae76cf2f3d67354148b65c38d91c037b1f8ccce1ce1274e425ef25"
+    },
+    {
+      "path": "src/DropSpace.App/Services/ForegroundWindowMonitor.cs",
+      "bytes": 2483,
+      "sha256": "f1cf9ba0416bd521f7196ffd3e995fbc869affabc90d70bdabb0d0048a1cd6a8"
+    },
+    {
+      "path": "src/DropSpace.App/Services/GlobalMusicWindowHotkeyService.cs",
+      "bytes": 1762,
+      "sha256": "a9715e61efa838b602d5e0773e2ee1f9de4522a51f329044aced9ca74c9cad71"
+    },
+    {
+      "path": "src/DropSpace.App/Services/GlobalQuickPanelHotkeyService.cs",
+      "bytes": 13428,
+      "sha256": "cd6172b63b5793eaa09dfab06c6fc2979061c391be829cc662f75fdf3dcbae19"
+    },
+    {
+      "path": "src/DropSpace.App/Services/HandoffSendUnavailableException.cs",
+      "bytes": 477,
+      "sha256": "b3402dc4e7d59ef7e345695e82e128c69f5396ef3835fd00a2516fa4de414b27"
+    },
+    {
+      "path": "src/DropSpace.App/Services/IconButtonAssist.cs",
+      "bytes": 2297,
+      "sha256": "96af6d6e25be43e686c1f467490b5b98f7c6576306941819337e1c6f5db59b7d"
+    },
+    {
+      "path": "src/DropSpace.App/Services/ImageDecoderPreflight.cs",
+      "bytes": 1295,
+      "sha256": "b45df51280ece06174c88887534c87556d5809e241eefc2ea3df85c2b9ddb417"
+    },
+    {
+      "path": "src/DropSpace.App/Services/InnoUpdateInstallerLauncher.cs",
+      "bytes": 901,
+      "sha256": "b8d01439b61c3dec3828ca0c45210a1a431701c1341d588261d46b8af0dd35d2"
+    },
+    {
+      "path": "src/DropSpace.App/Services/IslandAcrylicBackdrop.cs",
+      "bytes": 5662,
+      "sha256": "66e3ca8d86bf6e53c310ce08412c7c797be4132b4aabb5d6b5e035ce83a7288f"
+    },
+    {
+      "path": "src/DropSpace.App/Services/IslandGlowController.cs",
+      "bytes": 8564,
+      "sha256": "765f6b706d943d76d07d05a2a65fad62e223623bda01d97661e32845f3ee2f1a"
+    },
+    {
+      "path": "src/DropSpace.App/Services/IslandGlowRasterizer.cs",
+      "bytes": 27751,
+      "sha256": "4db2183e575f51e22e39f1133ddffd31da6bdb6b1927b6c506f3184798ce048f"
+    },
+    {
+      "path": "src/DropSpace.App/Services/IslandGlowWindow.cs",
+      "bytes": 10638,
+      "sha256": "ab5b5daa420df3aec4ef81cc4a5c255b038240cc108fe511424a30002c72f9f7"
+    },
+    {
+      "path": "src/DropSpace.App/Services/IslandMotionBlurPolicy.cs",
+      "bytes": 6986,
+      "sha256": "14defadc16bb939ea49a1e6bbfb5e4dc6d88f7429de8b98cc5b4756726a5c789"
+    },
+    {
+      "path": "src/DropSpace.App/Services/IslandTransparentBackdrop.cs",
+      "bytes": 1595,
+      "sha256": "bc8e35eb4c4325eecb7ef79aeca67af38a4a46f510b305105899030de27c473d"
+    },
+    {
+      "path": "src/DropSpace.App/Services/ItemProjectionService.cs",
+      "bytes": 6112,
+      "sha256": "b9b86569234bdef03722b524e401e84af0f8a761bd135649469769f17ba9d1c7"
+    },
+    {
+      "path": "src/DropSpace.App/Services/ItemReadLifetime.cs",
+      "bytes": 965,
+      "sha256": "a810817c4af26cfc8ca70e99d2c6156d7a24a20d485b7530685592a31ae118e9"
+    },
+    {
+      "path": "src/DropSpace.App/Services/ItemSharingService.cs",
+      "bytes": 10483,
+      "sha256": "2113e36b51ebf21f49521ffdb46ad0b169191f6538d6a8bcad1a80470aa32b45"
+    },
+    {
+      "path": "src/DropSpace.App/Services/LocalPreview.cs",
+      "bytes": 867,
+      "sha256": "7d9b6121b84df608f485c3cd8b1355a2314f76d4f3c3b12633878541428bd1c5"
+    },
+    {
+      "path": "src/DropSpace.App/Services/MaintenanceShutdownService.cs",
+      "bytes": 4075,
+      "sha256": "e61e816bdd72cab086453df557ea31c0a67d19291e55389c4849ace36ce26adb"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Media/AiLyricsService.cs",
+      "bytes": 29699,
+      "sha256": "e8412f210a6cece55bd22768ad249aba37d7f1128da18ca166fd6e086d0224e3"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Media/ArtworkSpectrumColor.cs",
+      "bytes": 3353,
+      "sha256": "522c2c936fb3e09f8c432fab953a00af17aef53d27f6aebd6d03ab915c4313c2"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Media/AudioProcessTree.cs",
+      "bytes": 2930,
+      "sha256": "e7d33ade8a82fb481814f0d16bf8ddb74424db7807344a2997e3698e74104c17"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Media/BoundedMediaOperation.cs",
+      "bytes": 4298,
+      "sha256": "af1bcd68aeca34155881622ca854a4e9df683c04488bb895ea1a4d1fc1da9de0"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Media/LyricsRapidSkipDiagnostic.cs",
+      "bytes": 4500,
+      "sha256": "d9eb7f865cc16a1a8eccc569aaa4a6c22b8a6e1d92fee89e7a2284fdbadefe02"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Media/MediaApplicationIconService.cs",
+      "bytes": 5345,
+      "sha256": "d6622ef9776f087f9c4e97a6ec4c34a3e867424af5f5861f406bb50842eab329"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Media/MediaArtworkService.cs",
+      "bytes": 3710,
+      "sha256": "656cba03fee3ce5b0e5837d86852a4f07678a4504a1400db2a370d8557504883"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Media/MediaEventSubscription.cs",
+      "bytes": 1825,
+      "sha256": "3cb7d11831aaef8ab03fb12c9ba949f1ec62abd355cda68707d1a37d597b66a7"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Media/MediaExperienceService.cs",
+      "bytes": 52304,
+      "sha256": "23a68753ac24cce599ea0087f5a918e6fd09c8e20840a907d22b4bc20cbd33c9"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Media/MediaLyricsRefreshRequest.cs",
+      "bytes": 741,
+      "sha256": "0d6bc2e1359d38f2e7ca430c45f2620927dba33edcd467147fdcede3b9eb524b"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Media/MediaNativeContext.cs",
+      "bytes": 4662,
+      "sha256": "e5e8b4a27af0631a0bfe0138322b44c77ed4247adcfa7d69a2877197cd7ac85b"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Media/MediaProcessResolver.cs",
+      "bytes": 4150,
+      "sha256": "bb5099fb6724d20e296318b6436f33e32b6266ec6997c8ccdb698e0135688675"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Media/MediaSessionOwner.cs",
+      "bytes": 1954,
+      "sha256": "8dfbb3fdd23900f0466561aa39dccfaab7ddccaf07a924a329ea052d585535d9"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Media/MediaSoftRestartOperation.cs",
+      "bytes": 2714,
+      "sha256": "bb330e48706e3554b6890c365e04d55f2e8da3b6f67ff7f221f1c858d6d905be"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Media/MediaSubscriptionAdmission.cs",
+      "bytes": 852,
+      "sha256": "1d0d14afed57efdca4e25a9c5cc5cd601398c2289a6b491247d3633dbcd3bd1f"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Media/MusicWindowService.cs",
+      "bytes": 3551,
+      "sha256": "162e7946c23cea6c0e15f6fc9c9af2579f961395aa98a7e6002d3712cc9e649d"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Media/QqMusicLoginService.cs",
+      "bytes": 12432,
+      "sha256": "b6b13edf42ee0492cb916820009aa319eb173f8feaab703b5f17e1d1d178c2f5"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Media/RetirableMediaWork.cs",
+      "bytes": 4521,
+      "sha256": "11fa91ce1d6aba31bf8e0617fdc42fa8116b9b05887f142374c3885860ac2a36"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Media/WindowsMediaSessionService.cs",
+      "bytes": 61969,
+      "sha256": "5aba43aa68aa5b3adb147af1e809a6716247d4376c773bc97893f04096633fef"
+    },
+    {
+      "path": "src/DropSpace.App/Services/MonitorLayoutService.cs",
+      "bytes": 16611,
+      "sha256": "750febd00b8fc39d64fc961848936ce9edbcb0e49ca3026ad9ad610a3a619605"
+    },
+    {
+      "path": "src/DropSpace.App/Services/NativeApplicationIcon.cs",
+      "bytes": 3185,
+      "sha256": "4589c9a20cc1f0c5dfbab2c880f8a18eecb727d404b7d75c031bb20d1179a291"
+    },
+    {
+      "path": "src/DropSpace.App/Services/NativeAsyncLifetime.cs",
+      "bytes": 3842,
+      "sha256": "44b3c44f3013795715f3c9d77a0351cca12cf6ee146f96375bb8fcf68b928159"
+    },
+    {
+      "path": "src/DropSpace.App/Services/NativeBufferStream.cs",
+      "bytes": 2162,
+      "sha256": "c5eb537f97992c5d4032a6ff74f46274f3ec979fc9aeab19b02f9e77669e3790"
+    },
+    {
+      "path": "src/DropSpace.App/Services/NativeFolderPickerService.cs",
+      "bytes": 1718,
+      "sha256": "cf944745925d71053776f87fa91610c1221cd66c81f95ed59052ce7867f0213c"
+    },
+    {
+      "path": "src/DropSpace.App/Services/NativeSubscriberNotification.cs",
+      "bytes": 1114,
+      "sha256": "83fb5eb4a128a2eb149a94c14a67e75430b677c000b8ed72b8b8b633d050ce6a"
+    },
+    {
+      "path": "src/DropSpace.App/Services/NativeTrayService.cs",
+      "bytes": 11791,
+      "sha256": "0c166050b97963c55ad4ed203f2c17b6f282dd159b1ecc28476b266f0da951f5"
+    },
+    {
+      "path": "src/DropSpace.App/Services/NeteaseEnhancement/BetterNcmProbe.cs",
+      "bytes": 1463,
+      "sha256": "7bfaf4690de0c59fa6639e38d133491a25d4e2973ecf7ed327e95f37f0f05d17"
+    },
+    {
+      "path": "src/DropSpace.App/Services/NeteaseEnhancement/InfLinkDeploymentService.IO.cs",
+      "bytes": 16247,
+      "sha256": "b76278ba80dd888b750e73bdb17952c6c19387e0f33d0f44a4cf94d7a28c9f26"
+    },
+    {
+      "path": "src/DropSpace.App/Services/NeteaseEnhancement/InfLinkDeploymentService.Packages.cs",
+      "bytes": 10627,
+      "sha256": "42b7bcbc01b604111ec2eae5c5c6ae45999813404b525dd65e17c87591e516d5"
+    },
+    {
+      "path": "src/DropSpace.App/Services/NeteaseEnhancement/InfLinkDeploymentService.cs",
+      "bytes": 14993,
+      "sha256": "7c311e6fe9b56548c63a0daf221f5c0757fd14038996adf5f23b54fce826b375"
+    },
+    {
+      "path": "src/DropSpace.App/Services/NeteaseEnhancement/NeteaseEnhancementService.cs",
+      "bytes": 14893,
+      "sha256": "bf48dee88cb3563b7078c190f50479cc7aa29d2cfcb6e2b229f922a3cdeb71f1"
+    },
+    {
+      "path": "src/DropSpace.App/Services/NeteaseEnhancement/NeteaseInstallationProbe.cs",
+      "bytes": 3869,
+      "sha256": "b6130cd1b3e72d97596a1bcb23b509d51e76e0a93d3f539637695aedf1628633"
+    },
+    {
+      "path": "src/DropSpace.App/Services/NeteaseEnhancement/NeteaseRuntimeInstaller.cs",
+      "bytes": 4862,
+      "sha256": "1efb17453192714a35bf56c3b659adf1a3cc532ffd64c9f0003b6b5b01db0067"
+    },
+    {
+      "path": "src/DropSpace.App/Services/NeteaseEnhancement/NeteaseSmtcVerifier.cs",
+      "bytes": 43375,
+      "sha256": "5514805e54427b133eb4a1310bf798230ed6d9809ae9621b309ad4f9d9d4172d"
+    },
+    {
+      "path": "src/DropSpace.App/Services/NeteaseEnhancement/NeteaseUpdateProbe.cs",
+      "bytes": 2106,
+      "sha256": "f33e8dd876ad91645cd7b57fd40bd4003b0a41fc7ce74214c6eb5e24174e4b69"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Notifications/WindowsNotificationActivityService.cs",
+      "bytes": 6785,
+      "sha256": "0cd74487f86d52a06bf6f38e66aa3b4c5445d963064a01658abecf9e5fa4bf83"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Ole/EphemeralOleDragProbe.cs",
+      "bytes": 27879,
+      "sha256": "09624b07028f77f921592fa1ff414840de9457929c73099639a25e918296b596"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Ole/OleDropTargetNative.cs",
+      "bytes": 965,
+      "sha256": "0e6a25fef2330080c603aec31e8c4599fc6e77b5a9ec6866e2b23c4a20fea83f"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Ole/OleFileDataClassifier.cs",
+      "bytes": 14485,
+      "sha256": "ea0955201f989d8b82da49f84a6776c0a35b23e565b7c9fe0d55ef3a356a7310"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Ole/QueryOnlyDataObject.cs",
+      "bytes": 2484,
+      "sha256": "af620bd8028bb82d3681cf41560a8f02973638d4f25d917a4517ed44aae51346"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Ole/SmartDragProbeOptions.cs",
+      "bytes": 2060,
+      "sha256": "264b06eeea9d91324e424db2422ed4caf1249d322ee4970ef206060ff60fe170"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Ole/SmartDragRuntimePolicy.cs",
+      "bytes": 1693,
+      "sha256": "97f25570115a1ca547e2c997399f7f3c53de2d2813a7b27f4dbf2743f7771fdf"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Ole/VirtualFileMaterializer.cs",
+      "bytes": 27587,
+      "sha256": "4815e0d537253a9f67b9dd21bbd666e10bf05d3915ec83be4f90c3ca81021d84"
+    },
+    {
+      "path": "src/DropSpace.App/Services/OleDragDropService.cs",
+      "bytes": 52694,
+      "sha256": "3cd27d1dd7d07d96c8e249b25e9482abe7e03ed2ebed5eef4994e80b159c6d0f"
+    },
+    {
+      "path": "src/DropSpace.App/Services/OverlayCompositionAnimator.cs",
+      "bytes": 6781,
+      "sha256": "57b5826a093edefa62d1c96852e04b41e03625fe54015da79dcd4a78f5d96f81"
+    },
+    {
+      "path": "src/DropSpace.App/Services/OverlayMaterialController.cs",
+      "bytes": 8627,
+      "sha256": "5ed4d1e1aec2a787e81cd8497f8c68ca24cbca720768debc4317bd95414a64dc"
+    },
+    {
+      "path": "src/DropSpace.App/Services/OverlayMotionOrchestrator.cs",
+      "bytes": 2795,
+      "sha256": "4555c2408bb2c222c913b088120d3ea55242e2bceb4cc684d2023a16311b0dd2"
+    },
+    {
+      "path": "src/DropSpace.App/Services/OverlayNativeRegionController.cs",
+      "bytes": 2116,
+      "sha256": "17254d9026b13625345107d48112a97c4b6f7e68a97c5b80131deed44d3d29ba"
+    },
+    {
+      "path": "src/DropSpace.App/Services/OverlayTransparentHostController.cs",
+      "bytes": 3720,
+      "sha256": "cf30451385a332314c82cb79aa6de5c18ebc41d1d08747c082ff6e54330e7a4b"
+    },
+    {
+      "path": "src/DropSpace.App/Services/OverlayWindowInterop.cs",
+      "bytes": 27997,
+      "sha256": "40d8860450f66013f200d42c9b613f72b7af3ead5782282d3e66cdd715f21a68"
+    },
+    {
+      "path": "src/DropSpace.App/Services/OverlayWindowService.cs",
+      "bytes": 77273,
+      "sha256": "7b556645493a3974be61a5ebb08846243943fe48786ce35a0e59a34fe3f8938e"
+    },
+    {
+      "path": "src/DropSpace.App/Services/PdfPreviewLifetime.cs",
+      "bytes": 6412,
+      "sha256": "b99e718ebe5b453334d5b745ae4b7f032ec0baffd98fca0be81ffd4d77e7a235"
+    },
+    {
+      "path": "src/DropSpace.App/Services/PinItemsUseCase.cs",
+      "bytes": 872,
+      "sha256": "afa1e7e932675e0ef660664f89b89bc603925023b1b0b7956dc0b0983deca3c8"
+    },
+    {
+      "path": "src/DropSpace.App/Services/QuickActionDialogService.cs",
+      "bytes": 17228,
+      "sha256": "89a6b1a98fa77c3f8e112177d6af5720a7248ad3b6931f7d716f276be5114be0"
+    },
+    {
+      "path": "src/DropSpace.App/Services/QuickPreviewService.cs",
+      "bytes": 1459,
+      "sha256": "f320413c576e1c8dcfe1ea945f863ba8caaa0fd49ebb79b0a9a4069b715abd6f"
+    },
+    {
+      "path": "src/DropSpace.App/Services/ReferenceWindowService.cs",
+      "bytes": 11228,
+      "sha256": "ff897ab53447dd1f484ba652b937a658551eeac18efdb0613d1627f8ca227dd2"
+    },
+    {
+      "path": "src/DropSpace.App/Services/RegisteredApplicationPaths.cs",
+      "bytes": 912,
+      "sha256": "9deb4329598f9bf0f165d9fecb8f98b6b293bed88993cb829ba346d6714f9956"
+    },
+    {
+      "path": "src/DropSpace.App/Services/ReleaseBuildInfo.cs",
+      "bytes": 667,
+      "sha256": "f2fa1d5539920be6d52682c77904bc376100f527ff127c87be869d4661d81f9c"
+    },
+    {
+      "path": "src/DropSpace.App/Services/ResourceStringLocalizer.cs",
+      "bytes": 5089,
+      "sha256": "b9309438ad835009edeac538a8ed7d040ea4da8da868fbb606154cc32c011081"
+    },
+    {
+      "path": "src/DropSpace.App/Services/SecureInternetShareService.cs",
+      "bytes": 7270,
+      "sha256": "6d479b3485fc5ca3d80eb82f2e65c79f619dfdf9857f5a8660e2d3a1b6f2c0f6"
+    },
+    {
+      "path": "src/DropSpace.App/Services/SettingsApplicationCoordinator.cs",
+      "bytes": 15282,
+      "sha256": "2dfb77c8695d8ad6c59558c5da033ab3c98ebe9e99d214839fb58db28db68a97"
+    },
+    {
+      "path": "src/DropSpace.App/Services/SettingsTransactionRollbackCoordinator.cs",
+      "bytes": 954,
+      "sha256": "e4b689858fd157a66d8e94b8ae98c10fc48fc19b9d9ee84cecc9bfa7a6536c5a"
+    },
+    {
+      "path": "src/DropSpace.App/Services/SettingsUpdateException.cs",
+      "bytes": 340,
+      "sha256": "d6c737a1c9727f48c58baef6d3fd523df78912e1252440d5035ed8bb4c89fe30"
+    },
+    {
+      "path": "src/DropSpace.App/Services/ShareFolderEnumeration.cs",
+      "bytes": 1941,
+      "sha256": "d19c66b104b3f917b45ec20263a83243bdd3468a852ed73b02a39c61fd910ebb"
+    },
+    {
+      "path": "src/DropSpace.App/Services/ShareTargetActivationService.cs",
+      "bytes": 9411,
+      "sha256": "dc9d3e55d42905226090f5e80d68ea86197aaee5c84805e1aa59ac957de342f3"
+    },
+    {
+      "path": "src/DropSpace.App/Services/SharingUseCase.cs",
+      "bytes": 1688,
+      "sha256": "2bb119796b0c447c067612d939423eb042174fc6a3305d1f80af65c41f7e4a86"
+    },
+    {
+      "path": "src/DropSpace.App/Services/ShellActionService.cs",
+      "bytes": 4572,
+      "sha256": "0a41eb4cec8015675235c7489670bfc11ca4e2617ed6485b8f152a3c4c9dfced"
+    },
+    {
+      "path": "src/DropSpace.App/Services/ShellIntakeActivationService.cs",
+      "bytes": 4078,
+      "sha256": "fb267036f17e67c208c192f8feb60a2b97f989d434cd02413b709b8cbd245363"
+    },
+    {
+      "path": "src/DropSpace.App/Services/StartupRegistrationService.cs",
+      "bytes": 2042,
+      "sha256": "0d3a01c3ad16c3559473c6b5b7ab263821e198e7c4335c5592598f0d6c8bf93a"
+    },
+    {
+      "path": "src/DropSpace.App/Services/SystemActivityExperienceService.cs",
+      "bytes": 5603,
+      "sha256": "3ad9725d3fa27760aeec6de90cd8036c43595a4e391abd9e7a1e25cb07c7abaf"
+    },
+    {
+      "path": "src/DropSpace.App/Services/SystemVisualPreferenceService.cs",
+      "bytes": 7623,
+      "sha256": "db2441e1258ea3ace07347817c020ab85c14a7fa6997ece43600fe04f5ecbbfd"
+    },
+    {
+      "path": "src/DropSpace.App/Services/TaskbarLayoutProbe.cs",
+      "bytes": 20304,
+      "sha256": "0b9582f81775ad708f6f139b96be41097ca6119a7fcf9bd704dbe5e65a14d2f9"
+    },
+    {
+      "path": "src/DropSpace.App/Services/ThumbnailService.cs",
+      "bytes": 5103,
+      "sha256": "ba07b506e6199e0124e91785a793775b7818f5d6630f2572f4f39241aee0d3ee"
+    },
+    {
+      "path": "src/DropSpace.App/Services/TrustedPublisherIdentityPolicy.cs",
+      "bytes": 5407,
+      "sha256": "3c09bca91a90a09b01c0428e7e345a5f50322bd6dc27d5aaeeeedbc72d65dcbe"
+    },
+    {
+      "path": "src/DropSpace.App/Services/UndoCoordinator.cs",
+      "bytes": 18335,
+      "sha256": "ab574e8dad2b0b75ee0e0d7b0ba4d4ddb0a9032c2eadf66f4bc1ca9377251a48"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Volume/VolumeInterop.cs",
+      "bytes": 3439,
+      "sha256": "1a5bff1632c327104da87cf42c4a14e9036b54da4f32287b10b5cf10efcf8796"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Volume/WindowsVolumeActivityService.cs",
+      "bytes": 13107,
+      "sha256": "58c514e7b13c189a8415e32c0fdb09a8cc544977b30dccd1e2122acf12d9f5da"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Widgets/NativeWidgetDataService.cs",
+      "bytes": 5578,
+      "sha256": "4525351e015b9616eb3c2762384ee08fcd605e3ae2b77a26aaa1e3dbd54ae529"
+    },
+    {
+      "path": "src/DropSpace.App/Services/Widgets/NativeWidgetIcons.cs",
+      "bytes": 1426,
+      "sha256": "f4ef3c892e1d372eb4533d95356828a2852a4d6eb9062ce8d51f77f8dcae402e"
+    },
+    {
+      "path": "src/DropSpace.App/Services/WindowsCompatibilityService.cs",
+      "bytes": 16552,
+      "sha256": "4c45212304505b831fb5abe3359f145ef5b898bf366953b4d3f5d6474ed76476"
+    },
+    {
+      "path": "src/DropSpace.App/Services/WindowsImageCodecPreflight.cs",
+      "bytes": 6383,
+      "sha256": "1e7e41a3fef4cb4308ed89b527e211547cdec184899d6a1fd943757f15769d4c"
+    },
+    {
+      "path": "src/DropSpace.App/Services/WindowsImageTransformService.cs",
+      "bytes": 16506,
+      "sha256": "7d572ae949b2dbf46f7578c6419d30ecba5b08492d59624a000bbfc283e49376"
+    },
+    {
+      "path": "src/DropSpace.App/Services/WindowsShareIntegrationService.cs",
+      "bytes": 2306,
+      "sha256": "11a71b68c28a1dbd2ff03480029ae0da9dc51595b79d97a8f24553887efcc2bf"
+    },
+    {
+      "path": "src/DropSpace.App/Services/WorkspaceMutationUseCase.cs",
+      "bytes": 1157,
+      "sha256": "5dd12184c82c54bbe7f1a120f9dad42e47e4b44aaa058dbeca96ed73272a2050"
+    },
+    {
+      "path": "src/DropSpace.App/Services/XamlResourceOverride.cs",
+      "bytes": 4359,
+      "sha256": "dc08467f7836ad8e3c2b660ad2ce2556545d4ba7b7bb20f340824ce9d47f280e"
+    },
+    {
+      "path": "src/DropSpace.App/Strings/de-DE/Resources.resw",
+      "bytes": 135575,
+      "sha256": "e5514cafa929713227584bd81a736da7b7a79ad7ecd8164b7f2ca9c1557151ee"
+    },
+    {
+      "path": "src/DropSpace.App/Strings/en-US/Resources.resw",
+      "bytes": 122949,
+      "sha256": "3b2a07cab65a058e66ecad136939c592b8ee55e07d948b3c58173eb217d2b4d8"
+    },
+    {
+      "path": "src/DropSpace.App/Strings/es-ES/Resources.resw",
+      "bytes": 133040,
+      "sha256": "ae82ee93ac7bb204fef68293d16f786cfe6ade2dd9d6804e449bb48b5ef68b65"
+    },
+    {
+      "path": "src/DropSpace.App/Strings/fr-FR/Resources.resw",
+      "bytes": 136184,
+      "sha256": "6401718c941abab92cddcc443e96a8f163f5ad140d338c26e749b80bf92d2a49"
+    },
+    {
+      "path": "src/DropSpace.App/Strings/ja-JP/Resources.resw",
+      "bytes": 145825,
+      "sha256": "38b30b1a4719427b5b2a83accc29ee982bef16832c14590bc923383e04ff5f72"
+    },
+    {
+      "path": "src/DropSpace.App/Strings/ko-KR/Resources.resw",
+      "bytes": 135217,
+      "sha256": "613a971ce751376b8adec926656f0edc1f0f5ba24149be42534a1587b2e78d64"
+    },
+    {
+      "path": "src/DropSpace.App/Strings/pt-BR/Resources.resw",
+      "bytes": 132272,
+      "sha256": "d9db30cae208bd20ce758e65447de79cafe5f1cca425bb3fece92fe1705b9123"
+    },
+    {
+      "path": "src/DropSpace.App/Strings/ru-RU/Resources.resw",
+      "bytes": 165214,
+      "sha256": "99d5e944fbd81ecc2c77d9690d2414dc5c092667621bc65e1fe36321e5a6af23"
+    },
+    {
+      "path": "src/DropSpace.App/Strings/zh-CN/Resources.resw",
+      "bytes": 120536,
+      "sha256": "35387033393bd24ff653320fa8e187780c44fdb02e03759da60e7ba930d077ab"
+    },
+    {
+      "path": "src/DropSpace.App/Strings/zh-TW/Resources.resw",
+      "bytes": 121305,
+      "sha256": "046dc8f0b80caa6846d6ff145263e4b98ec85b0754c61eb02bbd5702b1de488b"
+    },
+    {
+      "path": "src/DropSpace.App/ViewModels/ClipboardIslandViewModel.cs",
+      "bytes": 10146,
+      "sha256": "6f1044a8dbccc5e21616d8ae6455f2bc18bbcb27c842b087d7d11c4cd769fc83"
+    },
+    {
+      "path": "src/DropSpace.App/ViewModels/IslandRetrievalViewModel.cs",
+      "bytes": 13847,
+      "sha256": "feac5dc30b10e30a7c2c64f2e39e71752ed54d88d7dabc8d14a2354997a5191d"
+    },
+    {
+      "path": "src/DropSpace.App/ViewModels/ItemCardViewModel.cs",
+      "bytes": 12424,
+      "sha256": "dbb9cf4a12bba51c8938933e26abd9f6f8e39af74271c8ee487396f7f454ef14"
+    },
+    {
+      "path": "src/DropSpace.App/ViewModels/MainViewModel.ItemSelection.cs",
+      "bytes": 4437,
+      "sha256": "d2ba97291203229a26fe9c2c34f28d17ef38542e91d564aba35d3c70f8cfb368"
+    },
+    {
+      "path": "src/DropSpace.App/ViewModels/MainViewModel.Navigation.cs",
+      "bytes": 18209,
+      "sha256": "dc3dc91df3e67c7f41ac00357acdb04bab6842013dbcda3c1ee6027118cdc755"
+    },
+    {
+      "path": "src/DropSpace.App/ViewModels/MainViewModel.Retrieval.cs",
+      "bytes": 3023,
+      "sha256": "535422621b9267491f69cddbead2ef6a7fb498a65a264104cd0b7325bc4ccad3"
+    },
+    {
+      "path": "src/DropSpace.App/ViewModels/MainViewModel.cs",
+      "bytes": 84843,
+      "sha256": "7d19e4bfbc7e5d266395a06f66039882e06b9a1453e67b435b19e2fc1e5493a8"
+    },
+    {
+      "path": "src/DropSpace.App/ViewModels/MediaViewModel.cs",
+      "bytes": 26185,
+      "sha256": "6e248d5bf16a37750152676078065f881dbb55a65333c15579954a2b19e0ed04"
+    },
+    {
+      "path": "src/DropSpace.App/ViewModels/NativeSettingsEditor.cs",
+      "bytes": 10597,
+      "sha256": "5b6677dad0222b5d8ccd1689435908cca49ecccaaf0e1637ea5467839096aae1"
+    },
+    {
+      "path": "src/DropSpace.App/ViewModels/NeteaseEnhancementViewModel.cs",
+      "bytes": 7149,
+      "sha256": "0793bd665c8288dccc17117bdba0439c0a8ae8a1b5bff5d24e702f8e198773aa"
+    },
+    {
+      "path": "src/DropSpace.App/ViewModels/OverlayViewModel.cs",
+      "bytes": 20887,
+      "sha256": "8ab6031f9f923f9491fd9f833da62cfcabe20898f0ffccfd8f4c368a20ae1f2a"
+    },
+    {
+      "path": "src/DropSpace.App/ViewModels/QuickActionButtonViewModel.cs",
+      "bytes": 1417,
+      "sha256": "2ac71a888e91afce30da481a81d813f0811db03799824fd25377eb33d65f0776"
+    },
+    {
+      "path": "src/DropSpace.App/ViewModels/SystemActivityViewModel.cs",
+      "bytes": 1592,
+      "sha256": "e665a172fe08ec4056063850224fe6c8d733a7a87db5a1f4d1c72fb7eb8a6704"
+    },
+    {
+      "path": "src/DropSpace.App/ViewModels/WidgetViewModel.cs",
+      "bytes": 6847,
+      "sha256": "08f5e8a671dbfa92a31cf0a21da504f4bc574f1230a2a145ded59721a6fdb23d"
+    },
+    {
+      "path": "src/DropSpace.App/Views/ContentDialogLifetime.cs",
+      "bytes": 3917,
+      "sha256": "048bad99b10c742473c8d5e7d501efe49dc330d5b21ae775220ef081127d2dc1"
+    },
+    {
+      "path": "src/DropSpace.App/Views/DesignTokens.xaml",
+      "bytes": 9608,
+      "sha256": "d72de89df994f1a50fa177af72f5692653d6510e88b23cbffa4aa60e291bb335"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Island/CapsuleSpectrumView.cs",
+      "bytes": 2808,
+      "sha256": "340cc17dc742e757238e27f4d9a6f2c78d03d15ba5478f357ee4b4f1df4f55bd"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Island/ClipboardIslandView.xaml",
+      "bytes": 3209,
+      "sha256": "ee2a9ea53b444f6829933d2f6707366e0badc177f4c41c03bfcd4e2369721356"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Island/ClipboardIslandView.xaml.cs",
+      "bytes": 1327,
+      "sha256": "0dbcdddb52c826497bd67d09a9022f5d42c937df421a59b455342d376fc84f1e"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Island/CompactMusicMetrics.cs",
+      "bytes": 2588,
+      "sha256": "834d1e6e77b61ab159ed927aaa451bc75356c526580a87f77c30d5bafdb7712f"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Island/CompactStackLayout.cs",
+      "bytes": 1554,
+      "sha256": "127063b239d459286ef1c00f994ed3bffe35c30119a1f6b85279a85c1cd759db"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Island/ExpandedIslandMusicView.xaml",
+      "bytes": 5778,
+      "sha256": "b6661af54ee4f5f28fabeed5e031b983b5164c7434d6e67b1b597c2f83661015"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Island/ExpandedIslandMusicView.xaml.cs",
+      "bytes": 18443,
+      "sha256": "5d32eb9d86768d98954a935055fc5f76ca24a924238361346d2ed02edbf0b8f4"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Island/MediaCompactView.xaml",
+      "bytes": 4397,
+      "sha256": "0e1462ebb1890b3ff7cc6171be0db560ee5f31142307aedd077c14b8a5928489"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Island/MediaCompactView.xaml.cs",
+      "bytes": 37603,
+      "sha256": "890cffb6f8b866141861fee605ebbd15e133cc75e0947d1c64acea77c68a6eb0"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Island/MediaExpandedView.xaml",
+      "bytes": 4305,
+      "sha256": "13a89a066c858aec53a10f317416ed789db586a244f5ad28575119ed4d493e17"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Island/MediaExpandedView.xaml.cs",
+      "bytes": 12963,
+      "sha256": "05b40bbbf8d5794c93837849ae0e473b2ffa7b61b01930e02c09d8813c5e05b7"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Island/MediaRenderQueue.cs",
+      "bytes": 1560,
+      "sha256": "edfdd3b27c6dd16f655c46e719a50092ecd7f5dfaf6caa04e1b5e5fa0d89df27"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Island/MediaTimeline.cs",
+      "bytes": 2118,
+      "sha256": "48cc1742173d03dbf1af1d3f40a0c348b37848ea942c5b07e9504fca14021e41"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Island/QuickRetrievalView.xaml",
+      "bytes": 6226,
+      "sha256": "63ef200664949ce76caa5239c708bb18b1db787a9dd5d0a696ddd88e064995ce"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Island/QuickRetrievalView.xaml.cs",
+      "bytes": 15460,
+      "sha256": "34ca2149e1f3c5dc415e964f6ea8ea1063f7b5df88c145f53b66f3b96599a11e"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Island/ReleaseHistoryView.xaml",
+      "bytes": 4768,
+      "sha256": "fb2c5bb1f5f9bb999a10caf15fc967347612f06f9dbe3c2c722c17a694d28bf3"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Island/ReleaseHistoryView.xaml.cs",
+      "bytes": 4869,
+      "sha256": "9b2f9146cfe93ef6fd7f17083379c40a68a5701a266105108a565a5dc701a354"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Island/VerticalLyricColumn.cs",
+      "bytes": 8331,
+      "sha256": "17f1ddde77d6b140e5235cdd97e4d33e993294cee7b0b8c6cf689f393396e71d"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Island/WidgetsExpandedView.Diagnostics.cs",
+      "bytes": 1752,
+      "sha256": "85c649de43b4468305bb0fe8baf9be739dc2500c4cd11dbfff61f9e87f347904"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Island/WidgetsExpandedView.xaml",
+      "bytes": 879,
+      "sha256": "55b88855eb5eb87b7a4e0a1fa26174de5e35c13d6e07e50fdb439c538c0aadb3"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Island/WidgetsExpandedView.xaml.cs",
+      "bytes": 26654,
+      "sha256": "ec3b514afa9b31ecae5b5cbe7873bb4c554bde110981f5a34654f054adf6899c"
+    },
+    {
+      "path": "src/DropSpace.App/Views/MainPage.Diagnostics.cs",
+      "bytes": 1320,
+      "sha256": "fc6cedc8b109fa2eb04fa261ce379dcb2d7a656abf520176733d8bda44d49e5e"
+    },
+    {
+      "path": "src/DropSpace.App/Views/MainPage.Hotkeys.cs",
+      "bytes": 11263,
+      "sha256": "b6c5069314ad98a359edf030bbf0ae8fdde9d4966e4039803b3860f677572de7"
+    },
+    {
+      "path": "src/DropSpace.App/Views/MainPage.Modules.cs",
+      "bytes": 5494,
+      "sha256": "a9a96d9a8bc45a7a9cb8a6c27fe1a64a099091f8f6c95066ee02bb62568d90e0"
+    },
+    {
+      "path": "src/DropSpace.App/Views/MainPage.Settings.cs",
+      "bytes": 22060,
+      "sha256": "2986b8b6fc706f3bd72b26e7d599ed9d5ec7ec6909f12c48aac8e611ba58e608"
+    },
+    {
+      "path": "src/DropSpace.App/Views/MainPage.Shares.cs",
+      "bytes": 17074,
+      "sha256": "72160a82d9fc8c591cea41843dc1e8acb46c46ff6b75d733c8e9290a7d99634e"
+    },
+    {
+      "path": "src/DropSpace.App/Views/MainPage.Transfers.cs",
+      "bytes": 12421,
+      "sha256": "10879b08b507c92df4f2a62bd9d721916d609d7832c136b838cdd38a7f0b57f6"
+    },
+    {
+      "path": "src/DropSpace.App/Views/MainPage.xaml",
+      "bytes": 54208,
+      "sha256": "6d9159c6b605ed1057150183156daf6980aec2f783b34eed3a2c6bb561320fcd"
+    },
+    {
+      "path": "src/DropSpace.App/Views/MainPage.xaml.cs",
+      "bytes": 115091,
+      "sha256": "0f0b51ae72268f3e81bc9e1c51bc0140f0368dafcbcaab99a00983333458ccb1"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Music/AiLyricsSettingsCard.cs",
+      "bytes": 27192,
+      "sha256": "6e0e970cddb6a8bb7c95c4fee9529dc46bbfb2a17c9756335876d940d3ba6d8c"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Music/LyricInterludeDots.cs",
+      "bytes": 1946,
+      "sha256": "68390081134cd0907798845b625662efae04bea2c074718350ec05f0d4af9324"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Music/LyricsFontSizeControl.cs",
+      "bytes": 10430,
+      "sha256": "44f94d084cd12a490c21e6b74d28ba5174714a60f960a5891be1cc792ba1092b"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Music/LyricsFontSizeEditSession.cs",
+      "bytes": 4456,
+      "sha256": "ca387c5dc6fcf911ef2540aefd0f473b01fcfb8138c008f01e9bbc5391484017"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Music/LyricsGlowModeControl.cs",
+      "bytes": 1477,
+      "sha256": "ecd26274e5feb503ddfa9407fbd2888ff5e5626594b49ad4fe6d73d08960163d"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Music/LyricsRowCollection.cs",
+      "bytes": 3446,
+      "sha256": "8f9b11700adc27cd6da84905e965a0ee91839e30d4b2a480a56c36f8a14c2f46"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Music/MusicLyricRow.cs",
+      "bytes": 17556,
+      "sha256": "e59784b52d7d2cdf133b8f4cffd38439e5792ba8df8f70560e06bf6eb1b0476f"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Music/MusicPage.cs",
+      "bytes": 34070,
+      "sha256": "e06420cbc418c1fc7662a139bfdfcb79f3aec82f9ee6341df347cd92dbf6f077"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Music/MusicWindow.FullScreen.cs",
+      "bytes": 2470,
+      "sha256": "200e874efac35f56842b5a7dd2e49799877bc09c07e9c0a53c4114396f095334"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Music/MusicWindow.cs",
+      "bytes": 67944,
+      "sha256": "65379f60374930f3e51aed0c13df4c358a2d64a4c01d20fb7849152f5ff0df0c"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Music/MusicWindowGlyphs.cs",
+      "bytes": 4902,
+      "sha256": "32e7f0936f8ae2458ad98c2029cec179177f340bc50463a4c8fdbed770e43dda"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Music/MusicWindowLayout.cs",
+      "bytes": 6258,
+      "sha256": "633b7df3f14ab24aa0b61bf65a4a01195014a4023b61098092271438eba64fae"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Music/MusicWindowVisuals.cs",
+      "bytes": 3672,
+      "sha256": "90751858e98fd9f211b49d922d2e28c9518cbe3c7889316792876adbfee1f793"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Music/NeteaseEnhancementCard.cs",
+      "bytes": 11555,
+      "sha256": "46c94989f840e27a621703b961b8e3c3da3e1a6ac6ac9c02c568cde44c2ad135"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Music/QqMusicLoginCard.cs",
+      "bytes": 4007,
+      "sha256": "45e67132641eb3d916edcc92f3d8838dc6eaada39f7afca5474e3a35da8b529d"
+    },
+    {
+      "path": "src/DropSpace.App/Views/ReferenceWindow.cs",
+      "bytes": 10577,
+      "sha256": "c5a514a74aefcedb5e332cfc290f1db0c168808c94521f06603e5d4fa4fdb232"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Settings/AgentConnectionsPanel.cs",
+      "bytes": 7035,
+      "sha256": "e8c59039c234e0e10b0d43892ac41ad331da8affea39a4682092c5b0294c4ccc"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Settings/DlcPage.cs",
+      "bytes": 20168,
+      "sha256": "9d82dda22522e9cacd3c85b61fc54fb5a43fc18a4c5e15691a4946099c9628bd"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Settings/DownloadActionPanel.cs",
+      "bytes": 4117,
+      "sha256": "8e6a4ad4776f85aa2952831efbef99eb1b05a562f4b5735543d880761652e08b"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Settings/DownloadPanel.cs",
+      "bytes": 25126,
+      "sha256": "e9edf0f248f42b45560aa3a91de457c7cd14cd75728b8e40a20dcf6b2ae98085"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Settings/FeatureModuleInventoryView.cs",
+      "bytes": 11150,
+      "sha256": "322ae733d2751c96111eb7b94e0627a193cc85ee3a138e8a81bcb76be2925d61"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Settings/FeatureModulePage.cs",
+      "bytes": 7630,
+      "sha256": "996f71863f102118ccba7fb068de65e1df6d159d1061f2df6f1112320daaf124"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Settings/FileRelayPanel.cs",
+      "bytes": 4844,
+      "sha256": "3e87b02ff67f12a47d04dd900ed4744fcf5f6b7423ae37a62ac55119bf3ef421"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Settings/SettingsEditBehavior.cs",
+      "bytes": 2392,
+      "sha256": "f0d286faa5cc09a3d52ff99fc56ddeddd1139b2801fe207dc2d185546b41984c"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Settings/SettingsForm.cs",
+      "bytes": 9487,
+      "sha256": "a53a002015ce2b80e74a7a5e056c6356fc83be9fad7c404307ee8c3e86a080f9"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Settings/SettingsValueSlider.cs",
+      "bytes": 5295,
+      "sha256": "54810aa20b7cf58419c4561d0f0010eb86a6d95c477de662684ea4243f89179e"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Settings/WidgetEditorView.Layout.cs",
+      "bytes": 5830,
+      "sha256": "20e0dc01070e0a0cee7256f9c9b571558b85b6aa9f0e473abbf35ba190cb4b0f"
+    },
+    {
+      "path": "src/DropSpace.App/Views/Settings/WidgetEditorView.cs",
+      "bytes": 22149,
+      "sha256": "2df027784fb9375ce1f5edfbf852bea52e5ac1f85834b1635f25b0dc7183516c"
+    },
+    {
+      "path": "src/DropSpace.App/app.manifest",
+      "bytes": 921,
+      "sha256": "550994253b50082aad572f7ea4d1ef589880e452c9837223b33fd1acd6f11cd1"
+    },
+    {
+      "path": "src/DropSpace.App/packages.lock.json",
+      "bytes": 16626,
+      "sha256": "4a9103b1dafde40a52646abee3c4fc1cdf7b26b96cd8528ad9f80dbe5fe92ff9"
+    },
+    {
+      "path": "src/DropSpace.Core/Abstractions/IAppStringLocalizer.cs",
+      "bytes": 1529,
+      "sha256": "e6a7e9e1e4c462c06c3456b03fa73e52552c6ba23b2ba016b954e4ef9fee5f20"
+    },
+    {
+      "path": "src/DropSpace.Core/Abstractions/IDlcPackageProvider.cs",
+      "bytes": 2996,
+      "sha256": "e0892e1035dde47bce5d115054ce1a76bb0433e5596b7b0acd040557732a0014"
+    },
+    {
+      "path": "src/DropSpace.Core/Abstractions/IFileReferenceService.cs",
+      "bytes": 844,
+      "sha256": "ae342ea48c2388f6e55ad87222e0bb97db29f9c388c17da6a69016928181b717"
+    },
+    {
+      "path": "src/DropSpace.Core/Abstractions/IItemRepository.cs",
+      "bytes": 8889,
+      "sha256": "13cce449c48f798a180f59cf3980a77cec27c8b83b600869cff3de31643b61a3"
+    },
+    {
+      "path": "src/DropSpace.Core/Abstractions/ILocalStorageMetrics.cs",
+      "bytes": 314,
+      "sha256": "782b5e273dd0cc450776d9cc617fd780fae2a22c1d36b59683de607251a68dc2"
+    },
+    {
+      "path": "src/DropSpace.Core/Abstractions/IPayloadCleanupCoordinator.cs",
+      "bytes": 237,
+      "sha256": "4c50634024787183aca8f2c6d9fdb92fe40f55e6f4cca257d22d6c033a437911"
+    },
+    {
+      "path": "src/DropSpace.Core/Abstractions/IPayloadCleanupRepository.cs",
+      "bytes": 1062,
+      "sha256": "66494fe3374274bf787f713f0f8712aa12db9aa944d0cfa34cfb569bfd56e55a"
+    },
+    {
+      "path": "src/DropSpace.Core/Abstractions/IPayloadStore.cs",
+      "bytes": 1288,
+      "sha256": "39dc2b29e4ccc179fb6406f84ad8c30ba8ca91c66a2701d6863050fea7a7ef90"
+    },
+    {
+      "path": "src/DropSpace.Core/Abstractions/IRecentItemsService.cs",
+      "bytes": 1393,
+      "sha256": "8e0cf7123f8c0b06c17053e6310f1da7e09dbf68b3b3f3db7a094f81ff12bdcb"
+    },
+    {
+      "path": "src/DropSpace.Core/Abstractions/ISettingsService.cs",
+      "bytes": 936,
+      "sha256": "fc36896dc570fc280f8ecfcfe852c25c60fb7cf4e946306e981305a7b6b95389"
+    },
+    {
+      "path": "src/DropSpace.Core/Abstractions/IStartupRegistrationService.cs",
+      "bytes": 205,
+      "sha256": "ec0af2e1f2be7cc5fc2c82350c25b82a975c6b621c2a43790eec45e8418fd094"
+    },
+    {
+      "path": "src/DropSpace.Core/Abstractions/IUpdateServices.cs",
+      "bytes": 2113,
+      "sha256": "1011a9c2c82a5d3a285b3086c23a61baab883abd9ec69e68275699faf02f89ad"
+    },
+    {
+      "path": "src/DropSpace.Core/Actions/ActionModels.cs",
+      "bytes": 4113,
+      "sha256": "4926dc7e7005e280be48077569e2593869451ce42f09359877f8e29eda6f8381"
+    },
+    {
+      "path": "src/DropSpace.Core/Actions/ImageSizePresetPolicy.cs",
+      "bytes": 653,
+      "sha256": "58d1c304b10ab57d530de809228eeb7f674b398f2b660ea74ba781cb23924f6d"
+    },
+    {
+      "path": "src/DropSpace.Core/Actions/ItemSelectionResolver.cs",
+      "bytes": 807,
+      "sha256": "c6ddfe1e2522a1075491ffda6838d5e05bea8a5476b457eefa3bbfc0db3e70d9"
+    },
+    {
+      "path": "src/DropSpace.Core/Actions/QuickActionPreferencePolicy.cs",
+      "bytes": 6123,
+      "sha256": "d59c415e17faae5942419301ffb022c803c1340f91bfd715099512f9c94d9121"
+    },
+    {
+      "path": "src/DropSpace.Core/Agent/AppAgentContracts.cs",
+      "bytes": 1927,
+      "sha256": "710d4fd7b304f6df68da7514aa9a85fca5fded563c2b64a4375518bdaaf4d939"
+    },
+    {
+      "path": "src/DropSpace.Core/Collections/ProjectionCollection.cs",
+      "bytes": 2787,
+      "sha256": "74b1b64f9447a06dedcd5e7203c4c191a40e180eb5acf96984e34138994405aa"
+    },
+    {
+      "path": "src/DropSpace.Core/Collections/SerializedProjectionRefreshCoordinator.cs",
+      "bytes": 6641,
+      "sha256": "b23122acfc27e627e4f01d6ece3acb0a114b369d90dea61f731e52f0c7d094d9"
+    },
+    {
+      "path": "src/DropSpace.Core/Compatibility/WindowsCompatibility.cs",
+      "bytes": 2477,
+      "sha256": "fbd1579b3785b7f7bea0633e51277e44cbaab79443537bb26907331354649370"
+    },
+    {
+      "path": "src/DropSpace.Core/Content/ItemContentModels.cs",
+      "bytes": 826,
+      "sha256": "3db81eee471ebca4de4d5fa0e75c1789f93111ee27923a36800b590110ba1fce"
+    },
+    {
+      "path": "src/DropSpace.Core/Content/ItemContentPolicy.cs",
+      "bytes": 3353,
+      "sha256": "31bdf394c3bc8edab0014b60cf840a5ea37fe660ee8280aff0d1b067122ddcab"
+    },
+    {
+      "path": "src/DropSpace.Core/Diagnostics/OperationCorrelation.cs",
+      "bytes": 148,
+      "sha256": "cac927f1437d9949dc731c9de3991c4f398173cc27255becfbe5a6119629d210"
+    },
+    {
+      "path": "src/DropSpace.Core/Displays/DisplayIdentity.cs",
+      "bytes": 1390,
+      "sha256": "07d3b8b7b341a0f8cce74b1d5277783ca1f1c73f2f7b1c15c855b120bedb3b4a"
+    },
+    {
+      "path": "src/DropSpace.Core/Dlc/ModuleContracts.cs",
+      "bytes": 9296,
+      "sha256": "d46b0af97cf95a82dba333b90ce8e1179575f1d63bfe5bca510e0d75010a5105"
+    },
+    {
+      "path": "src/DropSpace.Core/Downloads/DownloadModels.cs",
+      "bytes": 3659,
+      "sha256": "0c8959d19d4855f574f232a0176ac9833c4febe78730e155564b287ced253f7f"
+    },
+    {
+      "path": "src/DropSpace.Core/DragDrop/DragEvidence.cs",
+      "bytes": 1330,
+      "sha256": "99d89f576fd1f75c86bef99921ada621b3c16efc2d1ca37b5230f2b980e6592c"
+    },
+    {
+      "path": "src/DropSpace.Core/DragDrop/DragSessionPolicy.cs",
+      "bytes": 11491,
+      "sha256": "035b6d913e423ba9987597fa689c686a7d82da3ba0f3d166d4689aa02fc4b6ec"
+    },
+    {
+      "path": "src/DropSpace.Core/DragDrop/DragSignalQueue.cs",
+      "bytes": 3497,
+      "sha256": "f9bb0e8451901795cbfa0631295d563b11e77aa635d88b57a73e4e94b5dd37ed"
+    },
+    {
+      "path": "src/DropSpace.Core/DragDrop/OleFileDataKind.cs",
+      "bytes": 1195,
+      "sha256": "3fb06e4bb24cdc9566f481a5049aa1f275aaceed9634c1a03372865679a7f8cd"
+    },
+    {
+      "path": "src/DropSpace.Core/DropSpace.Core.csproj",
+      "bytes": 537,
+      "sha256": "0547ea4cac1bf3fee9adb3632ac07a92a70ff147a1f448f56fe64bc3916e685e"
+    },
+    {
+      "path": "src/DropSpace.Core/Island/IslandContentSelectionPolicy.cs",
+      "bytes": 687,
+      "sha256": "71f2c9ba4ece4b0fbbaf4cc265c1036bfe5d7f5eee2d5c324eff25fa0426eab1"
+    },
+    {
+      "path": "src/DropSpace.Core/Island/IslandExperienceCoordinator.cs",
+      "bytes": 11502,
+      "sha256": "c786c4b35e0c9181f0ceb25d76fbc084ddc3712c2fd54b4e6012a068b180cc45"
+    },
+    {
+      "path": "src/DropSpace.Core/Island/IslandGeometry.cs",
+      "bytes": 2398,
+      "sha256": "cf699f4715a603d98b16f04dcfb422e1d6cda2fc34977e0c5c6ecc2ff00b6ef0"
+    },
+    {
+      "path": "src/DropSpace.Core/Island/IslandPageTransition.cs",
+      "bytes": 1333,
+      "sha256": "0efe1111eff6ec9a2b75490651265f74b0c90f16a10fda41279683fdc5465dd3"
+    },
+    {
+      "path": "src/DropSpace.Core/Island/IslandPresencePolicy.cs",
+      "bytes": 2324,
+      "sha256": "2ca4e1524c4c4682d29b5ac84333f942a1191843e868d09554eb42a7ecec1206"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/AiLyricsModelCatalog.cs",
+      "bytes": 3095,
+      "sha256": "a99ef8da7562142a2fa60a3092f2b63426a3a1f6968fb715bfda5ddb1f9cb956"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/AiLyricsSelectionModelCatalog.cs",
+      "bytes": 1506,
+      "sha256": "74d863e65d2621dc6effaeac446287c14e5c86686461b21dcee1758dc0f76daf"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/ArtistCreditOrthography.cs",
+      "bytes": 2435,
+      "sha256": "f999ea340219de3aff2f0c67dd9d152ceea45f8f99f9a516765c6767bc166fe4"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/Data/OpenCC-LICENSE.txt",
+      "bytes": 9165,
+      "sha256": "b534e465949558eec2597b04f5092b5e161236a68dfbfd04d547592ac3964308"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/Data/README.md",
+      "bytes": 708,
+      "sha256": "7f4e90e042d152cfc52aeb0021ed8bde2f3ed8a34cf2b2b517c296551038edc2"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/Data/RecordingNameAliases.json",
+      "bytes": 6501,
+      "sha256": "1d8c9a511d40d86c3cc338397bf8ec05465be1d0f0ca3c09aa0db054fd5fa946"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/Data/RecordingNameAliases.provenance.md",
+      "bytes": 1950,
+      "sha256": "ba7aed3bbb3e3c9f1df6075e05869cd93fcf58586fa939ae236e66b0fa711a80"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/Data/TSCharacters.txt",
+      "bytes": 104520,
+      "sha256": "9ff46a7d30e5765375eb13d33f2b03a34d298913caf2b120380679f33ae1642d"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/LyricsBodyQualityPolicy.cs",
+      "bytes": 2434,
+      "sha256": "d2893a643d635218fd62e93c0bd47da880273aef77d8b847bd1ef7cb19560a32"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/LyricsCandidateQuality.cs",
+      "bytes": 3975,
+      "sha256": "c5e7f82505b1735d1e25c4d4fa46b7b0ec40d016428eb5a245120ddbc04631f6"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/LyricsCandidateSelection.cs",
+      "bytes": 17068,
+      "sha256": "676c0939c7eb8762c9aeab5db021bdfa867bf49ca410641d070bb4cf308354a8"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/LyricsDisplayPolicy.cs",
+      "bytes": 7230,
+      "sha256": "474302311ef764deb2ea7047dd2dd6b5f6c6355c7ba57c0d1b741f9ffd2e4d4e"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/LyricsGlowAudioResponse.cs",
+      "bytes": 1673,
+      "sha256": "4947f7b75f2eb5402148c19422c4c610f0ec819d50f512026bf365501ee29f9a"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/LyricsGlowEnvelope.cs",
+      "bytes": 3521,
+      "sha256": "85a9c97142ca350ba3015d8a6683f89162af66b9f61d5ce42414b9f515df66e5"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/LyricsGlowHandoff.cs",
+      "bytes": 975,
+      "sha256": "839bc0d97a849d6e8919bf030246cb168f25cd8fc936c2555ab816c17544ef69"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/LyricsGlowPolicy.cs",
+      "bytes": 1010,
+      "sha256": "a3c0c88075c0752ed15f4b56847fbc84e9d024a4988b9231152d533e3b26e960"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/LyricsInferenceCircuit.cs",
+      "bytes": 817,
+      "sha256": "70f61804bf9411804a694216a45e3baada4a9734014e42a6c65f5e3f0b3d5340"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/LyricsLanguagePolicy.cs",
+      "bytes": 25751,
+      "sha256": "85c7e109769bce8877f204fb49d5ef2d1c4162ad45c06dcfa3838a557eb8c3b1"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/LyricsMarqueePolicy.cs",
+      "bytes": 1884,
+      "sha256": "bd5294ac4cb5240c95b447526db2581394b2830d926a63e093b19797d9518796"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/LyricsMatcher.Language.cs",
+      "bytes": 2944,
+      "sha256": "641d5ce7d1dc57b2ea4ee962033d9e55d8f38087e5724e1fe4a9b99e0e3ce1d2"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/LyricsMatcher.cs",
+      "bytes": 43991,
+      "sha256": "0aa035b387bd097d7295fe9092c97d9c9a35cc27a88eb21b039892d5259fc6bb"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/LyricsModels.cs",
+      "bytes": 11122,
+      "sha256": "b32157a88e9f103f0ef490eea3a2a26633ffe8bd9ff43aa963c8af8c08aeb231"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/LyricsNameAliases.cs",
+      "bytes": 4746,
+      "sha256": "479111fd0317a67c069815ccac77b89037037563d0f5c5ec8ad1223a3e8905b0"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/LyricsParser.cs",
+      "bytes": 32301,
+      "sha256": "985b0208909c90b99750070d79bb0258490c36080a7f2043b9b5d95d0960e08a"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/LyricsPlaybackTimeline.cs",
+      "bytes": 8629,
+      "sha256": "f9ea6e9e50990da14e90f7c28456e1b93444e2aea63fa8226bff9215be5f15d5"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/LyricsPreviewPolicy.cs",
+      "bytes": 1064,
+      "sha256": "da104df01c7e083693140a4ae2dd88adc2bc96517d4a0f705db2d0633e4a824f"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/LyricsReloadPolicy.cs",
+      "bytes": 952,
+      "sha256": "72a461d7c06cb62a3bfd379fa60291342b806b9ae9b474afa9a1e8d9850bb70d"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/LyricsTranslationOutput.cs",
+      "bytes": 11751,
+      "sha256": "69bb2ee3efc47de560bbbdc23bf0a97bd86bc6934d47fef5586168c9fef36a0a"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/LyricsTranslationPolicy.cs",
+      "bytes": 5070,
+      "sha256": "0445842b947820b0e4086023cea1250404cffc17e6d2a44077d305b0d2f3de2e"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/LyricsTranslationPrompt.cs",
+      "bytes": 6760,
+      "sha256": "a8e7aac89f22dc37f7ce0b0f967e47b26d75a0fc354fbacfc6ffff6f2e20d9ce"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/LyricsWholeTrackAdmission.cs",
+      "bytes": 1302,
+      "sha256": "7fef2f74394c39081892e2da6568fdf62e36b24293eae1ec4d9fe6274ef96631"
+    },
+    {
+      "path": "src/DropSpace.Core/Lyrics/PlainHyLyricsProtocol.cs",
+      "bytes": 5426,
+      "sha256": "97c6e7645060a31d778a14ef098167ec1a56ee2df83950740cc6ee2554e2803d"
+    },
+    {
+      "path": "src/DropSpace.Core/Media/AudioCaptureRecoveryPolicy.cs",
+      "bytes": 455,
+      "sha256": "7239ed545c2666391fa631253e899e75d73425c39e48a068cd509ece5eea2e4b"
+    },
+    {
+      "path": "src/DropSpace.Core/Media/CapsuleSpectrumMotion.cs",
+      "bytes": 2136,
+      "sha256": "4efdc87f989050adc0adb1cfef0d68f9a5c2de2674726ff967c3e18b9914cc36"
+    },
+    {
+      "path": "src/DropSpace.Core/Media/MediaModels.cs",
+      "bytes": 4510,
+      "sha256": "2a570c4c9813ec4325ffd718290a76afcfe2cfe6c419e6306b22854e662a79e1"
+    },
+    {
+      "path": "src/DropSpace.Core/Media/MediaPlaybackClock.cs",
+      "bytes": 12882,
+      "sha256": "3985f5c18873d604aa064b72753a78549a152d99d8161097550746884ba61d0a"
+    },
+    {
+      "path": "src/DropSpace.Core/Media/MediaProcessIdentityPolicy.cs",
+      "bytes": 1117,
+      "sha256": "dfa062a618f29463ec213762e86cd787acd2165e35bb5b310d4b20ba5f94553f"
+    },
+    {
+      "path": "src/DropSpace.Core/Media/NeteaseEnhancementModels.cs",
+      "bytes": 1692,
+      "sha256": "e28aa3a99634d7caf60322fe10c24ff1a1704eb3059e1cb4be6b64e45350e863"
+    },
+    {
+      "path": "src/DropSpace.Core/Media/SpectrumAnalyzer.cs",
+      "bytes": 11886,
+      "sha256": "0a3569bc050368deb2f1811453ddd844a888cdac979edfe57562748541121f32"
+    },
+    {
+      "path": "src/DropSpace.Core/Media/SpectrumFreshnessPolicy.cs",
+      "bytes": 2023,
+      "sha256": "76d0c5be3eb42700d5416127b8ea9a51bdeb0d272313526b221de644fc779004"
+    },
+    {
+      "path": "src/DropSpace.Core/Models/AppSettings.cs",
+      "bytes": 15112,
+      "sha256": "fc3b54ceec515fbc2879db5bcd20667e9e0c4b2dca6fb94d8df9ee1dafafa03b"
+    },
+    {
+      "path": "src/DropSpace.Core/Models/AppUiMessage.cs",
+      "bytes": 2655,
+      "sha256": "baf8c3d616cc8c46e53b94af5f0481021f6407180de4c40a703892da64c46b14"
+    },
+    {
+      "path": "src/DropSpace.Core/Models/Capabilities.cs",
+      "bytes": 974,
+      "sha256": "b12ce7058d61f72e5130f99312c60b705813567f26665e1304378a3f38b8de03"
+    },
+    {
+      "path": "src/DropSpace.Core/Models/DomainModels.cs",
+      "bytes": 6008,
+      "sha256": "f64c08684e7f17e7f31747176b7daeb7247eb9492a9526ccf4b44cbd6b4c5428"
+    },
+    {
+      "path": "src/DropSpace.Core/Models/IslandAppearanceMigration.cs",
+      "bytes": 1711,
+      "sha256": "30ec1beefc56139dfa6e5475f0f998f90e1e85b4a2f1021b23d092fac0a669e5"
+    },
+    {
+      "path": "src/DropSpace.Core/Models/KeyboardShortcutPolicy.cs",
+      "bytes": 2959,
+      "sha256": "ce8a43b2a8bca04b03de17609ff865596f0f8810979c5d7e3f8696c3887b64b0"
+    },
+    {
+      "path": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+      "bytes": 5476,
+      "sha256": "0bc319b5e31f22e13609b83d572c81832881a7be87c8ba85565ef80ce0b6dfd2"
+    },
+    {
+      "path": "src/DropSpace.Core/Models/NativeIslandSettingsPolicy.cs",
+      "bytes": 5645,
+      "sha256": "74a1eac016222a9813f512ad3634f648b3346f6ebbb110633947edbe441ef27f"
+    },
+    {
+      "path": "src/DropSpace.Core/Models/OverlayPlacementEditSession.cs",
+      "bytes": 3539,
+      "sha256": "425c41312120bfd2d632f4b0b9c03d9710373750a2fbb9f3fcd4726ef63480ff"
+    },
+    {
+      "path": "src/DropSpace.Core/Models/RecentItems.cs",
+      "bytes": 4045,
+      "sha256": "837d713793f748371ee1873614538e5b8bea5a9a9967de370c3cbb8d113a2972"
+    },
+    {
+      "path": "src/DropSpace.Core/Models/SettingsChangePolicy.cs",
+      "bytes": 12858,
+      "sha256": "565f2ac7df41c4eb213b1d7e9ade6eed6dc5081c0c3c396b18e0f99cd4b8e477"
+    },
+    {
+      "path": "src/DropSpace.Core/Models/SettingsMigration14.cs",
+      "bytes": 570,
+      "sha256": "16435df396281e1037b111d1c756c1638cc91640fd5e09a067d3bb83fb57fab5"
+    },
+    {
+      "path": "src/DropSpace.Core/Models/SettingsMigration15.cs",
+      "bytes": 1626,
+      "sha256": "565450684a390cdbdfacfd11e8b48958d640b9b71af1a6335203e8bbcf46fab3"
+    },
+    {
+      "path": "src/DropSpace.Core/Models/SettingsValidationPolicy.cs",
+      "bytes": 3275,
+      "sha256": "bb90e5e7d851ba8e9ebb06b8308fdb1a0a7ed8b67880e41d88cf934af1ee7e3b"
+    },
+    {
+      "path": "src/DropSpace.Core/Overlay/FullscreenOverlayPolicy.cs",
+      "bytes": 1391,
+      "sha256": "1aa6b034c64b997cc6454b5f400a2b1d173674dcc1a1a2261cdbadfd60d0b252"
+    },
+    {
+      "path": "src/DropSpace.Core/Overlay/FullscreenWindowClassifier.cs",
+      "bytes": 1891,
+      "sha256": "73f8873e5a0663d843b3a98eea33e0569dd8c0b20fcd211c41dfcc755ada64fe"
+    },
+    {
+      "path": "src/DropSpace.Core/Overlay/OverlayContentPose.cs",
+      "bytes": 606,
+      "sha256": "f259185f35f0488a17fb291dd0d2ade069a556db495f22a2e694f93cc3c0d98f"
+    },
+    {
+      "path": "src/DropSpace.Core/Overlay/OverlayFrameGeometry.cs",
+      "bytes": 3418,
+      "sha256": "cf00b9c545794d189b957bdf6fe334905a7c0f97f9f6618102f2adb6ea0a7e9a"
+    },
+    {
+      "path": "src/DropSpace.Core/Overlay/OverlayFramePacer.cs",
+      "bytes": 2737,
+      "sha256": "e83e85ae1817f4db0fce43baea39ba79ba1dff67196ee24a056e229102d2d108"
+    },
+    {
+      "path": "src/DropSpace.Core/Overlay/OverlayMotionController.cs",
+      "bytes": 12790,
+      "sha256": "fc19502c24c6dbe06b8a4a5c867af2bf130234a90fbd842e53b4b097af8bd292"
+    },
+    {
+      "path": "src/DropSpace.Core/Overlay/OverlayMotionProfiles.cs",
+      "bytes": 8871,
+      "sha256": "22efefed50770d62ac7c69bc63fb5acdf93cb77471487ab6ceda5a44c875cc7d"
+    },
+    {
+      "path": "src/DropSpace.Core/Overlay/OverlayPlacementPolicy.cs",
+      "bytes": 6691,
+      "sha256": "30b57179e33aedef9b0d343d1fdc7f415a83c6b60bcf4a5a2ecf3abb0cdf2ff5"
+    },
+    {
+      "path": "src/DropSpace.Core/Overlay/OverlayRegionSignature.cs",
+      "bytes": 3296,
+      "sha256": "bb47b8ff817b6c7802e5657c6664fc95f6e21f82188bc658c95a8eb8fd26f4cb"
+    },
+    {
+      "path": "src/DropSpace.Core/Overlay/OverlayStateMachine.cs",
+      "bytes": 7192,
+      "sha256": "f9e3dd043a1d69f49389f5f009feedc9ed35697340699ad8496a453973fac072"
+    },
+    {
+      "path": "src/DropSpace.Core/Policies/AppLanguageCatalog.cs",
+      "bytes": 3901,
+      "sha256": "7b084d3dca3c9094807f0ba36f4f3c88aa562bc40d9d9a5c731e0b63bac0500b"
+    },
+    {
+      "path": "src/DropSpace.Core/Policies/AppLanguagePolicy.cs",
+      "bytes": 846,
+      "sha256": "723f23303621d07504796c1ce0475123928801bd91c7aab39dd6030d1ced6a47"
+    },
+    {
+      "path": "src/DropSpace.Core/Policies/ClipboardImageSnapshot.cs",
+      "bytes": 741,
+      "sha256": "b5d65dd168d97db6964e0e3e396f0736f8b11fbe4300c3966b0e570d30d1c3eb"
+    },
+    {
+      "path": "src/DropSpace.Core/Policies/ConsecutiveClipboardCaptureCoordinator.cs",
+      "bytes": 2999,
+      "sha256": "642c7fd66891d1bf851c409fbfebb7a9b5c67d81dbfd5ff8a4028ac0942cc89e"
+    },
+    {
+      "path": "src/DropSpace.Core/Policies/ContentClassifier.cs",
+      "bytes": 8983,
+      "sha256": "9b3d64e82f547e15ed69e5e77c1f9524e40d1c463780411eff816af984d6118f"
+    },
+    {
+      "path": "src/DropSpace.Core/Policies/FingerprintService.cs",
+      "bytes": 1602,
+      "sha256": "ada71aca4f073433a942af3264496e487b089d37b02c564f2d2f4aa737055c89"
+    },
+    {
+      "path": "src/DropSpace.Core/Policies/LogRedactor.cs",
+      "bytes": 1457,
+      "sha256": "c936bcc81dff894a29e6e484c595e25569dbedfa133cea02c20ad18e40f23b7f"
+    },
+    {
+      "path": "src/DropSpace.Core/Policies/LyricsTranslationTargetPolicy.cs",
+      "bytes": 1642,
+      "sha256": "1272d17cb9ba4ee1d5f21353a41c3f19138a91ff0c88f5e086c4870ab93daeb3"
+    },
+    {
+      "path": "src/DropSpace.Core/Policies/PayloadPathPolicy.cs",
+      "bytes": 1657,
+      "sha256": "7540765b6c08e50ad1019d6213a1d79fd56005959d56c42118db4591b6b5a2f2"
+    },
+    {
+      "path": "src/DropSpace.Core/Policies/RetentionPolicy.cs",
+      "bytes": 791,
+      "sha256": "7e93ae1a77f9df461769cde4f61e8bfba8211f6e748baa35b09a570da4779981"
+    },
+    {
+      "path": "src/DropSpace.Core/Policies/SearchNormalizer.cs",
+      "bytes": 2096,
+      "sha256": "8fc3346895aa63e23f026d32d520483b089482279f2dacf91de706a8db2fc751"
+    },
+    {
+      "path": "src/DropSpace.Core/Preview/PreviewModels.cs",
+      "bytes": 4480,
+      "sha256": "77c841213acc4d4a9a597134f3a0a8a5c38a01d8e441154f7ca3062911d49663"
+    },
+    {
+      "path": "src/DropSpace.Core/Shell/ShellIntakeModels.cs",
+      "bytes": 4541,
+      "sha256": "5cd926524bde3ed43d337595e41768a17fe0a8682ab4f0c628b288a9a5e947e9"
+    },
+    {
+      "path": "src/DropSpace.Core/SystemActivities/SystemActivityModels.cs",
+      "bytes": 784,
+      "sha256": "287c1ae0323a6229b5740d268140ea83f4bc52221c82112f4f9d6cd8aab3e124"
+    },
+    {
+      "path": "src/DropSpace.Core/Transfer/ClipboardImageBudgetPolicy.cs",
+      "bytes": 3898,
+      "sha256": "243f4b3e1dbb11430dc812ad595f7df0d6af7c47bc4fdfbd079af882287d0e9c"
+    },
+    {
+      "path": "src/DropSpace.Core/Transfer/ClipboardLoopGuard.cs",
+      "bytes": 3346,
+      "sha256": "0415b813f5ecf98e27e3e1ceafddca51d788471353c9449d0476060a93e2b6ef"
+    },
+    {
+      "path": "src/DropSpace.Core/Transfer/ClipboardPausedException.cs",
+      "bytes": 215,
+      "sha256": "b12427abdb8ef5e9f80f218d582fddd5cc4af77198c6f8df7f5794d7406852a9"
+    },
+    {
+      "path": "src/DropSpace.Core/Transfer/ClipboardPropagationQueue.cs",
+      "bytes": 2699,
+      "sha256": "465bb872c49d106b493cd4c675710b8d4b173b6fdc09b09ec2d6ba912ba1b712"
+    },
+    {
+      "path": "src/DropSpace.Core/Transfer/ClipboardReceiverUnavailableException.cs",
+      "bytes": 351,
+      "sha256": "654c740c254af508bc31766931e288493097588cd9b4172a953efe656875788c"
+    },
+    {
+      "path": "src/DropSpace.Core/Transfer/HandoffMessagePolicy.cs",
+      "bytes": 5703,
+      "sha256": "1fb64fa4b0e9d82453e32a37856722a3e74ab3c93a2b232d0f71136f0dbe808c"
+    },
+    {
+      "path": "src/DropSpace.Core/Transfer/TransferModels.cs",
+      "bytes": 7180,
+      "sha256": "e374b62de4b031e2d15b7631112dc9705e0be06526331c7440f670495cdd7ae1"
+    },
+    {
+      "path": "src/DropSpace.Core/Transfer/TransferPolicies.cs",
+      "bytes": 11620,
+      "sha256": "86c849992dcf54398f04310114d401b3cebd891cd6023de762171b8ef63dd081"
+    },
+    {
+      "path": "src/DropSpace.Core/Transfer/TransferPreparationLimitException.cs",
+      "bytes": 1265,
+      "sha256": "22765eb5254d8982d427666604cf69777997839fac99793449ce49cd55557119"
+    },
+    {
+      "path": "src/DropSpace.Core/Undo/UndoModels.cs",
+      "bytes": 313,
+      "sha256": "c9a46513fcd25c8e67df4e9c4b1103a6e5883230dc29a863b4778fa1c3e99520"
+    },
+    {
+      "path": "src/DropSpace.Core/Updates/DeploymentModeResolver.cs",
+      "bytes": 828,
+      "sha256": "6b2fb6ccc18595f84e36563923f41e24513a06f5d89c640022d73ff4338c8d09"
+    },
+    {
+      "path": "src/DropSpace.Core/Updates/ReleaseVersion.cs",
+      "bytes": 3752,
+      "sha256": "e507b575d225680f30a69ec8856daa2dbe9daeb614f420ce5cfef6ac72dbaff8"
+    },
+    {
+      "path": "src/DropSpace.Core/Updates/UpdateChannelJsonConverter.cs",
+      "bytes": 1375,
+      "sha256": "459aefea95ba5a2ceae216cf04bf45fadd8e2d57d64c37ddd67c3b15687d607c"
+    },
+    {
+      "path": "src/DropSpace.Core/Updates/UpdateInstallerArguments.cs",
+      "bytes": 566,
+      "sha256": "1e7d168f51ff8251c1e5992517596511aad0447d59d021629b23d6d06f1585f7"
+    },
+    {
+      "path": "src/DropSpace.Core/Updates/UpdateModels.cs",
+      "bytes": 2352,
+      "sha256": "03c0df570d4966ec3db999e4ef475a2b98182da68030f12a9529d86dff9f92c2"
+    },
+    {
+      "path": "src/DropSpace.Core/Updates/UpdateReleaseSelector.cs",
+      "bytes": 1405,
+      "sha256": "2290b5f017331b5e2c1a4697948e0e1d5fcf4a1b40325137aef91117c5737897"
+    },
+    {
+      "path": "src/DropSpace.Core/Widgets/WidgetCatalog.cs",
+      "bytes": 1292,
+      "sha256": "b38f7008655999878361623f937ad0ad0b8092718213e5e3f56411bf6df1c485"
+    },
+    {
+      "path": "src/DropSpace.Core/Widgets/WidgetCountdown.cs",
+      "bytes": 1975,
+      "sha256": "b1fee715a7779ce2e84042c3d1ec35112f93ac64d9a244a1cff8e5bf25bc20f4"
+    },
+    {
+      "path": "src/DropSpace.Core/Widgets/WidgetDataSnapshot.cs",
+      "bytes": 287,
+      "sha256": "9df4431fc8bf88cc45ef8e0a8bcc56234df54d7ac0ccd7bfc0c766e6c78ec86f"
+    },
+    {
+      "path": "src/DropSpace.Core/Widgets/WidgetModels.cs",
+      "bytes": 8349,
+      "sha256": "cd5a1551eb3d2e66b80b0e846fe1c9d093c7f980c56695acc66536a387df0d23"
+    },
+    {
+      "path": "src/DropSpace.Core/packages.lock.json",
+      "bytes": 61,
+      "sha256": "03eeadc5ef377c17f787ab65f41fb4c8a9c936bb7f7f4171111fdeec8a81cb46"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Actions/ActionOutputPolicy.cs",
+      "bytes": 5484,
+      "sha256": "fc9f78834abfd473da15d8cc05aa1a193c4d4dd40d25319112ebe935c6ffbc57"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Actions/HashActionService.cs",
+      "bytes": 3078,
+      "sha256": "75177bb4914bca4632609bdd17bd5639488779ee52d33aa1fb0336fd06e3c449"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Actions/ItemActionRegistry.cs",
+      "bytes": 7091,
+      "sha256": "e0fcffdded7ae1f53cd012d8dafd1a0c9d266399c34de32e5471646f933f1e31"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Actions/QrCodeActionService.cs",
+      "bytes": 3217,
+      "sha256": "f26038b380fe5e3314429a4e3275c2ccbb4125ad6b8568e3da8d42f129a64e9b"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Actions/ZipActionService.cs",
+      "bytes": 9854,
+      "sha256": "bc927d4871ef07f50a4776c05c195cdda36af23b92259759484693207a9b263a"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Agent/AgentAuthorizationStore.cs",
+      "bytes": 17674,
+      "sha256": "8c2b662da07ce05edd65dba3a9d52e65a4cc68786d2460210cee95cf77d56171"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Agent/AppAgentHost.cs",
+      "bytes": 22800,
+      "sha256": "64973fe0bb29f7a7db72078bd6c7b7bea45a87f6075234733fcedb2d12fcc198"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Content/ItemContentResolver.cs",
+      "bytes": 4314,
+      "sha256": "ef88db75f67f61510d6928982fbe1ee39b127c391e0abca710d5a13b4d757d11"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Data/DatabaseExceptions.cs",
+      "bytes": 521,
+      "sha256": "e92778290acdaeb20182f0dc4921b1b1315a0a3ef727ad796cf45e8b23b5a66b"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Data/SqliteDatabase.cs",
+      "bytes": 37589,
+      "sha256": "b6634b802d95f7d8c672985945dab2bee6a0c24a2381e49cdde8956ac3b144f6"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Data/SqliteItemRepository.Reads.cs",
+      "bytes": 11438,
+      "sha256": "e1318ff15604137e6272869b29e706fc61d2a9d2877bcaccd50335e719592af7"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Data/SqliteItemRepository.Recent.cs",
+      "bytes": 8799,
+      "sha256": "7f6ae4e616b463e5f95bec6c88e4b751ed8e1830062653053e28c5c943fc58f5"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Data/SqliteItemRepository.Removals.cs",
+      "bytes": 16094,
+      "sha256": "290ed813582edd1edf2f2dfbce2e555ac4f1abb71b117b6810598ee567acd823"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Data/SqliteItemRepository.cs",
+      "bytes": 88227,
+      "sha256": "cfb6c7d39cae6d0c30d3fac037776dfcb53618608fde5565c49c8bef6c6f0558"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Dlc/ModulePackageStore.cs",
+      "bytes": 32745,
+      "sha256": "e71e81e2ad00f4384e0afef777085f43c8aa05b58cc3f6bb4a3697721dbdb745"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Dlc/ModuleProcessJob.cs",
+      "bytes": 7160,
+      "sha256": "74149643c77b760be714bf255b4273410c3acde3281a97c3bd43e0388139cc16"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Dlc/ModuleWorkerClient.cs",
+      "bytes": 14427,
+      "sha256": "be28607e1f2b1b08e13e1d97354269353ca6526a286a2e10f223df73d68896be"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Dlc/OfficialModuleCatalog.cs",
+      "bytes": 8381,
+      "sha256": "e64295a02356736c56e1cd7e84799f79f660d67f28a193cbcd91eb7190e4b4d3"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Dlc/official-modules.json",
+      "bytes": 43,
+      "sha256": "b9200584d618aaed7cb9a01d2f7a36c73f8562af6733cddb93f5ca791410901b"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Downloads/AdaptiveDownloadScheduler.cs",
+      "bytes": 13450,
+      "sha256": "c483ca85564004eab1614b1a179319ab593f0908c9fabdfc89a9bd0ce50d29f4"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Downloads/DirectFileRequestFactory.cs",
+      "bytes": 2238,
+      "sha256": "34bb9c1cb3e64c18b5c317663e4d7c753c05e217f0dfcfe676d43c5263d3484f"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Downloads/DownloadBandwidthLimiter.cs",
+      "bytes": 5858,
+      "sha256": "1a4562ff79e234fbedb941b4afab5565da1cc7f61ed29f3db96302bb2c67e434"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Downloads/DownloadConcurrencyController.cs",
+      "bytes": 5732,
+      "sha256": "d4f366f371472bce9b2e5f8f79cfc904e5d56186a2bf1203be0aef4c653e5908"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Downloads/DownloadConnectionBudget.cs",
+      "bytes": 5464,
+      "sha256": "bb03b72322b150466b3c586bff842af005cd6e060dac48124a5dedf81aa672b7"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Downloads/DownloadManager.cs",
+      "bytes": 39280,
+      "sha256": "80ffb06652b64ed504cf17d637e01725ccebfd2964be482e6056a013ec82865a"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Downloads/DownloadPersistenceQueue.cs",
+      "bytes": 13548,
+      "sha256": "68c8d0606f0ea96539921a56bb20026a7050c80d9150bb21ca6379858befad48"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Downloads/DownloadRequestPolicy.cs",
+      "bytes": 3377,
+      "sha256": "4d19f04c320534afd94c055d20e44d74670f930950167160285fc5d639e3950d"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Downloads/DownloadStorage.cs",
+      "bytes": 7770,
+      "sha256": "03fd7d8f9dc554bfaa38c62a44d069383557f037951d5bed5bdec3eda8dd3768"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Downloads/DownloadTaskRepository.cs",
+      "bytes": 4500,
+      "sha256": "005c2065e964d0d80df8f4ab6c7652bb1f35a16ba5a79b4757a13f7b90f37113"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Downloads/DownloadTransferBudget.cs",
+      "bytes": 808,
+      "sha256": "69b81c09a2770bcec178e35ee65b624e2f22d5d13a6502daf1fe968a83e898f7"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Downloads/DownloadTransferProgress.cs",
+      "bytes": 3414,
+      "sha256": "4c4ef08ea7218f516c679608404228fc711caff1904c7dd5d6f28ea1bee3aa08"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Downloads/FileNameSanitizer.cs",
+      "bytes": 2832,
+      "sha256": "d28233350034cceaeeda2164b26b41635e760175973eb2879b1ec5647c51868f"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Downloads/HttpByteRangePlanner.cs",
+      "bytes": 1315,
+      "sha256": "e038a226aaf3bac4afcd20dec901a1c130a4f55096e1ffb6c3b0aa836a4bd7be"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Downloads/HttpRangeDownloader.UserFiles.cs",
+      "bytes": 5581,
+      "sha256": "8f1ee421fc5183dd42f083b369c7620db4f42c815087983946db7b3cd715be25"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Downloads/HttpRangeDownloader.cs",
+      "bytes": 22011,
+      "sha256": "bb85102bdaa2d3bfcf86ef7a9099dadc5e13cc44383a68e1b8759d8baae5e4af"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Downloads/HttpTransferDeadline.cs",
+      "bytes": 5071,
+      "sha256": "f4197d3d7f2686df71f5102426819016139a5406e8270e3ad6480a899242fc31"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Downloads/OutputReservationService.cs",
+      "bytes": 11518,
+      "sha256": "902674e9029ab33e79a6a6dc59cadc94f734eed5130f3686e609f00d183b00fb"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Downloads/ParallelHttpFileDownloader.cs",
+      "bytes": 15193,
+      "sha256": "10c3da5f64faca7a0a7baf59996f7f31c145640ca1921b2859a8e99692367435"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Downloads/RangeDownloadFile.cs",
+      "bytes": 14013,
+      "sha256": "2eaac582faa06e34b785c84d97d1f28179fd5978960de476ac4e92fd3c8383ad"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Downloads/RetryExecutor.cs",
+      "bytes": 2890,
+      "sha256": "db190701a25846dd648c776aad3bd68a568c313e841ec80b9dfa77e96449183c"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Downloads/VerifiedDownloadAssembly.cs",
+      "bytes": 3096,
+      "sha256": "2d74bebef7c190ed2bd07eff67b2b626a949d8e502224bd5a80bd87a053b3b29"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/DropSpace.Infrastructure.csproj",
+      "bytes": 1314,
+      "sha256": "a6023b6b865fe7bf55d7fcd94089dd14bb9c4c5e42abf72412a0f49092fb7d8e"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Logging/RedactingFileLoggerProvider.cs",
+      "bytes": 12429,
+      "sha256": "9c6eabb73f3f6fcf75952b9b4fff0fadbdf11d1bdfd50581b0b42ec9ee345232"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/AiLyricsBackend.cs",
+      "bytes": 4702,
+      "sha256": "ec337d32b1a5a027aa3d054b40d898458075fa197ce07005ac1157db41b863eb"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/AiLyricsCache.cs",
+      "bytes": 2843,
+      "sha256": "f5ce794a363a41b5de5b4b4c57c4c6f99a407de85f5678ef36c68127a52d4247"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/AiLyricsRuntimePackage.cs",
+      "bytes": 11157,
+      "sha256": "0bf8cdf790a37561eeac508e96ed520d573bdc495d0ba2b07ec6ead490e292d5"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/AiLyricsWorkLifetime.cs",
+      "bytes": 4273,
+      "sha256": "6ae1e536891528df21c46c0b17276d2c78a269919a6b36799601b9908e5fbf93"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/AiModelDeliveryManifest.cs",
+      "bytes": 3519,
+      "sha256": "0128867a4671e61fb1b1650cec667046176b665c87fedbe9ca5cf05afbb58003"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/AiModelPackageService.cs",
+      "bytes": 16674,
+      "sha256": "278e23e512d229d2078ab3c31b0a9302e16f571503c1daeefab4db1b3505b595"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/AmllLyricsProvider.cs",
+      "bytes": 10481,
+      "sha256": "c01182aa3bb86e0f98e28822936f67401f496ba2171c82e567a37cd7c42e3615"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/CpuInferenceMemoryPolicy.cs",
+      "bytes": 3132,
+      "sha256": "7d8289c0d766a03c6a5afedf60699f1850f4c435374617151ffc977046130023"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/Ct2HelperAdapter.cs",
+      "bytes": 15396,
+      "sha256": "f4fd65e217b42b94deee427e976ad8de49924e64ecae9cef0ed262251bc80bb1"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/Ct2LyricsPipeline.cs",
+      "bytes": 14227,
+      "sha256": "d9c8d3300cffc30d1fe432dae9ea087cb3c791252226e66238dcd89b6fc20a4b"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/Ct2PackageInstaller.cs",
+      "bytes": 13882,
+      "sha256": "26f7bc0565d915dc3d18716602cf3ba5b66cd60dab4645583d12e323b04ed481"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/Ct2PrivatePackage.cs",
+      "bytes": 12753,
+      "sha256": "0dfc24cb09e7f4aa50203138f20fa13035d46bee78673f4b9c1eb622abd4f68d"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/CudaDriverAvailability.cs",
+      "bytes": 2728,
+      "sha256": "2182830054e2ad7507b589643a5e0a84e5104750b02733fe856fad46d64bab87"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/CudaLyricsRuntimePackage.cs",
+      "bytes": 28368,
+      "sha256": "c752f2ad84b3ffc962e8102da2e670f661c98968e193d6b91abf3d236856ea3b"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/CudaPlainHyLyricsBackend.cs",
+      "bytes": 4682,
+      "sha256": "49ca82b52517b9dff58ad94943cb60ff26c3a7d00402bcb6cf72b2fd8777b822"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/FastTextLanguageIdentifier.cs",
+      "bytes": 17280,
+      "sha256": "ea517d26811c698bf4e239ad8a3c9be13c60d3ff4bef281e6bc75117364a6297"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/ILyricsSelectionRuntime.cs",
+      "bytes": 755,
+      "sha256": "d5654152147d1591edcfa39983afb8df93db380233ac600ee8fdd9c8f379e7b2"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/InferenceResourcesUnavailableException.cs",
+      "bytes": 405,
+      "sha256": "2409bfbfdf1e371b1dcf2167c6f96fa18808375ec383b05ee0ccfc440d101ba1"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/KugouKrcParser.cs",
+      "bytes": 9150,
+      "sha256": "fec317e0e62150ca8df07f7c83900fa143b2789adf19cce920cf80a2b45dc0af"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/KugouLyricsProvider.cs",
+      "bytes": 11241,
+      "sha256": "258d45ab7c2eae9418fad117ebc310ac9d12fe2a6d5341280ce381b5ebad0c43"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/KugouResponseStatus.cs",
+      "bytes": 412,
+      "sha256": "91045e8a36dd5045f10405d9404fdadf267e59ad5a2e3df56f2529ce4ee2a221"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/LlamaCompletionRunner.cs",
+      "bytes": 20682,
+      "sha256": "9aaf88d56167f03d133a63274185de80049e78b947e1892c5019baa1c1b2c1ea"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/LocalInferenceExecutionException.cs",
+      "bytes": 385,
+      "sha256": "258977ce2dce7cc02fba23431acde5c6a8e6bb133e361b46b2294b44938ae0a3"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/LocalInferenceProcess.cs",
+      "bytes": 5047,
+      "sha256": "e89dc5270af046a8c5d70c6957ec7a882fc386a0688b0b69b08eb1c19cc282c7"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/LocalLrcLyricsProvider.cs",
+      "bytes": 7552,
+      "sha256": "9f81dbb2076259926824bda0436b777a6a115be9ce783a5fe2309df888ff3071"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/LrclibLyricsProvider.Originals.cs",
+      "bytes": 7561,
+      "sha256": "9f289684c6125f19793795bf22090286b8efcd352b9308af4a13f2f470517204"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/LrclibLyricsProvider.cs",
+      "bytes": 9828,
+      "sha256": "2f0900396f589b893b75ea3eb17cf921d2ab9a4e9e3f5988282876bb7d676b05"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/LyricsCache.cs",
+      "bytes": 17694,
+      "sha256": "3cc24879b02107cf9dd2f7e5c5d0edf75530762ac474421806665964762871be"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/LyricsCandidateRequests.cs",
+      "bytes": 3775,
+      "sha256": "404114a57dc14b0f9a59492d66d4a6097ee1976f2187ff4e40380ed8d2600772"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/LyricsCandidateSelector.cs",
+      "bytes": 7021,
+      "sha256": "bc7bf5f82e1bd3e9dedda76b9cc2b29dfe15303fc3dc7707052c3823e9161084"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/LyricsDiagnostic.cs",
+      "bytes": 1986,
+      "sha256": "e4c37692b76b96f4951bbc245480d36699a87e5d524fd2fe00b460308386d052"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/LyricsHttpClient.cs",
+      "bytes": 18356,
+      "sha256": "4bafdc8697311b63fb5dd792fcd3fd5757d86c8d94898608f3b280e876b9aeff"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/LyricsProviderRegistry.cs",
+      "bytes": 1533,
+      "sha256": "57ed4dab83351aa1c1b958210d64f96bbe17449627a762a24c5ff170b5162a3b"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/LyricsRequestHealth.cs",
+      "bytes": 4018,
+      "sha256": "e82a0d5fe6568f6833421a251761f7113a82577afba5d27a8c54c8cdf06d2d61"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/LyricsRequestTrace.cs",
+      "bytes": 5097,
+      "sha256": "5726866368134d3ec6dbdb2ebe8ae2d66956c570b896bf084ef9cbbb8c4e5dd0"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/LyricsService.cs",
+      "bytes": 56722,
+      "sha256": "b7cc14156af0415c4dcb58b3a5479075169c2ce1b0edefb1cbbc564b9f5947fa"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/LyricsTranslationCoordinator.cs",
+      "bytes": 9499,
+      "sha256": "69c291c31e33c00723c16d8a1f5cf1365c15094f600c952e9247a589d19e92b3"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/LyricsTranslationProgress.cs",
+      "bytes": 2290,
+      "sha256": "e8ca386d0414c8239510a37d084bd85a6d648f4e82fd46821fd735ac26ce76be"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/Manifests/fasttext-lid176-bin-v1.json",
+      "bytes": 1307,
+      "sha256": "920dc52e6fcbad9754628f4bb889f59479777c502c1eed5f0ac21513e13bc75f"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/Manifests/models-hy-mt2-q8-v1.json",
+      "bytes": 4785,
+      "sha256": "2da82e004022c52dc4315b8f6414273d13802c6c5202668e5be26a08ba6c0ef9"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/NetEaseLyricsProvider.cs",
+      "bytes": 12051,
+      "sha256": "c2506f50d039016b684b32e67196c9534391e3f248bb5dd33b2475e170571140"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/NetEaseResponseCache.cs",
+      "bytes": 11375,
+      "sha256": "56e02e7a390351a93646f9b8b4db01fa7cd2a671c598c1bcc93c81edf938d6fc"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/PersistentPlainLyricsRunner.cs",
+      "bytes": 44851,
+      "sha256": "66338b1ff5a34576e369e2f4a3200d654fd25e62219eb66227aadcd6e5d1e188"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/PlainHyLyricsBackend.cs",
+      "bytes": 25057,
+      "sha256": "5eb29c58c75b289bb2d6db6d98225cdb363104426f635d2ae7d89d2b63dd8d20"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/PlainLyricsExecutionStatus.cs",
+      "bytes": 1012,
+      "sha256": "9247a9e7b9e2d5c98576db7e8ea78f3d4ca3596f1b27e2611a77e07b9c9ecb13"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/PlainLyricsMetrics.cs",
+      "bytes": 2466,
+      "sha256": "b19ba041dba1f97636ab0c8acbf59197e24dd4bda11a4196cc2093b6d60dc3a6"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/PlainLyricsSegmentMemo.cs",
+      "bytes": 2005,
+      "sha256": "9a5d5bac0c4fd44de75eeef745f772bc47e9edbec122de8ff65bb96c3fa9b25f"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/QqMusicLyricsProvider.cs",
+      "bytes": 15570,
+      "sha256": "0ed30171f47a8ed19977e4174e8a29b91bffb1ee6b5748d1263f975b0dc07313"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/QqMusicSession.cs",
+      "bytes": 14035,
+      "sha256": "4182fcd5a9941f6f7c6472bc87d16ff4357926697a0750a7396635cf786f6a44"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/ResidentInferenceMemoryPolicy.cs",
+      "bytes": 870,
+      "sha256": "d1624f5ccc972ea7aa02882c9930b17af6da357fd8cf9243bc5da50dee740041"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Lyrics/WindowsInferenceProcess.cs",
+      "bytes": 5231,
+      "sha256": "43cbf05894a53f5b97fabac7617ab24ecc5df8a31e4f963b641839e60ed1496e"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Network/BoundedHttpContent.cs",
+      "bytes": 1365,
+      "sha256": "eb112c5dcc125daaa2ad9e28384225e251319ac51e03d6b1e8ab8fb5b4b73c95"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Network/DeviceIdentityStore.cs",
+      "bytes": 7747,
+      "sha256": "6a5499247030618f82dff64cc9747c076e6edfa2ffa3e871b1bd52b8df1757c2"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Network/DeviceSecretStore.cs",
+      "bytes": 4382,
+      "sha256": "3d43a3e8b47c1ebed03525bc1a9931a077a8caf8f1f2dd16c4a17dae11f0fdc2"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Network/DropLinkAuthenticationMiddleware.cs",
+      "bytes": 8051,
+      "sha256": "21b624699df0ec8b8fae2be80910700c79399bb28508c9a96108cad7c6702993"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Network/DropLinkChunkLedger.cs",
+      "bytes": 1530,
+      "sha256": "cd960820e58c95941bd62b68d3cdafa803ed28f4addae89c9e511b4744017a80"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Network/DropLinkClient.cs",
+      "bytes": 27662,
+      "sha256": "7a27d559d2eea963efc079661418e1a6b1111963b10170ebf2e66ae44c7719f5"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Network/DropLinkDtos.cs",
+      "bytes": 1427,
+      "sha256": "5b6fc61ebba007caaeff835ae4a017cb316b99335a8fabb5f011da44272bcfda"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Network/DropLinkHost.cs",
+      "bytes": 62371,
+      "sha256": "d2de060458d5930cd48faa55b4654c3b40cfe03d69efe9aabd86a609eb7eb793"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Network/DropLinkNonceCache.cs",
+      "bytes": 1235,
+      "sha256": "dea3f542bbdebb7d1620b0064c098f184bb02a2fd6c325632b933f7cd6c9c1dc"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Network/DropLinkPairingService.cs",
+      "bytes": 18908,
+      "sha256": "683fa8eed8fb0c7b733bb8521c3e1ad3609a3c7c7de98f1570f9f25d699d03a3"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Network/DropLinkProtocolContract.cs",
+      "bytes": 7384,
+      "sha256": "b0efc9a56dfcd286b083603922c3ea916660ddc11d915a8f988f86867b1d1082"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Network/DropLinkReplayCache.cs",
+      "bytes": 1557,
+      "sha256": "6d559cc94561caa7e62771c3a6e9439445b013f214969d327f81e2859c0d1050"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Network/DropLinkSingleFlight.cs",
+      "bytes": 628,
+      "sha256": "894386d041b022e7ad0c766570830a761b44fc5bbd58501b9311a23f8038edfc"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Network/FirewallCapabilityService.cs",
+      "bytes": 1584,
+      "sha256": "6f4e982008381c8665793d8508885867a6a6544af44601a75a5049579089f53b"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Network/LocalNetworkInterfaceResolver.cs",
+      "bytes": 2230,
+      "sha256": "ece4e9875a81bf3dd8ace245281d45835820605618cbe752f1e94b993848dea0"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Network/PeerReservations.cs",
+      "bytes": 2198,
+      "sha256": "9db6d60b3525b18056d732eded60bddfe3860abb8512846ad96ba9eccabc921a"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Network/ReparseSafeDirectoryEnumerator.cs",
+      "bytes": 7795,
+      "sha256": "d1d9539660cd480104476745eac6395d8a8800b609c5d07706dd5bd158417fcd"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Network/TransferRepository.cs",
+      "bytes": 17113,
+      "sha256": "4fc3a431f2d599d733a35f53166a5fab677bccb2d4dd9bca50bbffb9305b64ba"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Network/TransferTraversalBudget.cs",
+      "bytes": 1253,
+      "sha256": "da1a6d0f0c954872381b74c5c51e383f1f3dee202fc1c452c412395dbdfb5327"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Network/WindowsDnsSdDiscoveryService.cs",
+      "bytes": 25257,
+      "sha256": "fc7b424d9966c7513e4e8d1dd7334e7ac64a9ac50df9f28ea3f7afd27d757ff2"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Preview/FilePreviewCache.cs",
+      "bytes": 9609,
+      "sha256": "4a985ae6fa41367e12a12dadbbb0983541bf437bcbb347ecba8d03313f84f5be"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Preview/FilePreviewProviderBase.cs",
+      "bytes": 3146,
+      "sha256": "b27490bf12eb1be563eba3bf30788b5e781515c1f9575da6c3e7abc6c460bd80"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Preview/ImagePreviewProvider.cs",
+      "bytes": 8298,
+      "sha256": "e52ac9fa9dc1faa6895479a1cb4214267655dd2dc9d460cacbaa0b466edc58cc"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Preview/MediaPreviewProvider.cs",
+      "bytes": 2345,
+      "sha256": "03e16abbe98dcd72c49dc16bcf7e39589603af3206d43756517c825876eba1bd"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Preview/PdfPreviewProvider.cs",
+      "bytes": 1881,
+      "sha256": "50d2e464989a470bfe5ceb7f2abb4d1776dcfe57335097fec7813cdf5fc6429d"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Preview/PreviewProviderRegistry.cs",
+      "bytes": 7399,
+      "sha256": "699546e6a5a679cd38af96afaa75965e80bc7abe668c1286217eac41d83e18e0"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Preview/TextPreviewProvider.cs",
+      "bytes": 4773,
+      "sha256": "b0cd0589b4dd685547f53fb612c3c2cf580c651af77148fba1f8b1588fef11e0"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Preview/UnknownPreviewProvider.cs",
+      "bytes": 1424,
+      "sha256": "11fea71ea8df4e14ac5a1ef16abbe08d9dac056e5b62de379929f5afa097cde6"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Preview/UrlPreviewProvider.cs",
+      "bytes": 1471,
+      "sha256": "acc89df72c4897c3b1c6f48d3ac7bcce59e9fe34ba2fb8ba1a4820028e73656a"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Processes/WindowsJobProcess.cs",
+      "bytes": 13870,
+      "sha256": "2cd1854d5823c83e9a9400fe26deed99548ef9ebc2f992df53493e1e3d2ca6c7"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Properties/AssemblyInfo.cs",
+      "bytes": 105,
+      "sha256": "49326c9c258a05e15978179ae7815e61bf44e0546f6bf4357a49def10577588f"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Settings/JsonSettingsService.cs",
+      "bytes": 19271,
+      "sha256": "3b6d43edcca9bb32c4b734ee5644d957ce118b4800f7e6292631e9e1851bd3a4"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Settings/SettingsIoPolicy.cs",
+      "bytes": 5511,
+      "sha256": "e9bc47231c8aed27c1dc6b28d53b85f793936121fe857a8774cb5637eb0653b4"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Sharing/InternetShareRevokeStore.cs",
+      "bytes": 14862,
+      "sha256": "fe9be61bbe71d4d867c261053ca7ac71dc3f9f32cf74c9cfac9383c3548d16f7"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Sharing/NearbyShareServer.cs",
+      "bytes": 30564,
+      "sha256": "43b286818490081575e3d89f32cf330fe788598e4b1c6081d377ef41692ef8c1"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Sharing/ShareCryptoService.cs",
+      "bytes": 12364,
+      "sha256": "2738234bcd2fbafbd751ee894495bef0c962b88aa9d9f9bbf55a5d93941d4bab"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Sharing/ShareUploadCoordinator.cs",
+      "bytes": 21426,
+      "sha256": "b359bca2efce757743872c04e6f646d08693c6104f22bb2c29e2f612c1c86ec7"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Storage/AppStoragePaths.cs",
+      "bytes": 2820,
+      "sha256": "f2eeac1fa39da50e37619404147f671368de633e6e50d4db0cc7887171a97b6b"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Storage/FileFingerprint.cs",
+      "bytes": 5457,
+      "sha256": "1bb7d453626afca546f9bb20887ba18c202c0ab45e4efe4a9ab657d6238d9256"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Storage/FilePayloadStore.cs",
+      "bytes": 18147,
+      "sha256": "3529c4b2416ee6251801738bfc4057250e2464a43e7da95eaaeb1037b42e2434"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Storage/LocalFileReferenceService.cs",
+      "bytes": 16763,
+      "sha256": "32659c2189ebbe2fb5eb6dbd680afce7c663ccfe7aa4887beaa6297ae3907a0a"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Storage/LocalStorageMetrics.cs",
+      "bytes": 3696,
+      "sha256": "1146d6e57cb7f4e882bca23f15a792378d86fb3677d4e436b6fe62624af38810"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Storage/OwnedPayloadReconciler.cs",
+      "bytes": 6611,
+      "sha256": "a4312ca51226255e00321d1115bbd2dada40fa365c00d863e516a0e9019af637"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Storage/PayloadCleanupCoordinator.cs",
+      "bytes": 4145,
+      "sha256": "455747ce0cfee4d88e58e7e8007f6102701a0fef755a4c523e6a7f63a6b707f7"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Storage/RecentFilePolicy.cs",
+      "bytes": 3489,
+      "sha256": "08592907b9b0dd860498913b8a0521af9f99088d7ac7a8b36d48bbdd5e8acf9b"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Storage/RecentItemsService.cs",
+      "bytes": 32947,
+      "sha256": "e005e454bd3af7b8164cd8ed6ab5558e4b42cae1ab1f25f5aae9e3438654fe87"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Storage/ReparseSafeFileOpen.cs",
+      "bytes": 3863,
+      "sha256": "a0fe1008f0e7552e2ab9b9ae962c0b1b671a2a60bfce8cb72826e923e519399c"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Storage/ReparseSafePathPolicy.cs",
+      "bytes": 5549,
+      "sha256": "bb7df02f73bf5ce8da7ca44f7dd40d6f52d6252590f7615902a823be93452d4b"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Storage/StagedFileImportService.cs",
+      "bytes": 10746,
+      "sha256": "1c630dd3e60a4e80c542f2b34789c095b6b914848c747fb058a7e919cbe55857"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Storage/StagingLeaseStore.cs",
+      "bytes": 23007,
+      "sha256": "5ebb949106c3a4e0d50b4bd63abda6226d721c8204b9a707115dc8ee272f24d6"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Updates/GitHubReleaseUpdateSource.cs",
+      "bytes": 4839,
+      "sha256": "430bb350126f10f195925d437167e7621246fa68a66d2a5b27bffced34a6f2ca"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Updates/HttpUpdateDownloader.cs",
+      "bytes": 5896,
+      "sha256": "9bd993f58ded814067044af3f94c281db04e7a83dd02632e82c145f2b2f2ecf9"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Updates/OfficialWebsiteReleaseUpdateSource.cs",
+      "bytes": 6699,
+      "sha256": "7f154a02213ae9b8d394c7d511146acab490e5dc2a8d242a7cac67fbe6a793ff"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Updates/ResilientUpdateSource.cs",
+      "bytes": 5084,
+      "sha256": "e1c3df9acf3d6fb9e69371bd40028ff8479afb21c56bff2048f4b67d436348a9"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Updates/UpdateFileVerifier.cs",
+      "bytes": 1703,
+      "sha256": "f747bb2bf579e154175e3030a8247e008114666d154b034cebdcdba1c872d6ae"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Updates/UpdateManifestParser.cs",
+      "bytes": 6862,
+      "sha256": "ac2d03d270286a479c2e7c3bd427569281fa2d89c88482dde5bef8b6a8ef5b40"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Updates/UpdateMetadataReader.cs",
+      "bytes": 1366,
+      "sha256": "1b8e2fe5d4d46df23a93d40c6a02fa26b0626273facb6b355a4692b8d7ca846d"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Updates/UpdateService.cs",
+      "bytes": 35528,
+      "sha256": "fa6071a813a5b29e846581f3c285e33c9528f195e76ab3947ad008139ae98c58"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/Updates/UpdateStateStore.cs",
+      "bytes": 11448,
+      "sha256": "6591002bec7fc6aa86d3069e70892b8184fc1d38af75af7abb319881e6bdf386"
+    },
+    {
+      "path": "src/DropSpace.Infrastructure/packages.lock.json",
+      "bytes": 2757,
+      "sha256": "8f761b37e85feefe097241a8dfe04b91a1d27ff1a218d1d0db613d757513a75c"
+    },
+    {
+      "path": "src/DropSpace.MusicBackground/DropSpace.MusicBackground.csproj",
+      "bytes": 3969,
+      "sha256": "84cebe854d41ea8b6223dd8b669022499a30d9c26ab3eb6edb448da1c2ad2082"
+    },
+    {
+      "path": "src/DropSpace.MusicBackground/LiquidGlass/CaptureInterop.cs",
+      "bytes": 4056,
+      "sha256": "3622d67ae13821a643f199fbb244e4e6e8d77fbcd33d7c17e5b4ab2574bfe51b"
+    },
+    {
+      "path": "src/DropSpace.MusicBackground/LiquidGlass/CaptureRateControl.cs",
+      "bytes": 1818,
+      "sha256": "0cea84bb0306a94a050ba18d8c1f501a0bd99d6be4c3bbef116d0dcd5155d8b5"
+    },
+    {
+      "path": "src/DropSpace.MusicBackground/LiquidGlass/GlassRefreshMeasurement.cs",
+      "bytes": 4937,
+      "sha256": "293fbbfc8bb283a228cdbfdf984f1186f40b6b68a4329b90e9faf6c364770060"
+    },
+    {
+      "path": "src/DropSpace.MusicBackground/LiquidGlass/LatestGlassCapture.cs",
+      "bytes": 6020,
+      "sha256": "6cfd0ded4c631aa77c29b4a39a1c0d48a41a4d71930479d2aeb8bffafccda18d"
+    },
+    {
+      "path": "src/DropSpace.MusicBackground/LiquidGlass/LiquidGlass.hlsl",
+      "bytes": 3843,
+      "sha256": "9f4b446466b75b99db2e39ace3eb3fb494d918aca00f1ffb6179b269877f3c66"
+    },
+    {
+      "path": "src/DropSpace.MusicBackground/LiquidGlass/LiquidGlassRenderer.cs",
+      "bytes": 15825,
+      "sha256": "00c8d2bcb3ed522482b3d6da669a7c9bec6eb88e08a0047de814d71602df0958"
+    },
+    {
+      "path": "src/DropSpace.MusicBackground/LiquidGlass/LiquidGlassSurface.cs",
+      "bytes": 17594,
+      "sha256": "00dd95c3fbc0e7eb6e3fd3529f2c02d97d2a62b521581c09e955c8b486c6e4ca"
+    },
+    {
+      "path": "src/DropSpace.MusicBackground/MusicFlowBackground.cs",
+      "bytes": 12135,
+      "sha256": "b52fcde03b6bf32f0af9e92e15af6af56377a20cf02d8f58039b3a1c72f462f2"
+    },
+    {
+      "path": "src/DropSpace.MusicBackground/ShaderLibrary.cs",
+      "bytes": 3221,
+      "sha256": "3c76e82017b647357e62b6008438305adbf3fc06cdbaf2980fe21cf14a6c67fb"
+    },
+    {
+      "path": "src/DropSpace.MusicBackground/ThirdParty/Lyricify/AppleMusicIosBackground.hlsl",
+      "bytes": 11785,
+      "sha256": "4bc56e8e44c117321f47d2c87ce346d55668cf21e1b72e8e29e126ec88b9b45d"
+    },
+    {
+      "path": "src/DropSpace.MusicBackground/ThirdParty/Lyricify/AppleMusicIosBackgroundSettings.cs",
+      "bytes": 940,
+      "sha256": "92a252783c2eec440f4e50301e78b1909e00243e09aa9026ec9201f433c2415c"
+    },
+    {
+      "path": "src/DropSpace.MusicBackground/ThirdParty/Lyricify/AppleMusicIosMesh.cs",
+      "bytes": 30875,
+      "sha256": "06a1032e46fef48b767f6f3a6c02b922e2d1ec33d305a72823f375bee2434781"
+    },
+    {
+      "path": "src/DropSpace.MusicBackground/ThirdParty/Lyricify/AppleMusicIosRenderer.cs",
+      "bytes": 55481,
+      "sha256": "af84e8f3015074b2d8d7cbe838d8979487894d03e8f70abfb1d23bd61565a56a"
+    },
+    {
+      "path": "src/DropSpace.MusicBackground/ThirdParty/Lyricify/LICENSE.txt",
+      "bytes": 11357,
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    {
+      "path": "src/DropSpace.MusicBackground/ThirdParty/Lyricify/SwapChainPanelPresenter.cs",
+      "bytes": 6982,
+      "sha256": "4ae35a9ba765ae1543d32e7ba1c51edd16c7d6b5555a6b19c39c3815b624c4a0"
+    },
+    {
+      "path": "src/DropSpace.MusicBackground/ThirdParty/Lyricify/UPSTREAM.md",
+      "bytes": 4607,
+      "sha256": "ff06254360208dfb937a39d5aca80d7bdec450d665170b9dcc71f8d96a8694dc"
+    },
+    {
+      "path": "src/DropSpace.MusicBackground/packages.lock.json",
+      "bytes": 9953,
+      "sha256": "578c458ba115e73021181e24c2ffb8153a9a4d408c7d5e7d45b8e1f0d497caf2"
+    },
+    {
+      "path": "tools/ct2-helper/.gitignore",
+      "bytes": 39,
+      "sha256": "60af48c23fa060256fdb35198ec18e6a88819a5f0b4e202ae4ac4b937e0e35c4"
+    },
+    {
+      "path": "tools/ct2-helper/README.md",
+      "bytes": 7610,
+      "sha256": "531de04fa19a021b101b03aab6a5fd4f3f6128b2871595558a19ee0a158dc0c9"
+    },
+    {
+      "path": "tools/ct2-helper/build.ps1",
+      "bytes": 12647,
+      "sha256": "89c3c5434bb2215fd9c164113e1ac324f4a793ef318c4aa7176d9c61af32cc19"
+    },
+    {
+      "path": "tools/ct2-helper/dependencies.schema.json",
+      "bytes": 1172,
+      "sha256": "7c153c53f177a91184ab35993151e9bc80377e412c312398d94bf28f31c60141"
+    },
+    {
+      "path": "tools/ct2-helper/helper.py",
+      "bytes": 11117,
+      "sha256": "c8060dc31515f9b192dda42152f4247c880bb5aba5f28437b2e7a2f5dfc70aed"
+    },
+    {
+      "path": "tools/ct2-helper/private-package-manifest.schema.json",
+      "bytes": 2425,
+      "sha256": "2c8a8e7677c96eecfb0cdf387793f02769b93914a8c49853c5ef4d3d93dc071d"
+    },
+    {
+      "path": "tools/cuda-lyrics-helper/.gitignore",
+      "bytes": 13,
+      "sha256": "32dae3052f331ee34d628ef535709b301259a45df7c7522c4d35dcf49873f00b"
+    },
+    {
+      "path": "tools/cuda-lyrics-helper/CMakeLists.txt",
+      "bytes": 3106,
+      "sha256": "cf5ed074d797997b083ca26b3c658717d0264c5931acfb0372ffc97a9eeb9e63"
+    },
+    {
+      "path": "tools/cuda-lyrics-helper/adapt_worker.py",
+      "bytes": 2754,
+      "sha256": "dbdf8350791dbd67ad44e90678078bd2146a874acd82b61bed8f2ad4d7446393"
+    },
+    {
+      "path": "tools/cuda-lyrics-helper/cuda-device.h",
+      "bytes": 1933,
+      "sha256": "ad871f2848ba0730427f563b83079c837caa9e830045996f739498a3b8f8b782"
+    },
+    {
+      "path": "tools/plain-lyrics-helper/CMakeLists.txt",
+      "bytes": 1114,
+      "sha256": "b4abd81cfb2fe6504c74a3ed8eb3adc91e688e2911bf8d44ef461d860dbbccbe"
+    },
+    {
+      "path": "tools/plain-lyrics-helper/PREFIX-EXPERIMENT.md",
+      "bytes": 8258,
+      "sha256": "5bb55e0993a34ecb0b16838996416d0352deda265ac323eb451096154aaf0a27"
+    },
+    {
+      "path": "tools/plain-lyrics-helper/README.md",
+      "bytes": 9002,
+      "sha256": "854bb7c0460b60553be35604e36ab4885107640bb49c8a446c6e9ce8b6aba589"
+    },
+    {
+      "path": "tools/plain-lyrics-helper/gpu-policy.h",
+      "bytes": 2253,
+      "sha256": "c7a2259aae2e623e268d44167862797d3e3f726b3ee3abcb43cccb02aa586130"
+    },
+    {
+      "path": "tools/plain-lyrics-helper/main.cpp",
+      "bytes": 20466,
+      "sha256": "234d351f36b7049ff1f9778fe538e032cbe0337188fbc5020332de28bec2d698"
+    }
+  ]
+}

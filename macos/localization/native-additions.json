@@ -396,16 +396,16 @@
     "ru-RU": "По длительности строки"
   },
   "Mac.LyricsScrollBaseline": {
-    "en-US": "Fixed speed (Windows Beta 7)",
-    "zh-CN": "固定速度（Windows Beta 7）",
-    "zh-TW": "固定速度（Windows Beta 7）",
-    "ja-JP": "固定速度（Windows Beta 7）",
-    "ko-KR": "고정 속도 (Windows Beta 7)",
-    "de-DE": "Feste Geschwindigkeit (Windows Beta 7)",
-    "fr-FR": "Vitesse fixe (Windows Beta 7)",
-    "es-ES": "Velocidad fija (Windows Beta 7)",
-    "pt-BR": "Velocidade fixa (Windows Beta 7)",
-    "ru-RU": "Постоянная скорость (Windows Beta 7)"
+    "en-US": "Fixed speed",
+    "zh-CN": "固定速度",
+    "zh-TW": "固定速度",
+    "ja-JP": "固定速度",
+    "ko-KR": "고정 속도",
+    "de-DE": "Feste Geschwindigkeit",
+    "fr-FR": "Vitesse fixe",
+    "es-ES": "Velocidad fija",
+    "pt-BR": "Velocidade fixa",
+    "ru-RU": "Постоянная скорость"
   },
   "Mac.LyricsAdaptiveScrollHelp": {
     "en-US": "Adaptive scrolling uses each line’s remaining time and text width. Late or very long translations keep a readable speed and may not finish scrolling. Open the Island to read the full text. Without reliable line timing, fixed speed is used.",

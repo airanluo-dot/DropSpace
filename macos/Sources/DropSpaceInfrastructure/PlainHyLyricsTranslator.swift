@@ -13,6 +13,7 @@ public struct PlainHyTranslationResult: Sendable {
     public var outcome: Outcome
     public var fromCache = false
     public var reason: String?
+    public var workerFailure: PlainHyWorkerFailure?
     public var cacheWarning: String?
 }
 
@@ -59,8 +60,8 @@ public actor PlainHyLyricsTranslator {
             catch { warning = error.localizedDescription }
             guard let token = circuit.begin() else {
                 for index in pending {
-                    result.lines[index].translationState = .failed
-                    result.lines[index].translationReason = "inference-circuit-paused"
+                    result.translationRows[index].translationState = .failed
+                    result.translationRows[index].translationReason = "inference-circuit-paused"
                 }
                 return .init(document: result, outcome: .failed, reason: "inference-circuit-paused")
             }
@@ -127,8 +128,8 @@ public actor PlainHyLyricsTranslator {
                 }
             }
             let reason = error is PlainHySongDeadline ? "translation-deadline" : error.localizedDescription
-            for index in pending { result.lines[index].translationState = .failed; result.lines[index].translationReason = reason }
-            return .init(document: result, outcome: .failed, reason: reason, cacheWarning: warning)
+            for index in pending { result.translationRows[index].translationState = .failed; result.translationRows[index].translationReason = reason }
+            return .init(document: result, outcome: .failed, reason: reason, workerFailure: error as? PlainHyWorkerFailure, cacheWarning: warning)
         }
     }
     private func current(_ execution: UInt64, _ isCurrent: @Sendable () async -> Bool) async -> Bool {

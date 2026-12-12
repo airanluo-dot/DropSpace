@@ -10,6 +10,17 @@ public struct DropLinkHTTPResponse: Sendable {
     public init(status: Int, body: Data = Data()) { self.status = status; self.body = body }
 }
 
+/// Authentication signs exactly these immutable bytes. A clipboard broadcast
+/// can reuse them and their digest while every peer still gets a fresh nonce.
+struct DropLinkRequestBody: Sendable {
+    let data: Data
+    let sha256: String
+    init(_ bytes: Data) {
+        data = bytes
+        sha256 = Digests.sha256(bytes)
+    }
+}
+
 /// DropLink's pinned self-signed device certificates are not public Web PKI
 /// certificates. Network's per-connection verify callback preserves that v1
 /// trust model without changing system anchors or general HTTPS policy.
@@ -32,7 +43,8 @@ public final class DropLinkHTTPClient: Sendable {
               !path.contains("?"), !path.contains("#"), (1...16_842_752).contains(maximumResponseBytes),
               body.count <= (DropLinkRoute.isPairing(path) ? 65536 : DropLinkRoute.bodyLimit(path)) else { throw DropSpaceError.invalid("DropLink request") }
         let authority = host.contains(":") ? "[\(host)]:\(port)" : "\(host):\(port)"
-        var lines = ["\(method) \(path) HTTP/1.1", "Host: \(authority)", "Connection: close", "Accept-Encoding: identity", "Content-Type: application/json", "Content-Length: \(body.count)"]
+        let contentType = method == "PUT" ? "application/octet-stream" : "application/json"
+        var lines = ["\(method) \(path) HTTP/1.1", "Host: \(authority)", "Connection: close", "Accept-Encoding: identity", "Content-Type: \(contentType)", "Content-Length: \(body.count)"]
         var names = Set<String>()
         for (key, value) in headers {
             let name = key.lowercased()
@@ -67,6 +79,23 @@ public final class DropLinkHTTPClient: Sendable {
             defer { tasks.cancelAll() }
             return try await tasks.next()!
         }
+    }
+    /// Chunk integrity and request authentication cover the same bytes.
+    /// Keep the digest and the exact sending slice together.
+    func sendAuthenticated(identity: DropLinkIdentity, peers: DropLinkPeerStore, peer: DropLinkPeer,
+                           method: String, path: String, body: DropLinkRequestBody, maximumResponseBytes: Int = 65_536) async throws -> DropLinkHTTPResponse {
+        guard let key = try await peers.secretForTrustedPeer(peer.id) else { throw DropSpaceError.unavailable("Device is no longer trusted") }
+        var random = Data(count: 24)
+        guard random.withUnsafeMutableBytes({ SecRandomCopyBytes(kSecRandomDefault, $0.count, $0.baseAddress!) }) == errSecSuccess
+        else { throw DropSpaceError.unavailable("DropLink request entropy") }
+        let nonce = random.base64EncodedString(), hash = body.sha256
+        var headers = [
+            "x-droplink-device": identity.deviceID.dropLinkD, "x-droplink-nonce": nonce,
+            "x-droplink-body-sha256": hash,
+            "x-droplink-auth": DropLinkCrypto.authentication(secret: key, method: method, path: path, nonce: nonce, bodyHash: hash)
+        ]
+        if method == "PUT" { headers["x-droplink-chunk-sha256"] = hash }
+        return try await send(method: method, path: path, headers: headers, body: body.data, maximumResponseBytes: maximumResponseBytes)
     }
     private static func ready(_ connection: NWConnection, queue: DispatchQueue) async throws {
         let pending = Mutex<CheckedContinuation<Void, any Error>?>(nil)

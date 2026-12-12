@@ -1,5 +1,7 @@
 # Settings correspondence
 
+> Historical Beta 1 record. See the [0.1.0 Beta 2 comparison](beta2/SETTINGS.md) for Windows 1.4.0 Beta 1 coverage and [the Mac source map](../README.md) for the current build.
+
 > Release scope updated 2026-10-21: [BETA1-RELEASE.md](BETA1-RELEASE.md) governs the basic public beta. Open advanced parity items below remain backlog, not automatic first-release blockers. Historical verification claims retain their original scope.
 
 Pinned baseline: `1cd4620dd58a67b0963b73487743137813b8864a`.
