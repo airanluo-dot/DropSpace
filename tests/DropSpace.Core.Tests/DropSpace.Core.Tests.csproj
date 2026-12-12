@@ -3,8 +3,16 @@
     <TargetFramework>net10.0</TargetFramework>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <GenerateProgramFile>false</GenerateProgramFile>
+    <UseAppHost>true</UseAppHost>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/DropSpace.Infrastructure/Processes/WindowsJobProcess.cs" Link="Candidate/Processes/WindowsJobProcess.cs"/>
+    <Compile Include="../../src/DropSpace.Infrastructure/Lyrics/WindowsInferenceProcess.cs" Link="Candidate/Lyrics/WindowsInferenceProcess.cs"/>
+    <Compile Include="../../src/DropSpace.Infrastructure/Lyrics/LocalInferenceProcess.cs" Link="Candidate/Lyrics/LocalInferenceProcess.cs"/>
+    <Compile Include="../../src/DropSpace.Infrastructure/Dlc/ModuleProcessJob.cs" Link="Candidate/Dlc/ModuleProcessJob.cs"/>
+    <Compile Include="../../src/DropSpace.Infrastructure/Dlc/ModuleWorkerClient.cs" Link="Candidate/Dlc/ModuleWorkerClient.cs"/>
+
     <ProjectReference Include="..\..\src\DropSpace.Core\DropSpace.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
