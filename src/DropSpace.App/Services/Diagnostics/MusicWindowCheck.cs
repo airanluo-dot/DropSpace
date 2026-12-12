@@ -180,16 +180,21 @@ internal static partial class MusicWindowCheck
                 new { start = frame, end = first.Background.FrameCount, first.Background.IsReady, first.Background.IsRendering, fault = first.Background.LastFault });
             await SnapshotAsync("playing");
 
+            var generation = music.GetState().TransitionGeneration;
             ApplyFixture(playing: false);
-            await UntilAsync(() => !music.GetState().IsPlaying && music.GetState().CoverScale < 1);
-            Check(!music.GetState().IsPlaying && Math.Abs(music.GetState().CoverScale - 0.76) < 0.01,
-                "synthetic-media-real-ui", "A shared paused session shrinks the same cover to its paused scale", music.GetState());
+            await UntilAsync(() => music.GetState() is { IsPlaying: false, TransitionRunning: false } state &&
+                state.TransitionGeneration > generation);
+            var paused = music.GetState();
+            var expectedScale = paused.Portrait && paused.LyricsVisible ? 1 : .74;
+            Check(!paused.IsPlaying && !paused.TransitionRunning && paused.TransitionGeneration > generation &&
+                Math.Abs(paused.CoverScale - expectedScale) < 0.01,
+                "synthetic-media-real-ui", "A shared paused session reaches the paused cover scale for this layout", paused);
             await SnapshotAsync("paused");
             ApplyFixture();
             music.SetLyricsVisible(false);
-            await Task.Delay(450);
+            await UntilAsync(() => music.GetState() is { LyricsVisible: false, TransitionRunning: false });
             var centered = Layout();
-            Check(!music.GetState().LyricsVisible && !centered.GetProperty("LyricsDisplayed").GetBoolean() &&
+            Check(music.GetState() is { LyricsVisible: false, TransitionRunning: false } && !centered.GetProperty("LyricsDisplayed").GetBoolean() &&
                 Math.Abs(centered.GetProperty("LeftX").GetDouble() + centered.GetProperty("LeftWidth").GetDouble() / 2 - centered.GetProperty("RootWidth").GetDouble() / 2) < 3,
                 "native-layout", "Hiding lyrics centers the complete cover and transport group", centered);
             await SnapshotAsync("hidden");
