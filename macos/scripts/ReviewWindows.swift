@@ -182,15 +182,19 @@ import DropSpacePlatform
         guard let path = ProcessInfo.processInfo.environment["DROPSPACE_REVIEW_AUDIO"] else { throw Failure.window("audio file") }
         let audio = try AVAudioFile(forReading: URL(fileURLWithPath: path))
         let format = audio.processingFormat
-        audio.framePosition = audio.length / 3
+        audio.framePosition = audio.length / 8
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(format.sampleRate / 2))
             else { throw Failure.window("audio buffer") }
         try audio.read(into: buffer)
         guard let samples = buffer.floatChannelData?[0] else { throw Failure.window("audio samples") }
         var analyzer = SpectrumAnalyzer(sampleRate: format.sampleRate)
         var sample = SpectrumFrame()
+        // Capture the loudest actual frame in this excerpt, so several bars
+        // remain distinguishable when the single frame is shown at small sizes.
         for i in 0..<Int(buffer.frameLength) {
-            if let frame = analyzer.add(Double(samples[i])) { sample = frame }
+            if let frame = analyzer.add(Double(samples[i])), frame.bands.reduce(0, +) > sample.bands.reduce(0, +) {
+                sample = frame
+            }
         }
         model.spectrum.showReviewSpectrum(sample)
         guard model.spectrum.hasPresentation, model.spectrum.barLevels.contains(where: { $0 > 0 }) else {
@@ -338,6 +342,7 @@ import DropSpacePlatform
         receipt += "Notch window \(window.frame) against display top \(top)\n"
         try await Task.sleep(for: .milliseconds(240))
         try await save(window, to: directory.appendingPathComponent("island-notch.png"))
+        try await reviewCompactContent(island, model, window, gap, directory)
         try await reviewLayered("island-notch", gap)
         // Exercise the real window display link, including ordering back in
         // at zero opacity. The other layout checks explicitly reduce motion.
@@ -374,6 +379,51 @@ import DropSpacePlatform
         model.settings.overlayMotion = savedMotion
         island.dismiss()
         return receipt
+    }
+
+    private static func reviewCompactContent(_ island: IslandController, _ model: WorkspaceModel,
+        _ window: NSWindow, _ gap: IslandExclusion, _ directory: URL) async throws {
+        let language = model.settings.language, media = model.settings.islandActivity.enableMediaActivity
+        let items = model.islandSpace, count = model.islandSpaceCount
+        guard count > 1, !items.isEmpty else { throw Failure.intake }
+        defer {
+            model.settings.language = language
+            model.settings.islandActivity.enableMediaActivity = media
+            model.settings.islandAppearance.cameraLayout = .sideBySide
+            model.islandSpace = items
+            model.islandSpaceCount = count
+            model.activities.clear()
+            island.choosePage(.music)
+            island.refresh()
+        }
+        @MainActor func inspect(_ name: String, _ expected: IslandContent) async throws {
+            for layout in IslandCameraLayout.allCases {
+                model.settings.islandAppearance.cameraLayout = layout
+                island.refresh()
+                try await Task.sleep(for: .milliseconds(200))
+                let primary = layout == .layered ? "dropspace-island-center" : "dropspace-island-right"
+                guard island.snapshot.content == expected, island.wrapsCamera,
+                      let b = window.childWindows?.first(where: { $0.identifier?.rawValue == primary }),
+                      b.isVisible, !b.ignoresMouseEvents,
+                      layout == .layered ? b.frame.maxY <= gap.expandedTop + 0.5 : b.frame.minX >= gap.reserved.maxX - 0.5
+                    else { throw Failure.window(name + " " + layout.rawValue) }
+                try await save(window, to: directory.appendingPathComponent("compact-\(name)-\(layout.rawValue).png"))
+            }
+        }
+        model.settings.islandActivity.enableMediaActivity = false
+        try await inspect("batch", .files)
+        model.islandSpace = Array(items.prefix(1))
+        model.islandSpaceCount = 1
+        try await inspect("item", .files)
+        model.islandSpace = []
+        model.islandSpaceCount = 0
+        model.settings.language = "en-US"
+        try await inspect("clock", .none)
+        model.settings.language = language
+        model.activities.showReviewActivity(.volume)
+        try await inspect("volume", .volume)
+        model.activities.showReviewActivity(.notification)
+        try await inspect("notification", .notification)
     }
 
     // Show the five production materials on one synthetic background, without

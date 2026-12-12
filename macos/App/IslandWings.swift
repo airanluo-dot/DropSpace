@@ -101,8 +101,9 @@ private struct IslandWing: View {
                             GeometryReader { geometry in
                                 if controller.wrapsCamera {
                                     let scale = controller.compactScale
+                                    let inset = center ? IslandCameraLayout.centerInset : IslandCameraLayout.sideInset
                                     IslandCompactContent(controller: controller, model: model, region: region)
-                                        .frame(width: max(0, geometry.size.width / scale - (center ? 8 : 18)),
+                                        .frame(width: max(0, geometry.size.width / scale - inset),
                                                height: geometry.size.height / scale)
                                         .scaleEffect(scale)
                                         .frame(width: geometry.size.width, height: geometry.size.height)

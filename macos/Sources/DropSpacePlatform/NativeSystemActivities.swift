@@ -290,6 +290,22 @@ public struct NativeActivity: Identifiable, Sendable {
     public func clear() {
         localNotification = nil; visibleBanner = nil; volumeActivity = nil; publish()
     }
+    #if DEBUG && DROPSPACE_WINDOW_REVIEW
+    /// Exercise the compact view without changing output volume or posting
+    /// a notification to the host Mac.
+    public func showReviewActivity(_ kind: NativeActivity.Kind) {
+        let expiry = Date().addingTimeInterval(15)
+        switch kind {
+        case .volume:
+            volumeActivity = NativeActivity(kind: kind, title: "Volume", body: "68%",
+                volume: VolumeSnapshot(percent: 68, muted: false), expiresAt: expiry)
+        case .notification:
+            localNotification = NativeActivity(kind: kind, title: "传输完成", body: "研究手记.txt",
+                volume: nil, expiresAt: expiry)
+        }
+        publish()
+    }
+    #endif
     public func stop() {
         generation += 1; bannerMirror.stop(); volume.stop(); clear()
     }

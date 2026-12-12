@@ -416,8 +416,8 @@ import DropSpacePlatform
         switch snapshot.variant {
         case .music:
             compact = musicGeometry(model, screen: screen, availableSize: available)
-        case .idle where model.modules?.contributions.first != nil:
-            compact = .init(width: 180, height: 40, radius: 20)
+        case .idle, .emptyWake:
+            compact = idleGeometry(model, availableSize: available)
         case .singleFile, .multipleFiles:
             compact = .compact(snapshot.variant)
             // The file thumbnail uses the full height of a layered side column.
@@ -425,7 +425,7 @@ import DropSpacePlatform
             if !isVertical, exclusion != nil, cameraLayout == .layered {
                 compact.height = IslandGeometry.compact(.idle).height
             }
-        default:
+        case .activity:
             compact = .compact(snapshot.variant)
         }
         if isVertical {
@@ -551,6 +551,34 @@ import DropSpacePlatform
             wings?.present(cameraHeader, owner: panel, alpha: motion.opacity, header: true)
         }
     }
+    private func idleGeometry(_ model: WorkspaceModel, availableSize: CGSize) -> IslandGeometry {
+        var compact = IslandGeometry.compact(.idle)
+        let module = model.idleModuleLabel
+        if module != nil { compact.width = 180 }
+        guard !isVertical, exclusion != nil else { return compact }
+        let appearance = model.settings.islandAppearance
+        var width: CGFloat = 0
+        switch appearance.idleContent {
+        case .empty: break
+        case .logo: width = 24
+        case .clock:
+            // The complete clock belongs to B. Measure both local day periods
+            // with two-digit hours so the Island need not resize each minute.
+            let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.preferredFont(forTextStyle: .headline).pointSize, weight: .semibold)
+            let midnight = Calendar.current.startOfDay(for: .now)
+            for hour in [10, 22] {
+                let sample = model.islandClock(at: midnight.addingTimeInterval(Double(hour) * 3600))
+                width = max(width, (sample as NSString).size(withAttributes: [.font: font]).width)
+            }
+        }
+        if let module {
+            let label = (module as NSString).size(withAttributes: [.font: NSFont.preferredFont(forTextStyle: .body)])
+            width = min(compact.width - 28, width + (width > 0 ? 8 : 0) + label.width)
+        }
+        let available = availableSize.width / appearance.compactScale
+        compact.width = min(available, max(compact.width, cameraLayout.width(forPrimary: ceil(width))))
+        return compact
+    }
     private func musicGeometry(_ model: WorkspaceModel, screen: NSScreen, availableSize: CGSize) -> IslandGeometry {
         let media = model.media.snapshot, settings = model.settings
         let showLyrics = !media.isBroadcastOnly && settings.islandActivity.showLyricsInCompact && settings.lyrics.enabled
@@ -584,9 +612,7 @@ import DropSpacePlatform
         let height = presentation?.interlude == true ? 40 : max(40, min(340, max(28, primarySize.height) + (secondary.isEmpty ? 0 : secondarySize.height) + 12))
         let lengthNeeded: CGFloat
         if isVertical || exclusion == nil { lengthNeeded = naturalWidth }
-        else if cameraLayout == .layered {
-            lengthNeeded = min(available, 2 * IslandExclusion.accessoryWidth + textWidth + 8)
-        } else { lengthNeeded = min(available, max(184, 2 * (textWidth + 20))) }
+        else { lengthNeeded = min(available, cameraLayout.width(forPrimary: textWidth, minimumSide: 92)) }
         let cross = isVertical && showBars ? max(48, height) : height
         return .init(width: lengthNeeded, height: cross, radius: min(lengthNeeded, cross) / 2)
     }

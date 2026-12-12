@@ -17,6 +17,17 @@ extension IslandCameraLayout {
         case (.layered, .right): [.trailing]
         }
     }
+
+    public static let sideInset: CGFloat = 18
+    public static let centerInset: CGFloat = 8
+    /// Width of both shoulders together, before the live camera reservation.
+    /// In the layered layout the primary row can also use that reservation.
+    public func width(forPrimary width: CGFloat, minimumSide: CGFloat = 0) -> CGFloat {
+        switch self {
+        case .sideBySide: 2 * max(minimumSide, width + Self.sideInset + 2)
+        case .layered: 2 * IslandExclusion.accessoryWidth + width + Self.centerInset
+        }
+    }
 }
 
 /// The same top anchor is used by compact, expanded and drag layouts. Using

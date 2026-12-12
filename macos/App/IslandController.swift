@@ -13,6 +13,9 @@ extension WorkspaceModel {
     func islandActivityTitle(_ activity: NativeActivity) -> String {
         activity.volume.map { ui($0.muted ? "ActivityMuted" : "ActivityVolume") } ?? activity.title
     }
+    func islandClock(at date: Date) -> String {
+        date.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(Locale(identifier: ui.language)))
+    }
     func islandAccessibleValue(_ content: IslandContent) -> String {
         switch content {
         case .music:
@@ -32,7 +35,7 @@ extension WorkspaceModel {
             return activities.current.map { self.islandActivityTitle($0) + "\n" + $0.body } ?? ""
         case .none:
             let time = settings.islandAppearance.idleContent == .clock
-                ? Date.now.formatted(date: .omitted, time: .shortened) : nil
+                ? islandClock(at: .now) : nil
             return [time, idleModuleLabel].compactMap { $0 }.joined(separator: " · ")
         case .files:
             return islandSpaceCount == 1 ? islandSpace.first?.title ?? "" :
@@ -149,7 +152,7 @@ struct IslandCompactContent: View {
                             Text(context.date, format: .dateTime.hour(.twoDigits(amPM: .omitted)))
                             Text(context.date, format: .dateTime.minute(.twoDigits))
                         }
-                    } else { Text(context.date, style: .time) }
+                    } else { Text(model.islandClock(at: context.date)) }
                 }
                 .font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
             }
