@@ -30,7 +30,7 @@ public sealed class FilePayloadStore : IPayloadStore
         CancellationToken cancellationToken = default) =>
         WriteFileAsync(kind, null, source, maximumBytes, cancellationToken);
 
-    public async Task<PayloadRecord> WriteFileAsync(
+    public Task<PayloadRecord> WriteFileAsync(
         string kind,
         string? extension,
         Stream source,
@@ -39,9 +39,27 @@ public sealed class FilePayloadStore : IPayloadStore
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(kind);
         ArgumentNullException.ThrowIfNull(source);
+        return WriteCoreAsync(kind, extension, source, null, maximumBytes, cancellationToken);
+    }
+
+    public Task<PayloadRecord> WriteClipboardImageAsync(
+        ClipboardImageSnapshot image,
+        long maximumBytes,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        return WriteCoreAsync("images", ".png", null, image, maximumBytes, cancellationToken);
+    }
+
+    private async Task<PayloadRecord> WriteCoreAsync(
+        string kind, string? extension, Stream? source, ClipboardImageSnapshot? image,
+        long maximumBytes, CancellationToken cancellationToken)
+    {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumBytes);
 
         cancellationToken.ThrowIfCancellationRequested();
+        if (image is not null && image.Bytes.Length > maximumBytes)
+            throw new InvalidDataException($"Payload exceeded the {maximumBytes} byte limit.");
         TryDrainDeferredDeletes();
         var id = Guid.NewGuid();
         var storedExtension = string.IsNullOrWhiteSpace(extension)
@@ -51,39 +69,28 @@ public sealed class FilePayloadStore : IPayloadStore
         var destinationPath = ReparseSafePathPolicy.PrepareContainedFileDestination(paths.Payloads, relativePath);
 
         var temporaryPath = string.Concat(destinationPath, ".", Guid.NewGuid().ToString("N"), ".tmp");
-        // Keep write-through durability while avoiding an OS flush per small
-        // provider read. Size the rented block to the known input when possible.
-        const int maximumBlock = 1024 * 1024;
-        var block = source is FileStream or MemoryStream && source.CanSeek
-            ? (int)Math.Clamp(source.Length - source.Position, 4096L, maximumBlock)
-            : 64 * 1024;
-        var buffer = ArrayPool<byte>.Shared.Rent(block);
         var created = false;
-        long total = 0;
         try
         {
-            using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            long total;
+            string hash;
             await using (var destination = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write,
                              FileShare.None, 1, FileOptions.Asynchronous | FileOptions.WriteThrough))
             {
                 created = true;
-                while (true)
+                if (image is not null)
                 {
-                    var remaining = maximumBytes - total;
-                    var count = remaining < buffer.Length ? (int)remaining + 1 : buffer.Length;
-                    var read = await source.ReadAtLeastAsync(buffer.AsMemory(0, count), count,
-                        throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
-                    if (read > remaining) throw new InvalidDataException($"Payload exceeded the {maximumBytes} byte limit.");
-                    if (read == 0) break;
-                    total += read;
-                    hasher.AppendData(buffer, 0, read);
-                    await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-                    if (read < count) break;
+                    total = image.Bytes.Length;
+                    hash = image.Fingerprint;
+                    await destination.WriteAsync(image.Bytes, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    (total, hash) = await CopyAndHashAsync(source!, destination, maximumBytes, cancellationToken).ConfigureAwait(false);
                 }
                 await destination.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            var hash = Convert.ToHexStringLower(hasher.GetHashAndReset());
             cancellationToken.ThrowIfCancellationRequested();
             ReparseSafePathPolicy.RevalidatePreparedDestination(paths.Payloads, destinationPath);
             File.Move(temporaryPath, destinationPath);
@@ -95,6 +102,37 @@ public sealed class FilePayloadStore : IPayloadStore
             // existing destination. Only the temporary file was created here.
             if (created) TryDelete(temporaryPath);
             throw;
+        }
+    }
+
+    private static async Task<(long Length, string Hash)> CopyAndHashAsync(
+        Stream source, Stream destination, long maximumBytes, CancellationToken cancellationToken)
+    {
+        // Keep write-through durability while avoiding an OS flush per small
+        // provider read. Size the rented block to the known input when possible.
+        const int maximumBlock = 1024 * 1024;
+        var block = source is FileStream or MemoryStream && source.CanSeek
+            ? (int)Math.Clamp(source.Length - source.Position, 4096L, maximumBlock)
+            : 64 * 1024;
+        var buffer = ArrayPool<byte>.Shared.Rent(block);
+        try
+        {
+            long total = 0;
+            using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            while (true)
+            {
+                var remaining = maximumBytes - total;
+                var count = remaining < buffer.Length ? (int)remaining + 1 : buffer.Length;
+                var read = await source.ReadAtLeastAsync(buffer.AsMemory(0, count), count,
+                    throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
+                if (read > remaining) throw new InvalidDataException($"Payload exceeded the {maximumBytes} byte limit.");
+                if (read == 0) break;
+                total += read;
+                hasher.AppendData(buffer, 0, read);
+                await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                if (read < count) break;
+            }
+            return (total, Convert.ToHexStringLower(hasher.GetHashAndReset()));
         }
         finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
     }

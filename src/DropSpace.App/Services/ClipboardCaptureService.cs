@@ -1015,7 +1015,7 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
                 _logger.LogInformation(
                     "Clipboard snapshot read completed for sequence {SequenceNumber}; format {Format}.",
                     signal.ClipboardSequenceNumber,
-                    snapshot?.IsSelfWrite == true ? "self" : snapshot?.FilePaths is not null ? "files" : snapshot?.ObservedText is not null ? "text" : snapshot?.ImageBytes is not null ? "image" : "unsupported");
+                    snapshot?.IsSelfWrite == true ? "self" : snapshot?.FilePaths is not null ? "files" : snapshot?.ObservedText is not null ? "text" : snapshot?.EncodedImage is not null ? "image" : "unsupported");
                 return snapshot;
             }
             catch (EmptyClipboardViewException)
@@ -1518,11 +1518,12 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
 
         var bytes = await NativeBufferStream.ReadExactlyAsync(encodedStream, checked((int)encodedStream.Size),
             cancellationToken).ConfigureAwait(false);
+        var image = ClipboardImageSnapshot.TakeOwnership(bytes);
         return new ClipboardSnapshot(
             null,
-            bytes,
+            image,
             null,
-            FingerprintService.ForBytes(bytes),
+            image.Fingerprint,
             checked((int)decoder.OrientedPixelWidth),
             checked((int)decoder.OrientedPixelHeight),
             decoder.BitmapAlphaMode != BitmapAlphaMode.Ignore,
@@ -1562,19 +1563,14 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
             return [item];
         }
 
-        if (snapshot.ImageBytes is not null)
+        if (snapshot.EncodedImage is { } image)
         {
             if (!_settings.CaptureImages)
             {
                 return [];
             }
 
-            await using var stream = new MemoryStream(snapshot.ImageBytes, writable: false);
-            var payload = await _payloadStore.WriteAsync(
-                    "images",
-                    stream,
-                    _settings.MaxImageBytes,
-                    cancellationToken)
+            var payload = await _payloadStore.WriteClipboardImageAsync(image, _settings.MaxImageBytes, cancellationToken)
                 .ConfigureAwait(false);
             try
             {
@@ -1583,7 +1579,7 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
                             snapshot.Fingerprint,
                             snapshot.Width,
                             snapshot.Height,
-                            snapshot.ImageBytes.LongLength,
+                            image.Bytes.Length,
                             snapshot.MimeType ?? "image/png",
                             snapshot.HasAlpha,
                             payload),
@@ -1928,7 +1924,7 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
 
     private sealed record ClipboardSnapshot(
         ClipboardTextSnapshot? ObservedText,
-        byte[]? ImageBytes,
+        ClipboardImageSnapshot? EncodedImage,
         IReadOnlyList<string>? FilePaths,
         string Fingerprint,
         int Width,

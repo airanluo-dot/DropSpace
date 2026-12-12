@@ -1,4 +1,5 @@
 using DropSpace.Core.Models;
+using DropSpace.Core.Policies;
 
 namespace DropSpace.Core.Abstractions;
 
@@ -7,6 +8,11 @@ public interface IPayloadStore
     Task<PayloadRecord> WriteAsync(
         string kind,
         Stream source,
+        long maximumBytes,
+        CancellationToken cancellationToken = default);
+
+    Task<PayloadRecord> WriteClipboardImageAsync(
+        ClipboardImageSnapshot image,
         long maximumBytes,
         CancellationToken cancellationToken = default);
 
