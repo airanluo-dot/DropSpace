@@ -22,9 +22,9 @@ extension AgentCommandHandler {
             return row
         }
         if command == "downloads.list" {
-            let rows = await manager.history(limit: try args.int("historyLimit", default: 100, range: 0...500))
-            return .object(["recoveryError": await manager.recoveryError ? .string("DownloadRecoveryWarning") : .null,
-                            "tasks": .array(rows.map { PackageProjection.download($0) })])
+            let page = await manager.historyPage(limit: try args.int("historyLimit", default: 100, range: 0...500))
+            return .object(["recoveryError": page.recoveryError ? .string("DownloadRecoveryWarning") : .null,
+                            "tasks": .array(page.records.map { PackageProjection.download($0) })])
         }
         if command == "downloads.enqueue" {
             let directory = try args.optionalString("directory") ?? downloadDirectory(model)

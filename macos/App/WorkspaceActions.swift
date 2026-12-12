@@ -6,6 +6,14 @@ import DropSpacePlatform
 extension WorkspaceModel {
     var exportDirectory: URL { paths.exports }
 
+    /// A panel can invoke an action while the workspace is closed or hidden.
+    /// Restore the sheet host without navigating away from the current results.
+    func presentWorkspaceForAction() {
+        guard workspaceWindow?.isKeyWindow != true else { return }
+        island?.dismiss()
+        openMainWindow?()
+    }
+
     func copy(_ values: [DropItem], pathOnly: Bool = false) {
         Task {
             do {
@@ -39,6 +47,7 @@ extension WorkspaceModel {
     }
 
     func open(_ item: DropItem) {
+        if item.canLocate { replaceReference(item); return }
         Task {
             do { try await openNow(item) }
             catch is CancellationError { }
@@ -64,6 +73,8 @@ extension WorkspaceModel {
 
     func preview(_ item: DropItem) {
         previewTask?.cancel()
+        if item.canLocate { replaceReference(item, previewAfter: true); return }
+        presentWorkspaceForAction()
         previewTask = Task {
             do {
                 if item.text != nil {
@@ -72,11 +83,21 @@ extension WorkspaceModel {
                     textPreview = full
                 } else {
                     let url = try await checkedContentURL(item)
+                    let current = try await store?.card(item.id)
                     try Task.checkCancellation()
+                    guard let current, !isQuitting, current.status == .available,
+                          current.payloadPath == item.payloadPath,
+                          current.file?.path == url.path || current.payloadPath != nil else { return }
+                    previewItem = current
                     previewURL = url
                 }
             } catch is CancellationError { }
-            catch { self.error = error.localizedDescription }
+            catch {
+                guard !Task.isCancelled, !isQuitting else { return }
+                if let latest = try? await store?.card(item.id), latest.canLocate, !Task.isCancelled {
+                    replaceReference(latest, previewAfter: true)
+                } else if !Task.isCancelled { self.error = error.localizedDescription }
+            }
         }
     }
 
@@ -90,6 +111,7 @@ extension WorkspaceModel {
 
     func exportImage(_ item: DropItem) {
         guard item.kind == .image, item.payloadPath != nil else { error = ui("ExportOnlyClipboardImages"); return }
+        presentWorkspaceForAction()
         Task {
             do {
                 let source = try await checkedContentURL(item)
@@ -133,6 +155,7 @@ extension WorkspaceModel {
         case .copy, .copyPath: copy(values, pathOnly: action == .copyPath)
         case .preview: preview(first)
         case .resizeImage, .convertImage:
+            presentWorkspaceForAction()
             Task {
                 do {
                     _ = try await checkedContentURL(first)
@@ -141,6 +164,7 @@ extension WorkspaceModel {
                 catch { self.error = error.localizedDescription }
             }
         case .sendToDevice, .nearbyLink, .internetLink:
+            presentWorkspaceForAction()
             Task {
                 do {
                     let items = try await fullItems(values)
@@ -153,6 +177,7 @@ extension WorkspaceModel {
                 catch { self.error = error.localizedDescription }
             }
         default:
+            presentWorkspaceForAction()
             actionJobs.start(operation: { [self] in
                 try await exportAction(action, values, directory: exportDirectory)
             }, completed: { [weak self] result in

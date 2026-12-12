@@ -52,6 +52,7 @@ struct NeteaseControlsView: View {
         case .notInspected: "NeteaseEnhancementDetecting"
         case .notInstalled: "Mac.PlayerNotInstalled"
         case .notRunning: "Mac.PlayerNotRunning"
+        case .disconnected: "Mac.PlayerDisconnected"
         case .needsPermission: "Mac.PlayerNeedsAccessibility"
         case .available: controls.hasMetadata ? "Mac.PlayerMetadataAvailable" : "Mac.PlayerMenuControlsAvailable"
         case .noControls: "Mac.PlayerControlsUnavailable"

@@ -2,9 +2,13 @@
 # Check the same AppKit and SwiftUI sources as the app without fetching model bytes.
 set -euo pipefail
 cd "${0:A:h:h}"
-swift build --target DropSpacePlatform
-swift build --product DropSpaceUpdateHelper
-swift build --product DropSpaceAgentClient
+packageFlags=()
+if [[ "${1:-}" == "--review-windows" ]]; then
+  packageFlags=(-Xswiftc -DDROPSPACE_WINDOW_REVIEW)
+fi
+swift build "${packageFlags[@]}" --target DropSpacePlatform
+swift build "${packageFlags[@]}" --product DropSpaceUpdateHelper
+swift build "${packageFlags[@]}" --product DropSpaceAgentClient
 products="$(swift build --show-bin-path)"
 compilerFlags=(
   -swift-version 6 -strict-concurrency=complete -parse-as-library

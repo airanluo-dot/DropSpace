@@ -74,7 +74,14 @@ public enum PlayerSessionSelection {
     /// Keep the selected playing session stable. A stopped but connected app
     /// must never hide a paused track or the only actionable transport.
     public static func select(_ candidates: [MediaSnapshot], current: String) -> MediaSnapshot {
-        let actual = candidates.filter(\.hasSession)
+        let actual = candidates.filter { $0.hasSession && !$0.isBroadcastOnly }
+        if actual.isEmpty {
+            return candidates.first { $0.isBroadcastOnly && $0.playing && $0.sourceID == current }
+                ?? candidates.first { $0.isBroadcastOnly && $0.playing }
+                ?? candidates.first { $0.isBroadcastOnly && $0.sourceID == current }
+                ?? candidates.first { $0.isBroadcastOnly }
+                ?? MediaSnapshot()
+        }
         return actual.first { $0.playing && $0.sourceID == current }
             ?? actual.first { $0.playing && !$0.title.isEmpty }
             ?? actual.first(where: \.playing)

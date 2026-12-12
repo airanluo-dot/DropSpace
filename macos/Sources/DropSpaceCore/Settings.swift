@@ -32,6 +32,7 @@ public struct IslandActivitySettings: Codable, Equatable, Sendable {
     public var showSpectrum = true
     public var matchSpectrumToArtwork = false
     public var accessibilityPlayerIDs: [String] = []
+    public var previewPlayerIDs: [String] = []
     public var showLyricsInCompact = true
     public var compactDynamicWidth = true
     public var allowedMediaSourceAppIDs: [String] = []
@@ -86,6 +87,7 @@ public struct IslandAppearanceSettings: Codable, Equatable, Sendable {
     public var liquidGlassDarkOverlay: Double = 0
     public var liquidGlassRefreshRate = IslandGlassRefreshRate.standard
     public var avoidNativeIsland = true
+    public var measureNativeIsland = false
     public var nativeIslandPadding: Double = 0
     public var hideIslandWhenMusicWindowVisible = false
     public var forceShowOverFullscreen = false
@@ -227,6 +229,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         result.islandAppearance.liquidGlassDispersion = min(100, max(0, islandAppearance.liquidGlassDispersion))
         result.islandAppearance.liquidGlassDarkOverlay = min(200, max(0, islandAppearance.liquidGlassDarkOverlay))
         result.islandActivity.accessibilityPlayerIDs = MediaSourcePolicy.normalized(islandActivity.accessibilityPlayerIDs)
+        result.islandActivity.previewPlayerIDs = MediaSourcePolicy.normalized(islandActivity.previewPlayerIDs).filter {
+            MediaPlayerPreview.notifications[$0] != nil
+        }
         result.islandAppearance.compactScale = islandAppearance.compactScale.isFinite ? min(2, max(0.5, islandAppearance.compactScale)) : 1
         result.islandAppearance.expandedScale = islandAppearance.expandedScale.isFinite ? min(2, max(0.5, islandAppearance.expandedScale)) : 1
         result.islandActivity.allowedMediaSourceAppIDs = MediaSourcePolicy.normalized(islandActivity.allowedMediaSourceAppIDs)

@@ -60,7 +60,7 @@
       "ignored": false,
       "macMapping": "AppSettings.systemActivities",
       "status": "wired",
-      "difference": "活动页面控制 DropSpace 通知和系统输出音量。"
+      "difference": "活动页面分别控制 DropSpace 通知、可见系统横幅和系统输出音量。"
     },
     {
       "id": "AppSettings.Widgets",

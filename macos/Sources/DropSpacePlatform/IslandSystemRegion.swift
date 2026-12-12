@@ -4,8 +4,8 @@ import IOKit.ps
 import ApplicationServices
 import DropSpaceCore
 
-/// Reads window rectangles and device state, never pixels, titles, microphone
-/// samples or another app's Live Activity payload. No permission prompts.
+/// Combines the camera, window geometry and system state without a prompt.
+/// The separate opt-in contour monitor contributes only a rectangle.
 @MainActor public final class IslandSystemRegion {
     public var onChange: (() -> Void)?
     private var housing: IslandHousing?
@@ -15,6 +15,7 @@ import DropSpaceCore
     private var extentsUntil = Date.distantPast
     private let volume: NativeVolumeObserver
     private let volumeOwner = UUID()
+    private let contour = IslandContourMonitor()
     private var task: Task<Void, Never>?
     private struct Evidence: Sendable {
         var frames: [CGRect] = []
@@ -23,14 +24,17 @@ import DropSpaceCore
         var externalPower: Bool?
     }
 
-    public init(volume: NativeVolumeObserver) { self.volume = volume }
+    public init(volume: NativeVolumeObserver) {
+        self.volume = volume
+        contour.onChange = { [weak self] in self?.onChange?() }
+    }
     public func outputDidChange() {
         guard housing?.pill == true else { return }
         let now = Date(), wasVisible = bannerUntil > now
         bannerUntil = max(bannerUntil, now.addingTimeInterval(2.2))
         if !wasVisible { onChange?() }
     }
-    public func update(screen: NSScreen, visible: Bool, playing: Bool, extra: Double) -> IslandExclusion? {
+    public func update(screen: NSScreen, visible: Bool, playing: Bool, extra: Double, measure: Bool) -> IslandExclusion? {
         let next = visible ? IslandHousing(screen: screen.frame, topInset: screen.safeAreaInsets.top,
                                          left: screen.auxiliaryTopLeftArea, right: screen.auxiliaryTopRightArea) : nil
         if next != housing {
@@ -55,11 +59,15 @@ import DropSpaceCore
                 }
             }
         }
-        return next?.exclusion(systemFrames: evidence.frames, playing: playing || evidence.playing,
+        contour.update(screen: screen, housing: next, enabled: measure && !NSApp.isHidden)
+        var frames = evidence.frames
+        if let frame = contour.frame { frames.append(frame) }
+        return next?.exclusion(systemFrames: frames, playing: playing || evidence.playing,
                                receivingInput: evidence.recording, powerBanner: bannerUntil > Date(), extra: extra)
     }
 
     public func stop() {
+        contour.stop()
         task?.cancel()
         task = nil
         if housing?.pill == true { volume.setControl(volumeOwner, active: false) }

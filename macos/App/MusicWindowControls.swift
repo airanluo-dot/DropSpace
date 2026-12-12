@@ -13,7 +13,7 @@ struct MusicWindowControls: View {
     var body: some View {
         VStack(spacing: 0) {
             if model.settings.islandActivity.showProgress {
-                MusicWindowTimeline(model: model, presentation: presentation)
+                MusicWindowTimeline(model: model, presentation: presentation, visible: layout.controlsVisible)
                     .frame(height: 48)
             }
             transport.padding(.top, layout.spacer)
@@ -104,12 +104,15 @@ private struct MusicControlStyle: ButtonStyle {
 private struct MusicWindowTimeline: View {
     let model: WorkspaceModel
     let presentation: MusicWindowPresentation
+    let visible: Bool
     @State private var preview: Double?
     @State private var identity: String?
     private var media: MediaSnapshot { model.media.snapshot }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !media.playing || !presentation.active || preview != nil)) { _ in
+        let running = visible && presentation.active && media.playing && preview == nil &&
+            model.media.heldSeek == nil && (media.duration > 0 || media.positionEstimated)
+        TimelineView(.animation(minimumInterval: media.duration > 0 ? 1.0 / 15 : 0.25, paused: !running)) { _ in
             let value = preview ?? model.media.heldSeek ?? media.interpolatedPosition()
             let label = model.ui("MediaSeek.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name")
             VStack(spacing: 0) {

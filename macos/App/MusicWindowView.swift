@@ -14,10 +14,13 @@ struct MusicWindowView: View {
     private var reduced: Bool {
         model.settings.overlayMotion == .reduced || model.settings.overlayMotion == .system && reduceMotion
     }
-    private var animated: Bool { presentation.active && !reduced && !opaque && contrast == .standard }
+    private var animated: Bool {
+        presentation.active && media.hasSession && !media.isBroadcastOnly && !reduced && !opaque && contrast == .standard
+    }
     private var message: String? {
         if let key = presentation.status { return model.ui(key) }
         if let error = model.media.error { return error }
+        if media.isBroadcastOnly { return model.ui("Mac.PlayerReadOnly") }
         if media.hasSession && !media.canSeek && model.settings.islandActivity.showProgress {
             return model.ui(media.positionEstimated ? "MediaEstimatedTimeline" : "MusicWindowSeekUnavailable")
         }
@@ -61,7 +64,7 @@ struct MusicWindowView: View {
         return ZStack(alignment: .topLeading) {
             if presentation.lyricsVisible && presentation.active {
                 Group {
-                    if media.title.isEmpty {
+                    if media.title.isEmpty || media.isBroadcastOnly {
                         MusicWindowSources(model: model)
                     } else {
                         MusicWindowLyrics(model: model)
@@ -244,7 +247,8 @@ private struct MusicWindowSources: View {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 7) {
                     Text(model.ui("MusicApplications")).font(.system(size: 24, weight: .semibold))
-                    Text(model.ui(model.media.snapshot.hasSession ? "Mac.PlayerMenuControlsAvailable" :
+                    Text(model.ui(model.media.snapshot.isBroadcastOnly ? "Mac.PlayerPreviewHelp" :
+                        model.media.snapshot.hasSession ? "Mac.PlayerMenuControlsAvailable" :
                         activity.enableMediaActivity ? "MediaNoSession.Text" : "Mac.PlayerAccessBlocked"))
                         .font(.system(size: 15)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }

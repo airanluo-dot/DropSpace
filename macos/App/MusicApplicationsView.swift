@@ -7,7 +7,7 @@ struct MusicApplicationsView: View {
     let model: WorkspaceModel
     private var sources: [String] {
         let activity = model.settings.islandActivity
-        return MediaSourcePolicy.displayed(available: model.media.availablePlayers + activity.accessibilityPlayerIDs, settings: activity)
+        return MediaSourcePolicy.displayed(available: model.media.availablePlayers + activity.accessibilityPlayerIDs + activity.previewPlayerIDs, settings: activity)
     }
     var body: some View {
         SettingsGroup(model.ui("MusicApplications")) {
@@ -36,6 +36,20 @@ struct MusicApplicationsView: View {
                             }.accessibilityIdentifier("music-source-" + source)
                         if model.media.needsConnection.contains(player) || model.media.controls(for: player) != nil {
                             PlayerConnectionButton(model: model, source: player)
+                        }
+                        if model.media.previewEligible.contains(player) || model.settings.islandActivity.previewPlayerIDs.contains(player) {
+                            let enabled = model.settings.islandActivity.previewPlayerIDs.contains(player)
+                            Toggle(model.ui("Mac.PlayerPreview"), isOn: controlBinding(
+                                get: { model.settings.islandActivity.previewPlayerIDs.contains(player) },
+                                set: { selected in
+                                    model.update { settings in
+                                        settings.islandActivity.previewPlayerIDs.removeAll { $0 == player }
+                                        if selected { settings.islandActivity.previewPlayerIDs.append(player) }
+                                    }
+                                }))
+                                .disabled(!enabled && !model.media.previewEligible.contains(player))
+                                .accessibilityIdentifier("music-preview-" + player)
+                            Text(model.ui("Mac.PlayerPreviewHelp")).font(.caption).foregroundStyle(.secondary)
                         }
                     }
                 }

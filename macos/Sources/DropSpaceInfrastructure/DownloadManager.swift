@@ -109,17 +109,22 @@ public actor DownloadManager {
         }
     }
     public func history(limit: Int = .max) async -> [DownloadRecord] {
+        await historyPage(limit: limit).records
+    }
+    /// Publish one ordered snapshot to the UI. An older active task can
+    /// follow the terminal history cutoff, so keep scanning past the page.
+    public func historyPage(limit: Int) async -> (records: [DownloadRecord], hasMore: Bool, recoveryError: Bool) {
         activate(); await restoration?.value
-        var result: [DownloadRecord] = [], remaining = max(0, limit)
+        var result: [DownloadRecord] = [], remaining = max(0, limit), hasMore = false
         for id in order.reversed() {
             guard let row = records[id], row.historyRemovalPending != true else { continue }
             if row.terminal {
-                guard remaining > 0 else { continue }
+                guard remaining > 0 else { hasMore = true; continue }
                 remaining -= 1
             }
             result.append(row)
         }
-        return result
+        return (result, hasMore, recoveryError)
     }
     public func task(_ id: UUID) async -> DownloadRecord? {
         activate(); await restoration?.value

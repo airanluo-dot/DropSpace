@@ -6,7 +6,7 @@ import DropSpacePlatform
 @preconcurrency import ScreenCaptureKit
 
 @MainActor enum ReviewWindows {
-    private enum Failure: Error { case startup, window(String), intake, query, image(String) }
+    private enum Failure: Error { case startup, window(String), intake, query, image(String), overlap, lyrics }
     private static var started = false
 
     static func run(_ model: WorkspaceModel) async {
@@ -45,6 +45,7 @@ import DropSpacePlatform
             try await snapshot("space", "workspace")
             model.workspaceWindow?.setContentSize(.init(width: 810, height: 510))
             try await snapshot("space-narrow", "workspace")
+            model.workspaceWindow?.setContentSize(.init(width: 1024, height: 640))
             island.openPage(.files)
             try await snapshot("island-files")
             island.showFromHotkey(query: "海风", filter: 0)
@@ -54,6 +55,8 @@ import DropSpacePlatform
             island.retrieval.showPreview()
             try await snapshot("island-preview")
             island.retrieval.escape()
+            island.openPage(.clipboard)
+            try await snapshot("island-clipboard")
             island.openPage(.widgets)
             try await snapshot("island-widgets")
             island.openPage(.music)
@@ -63,16 +66,72 @@ import DropSpacePlatform
             island.dismiss()
             model.openSettings?()
             try await snapshot("preferences", "settings")
-            model.settingsSection = "Island"
-            try await snapshot("preferences-island", "settings")
+            for page in SettingsView.allPages.dropFirst() {
+                model.settingsSection = page
+                try await snapshot("preferences-" + page.lowercased(), "settings")
+            }
             model.musicWindow.show(model)
             try await snapshot("music-window", "music-window")
+            model.media.showReviewTrack()
+            for _ in 0..<40 {
+                if model.lyrics?.document.lines.isEmpty == false { break }
+                try await Task.sleep(for: .milliseconds(140))
+            }
+            try await snapshot("music-playing", "music-window")
+            model.musicWindow.close()
+            model.navigate(to: "music")
+            try await snapshot("music-page", "workspace")
+            island.openPage(.music)
+            try await snapshot("island-playing")
+            island.collapse()
+            try await snapshot("island-compact")
+            receipt += try await reviewWings(island, directory)
+            guard model.lyrics?.document.lines.isEmpty == false else { throw Failure.lyrics }
             receipt = "OK " + receipt
         } catch {
             receipt += "Failed \(error)\n" + (model.error ?? "")
         }
         try? receipt.write(to: directory.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
         model.requestQuit?()
+    }
+
+    // Synthetic geometry on a Mac without a camera cut-out. Inspect the actual
+    // AppKit child panels and hit regions, not just the model calculation.
+    private static func reviewWings(_ island: IslandController, _ directory: URL) async throws -> String {
+        guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "dropspace-island" }),
+              let frame = window.screen?.frame else { throw Failure.window("island") }
+        let top = frame.maxY, side = frame.width / 2 - 30
+        guard let housing = IslandHousing(screen: frame, topInset: 40,
+            left: .init(x: frame.minX, y: top - 40, width: side, height: 40),
+            right: .init(x: frame.midX + 30, y: top - 40, width: side, height: 40)) else { throw Failure.overlap }
+        let card = CGRect(x: frame.midX - 174, y: top - 98, width: 379, height: 92)
+        var receipt = ""
+        var priorWidth: CGFloat?
+        for active in [false, true] {
+            let gap = housing.exclusion(systemFrames: active ? [card] : [], playing: true,
+                                        receivingInput: false, powerBanner: false, extra: 0)
+            island.reviewExclusion = gap
+            island.updateLayout()
+            try await Task.sleep(for: .milliseconds(320))
+            guard let left = window.childWindows?.first(where: { $0.identifier?.rawValue == "dropspace-island-left" }),
+                  let right = window.childWindows?.first(where: { $0.identifier?.rawValue == "dropspace-island-right" }),
+                  window.ignoresMouseEvents, !left.ignoresMouseEvents, !right.ignoresMouseEvents,
+                  left.isVisible, right.isVisible else { throw Failure.window("wings") }
+            let name = active ? "island-system-activity" : "island-system-rest"
+            let width = left.frame.width + right.frame.width
+            let record = "\(name) left=\(left.frame) gap=\(gap.reserved) right=\(right.frame) body=\(window.frame)\n"
+            print(record)
+            receipt += record
+            try await save(left, to: directory.appendingPathComponent(name + "-left.png"))
+            try await save(right, to: directory.appendingPathComponent(name + "-right.png"))
+            guard left.frame.maxX <= gap.reserved.minX + 0.5, right.frame.minX >= gap.reserved.maxX - 0.5,
+                  abs((priorWidth ?? width) - width) < 1.1,
+                  abs(window.frame.width - gap.reserved.width - width) < 1.1 else { throw Failure.overlap }
+            priorWidth = width
+        }
+        island.reviewExclusion = nil
+        island.dismiss()
+        return receipt
     }
 
     private static func save(_ window: NSWindow, to destination: URL) async throws {

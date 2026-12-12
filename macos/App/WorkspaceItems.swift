@@ -181,22 +181,25 @@ extension WorkspaceModel {
         if mainChanged, let statusFilter, current?.status != statusFilter { refresh() }
     }
 
-    func replaceReference(_ item: DropItem) {
+    func replaceReference(_ item: DropItem, previewAfter: Bool = false) {
         guard item.canLocate else { return }
+        presentWorkspaceForAction()
         let panel = NSOpenPanel()
         panel.canChooseDirectories = item.kind == .folder
         panel.canChooseFiles = item.kind != .folder
         panel.begin { [weak self] result in
             guard let self, result == .OK, let url = panel.url else { return }
             Task {
-                do { try await locate(item, url: url) }
-                catch is CancellationError { }
+                do {
+                    let reference = try await locate(item, url: url)
+                    if previewAfter { preview(reference) }
+                } catch is CancellationError { }
                 catch { self.error = error.localizedDescription }
             }
         }
     }
 
-    func locate(_ item: DropItem, url: URL) async throws {
+    @discardableResult func locate(_ item: DropItem, url: URL) async throws -> DropItem {
         guard let store, item.canLocate else { throw DropSpaceError.unavailable(ui("ActionUnavailable")) }
         // Repairing an existing reference uses explicit intake limits, even
         // when automatic clipboard capture is turned off.
@@ -206,7 +209,11 @@ extension WorkspaceModel {
         guard let replacement = result.items.first, replacement.kind == item.kind, replacement.status == .available else {
             throw DropSpaceError.unavailable(result.failures.first ?? ui("ReferenceUnavailable"))
         }
-        var changed = item
+        // Preserve edits such as Pin made while the native picker was open.
+        guard var changed = try await store.card(item.id), changed.canLocate,
+              let expected = item.file, changed.file?.hasSameIdentity(as: expected) == true else {
+            throw DropSpaceError.unavailable(ui("ReferenceUnavailable"))
+        }
         changed.file = replacement.file
         changed.title = replacement.title
         changed.status = .available
@@ -217,5 +224,6 @@ extension WorkspaceModel {
         status = ui("FileReferenceUpdated")
         refresh()
         referenceWindow.recheck()
+        return changed
     }
 }

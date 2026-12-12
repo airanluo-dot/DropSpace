@@ -74945,6 +74945,198 @@
         }
       }
     },
+    "Mac.Island.Measure": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Follow the system island outline"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟随系统灵动岛轮廓"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟隨系統動態島輪廓"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システムの Dynamic Island の輪郭に合わせる"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시스템 Dynamic Island 윤곽에 맞추기"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontur der Systeminsel folgen"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suivre le contour de la Dynamic Island du système"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seguir el contorno de la Dynamic Island del sistema"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seguir o contorno da Dynamic Island do sistema"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Учитывать контур системного островка"
+          }
+        }
+      }
+    },
+    "Mac.Island.MeasureHelp": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On compatible MacBooks, use Screen Recording access to measure the transparency of the system layer around the camera. No frames are saved or sent. If macOS hides this layer, automatic spacing still applies."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在兼容的 MacBook 上，使用屏幕录制权限测量摄像头周围系统图层的透明度。画面不保存、不上传。macOS 隐藏该图层时仍会自动预留空间。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在相容的 MacBook 上使用螢幕錄製權限，測量相機周圍系統圖層的透明度。畫面不會儲存或傳送。macOS 隱藏該圖層時仍會自動保留空間。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "対応 MacBook で画面収録の権限を使い、カメラ周辺のシステムレイヤーの透明度を測ります。画像は保存も送信もしません。macOS がレイヤーを非表示にしても余白は自動調整されます。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지원되는 MacBook에서 화면 기록 권한으로 카메라 주변 시스템 레이어의 투명도를 측정합니다. 화면은 저장하거나 전송하지 않습니다. macOS가 레이어를 숨기면 자동 간격을 사용합니다."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf kompatiblen MacBooks wird mit der Berechtigung zur Bildschirmaufnahme die Transparenz der Systemebene um die Kamera gemessen. Es werden keine Bilder gespeichert oder gesendet. Blendet macOS die Ebene aus, bleibt der automatische Abstand aktiv."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sur les MacBook compatibles, l’accès à l’enregistrement de l’écran sert à mesurer la transparence du calque système autour de la caméra. Aucune image n’est enregistrée ni envoyée. Si macOS masque le calque, l’espacement automatique reste actif."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En MacBook compatibles, el permiso de grabación de pantalla permite medir la transparencia de la capa del sistema alrededor de la cámara. No se guardan ni se envían imágenes. Si macOS oculta la capa, se mantiene el espaciado automático."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em MacBooks compatíveis, a permissão de gravação de tela permite medir a transparência da camada do sistema ao redor da câmera. Nenhuma imagem é salva ou enviada. O espaçamento automático continua ativo se o macOS ocultar a camada."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На совместимых MacBook доступ к записи экрана позволяет измерять прозрачность системного слоя вокруг камеры. Кадры не сохраняются и не отправляются. Если macOS скрывает слой, остаётся автоматический отступ."
+          }
+        }
+      }
+    },
+    "Mac.Island.MeasureDenied": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic spacing is active. To follow the outline, allow Screen Recording and enable this option again."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已使用自动间距。要跟随轮廓，请允许屏幕录制，再打开此选项。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已使用自動間距。如要跟隨輪廓，請允許螢幕錄製後重新開啟此選項。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "余白を自動で調整しています。輪郭に合わせるには画面収録を許可し、このオプションをもう一度オンにしてください。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자동 간격을 사용 중입니다. 윤곽에 맞추려면 화면 기록을 허용한 뒤 이 옵션을 다시 켜세요."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der automatische Abstand ist aktiv. Erlaube die Bildschirmaufnahme und aktiviere diese Option erneut, um der Kontur zu folgen."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’espacement automatique est actif. Pour suivre le contour, autorisez l’enregistrement de l’écran et réactivez cette option."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El espaciado automático está activo. Para seguir el contorno, permite la grabación de pantalla y vuelve a activar esta opción."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O espaçamento automático está ativo. Para seguir o contorno, permita a gravação de tela e reative esta opção."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматический отступ включён. Чтобы учитывать контур, разрешите запись экрана и снова включите этот параметр."
+          }
+        }
+      }
+    },
     "Mac.LyricsUseModel": {
       "localizations": {
         "en-US": {
@@ -75709,6 +75901,262 @@
           "stringUnit": {
             "state": "translated",
             "value": "Настройки музыки"
+          }
+        }
+      }
+    },
+    "Mac.PlayerReadOnly": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read-only preview"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅供预览"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "唯讀預覽"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "読み取り専用プレビュー"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "읽기 전용 미리보기"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schreibgeschützte Vorschau"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aperçu en lecture seule"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vista previa de solo lectura"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prévia somente leitura"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Предпросмотр без управления"
+          }
+        }
+      }
+    },
+    "Mac.PlayerDisconnected": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Player disconnected."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "播放器未连接。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未連接播放器。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プレーヤーは未接続です。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "플레이어가 연결되지 않았습니다."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Player nicht verbunden."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lecteur déconnecté."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reproductor desconectado."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reprodutor desconectado."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Плеер не подключён."
+          }
+        }
+      }
+    },
+    "Mac.PlayerPreview": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview track details before connecting"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接前预览曲目信息"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "連接前預覽曲目資訊"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接続前に曲情報をプレビュー"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "연결 전 곡 정보 미리보기"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Titelinfos vor dem Verbinden anzeigen"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher un aperçu du titre avant la connexion"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver datos de la canción antes de conectar"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver detalhes da música antes de conectar"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показывать сведения о треке до подключения"
+          }
+        }
+      }
+    },
+    "Mac.PlayerPreviewHelp": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When the player next announces a change, DropSpace shows the title, artist and album locally. Connect for playback controls, lyrics and artwork."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下次播放状态变化时，DropSpace 会在本机显示播放器广播的曲名、歌手和专辑。连接后可控制播放、查看歌词与封面。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下次播放狀態改變時，DropSpace 會在本機顯示播放器廣播的曲名、歌手和專輯。連接後即可控制播放、查看歌詞與封面。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次に再生状態の変更が通知されると、曲名、アーティスト、アルバムをこの Mac に表示します。再生操作、歌詞、アートワークには接続が必要です。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "플레이어가 다음 재생 상태 변경을 알리면 이 Mac에 곡명, 아티스트, 앨범을 표시합니다. 재생 제어, 가사와 앨범 표지를 사용하려면 연결하세요."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei der nächsten Wiedergabemeldung zeigt DropSpace Titel, Interpret und Album lokal an. Verbinde den Player für Wiedergabesteuerung, Liedtexte und Cover."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Au prochain changement signalé par le lecteur, DropSpace affiche le titre, l’artiste et l’album sur ce Mac. Connectez le lecteur pour accéder aux commandes, aux paroles et aux pochettes."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuando el reproductor anuncie el próximo cambio, DropSpace mostrará el título, el artista y el álbum en este Mac. Conéctalo para usar los controles, las letras y las portadas."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando o reprodutor informar a próxima mudança, o DropSpace exibirá o título, o artista e o álbum neste Mac. Conecte para usar os controles, as letras e as capas."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "При следующем уведомлении от плеера DropSpace покажет название трека, исполнителя и альбом на этом Mac. Подключите плеер для управления, просмотра текстов и обложек."
           }
         }
       }
@@ -77958,61 +78406,125 @@
         "en-US": {
           "stringUnit": {
             "state": "translated",
-            "value": "With Accessibility access, DropSpace can briefly show the text of visible system banners, including private messages. It does not save the text or send it to agents. Hidden previews and some banner layouts cannot be shown."
+            "value": "With Accessibility access, DropSpace briefly shows visible banners from this display. Private messages may appear in recordings and screen shares. Mirroring pauses this feature. Text is never saved or sent to agents. Some banner layouts are unsupported."
           }
         },
         "zh-CN": {
           "stringUnit": {
             "state": "translated",
-            "value": "获得辅助功能权限后，DropSpace 可短暂显示屏幕上通知横幅的文字，其中可能含有私人消息。文字不会保存，也不会提供给智能体。隐藏的预览和部分横幅样式无法显示。"
+            "value": "允许辅助功能后，灵动岛会短暂显示同一屏幕上可见的横幅。录屏和共享屏幕时，其他人可能看到私人消息。镜像显示时自动暂停。文字不保存，也不提供给智能体。部分横幅样式不支持。"
           }
         },
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "取得輔助使用權限後，DropSpace 可短暫顯示螢幕上通知橫幅的文字，其中可能含有私人訊息。文字不會儲存，也不會提供給代理程式。隱藏的預覽和部分橫幅樣式無法顯示。"
+            "value": "允許輔助使用後，動態島會短暫顯示同一螢幕上可見的橫幅。錄製或分享螢幕時，其他人可能看到私人訊息。鏡像顯示時自動暫停。文字不會儲存或提供給代理程式。部分橫幅樣式不支援。"
           }
         },
         "ja-JP": {
           "stringUnit": {
             "state": "translated",
-            "value": "アクセシビリティを許可すると、表示中の通知バナーのテキストを一時的に表示します。個人のメッセージが含まれる場合があります。テキストは保存されず、エージェントにも送信されません。非表示のプレビューや一部の形式は表示できません。"
+            "value": "アクセシビリティを許可すると、同じ画面で表示中のバナーを一時的に表示します。画面収録や共有中は個人のメッセージが他の人に見える可能性があります。ミラーリング中は停止します。テキストは保存されず、エージェントにも送信されません。一部の形式は対象外です。"
           }
         },
         "ko-KR": {
           "stringUnit": {
             "state": "translated",
-            "value": "손쉬운 사용을 허용하면 화면에 보이는 배너의 텍스트가 잠시 표시됩니다. 개인 메시지가 포함될 수 있습니다. 텍스트는 저장되거나 에이전트로 전송되지 않습니다. 숨긴 미리보기와 일부 배너 형식은 표시할 수 없습니다."
+            "value": "손쉬운 사용을 허용하면 같은 화면의 보이는 배너를 잠시 표시합니다. 화면 기록 또는 공유 중에는 개인 메시지가 다른 사람에게 보일 수 있습니다. 화면 미러링 중에는 일시 정지됩니다. 텍스트는 저장되거나 에이전트로 전달되지 않습니다. 일부 배너 형식은 지원되지 않습니다."
           }
         },
         "de-DE": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mit Bedienungshilfenzugriff kann DropSpace den Text sichtbarer Banner kurz anzeigen, auch private Nachrichten. Der Text wird weder gespeichert noch an Agenten gesendet. Ausgeblendete Vorschauen und bestimmte Bannerformate werden nicht angezeigt."
+            "value": "Mit Bedienungshilfenzugriff zeigt DropSpace sichtbare Banner desselben Displays kurz an. Private Nachrichten können in Aufnahmen und Bildschirmfreigaben erscheinen. Bei Bildschirmsynchronisierung pausiert die Funktion. Texte werden weder gespeichert noch an Agenten gesendet. Manche Formate werden nicht unterstützt."
           }
         },
         "fr-FR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Avec l’accès aux fonctions d’accessibilité, DropSpace peut afficher brièvement le texte des bannières visibles, y compris les messages privés. Ce texte reste temporaire et n’est transmis à aucun agent. Les aperçus masqués et certains formats restent indisponibles."
+            "value": "L’accès aux fonctions d’accessibilité permet d’afficher brièvement les bannières visibles sur cet écran. Les enregistrements et partages d’écran peuvent révéler des messages privés. La recopie vidéo suspend la fonction. Les textes ne sont ni conservés ni transmis aux agents. Certains formats sont exclus."
           }
         },
         "es-ES": {
           "stringUnit": {
             "state": "translated",
-            "value": "Con permiso de Accesibilidad, DropSpace puede mostrar brevemente el texto de avisos visibles, incluidos mensajes privados. El texto no se guarda ni se envía a agentes. Las vistas previas ocultas y algunos formatos no se muestran."
+            "value": "Con permiso de Accesibilidad se muestran brevemente los avisos visibles en esta pantalla. Al grabar o compartir la pantalla se pueden revelar mensajes privados. La función se pausa al duplicar la pantalla. El texto no se guarda ni se envía a agentes. Algunos formatos no se admiten."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Com acesso à Acessibilidade, o DropSpace pode exibir brevemente o texto de banners visíveis, inclusive mensagens privadas. O texto não é salvo nem enviado a agentes. Pré-visualizações ocultas e alguns formatos não podem ser mostrados."
+            "value": "Com acesso à Acessibilidade, os banners visíveis nesta tela aparecem por alguns instantes. Gravações e compartilhamentos de tela podem expor mensagens privadas. O espelhamento pausa o recurso. O texto não é salvo nem enviado a agentes. Alguns formatos não são compatíveis."
           }
         },
         "ru-RU": {
           "stringUnit": {
             "state": "translated",
-            "value": "При наличии доступа к универсальному доступу DropSpace может ненадолго показывать текст видимых баннеров, в том числе личные сообщения. Текст не сохраняется и не передаётся агентам. Скрытые превью и некоторые форматы баннеров недоступны."
+            "value": "С доступом к универсальному доступу DropSpace ненадолго показывает видимые баннеры с этого экрана. В записи и при демонстрации экрана могут быть видны личные сообщения. При дублировании экрана показ приостанавливается. Текст не сохраняется и не передаётся агентам. Некоторые форматы не поддерживаются."
+          }
+        }
+      }
+    },
+    "Mac.Banners.Paused": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Banner display pauses when the screen is mirrored or inactive."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "镜像显示或屏幕未激活时，暂停显示横幅。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鏡像顯示或螢幕未啟用時，暫停顯示橫幅。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ミラーリング中や画面が非アクティブな間はバナー表示を停止します。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "화면 미러링 중이거나 화면이 비활성 상태이면 배너 표시가 일시 정지됩니다."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei Bildschirmsynchronisierung oder inaktivem Display pausiert die Banneranzeige."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La recopie vidéo et la mise en veille de l’écran suspendent l’affichage des bannières."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los avisos se pausan cuando la pantalla está duplicada o inactiva."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os banners são pausados quando a tela é espelhada ou fica inativa."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "При дублировании экрана или его отключении показ баннеров приостанавливается."
           }
         }
       }
@@ -78269,6 +78781,134 @@
           "stringUnit": {
             "state": "translated",
             "value": "Включить показ баннеров"
+          }
+        }
+      }
+    },
+    "Mac.Agent.CopyMCP": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy MCP config"
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制 MCP 配置"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製 MCP 設定"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MCP 設定をコピー"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MCP 구성 복사"
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MCP-Konfiguration kopieren"
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copier la configuration MCP"
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar configuración MCP"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar configuração MCP"
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скопировать настройки MCP"
+          }
+        }
+      }
+    },
+    "Mac.Agent.MCPCopied": {
+      "localizations": {
+        "en-US": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MCP configuration copied. Paste it into your trusted agent’s local server settings. It contains no credentials."
+          }
+        },
+        "zh-CN": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制 MCP 配置，可粘贴到可信智能体的本地服务器设置中。配置不含凭据。"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已複製 MCP 設定，可貼入受信任代理程式的本機伺服器設定。設定不含憑證。"
+          }
+        },
+        "ja-JP": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MCP 設定をコピーしました。信頼できるエージェントのローカルサーバ設定に貼り付けてください。認証情報は含まれません。"
+          }
+        },
+        "ko-KR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MCP 구성을 복사했습니다. 신뢰하는 에이전트의 로컬 서버 설정에 붙여넣으세요. 인증 정보는 포함되지 않습니다."
+          }
+        },
+        "de-DE": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MCP-Konfiguration kopiert. Fügen Sie sie in den lokalen Servereinstellungen Ihres vertrauenswürdigen Agenten ein. Sie enthält keine Zugangsdaten."
+          }
+        },
+        "fr-FR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configuration MCP copiée. Collez-la dans les réglages du serveur local de votre agent de confiance. Elle ne contient aucun identifiant secret."
+          }
+        },
+        "es-ES": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configuración MCP copiada. Pégala en los ajustes de servidor local de tu agente de confianza. No contiene credenciales."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configuração MCP copiada. Cole-a nos ajustes do servidor local do seu agente de confiança. Ela não contém credenciais."
+          }
+        },
+        "ru-RU": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настройки MCP скопированы. Вставьте их в параметры локального сервера доверенного агента. В них нет учётных данных."
           }
         }
       }

@@ -166,6 +166,7 @@ private struct BannerSettings: View {
                             Link(model.ui("Mac.Banners.Permission"), destination: url)
                         }
                     case .waiting: Text(model.ui("Mac.Banners.Waiting")).foregroundStyle(.secondary)
+                    case .paused: Text(model.ui("Mac.Banners.Paused")).foregroundStyle(.secondary)
                     case .listening: Label(model.ui("Mac.Banners.Active"), systemImage: "checkmark.circle").foregroundStyle(.secondary)
                     case .off: EmptyView()
                     }

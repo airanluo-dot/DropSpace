@@ -219,8 +219,10 @@ public struct NativeActivity: Identifiable, Sendable {
     public init() {
         bannerMirror.onBanner = { [weak self] event in
             guard let self else { return }
+            // A screen change invalidates the text synchronously during
+            // layout. Schedule the lifecycle refresh outside the layout stack.
             visibleBanner = event
-            publish()
+            Task { @MainActor [weak self] in self?.publish() }
         }
         volume.onChange = { [weak self] value in
             guard let self else { return }

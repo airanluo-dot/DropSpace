@@ -10,7 +10,7 @@ public enum NeteaseTransportCommand: String, Sendable, CaseIterable {
 /// The DLC card and the media session use the same player owner. The same
 /// public menu and semantic playback adapter also handles QQ Music and Kugou.
 @MainActor @Observable public final class NativeNeteaseControls {
-    public enum State: String, Sendable { case notInspected, notInstalled, notRunning, needsPermission, available, noControls, failed }
+    public enum State: String, Sendable { case notInspected, notInstalled, notRunning, disconnected, needsPermission, available, noControls, failed }
     public nonisolated static let bundleID = "com.netease.163music"
     public nonisolated static let sources: Set<String> = [bundleID, "com.tencent.QQMusicMac", "com.kugou.mac.Music"]
     public let sourceID: String
@@ -126,6 +126,8 @@ public enum NeteaseTransportCommand: String, Sendable, CaseIterable {
             version = app.bundleURL.flatMap { Bundle(url: $0)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String }
             process = identity
         }
+        // Inspection before opt-in reports only installation and version.
+        guard connected else { clear(.disconnected); return nil }
         guard AXIsProcessTrusted() else { clear(.needsPermission); return nil }
         if action != nil { busy = true }
         let includeMetadata = connected, adapter = adapter

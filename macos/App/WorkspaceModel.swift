@@ -44,7 +44,10 @@ import DropSpacePlatform
     var hashResult: String?
     var hashOutputURL: URL?
     var lastOutput: URL?
-    var previewURL: URL?
+    var previewItem: DropItem?
+    var previewURL: URL? {
+        didSet { if previewURL == nil { previewItem = nil } }
+    }
     var textPreview: DropItem?
     var store: ItemStore?
     let paths: StoragePaths

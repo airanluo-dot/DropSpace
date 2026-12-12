@@ -13,6 +13,9 @@ struct IslandSettings: View {
             SettingsSwitch(model: model, title: "Mac.Island.AutoAvoidance", key: \.islandAppearance.avoidNativeIsland,
                            help: "Mac.Island.AvoidanceHelp")
             if model.settings.islandAppearance.avoidNativeIsland {
+                IslandCaptureSwitch(model: model, key: \.measureNativeIsland, title: "Mac.Island.Measure",
+                                    detail: "Mac.Island.MeasureHelp", missing: "Mac.Island.MeasureDenied",
+                                    identifier: "island-measure-system")
                 SettingsValueSlider(title: model.ui("Mac.Island.ExtraSpace"), model: model,
                                     key: \.islandAppearance.nativeIslandPadding, range: 0...240, step: 2) { "\(Int($0)) pt" }
             }
@@ -249,30 +252,52 @@ private extension AppSettings {
 }
 
 /// Only a direct click on this control can request Screen Recording access.
-/// Loading a profile or changing style must continue working with native glass.
-private struct GlassSettings: View {
+/// Loading a profile or changing the style never prompts for authorization.
+private struct IslandCaptureSwitch: View {
     let model: WorkspaceModel
+    let key: WritableKeyPath<IslandAppearanceSettings, Bool>
+    let title: String
+    let detail: String
+    let missing: String
+    let identifier: String
     @State private var denied = false
-    private var optical: Bool { model.settings.islandAppearance.opticalGlassEnabled }
+    private var isEnabled: Bool { model.settings.islandAppearance[keyPath: key] }
     var body: some View {
         SettingsCard {
             VStack(alignment: .leading, spacing: 8) {
-                Toggle(isOn: controlBinding(get: { optical }, set: enable)) {
-                    SettingsSwitchLabel(model: model, title: "Mac.Glass.Optical", help: "Mac.Glass.CaptureHelp")
-                }.toggleStyle(.switch).accessibilityIdentifier("island-optical-glass")
+                Toggle(isOn: controlBinding(get: { isEnabled }, set: enable)) {
+                    SettingsSwitchLabel(model: model, title: title, help: detail)
+                }.toggleStyle(.switch).accessibilityIdentifier(identifier)
                 if denied {
-                    Text(model.ui("Mac.Glass.AccessMissing")).foregroundStyle(.secondary)
+                    Text(model.ui(missing)).foregroundStyle(.secondary)
                     if let settings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
                         Link(model.ui("Mac.SystemSettings"), destination: settings)
                     }
                 }
             }
         }
-        .onAppear { denied = optical && !CGPreflightScreenCaptureAccess() }
+        .onAppear { denied = isEnabled && !CGPreflightScreenCaptureAccess() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            if optical || denied { denied = !CGPreflightScreenCaptureAccess() }
+            if isEnabled || denied { denied = !CGPreflightScreenCaptureAccess() }
         }
-        if optical {
+    }
+    private func enable(_ enabled: Bool) {
+        if enabled && !(CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess()) {
+            denied = true
+            return
+        }
+        denied = false
+        model.update { $0.islandAppearance[keyPath: key] = enabled }
+    }
+}
+
+private struct GlassSettings: View {
+    let model: WorkspaceModel
+    var body: some View {
+        IslandCaptureSwitch(model: model, key: \.opticalGlassEnabled, title: "Mac.Glass.Optical",
+                            detail: "Mac.Glass.CaptureHelp", missing: "Mac.Glass.AccessMissing",
+                            identifier: "island-optical-glass")
+        if model.settings.islandAppearance.opticalGlassEnabled {
             SettingsValueSlider(title: model.ui("IslandGlassBlur"), model: model, key: \.islandAppearance.liquidGlassBlur,
                                 range: 0...30, step: 1) { String(Int($0)) }
             percent("IslandGlassRefraction", \.islandAppearance.liquidGlassRefraction, 0...400, 10)
@@ -300,13 +325,5 @@ private struct GlassSettings: View {
     private func percent(_ title: String, _ key: WritableKeyPath<AppSettings, Double>, _ range: ClosedRange<Double>,
                          _ step: Double) -> some View {
         SettingsValueSlider(title: model.ui(title), model: model, key: key, range: range, step: step) { "\(Int($0))%" }
-    }
-    private func enable(_ enabled: Bool) {
-        if enabled && !(CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess()) {
-            denied = true
-            return
-        }
-        denied = false
-        model.update { $0.islandAppearance.opticalGlassEnabled = enabled }
     }
 }

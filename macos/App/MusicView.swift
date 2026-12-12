@@ -29,7 +29,7 @@ struct MusicView: View {
                         SpectrumStatus(model: model).padding(.horizontal, 28)
                     }
                 }
-                if model.settings.lyrics.enabled { SettingsCard { LyricsView(model: model).padding(2) } }
+                if model.settings.lyrics.enabled && !media.snapshot.isBroadcastOnly { SettingsCard { LyricsView(model: model).padding(2) } }
                 MusicPreferences(model: model)
                 SettingsCard {
                     Button(action: model.openComponentSettings) {

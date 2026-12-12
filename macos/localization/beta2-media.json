@@ -106,5 +106,53 @@
     "es-ES": "Ajustes de música",
     "pt-BR": "Ajustes de música",
     "ru-RU": "Настройки музыки"
+  },
+  "Mac.PlayerReadOnly": {
+    "en-US": "Read-only preview",
+    "zh-CN": "仅供预览",
+    "zh-TW": "唯讀預覽",
+    "ja-JP": "読み取り専用プレビュー",
+    "ko-KR": "읽기 전용 미리보기",
+    "de-DE": "Schreibgeschützte Vorschau",
+    "fr-FR": "Aperçu en lecture seule",
+    "es-ES": "Vista previa de solo lectura",
+    "pt-BR": "Prévia somente leitura",
+    "ru-RU": "Предпросмотр без управления"
+  },
+  "Mac.PlayerDisconnected": {
+    "en-US": "Player disconnected.",
+    "zh-CN": "播放器未连接。",
+    "zh-TW": "尚未連接播放器。",
+    "ja-JP": "プレーヤーは未接続です。",
+    "ko-KR": "플레이어가 연결되지 않았습니다.",
+    "de-DE": "Player nicht verbunden.",
+    "fr-FR": "Lecteur déconnecté.",
+    "es-ES": "Reproductor desconectado.",
+    "pt-BR": "Reprodutor desconectado.",
+    "ru-RU": "Плеер не подключён."
+  },
+  "Mac.PlayerPreview": {
+    "en-US": "Preview track details before connecting",
+    "zh-CN": "连接前预览曲目信息",
+    "zh-TW": "連接前預覽曲目資訊",
+    "ja-JP": "接続前に曲情報をプレビュー",
+    "ko-KR": "연결 전 곡 정보 미리보기",
+    "de-DE": "Titelinfos vor dem Verbinden anzeigen",
+    "fr-FR": "Afficher un aperçu du titre avant la connexion",
+    "es-ES": "Ver datos de la canción antes de conectar",
+    "pt-BR": "Ver detalhes da música antes de conectar",
+    "ru-RU": "Показывать сведения о треке до подключения"
+  },
+  "Mac.PlayerPreviewHelp": {
+    "en-US": "When the player next announces a change, DropSpace shows the title, artist and album locally. Connect for playback controls, lyrics and artwork.",
+    "zh-CN": "下次播放状态变化时，DropSpace 会在本机显示播放器广播的曲名、歌手和专辑。连接后可控制播放、查看歌词与封面。",
+    "zh-TW": "下次播放狀態改變時，DropSpace 會在本機顯示播放器廣播的曲名、歌手和專輯。連接後即可控制播放、查看歌詞與封面。",
+    "ja-JP": "次に再生状態の変更が通知されると、曲名、アーティスト、アルバムをこの Mac に表示します。再生操作、歌詞、アートワークには接続が必要です。",
+    "ko-KR": "플레이어가 다음 재생 상태 변경을 알리면 이 Mac에 곡명, 아티스트, 앨범을 표시합니다. 재생 제어, 가사와 앨범 표지를 사용하려면 연결하세요.",
+    "de-DE": "Bei der nächsten Wiedergabemeldung zeigt DropSpace Titel, Interpret und Album lokal an. Verbinde den Player für Wiedergabesteuerung, Liedtexte und Cover.",
+    "fr-FR": "Au prochain changement signalé par le lecteur, DropSpace affiche le titre, l’artiste et l’album sur ce Mac. Connectez le lecteur pour accéder aux commandes, aux paroles et aux pochettes.",
+    "es-ES": "Cuando el reproductor anuncie el próximo cambio, DropSpace mostrará el título, el artista y el álbum en este Mac. Conéctalo para usar los controles, las letras y las portadas.",
+    "pt-BR": "Quando o reprodutor informar a próxima mudança, o DropSpace exibirá o título, o artista e o álbum neste Mac. Conecte para usar os controles, as letras e as capas.",
+    "ru-RU": "При следующем уведомлении от плеера DropSpace покажет название трека, исполнителя и альбом на этом Mac. Подключите плеер для управления, просмотра текстов и обложек."
   }
 }

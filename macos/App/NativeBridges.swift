@@ -24,7 +24,10 @@ struct NativeTextPreview: NSViewRepresentable {
 struct QuickLookPreview: NSViewRepresentable {
     let url: URL
     func makeNSView(context: Context) -> QLPreviewView { let view = QLPreviewView(frame: .zero,style: .normal)!; view.autostarts = true; return view }
-    func updateNSView(_ view: QLPreviewView,context: Context) { view.previewItem = url as NSURL }
+    func updateNSView(_ view: QLPreviewView, context: Context) {
+        // Avoid resetting the user's PDF page or zoom on unrelated refreshes.
+        if (view.previewItem as? NSURL) != (url as NSURL) { view.previewItem = url as NSURL }
+    }
     static func dismantleNSView(_ view: QLPreviewView,coordinator: ()) { view.close() }
 }
 struct DropContainer<Content: View>: NSViewRepresentable {

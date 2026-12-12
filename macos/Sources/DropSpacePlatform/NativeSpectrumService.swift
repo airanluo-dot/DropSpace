@@ -7,7 +7,9 @@ import DropSpaceCore
     public private(set) var state: State = .stopped
     public private(set) var frame = SpectrumFrame()
     public private(set) var barLevels = [Double](repeating: 0, count: 6)
-    public private(set) var backgroundEnergy = 0.0
+    // The mesh samples on its own display schedule. Analysis at 60 Hz must
+    // not invalidate a paused, occluded or 30 Hz playback background.
+    @ObservationIgnored public private(set) var backgroundEnergy = 0.0
     public private(set) var failure: String?
     public private(set) var droppedSamples: UInt64 = 0
     public private(set) var presentationTrack: String?
@@ -51,7 +53,13 @@ import DropSpaceCore
         guard !suspended else { return }
         reducedMotion = settings.overlayMotion == .reduced ||
             settings.overlayMotion == .system && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let wanted = !sleeping && settings.islandActivity.enableMediaActivity &&
+        #if DEBUG && DROPSPACE_WINDOW_REVIEW
+        if snapshot.sourceID == "com.dropspace.local-preview" {
+            if target != nil { target = nil; replace(with: nil, idle: .stopped) }
+            return
+        }
+        #endif
+        let wanted = !sleeping && !snapshot.isBroadcastOnly && settings.islandActivity.enableMediaActivity &&
             (settings.islandActivity.showSpectrum && !visibleOwners.isEmpty || !glowOwners.isEmpty || musicWindowActive)
         let identity = wanted && snapshot.playing && snapshot.hasSession ? Self.identity(snapshot.sourceID) : nil
         let changedTrack = trackIdentity != snapshot.trackID
@@ -88,7 +96,7 @@ import DropSpaceCore
         if changed { configure(snapshot: media, settings: settings) }
     }
     public func retry() {
-        guard !closed, !suspended else { return }
+        guard !closed, !suspended, !media.isBroadcastOnly else { return }
         let wanted = settings.islandActivity.showSpectrum && !visibleOwners.isEmpty || !glowOwners.isEmpty || musicWindowActive
         let identity = !sleeping && settings.islandActivity.enableMediaActivity && wanted && media.playing ? Self.identity(media.sourceID) : nil
         target = identity

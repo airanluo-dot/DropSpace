@@ -94,5 +94,41 @@
     "es-ES": "Rehacer",
     "pt-BR": "Refazer",
     "ru-RU": "Повторить"
+  },
+  "Mac.Island.Measure": {
+    "en-US": "Follow the system island outline",
+    "zh-CN": "跟随系统灵动岛轮廓",
+    "zh-TW": "跟隨系統動態島輪廓",
+    "ja-JP": "システムの Dynamic Island の輪郭に合わせる",
+    "ko-KR": "시스템 Dynamic Island 윤곽에 맞추기",
+    "de-DE": "Kontur der Systeminsel folgen",
+    "fr-FR": "Suivre le contour de la Dynamic Island du système",
+    "es-ES": "Seguir el contorno de la Dynamic Island del sistema",
+    "pt-BR": "Seguir o contorno da Dynamic Island do sistema",
+    "ru-RU": "Учитывать контур системного островка"
+  },
+  "Mac.Island.MeasureHelp": {
+    "en-US": "On compatible MacBooks, use Screen Recording access to measure the transparency of the system layer around the camera. No frames are saved or sent. If macOS hides this layer, automatic spacing still applies.",
+    "zh-CN": "在兼容的 MacBook 上，使用屏幕录制权限测量摄像头周围系统图层的透明度。画面不保存、不上传。macOS 隐藏该图层时仍会自动预留空间。",
+    "zh-TW": "在相容的 MacBook 上使用螢幕錄製權限，測量相機周圍系統圖層的透明度。畫面不會儲存或傳送。macOS 隱藏該圖層時仍會自動保留空間。",
+    "ja-JP": "対応 MacBook で画面収録の権限を使い、カメラ周辺のシステムレイヤーの透明度を測ります。画像は保存も送信もしません。macOS がレイヤーを非表示にしても余白は自動調整されます。",
+    "ko-KR": "지원되는 MacBook에서 화면 기록 권한으로 카메라 주변 시스템 레이어의 투명도를 측정합니다. 화면은 저장하거나 전송하지 않습니다. macOS가 레이어를 숨기면 자동 간격을 사용합니다.",
+    "de-DE": "Auf kompatiblen MacBooks wird mit der Berechtigung zur Bildschirmaufnahme die Transparenz der Systemebene um die Kamera gemessen. Es werden keine Bilder gespeichert oder gesendet. Blendet macOS die Ebene aus, bleibt der automatische Abstand aktiv.",
+    "fr-FR": "Sur les MacBook compatibles, l’accès à l’enregistrement de l’écran sert à mesurer la transparence du calque système autour de la caméra. Aucune image n’est enregistrée ni envoyée. Si macOS masque le calque, l’espacement automatique reste actif.",
+    "es-ES": "En MacBook compatibles, el permiso de grabación de pantalla permite medir la transparencia de la capa del sistema alrededor de la cámara. No se guardan ni se envían imágenes. Si macOS oculta la capa, se mantiene el espaciado automático.",
+    "pt-BR": "Em MacBooks compatíveis, a permissão de gravação de tela permite medir a transparência da camada do sistema ao redor da câmera. Nenhuma imagem é salva ou enviada. O espaçamento automático continua ativo se o macOS ocultar a camada.",
+    "ru-RU": "На совместимых MacBook доступ к записи экрана позволяет измерять прозрачность системного слоя вокруг камеры. Кадры не сохраняются и не отправляются. Если macOS скрывает слой, остаётся автоматический отступ."
+  },
+  "Mac.Island.MeasureDenied": {
+    "en-US": "Automatic spacing is active. To follow the outline, allow Screen Recording and enable this option again.",
+    "zh-CN": "已使用自动间距。要跟随轮廓，请允许屏幕录制，再打开此选项。",
+    "zh-TW": "已使用自動間距。如要跟隨輪廓，請允許螢幕錄製後重新開啟此選項。",
+    "ja-JP": "余白を自動で調整しています。輪郭に合わせるには画面収録を許可し、このオプションをもう一度オンにしてください。",
+    "ko-KR": "자동 간격을 사용 중입니다. 윤곽에 맞추려면 화면 기록을 허용한 뒤 이 옵션을 다시 켜세요.",
+    "de-DE": "Der automatische Abstand ist aktiv. Erlaube die Bildschirmaufnahme und aktiviere diese Option erneut, um der Kontur zu folgen.",
+    "fr-FR": "L’espacement automatique est actif. Pour suivre le contour, autorisez l’enregistrement de l’écran et réactivez cette option.",
+    "es-ES": "El espaciado automático está activo. Para seguir el contorno, permite la grabación de pantalla y vuelve a activar esta opción.",
+    "pt-BR": "O espaçamento automático está ativo. Para seguir o contorno, permita a gravação de tela e reative esta opção.",
+    "ru-RU": "Автоматический отступ включён. Чтобы учитывать контур, разрешите запись экрана и снова включите этот параметр."
   }
 }

@@ -12,7 +12,16 @@ struct IslandMusicView: View {
     private var media: MediaSnapshot { model.media.snapshot }
     private var position: Double { editing ? seek : model.media.heldSeek ?? media.position }
     var body: some View {
-        if media.hasSession {
+        if media.isBroadcastOnly {
+            VStack(spacing: 12) {
+                Text(media.displayTitle).font(.title2.weight(.semibold)).lineLimit(2)
+                Text([media.artist, media.album].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .lineLimit(2).foregroundStyle(.secondary)
+                Text(model.ui("Mac.PlayerReadOnly")).font(.callout).foregroundStyle(.secondary)
+                PlayerConnectionButton(model: model, source: media.sourceID)
+            }.multilineTextAlignment(.center).padding(.horizontal, 32).padding(.vertical, 30)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if media.hasSession {
             playback
         } else {
             VStack(spacing: 14) {
@@ -46,7 +55,7 @@ struct IslandMusicView: View {
                 SpectrumView(model: model, active: active, island: isIsland)
                     .padding(.top, isIsland ? 12 : 0)
             }.frame(height: 100)
-            ZStack(alignment: .topLeading) { Color.clear; IslandCurrentLyrics(model: model, showsNextLine: isIsland, contributesGlow: isIsland) }
+            ZStack(alignment: .topLeading) { Color.clear; IslandCurrentLyrics(model: model, showsNextLine: isIsland, contributesGlow: isIsland, active: active) }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             VStack(spacing: 12) {
                 if model.settings.islandActivity.showProgress && media.canSeek {
@@ -92,9 +101,10 @@ struct IslandCurrentLyrics: View {
     let model: WorkspaceModel
     var showsNextLine = true
     var contributesGlow = true
+    var active = true
     var body: some View {
         if let lyrics = model.lyrics, model.settings.lyrics.enabled {
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !model.media.snapshot.playing)) { context in
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !model.media.snapshot.playing || !active)) { context in
                 let snapshot = model.media.snapshot
                 let document = lyrics.document.match?.trackIdentity == snapshot.trackID ? lyrics.document : .init(lines: [], provider: .localLrc)
                 let position = snapshot.interpolatedPosition()

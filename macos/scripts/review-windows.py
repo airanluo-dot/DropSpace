@@ -28,13 +28,20 @@ review = root / 'build/window-review'
 review.mkdir(exist_ok=True)
 with tempfile.TemporaryDirectory(prefix='DropSpaceReview-') as isolated:
     profile = Path(isolated)
+    (profile / '南岸 - 海风来信.lrc').write_text(
+        '[ti:海风来信]\n[ar:南岸]\n[al:夏至]\n'
+        '[00:12.00]天色渐渐亮起\n[00:25.00]旧木船停靠在桥边\n'
+        '[00:44.00]我们听见海面上的回声\n[00:57.00]云把影子寄往岸边\n'
+        '[01:03.00]六月的海风穿过窗台\n[01:13.00]我们把星光收进口袋\n'
+        '[01:21.00]翻开落着沙粒的信\n[01:31.00]写下下一次的归期\n'
+        '[02:11.00]南方的港湾依然明亮\n[03:36.00]风声低下来\n', encoding='utf-8')
     (profile / 'settings.json').write_text(json.dumps({
         'privacyChoicesCompleted': True, 'clipboardPaused': True, 'language': 'zh-CN',
         'startAtLogin': False, 'autoCheckForUpdates': False, 'showFileRelaySettingsPage': True,
         'islandAppearance': {'resident': True, 'avoidNativeIsland': False, 'idleContent': 'clock'},
         'overlayMotion': 'reduced', 'automaticDownloadConnections': True,
         'islandActivity': {'useMediaSourceAllowList': True, 'allowedMediaSourceAppIDs': []},
-        'lyrics': {'localOnly': True, 'aiTranslationEnabled': False},
+        'lyrics': {'enabled': True, 'localOnly': True, 'localLrcDirectory': isolated, 'aiTranslationEnabled': False},
     }))
     env = dict(os.environ, DROPSPACE_DATA_DIRECTORY=isolated, DROPSPACE_WINDOW_OUTPUT=str(review),
                DROPSPACE_VALIDATION_PASTEBOARD='DropSpace.Validation.' + uuid.uuid4().hex)

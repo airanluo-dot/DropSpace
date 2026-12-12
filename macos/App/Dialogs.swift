@@ -173,10 +173,33 @@ struct WorkspaceDialogs: ViewModifier {
                 }.padding(24).frame(idealWidth: 680, idealHeight: 480)
             }
             .sheet(item: controlBinding(get: { model.previewURL.map(PreviewItem.init) }, set: { model.previewURL = $0?.url })) { item in
-                VStack {
-                    QuickLookPreview(url: item.url).frame(minWidth: 600, minHeight: 380)
-                    Button(model.ui("CommonClose")) { model.previewURL = nil }.keyboardShortcut(.cancelAction).padding()
-                }.frame(idealWidth: 760, idealHeight: 540)
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(model.previewItem?.title ?? item.url.lastPathComponent)
+                        .font(.title2).lineLimit(1).truncationMode(.middle)
+                    QuickLookPreview(url: item.url).frame(minWidth: 540, minHeight: 320)
+                    HStack {
+                        if let source = model.previewItem {
+                            Button(model.ui("CopyItemButton.Content")) { model.copy([source]) }
+                            if source.file != nil {
+                                Button(model.ui("Mac.Workspace.Reveal")) { model.reveal(source) }
+                            }
+                            if source.canReference {
+                                Button(model.ui("RetrievalReference.Content")) {
+                                    model.previewURL = nil
+                                    model.openReference(source)
+                                }
+                            }
+                            if source.source == .recent {
+                                Button(model.ui("RetrievalKeep.Content")) {
+                                    model.previewURL = nil
+                                    model.retainRecent(source)
+                                }
+                            }
+                        }
+                        Spacer()
+                        Button(model.ui("CommonClose")) { model.previewURL = nil }.keyboardShortcut(.cancelAction)
+                    }
+                }.padding(20).frame(idealWidth: 760, idealHeight: 540)
             }
             .sheet(isPresented: controlBinding(get: { model.hashResult != nil }, set: { if !$0 { model.hashResult = nil } })) {
                 if let digest = model.hashResult {

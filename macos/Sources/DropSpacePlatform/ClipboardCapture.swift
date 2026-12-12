@@ -41,6 +41,20 @@ import DropSpaceInfrastructure
     public func configure(_ value: AppSettings) async throws {
         let permit = try await commitGate.acquire()
         guard !disposed else { await commitGate.release(permit); throw CancellationError() }
+        // A lazy pasteboard provider can finish after the user has switched
+        // off that kind of capture. Retire only reads affected by the change.
+        if value.clipboardPaused || !value.privacyChoicesCompleted {
+            stop()
+        } else if settings.captureImages != value.captureImages || settings.captureFiles != value.captureFiles ||
+                    settings.captureFolders != value.captureFolders || settings.maxImageBytes != value.maxImageBytes ||
+                    settings.maxImagePixels != value.maxImagePixels || settings.maxTextCharacters != value.maxTextCharacters ||
+                    settings.maxClipboardFileItems != value.maxClipboardFileItems ||
+                    settings.maxClipboardFileBytes != value.maxClipboardFileBytes ||
+                    settings.maxClipboardFileTotalBytes != value.maxClipboardFileTotalBytes {
+            generation += 1
+            task?.cancel()
+            resetSequence()
+        }
         settings = value
         await commitGate.release(permit)
         if retention == nil {
@@ -51,8 +65,7 @@ import DropSpaceInfrastructure
                 }
             }
         }
-        if value.clipboardPaused || !value.privacyChoicesCompleted { stop(); return }
-        guard timer == nil else { return }
+        guard !isPaused, timer == nil else { return }
         accessDenied = board.accessBehavior == .alwaysDeny
         guard !accessDenied else { return }
         observed = board.changeCount

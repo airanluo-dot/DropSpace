@@ -420,16 +420,28 @@
     "ru-RU": "Показывать на островке видимые баннеры уведомлений"
   },
   "Mac.Banners.Help": {
-    "en-US": "With Accessibility access, DropSpace can briefly show the text of visible system banners, including private messages. It does not save the text or send it to agents. Hidden previews and some banner layouts cannot be shown.",
-    "zh-CN": "获得辅助功能权限后，DropSpace 可短暂显示屏幕上通知横幅的文字，其中可能含有私人消息。文字不会保存，也不会提供给智能体。隐藏的预览和部分横幅样式无法显示。",
-    "zh-TW": "取得輔助使用權限後，DropSpace 可短暫顯示螢幕上通知橫幅的文字，其中可能含有私人訊息。文字不會儲存，也不會提供給代理程式。隱藏的預覽和部分橫幅樣式無法顯示。",
-    "ja-JP": "アクセシビリティを許可すると、表示中の通知バナーのテキストを一時的に表示します。個人のメッセージが含まれる場合があります。テキストは保存されず、エージェントにも送信されません。非表示のプレビューや一部の形式は表示できません。",
-    "ko-KR": "손쉬운 사용을 허용하면 화면에 보이는 배너의 텍스트가 잠시 표시됩니다. 개인 메시지가 포함될 수 있습니다. 텍스트는 저장되거나 에이전트로 전송되지 않습니다. 숨긴 미리보기와 일부 배너 형식은 표시할 수 없습니다.",
-    "de-DE": "Mit Bedienungshilfenzugriff kann DropSpace den Text sichtbarer Banner kurz anzeigen, auch private Nachrichten. Der Text wird weder gespeichert noch an Agenten gesendet. Ausgeblendete Vorschauen und bestimmte Bannerformate werden nicht angezeigt.",
-    "fr-FR": "Avec l’accès aux fonctions d’accessibilité, DropSpace peut afficher brièvement le texte des bannières visibles, y compris les messages privés. Ce texte reste temporaire et n’est transmis à aucun agent. Les aperçus masqués et certains formats restent indisponibles.",
-    "es-ES": "Con permiso de Accesibilidad, DropSpace puede mostrar brevemente el texto de avisos visibles, incluidos mensajes privados. El texto no se guarda ni se envía a agentes. Las vistas previas ocultas y algunos formatos no se muestran.",
-    "pt-BR": "Com acesso à Acessibilidade, o DropSpace pode exibir brevemente o texto de banners visíveis, inclusive mensagens privadas. O texto não é salvo nem enviado a agentes. Pré-visualizações ocultas e alguns formatos não podem ser mostrados.",
-    "ru-RU": "При наличии доступа к универсальному доступу DropSpace может ненадолго показывать текст видимых баннеров, в том числе личные сообщения. Текст не сохраняется и не передаётся агентам. Скрытые превью и некоторые форматы баннеров недоступны."
+    "en-US": "With Accessibility access, DropSpace briefly shows visible banners from this display. Private messages may appear in recordings and screen shares. Mirroring pauses this feature. Text is never saved or sent to agents. Some banner layouts are unsupported.",
+    "zh-CN": "允许辅助功能后，灵动岛会短暂显示同一屏幕上可见的横幅。录屏和共享屏幕时，其他人可能看到私人消息。镜像显示时自动暂停。文字不保存，也不提供给智能体。部分横幅样式不支持。",
+    "zh-TW": "允許輔助使用後，動態島會短暫顯示同一螢幕上可見的橫幅。錄製或分享螢幕時，其他人可能看到私人訊息。鏡像顯示時自動暫停。文字不會儲存或提供給代理程式。部分橫幅樣式不支援。",
+    "ja-JP": "アクセシビリティを許可すると、同じ画面で表示中のバナーを一時的に表示します。画面収録や共有中は個人のメッセージが他の人に見える可能性があります。ミラーリング中は停止します。テキストは保存されず、エージェントにも送信されません。一部の形式は対象外です。",
+    "ko-KR": "손쉬운 사용을 허용하면 같은 화면의 보이는 배너를 잠시 표시합니다. 화면 기록 또는 공유 중에는 개인 메시지가 다른 사람에게 보일 수 있습니다. 화면 미러링 중에는 일시 정지됩니다. 텍스트는 저장되거나 에이전트로 전달되지 않습니다. 일부 배너 형식은 지원되지 않습니다.",
+    "de-DE": "Mit Bedienungshilfenzugriff zeigt DropSpace sichtbare Banner desselben Displays kurz an. Private Nachrichten können in Aufnahmen und Bildschirmfreigaben erscheinen. Bei Bildschirmsynchronisierung pausiert die Funktion. Texte werden weder gespeichert noch an Agenten gesendet. Manche Formate werden nicht unterstützt.",
+    "fr-FR": "L’accès aux fonctions d’accessibilité permet d’afficher brièvement les bannières visibles sur cet écran. Les enregistrements et partages d’écran peuvent révéler des messages privés. La recopie vidéo suspend la fonction. Les textes ne sont ni conservés ni transmis aux agents. Certains formats sont exclus.",
+    "es-ES": "Con permiso de Accesibilidad se muestran brevemente los avisos visibles en esta pantalla. Al grabar o compartir la pantalla se pueden revelar mensajes privados. La función se pausa al duplicar la pantalla. El texto no se guarda ni se envía a agentes. Algunos formatos no se admiten.",
+    "pt-BR": "Com acesso à Acessibilidade, os banners visíveis nesta tela aparecem por alguns instantes. Gravações e compartilhamentos de tela podem expor mensagens privadas. O espelhamento pausa o recurso. O texto não é salvo nem enviado a agentes. Alguns formatos não são compatíveis.",
+    "ru-RU": "С доступом к универсальному доступу DropSpace ненадолго показывает видимые баннеры с этого экрана. В записи и при демонстрации экрана могут быть видны личные сообщения. При дублировании экрана показ приостанавливается. Текст не сохраняется и не передаётся агентам. Некоторые форматы не поддерживаются."
+  },
+  "Mac.Banners.Paused": {
+    "en-US": "Banner display pauses when the screen is mirrored or inactive.",
+    "zh-CN": "镜像显示或屏幕未激活时，暂停显示横幅。",
+    "zh-TW": "鏡像顯示或螢幕未啟用時，暫停顯示橫幅。",
+    "ja-JP": "ミラーリング中や画面が非アクティブな間はバナー表示を停止します。",
+    "ko-KR": "화면 미러링 중이거나 화면이 비활성 상태이면 배너 표시가 일시 정지됩니다.",
+    "de-DE": "Bei Bildschirmsynchronisierung oder inaktivem Display pausiert die Banneranzeige.",
+    "fr-FR": "La recopie vidéo et la mise en veille de l’écran suspendent l’affichage des bannières.",
+    "es-ES": "Los avisos se pausan cuando la pantalla está duplicada o inactiva.",
+    "pt-BR": "Os banners são pausados quando a tela é espelhada ou fica inativa.",
+    "ru-RU": "При дублировании экрана или его отключении показ баннеров приостанавливается."
   },
   "Mac.Banners.Permission": {
     "en-US": "Allow DropSpace in System Settings → Accessibility",
@@ -478,5 +490,29 @@
     "es-ES": "Activar la visualización de avisos",
     "pt-BR": "Ativar exibição de banners",
     "ru-RU": "Включить показ баннеров"
+  },
+  "Mac.Agent.CopyMCP": {
+    "en-US": "Copy MCP config",
+    "zh-CN": "复制 MCP 配置",
+    "zh-TW": "複製 MCP 設定",
+    "ja-JP": "MCP 設定をコピー",
+    "ko-KR": "MCP 구성 복사",
+    "de-DE": "MCP-Konfiguration kopieren",
+    "fr-FR": "Copier la configuration MCP",
+    "es-ES": "Copiar configuración MCP",
+    "pt-BR": "Copiar configuração MCP",
+    "ru-RU": "Скопировать настройки MCP"
+  },
+  "Mac.Agent.MCPCopied": {
+    "en-US": "MCP configuration copied. Paste it into your trusted agent’s local server settings. It contains no credentials.",
+    "zh-CN": "已复制 MCP 配置，可粘贴到可信智能体的本地服务器设置中。配置不含凭据。",
+    "zh-TW": "已複製 MCP 設定，可貼入受信任代理程式的本機伺服器設定。設定不含憑證。",
+    "ja-JP": "MCP 設定をコピーしました。信頼できるエージェントのローカルサーバ設定に貼り付けてください。認証情報は含まれません。",
+    "ko-KR": "MCP 구성을 복사했습니다. 신뢰하는 에이전트의 로컬 서버 설정에 붙여넣으세요. 인증 정보는 포함되지 않습니다.",
+    "de-DE": "MCP-Konfiguration kopiert. Fügen Sie sie in den lokalen Servereinstellungen Ihres vertrauenswürdigen Agenten ein. Sie enthält keine Zugangsdaten.",
+    "fr-FR": "Configuration MCP copiée. Collez-la dans les réglages du serveur local de votre agent de confiance. Elle ne contient aucun identifiant secret.",
+    "es-ES": "Configuración MCP copiada. Pégala en los ajustes de servidor local de tu agente de confianza. No contiene credenciales.",
+    "pt-BR": "Configuração MCP copiada. Cole-a nos ajustes do servidor local do seu agente de confiança. Ela não contém credenciais.",
+    "ru-RU": "Настройки MCP скопированы. Вставьте их в параметры локального сервера доверенного агента. В них нет учётных данных."
   }
 }

@@ -9,6 +9,25 @@ import DropSpaceInfrastructure
         do {
             let args = Array(CommandLine.arguments.dropFirst())
             if args == ["--version"] { print(Baseline.display); return }
+            if args == ["--help"] || args == ["-h"] {
+                print("""
+                DropSpaceAgentClient ACTION --binding-id UUID [--endpoint-file PATH]
+                Get the binding ID and endpoint file from DropSpace Settings → Agent connections.
+
+                pair        Send the one-time invitation JSON via stdin and close the stream.
+                status      Verify the saved authorization while DropSpace is running.
+                catalog     List commands and argument schemas.
+                execute     Read one JSON command from stdin, then return its result.
+                mcp-config  Print a local MCP configuration without credentials.
+                mcp         Serve newline-delimited MCP messages over stdio.
+
+                Example input for execute
+                {"command":"windows.navigate","arguments":{"section":"Recent"}}
+
+                Never include the pairing key in arguments, logs or configuration.
+                """)
+                return
+            }
             guard let action = args.first, ["pair", "status", "catalog", "execute", "mcp", "mcp-config"].contains(action) else {
                 throw AgentError.invalid("Expected an action.")
             }
@@ -44,10 +63,9 @@ import DropSpaceInfrastructure
                 try await bridge.run()
                 return
             default:
-                let executable = Bundle.main.executableURL?.path ?? CommandLine.arguments[0]
-                let arguments = ["mcp", "--binding-id", id.uuidString, "--endpoint-file", file.path]
-                let server = AgentJSON.object(["command": .string(executable), "args": .array(arguments.map(AgentJSON.string))])
-                response = .object(["mcpServers": .object(["dropspace": server])])
+                let path = CommandLine.arguments[0]
+                let executable = URL(fileURLWithPath: path.contains("/") ? path : (Bundle.main.executableURL?.path ?? path))
+                response = AgentProtocol.mcpConfiguration(for: id, executable: executable.standardizedFileURL, endpointFile: file)
             }
             try write(response)
         } catch {

@@ -14,6 +14,7 @@ struct AgentConnectionsView: View {
     private var state: LocalAgentHost.Snapshot? { model.agentAccess.snapshot }
     private var bindings: [AgentBinding] { state?.bindings ?? [] }
     private var helper: URL { Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/DropSpaceAgentClient") }
+    private var endpointFile: URL { model.paths.root.appendingPathComponent("Agent/endpoint.json") }
     private var label: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var canCreate: Bool {
         !working && !label.isEmpty && label.utf16.count <= 80 && state != nil && state?.error == nil && bindings.count < 32
@@ -68,7 +69,7 @@ struct AgentConnectionsView: View {
         SettingsCard {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(binding.name).fontWeight(.medium)
+                    Text(binding.name).fontWeight(.medium).lineLimit(2).help(binding.name)
                     Text(model.ui(binding.paired ? "AgentPaired" : "AgentPending"))
                     if let date = binding.lastUsedAt {
                         Text(model.ui("AgentLastActivity", date.formatted(date: .abbreviated, time: .shortened)))
@@ -76,6 +77,11 @@ struct AgentConnectionsView: View {
                     }
                 }
                 Spacer()
+                if binding.paired {
+                    Button(model.ui("Mac.Agent.CopyMCP")) { copyConfiguration(binding.id) }
+                        .disabled(working || state?.endpoint == nil)
+                        .accessibilityIdentifier("agent-copy-mcp-" + binding.id.uuidString)
+                }
                 Button(model.ui("AgentRevoke"), role: .destructive) {
                     perform {
                         try await model.agentAccess.revoke(binding.id)
@@ -108,15 +114,24 @@ struct AgentConnectionsView: View {
             name = ""
         }
     }
+    private func copyConfiguration(_ id: UUID) {
+        perform {
+            guard let clipboard = model.clipboard, FileManager.default.isExecutableFile(atPath: helper.path) else {
+                throw DropSpaceError.unavailable(model.ui("Mac.Agent.HelperUnavailable"))
+            }
+            let config = AgentProtocol.mcpConfiguration(for: id, executable: helper, endpointFile: endpointFile)
+            try clipboard.copySensitive(String(decoding: config.encoded(), as: UTF8.self))
+            message = model.ui("Mac.Agent.MCPCopied")
+        }
+    }
     private func copy(_ item: AgentInvitation) {
         perform {
             guard Date() < item.expiresAt, let skill = AgentProtocol.skillURL, let clipboard = model.clipboard,
                   bindings.contains(where: { $0.id == item.id && !$0.paired }) else {
                 throw DropSpaceError.unavailable(model.ui("AgentInvitationExpired"))
             }
-            let endpoint = model.paths.root.appendingPathComponent("Agent/endpoint.json")
             // Keep all executable arguments structured and separate from the secret.
-            let options = ["--binding-id", item.id.uuidString, "--endpoint-file", endpoint.path]
+            let options = AgentProtocol.helperOptions(for: item.id, endpointFile: endpointFile)
             let arguments = try String(decoding: JSONEncoder().encode(options), as: UTF8.self)
             let prompt = """
             Read \(String(reflecting: skill.path)). Install this local skill if supported.

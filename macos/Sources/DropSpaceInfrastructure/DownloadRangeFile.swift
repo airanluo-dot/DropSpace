@@ -63,6 +63,16 @@ struct DownloadRangeFile: Sendable {
     private let identity: RangeIdentity
     private var offset: Int64 { identity.assemblyOffset ?? 0 }
 
+    /// An incomplete receipt can spare a read of preallocated holes. It
+    /// never certifies a completed part or substitutes for its digest.
+    static func hasMissingBytes(staging: URL, source: URL) throws -> Bool {
+        let files = try DownloadFiles(staging: staging)
+        guard let data = try files.read(files.identity, maximum: 65536),
+              let saved = try? JSONDecoder().decode(RangeIdentity.self, from: data),
+              saved.assemblyOffset != nil, saved.missing?.isEmpty == false else { return false }
+        return saved.source == Digests.sha256(Data(source.absoluteString.utf8))
+    }
+
     static func open(_ files: DownloadFiles, source: URL, etag: String, length: Int64, region: DownloadRegion?) throws -> Self {
         try files.prepareRanges()
         let key = Digests.sha256(Data(source.absoluteString.utf8))

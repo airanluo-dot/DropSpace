@@ -41,8 +41,14 @@ import DropSpacePlatform
     private(set) var wrapsCamera = false
     private let systemRegion: IslandSystemRegion
     private var exclusion: IslandExclusion?
+    #if DEBUG && DROPSPACE_WINDOW_REVIEW
+    var reviewExclusion: IslandExclusion?
+    #endif
     private var wings: IslandWings?
-    private var hiddenForSleep = false
+    private var sleeping = false
+    private var displaysAsleep = false
+    private var sessionInactive = false
+    private var hiddenForSleep: Bool { sleeping || displaysAsleep || sessionInactive }
     private var foregroundID: pid_t?
     private var fullscreenChecked = Date.distantPast
     private var fullscreen = false
@@ -77,8 +83,12 @@ import DropSpacePlatform
                 await model.activities.notify(title: model.ui(name), body: model.ui("Mac.Widget.TimeUp"))
             }
         }
-        observe(NSApplication.didChangeScreenParametersNotification, center: .default)
+        for name in [NSApplication.didChangeScreenParametersNotification, NSApplication.didHideNotification,
+                     NSApplication.didUnhideNotification, NSApplication.didBecomeActiveNotification] {
+            observe(name, center: .default)
+        }
         for name in [NSWorkspace.didWakeNotification, NSWorkspace.willSleepNotification,
+                     NSWorkspace.sessionDidBecomeActiveNotification, NSWorkspace.sessionDidResignActiveNotification,
                      NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification,
                      NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification,
                      NSWorkspace.accessibilityDisplayOptionsDidChangeNotification] {
@@ -97,21 +107,31 @@ import DropSpacePlatform
     }
     private func screenChanged(_ name: Notification.Name) {
         switch name {
-        case NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification:
-            hiddenForSleep = true
+        case NSWorkspace.willSleepNotification: sleeping = true
+        case NSWorkspace.didWakeNotification: sleeping = false
+        case NSWorkspace.screensDidSleepNotification: displaysAsleep = true
+        case NSWorkspace.screensDidWakeNotification: displaysAsleep = false
+        case NSWorkspace.sessionDidResignActiveNotification: sessionInactive = true
+        case NSWorkspace.sessionDidBecomeActiveNotification: sessionInactive = false
+        default: break
+        }
+        if hiddenForSleep {
+            model?.activities.bannerMirror.setDestination(nil)
             animationTimer?.invalidate(); animationTimer = nil
             deadlineTask?.cancel()
             wings?.hide(); panel?.orderOut(nil); systemRegion.stop()
             runtime.setVisible(false); retrieval.setActive(false)
             glow?.refresh()
             return
-        case NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification:
-            hiddenForSleep = false
-        case NSApplication.didChangeScreenParametersNotification:
+        }
+        if name == NSApplication.didChangeScreenParametersNotification {
+            model?.activities.bannerMirror.setDestination(nil)
             if let editingScreenID, !NSScreen.screens.contains(where: { Self.screenKey($0) == editingScreenID }) {
                 cancelPosition()
             }
-        default: break
+        }
+        if name == NSWorkspace.activeSpaceDidChangeNotification || name == NSApplication.didChangeScreenParametersNotification {
+            systemRegion.stop()
         }
         fullscreenChecked = .distantPast
         refresh()
@@ -137,6 +157,7 @@ import DropSpacePlatform
         let media = model.media.snapshot
         experience.updateMedia(available: media.hasSession, playing: media.playing, enabled: model.settings.islandActivity.enableMediaActivity,
                                identity: media.trackID, now: now)
+        model.activities.bannerMirror.setDestination(display)
         experience.activities(notificationUntil: model.activities.notification?.expiresAt, volumeUntil: model.activities.volumeActivity?.expiresAt, now: now)
         if stagedDrop { stagedDrop = false; experience.completeDrop(model.islandSpaceCount, now: now) }
         if !appearance.rightClickHoldToMove { rightHoldTask?.cancel(); rightOrigin = nil }
@@ -283,6 +304,7 @@ import DropSpacePlatform
     }
     private func apply() {
         guard let model, let panel, let screen = display, !hiddenForSleep else { return }
+        model.activities.bannerMirror.setDestination(screen)
         let settings = model.settings
         let appearance = settings.islandAppearance
         let reduced = settings.overlayMotion == .reduced || settings.overlayMotion == .system && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -290,7 +312,11 @@ import DropSpacePlatform
         let visible = snapshot.state != .hidden && snapshot.state != .dismissing
         isVertical = appearance.orientation == .vertical
         exclusion = systemRegion.update(screen: screen, visible: visible && !editingPosition && appearance.avoidNativeIsland && !custom && !isVertical,
-                                        playing: model.media.snapshot.playing, extra: appearance.nativeIslandPadding)
+                                        playing: model.media.snapshot.playing, extra: appearance.nativeIslandPadding,
+                                        measure: appearance.measureNativeIsland)
+        #if DEBUG && DROPSPACE_WINDOW_REVIEW
+        if let reviewExclusion { exclusion = reviewExclusion }
+        #endif
         let available = screen.visibleFrame
         let freeHeight = max(1, min(available.maxY, exclusion?.expandedTop ?? available.maxY) - available.minY)
         func fit(_ value: Double, _ geometry: IslandGeometry) -> Double {
@@ -419,7 +445,7 @@ import DropSpacePlatform
     }
     private func musicGeometry(_ model: WorkspaceModel, screen: NSScreen) -> IslandGeometry {
         let media = model.media.snapshot, settings = model.settings
-        let showLyrics = settings.islandActivity.showLyricsInCompact && settings.lyrics.enabled
+        let showLyrics = !media.isBroadcastOnly && settings.islandActivity.showLyricsInCompact && settings.lyrics.enabled
         let document = model.lyrics?.document
         let presentation = showLyrics && document?.match?.trackIdentity == media.trackID ?
             document.map { LyricsDisplay.presentation($0, position: media.interpolatedPosition(), delay: settings.lyrics.delayMilliseconds) } : nil
@@ -463,6 +489,7 @@ import DropSpacePlatform
         deadlineTask?.cancel(); rightHoldTask?.cancel(); animationTimer?.invalidate(); animationTimer = nil
         retrieval.setActive(false)
         model?.activities.onOutputChange = nil
+        model?.activities.bannerMirror.setDestination(nil)
         systemRegion.stop(); wings?.stop(); wings = nil
         glow?.stop(); glow = nil
         drag.stop(); runtime.stopTimers(); runtime.setVisible(false)

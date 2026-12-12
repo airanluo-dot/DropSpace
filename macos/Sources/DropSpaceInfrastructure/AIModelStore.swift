@@ -121,15 +121,26 @@ public actor AIModelStore {
         guard !state.pendingRemoval.contains(model.id) else { throw DropSpaceError.unavailable("Finish pending model cleanup before installation") }
         await progress(.init(phase: .checking, received: 0, total: model.fullsize))
         var valid = try await verify(final(model), bytes: model.fullsize, hash: model.fullsha)
+        let output = assembly(model)
+        let singleDigest = model.parts.count == 1 && model.parts[0].sha256 == model.fullsha
+        var unfinished: AIModelAsset?
         if !valid {
             guard !leases.values.contains(model.id) else { throw DropSpaceError.unavailable("Translation worker still owns this model") }
-            if try await verify(assembly(model), bytes: model.fullsize, hash: model.fullsha) {
-                try publish(assembly(model), to: final(model)); valid = true
+            if let size = try Self.size(output) {
+                if size > model.fullsize { try deleteOwned(output) }
+                else if let allocated = try Self.size(output, allocated: true), allocated < size {
+                    // Parts are written in order. Avoid hashing an entire
+                    // sparse assembly before resuming its one active part.
+                    unfinished = try model.parts.first {
+                        try DownloadRangeFile.hasMissingBytes(staging: partURL(model, $0), source: $0.url)
+                    }
+                }
+            }
+            if !singleDigest, unfinished == nil, try await verify(output, bytes: model.fullsize, hash: model.fullsha) {
+                try publish(output, to: final(model)); valid = true
             }
         }
         if !valid {
-            let output = assembly(model)
-            if let previous = try Self.size(output), previous > model.fullsize { try deleteOwned(output) }
             var completed: Int64 = 0
             for part in model.parts {
                 try Task.checkCancellation()
@@ -137,11 +148,13 @@ public actor AIModelStore {
                 let region = DownloadRegion(url: output, offset: offset, length: part.bytes)
                 // A previous launch can have verified earlier parts before it
                 // stopped. Only the pinned digest proves that a region is done.
-                if try await !diskTask({ try region.verify(hash: part.sha256) }) {
+                let reusable = part == unfinished ? false : try await diskTask { try region.verify(hash: part.sha256) }
+                if !reusable {
                     try await downloader.downloadModelPart(part, staging: staging, into: region) { sample in
                         var transfer = sample
                         transfer.received += offset; transfer.total = model.fullsize
                         let verifying = sample.stage == .verifying || sample.stage == .completed
+                        if verifying { transfer.stage = .verifying }
                         await progress(.init(phase: verifying ? .verifying : .downloading,
                                              received: transfer.received, total: model.fullsize, metrics: transfer))
                     }
@@ -150,7 +163,11 @@ public actor AIModelStore {
                 try DownloadStaging.clean(staging)
                 await progress(.init(phase: .verifying, received: completed, total: model.fullsize))
             }
-            guard try await verify(output, bytes: model.fullsize, hash: model.fullsha) else {
+            // For a single part the verified region is the full model. A
+            // multipart model additionally needs the digest of the assembly.
+            let verified = singleDigest ? try Self.size(output) == model.fullsize :
+                try await verify(output, bytes: model.fullsize, hash: model.fullsha)
+            guard verified else {
                 throw DropSpaceError.invalid("Assembled model checksum mismatch")
             }
             try Task.checkCancellation()

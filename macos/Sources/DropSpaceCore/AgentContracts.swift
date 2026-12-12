@@ -141,6 +141,18 @@ extension AgentProtocol {
 }
 
 extension AgentProtocol {
+    public static func helperOptions(for id: UUID, endpointFile: URL) -> [String] {
+        ["--binding-id", id.uuidString, "--endpoint-file", endpointFile.standardizedFileURL.path]
+    }
+
+    /// Shared by the native paired-device row and the command line. Credentials
+    /// stay in Keychain and the client resolves the current port at connection time.
+    public static func mcpConfiguration(for id: UUID, executable: URL, endpointFile: URL) -> AgentJSON {
+        let args = ["mcp"] + helperOptions(for: id, endpointFile: endpointFile)
+        let server = AgentJSON.object(["command": .string(executable.path), "args": .array(args.map(AgentJSON.string))])
+        return .object(["mcpServers": .object(["dropspace": server])])
+    }
+
     public static var skillURL: URL? {
         Bundle.module.url(forResource: "SKILL", withExtension: "md", subdirectory: "Resources/Agent/dropspace-agent")
     }

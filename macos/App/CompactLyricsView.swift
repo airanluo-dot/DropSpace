@@ -12,12 +12,12 @@ struct CompactLyricsView: View {
     @State private var renderState = CompactLyricRenderState()
     var body: some View {
         let active = model.island?.snapshot.state == .compact && model.island?.snapshot.content == .music
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !model.media.snapshot.playing || !active)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !model.media.snapshot.playing || model.media.snapshot.isBroadcastOnly || !active)) { context in
             let media = model.media.snapshot
             let position = media.interpolatedPosition()
             let candidate = model.lyrics?.document
             let document = candidate?.match?.trackIdentity == media.trackID ? candidate! : .init(lines: [], provider: .localLrc)
-            let show = model.settings.lyrics.enabled && model.settings.islandActivity.showLyricsInCompact
+            let show = !media.isBroadcastOnly && model.settings.lyrics.enabled && model.settings.islandActivity.showLyricsInCompact
             let display = show ? LyricsDisplay.presentation(document, position: position, delay: model.settings.lyrics.delayMilliseconds) :
                 LyricsDisplay.Presentation(lineIndex: nil, waiting: false, interlude: false)
             let line = display.lineIndex.map { document.lines[$0] }

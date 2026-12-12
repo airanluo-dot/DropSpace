@@ -37,8 +37,14 @@ extension AgentCommandHandler {
             return .requested
         case "windows.navigate":
             let section = try args.string("section", max: 40)
-            guard ["Space", "Clipboard", "Pinned", "Music", "Settings"].contains(section) else {
+            guard ["Space", "Clipboard", "Pinned", "Recent", "Music", "Settings"].contains(section) else {
                 throw AgentError.invalid("Unknown main section.")
+            }
+            if ["Space", "Clipboard", "Pinned", "Recent"].contains(section) {
+                // The workspace's onChange is not called when an agent requests
+                // the current page with an active cross-source search.
+                model.search = ""
+                model.clearFilters()
             }
             model.navigate(to: section.lowercased())
             return .done

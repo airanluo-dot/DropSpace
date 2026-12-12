@@ -6,13 +6,14 @@ import Observation
 /// displaying. No notification database, screen capture, history or background
 /// text collection. The separate DropSpace notification channel owns delivery.
 @MainActor @Observable public final class NativeBannerMirror {
-    public enum Status: Sendable { case off, permission, waiting, listening }
+    public enum Status: Sendable { case off, permission, waiting, paused, listening }
     public private(set) var status: Status = .off
     @ObservationIgnored var onBanner: ((NativeActivity?) -> Void)?
     @ObservationIgnored private var observers = [(NotificationCenter, NSObjectProtocol)]()
     @ObservationIgnored private var listener: AXObserver?
     @ObservationIgnored private var application: AXUIElement?
     @ObservationIgnored private var pid: pid_t = 0
+    @ObservationIgnored private var destination: CGDirectDisplayID?
     @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private var check: Task<Void, Never>?
     private let probe = VisibleBannerProbe()
@@ -29,6 +30,20 @@ import Observation
     public func requestPermission() {
         guard !AXIsProcessTrusted() else { return }
         _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+    }
+
+    /// A banner may be projected only on the same non-mirrored screen. Clear
+    /// the previous projection before an Island can move to another display.
+    public func setDestination(_ screen: NSScreen?) {
+        let displayID = screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+        guard destination != displayID else { return }
+        destination = displayID
+        guard !observers.isEmpty else { return }
+        reading?.cancel(); reading = nil
+        check?.cancel(); check = nil
+        accept(nil)
+        reconnect()
+        refresh()
     }
 
     func configure(_ enabled: Bool) {
@@ -69,8 +84,10 @@ import Observation
     private func reconnect() {
         guard !observers.isEmpty else { return }
         guard AXIsProcessTrusted() else { detach(); status = .permission; return }
-        guard !sessionInactive, !screensAsleep,
-              let center = NSRunningApplication.runningApplications(withBundleIdentifier: Self.centerID).first(where: {
+        guard !sessionInactive, !screensAsleep, let destination, CGDisplayIsInMirrorSet(destination) == 0 else {
+            detach(); status = .paused; return
+        }
+        guard let center = NSRunningApplication.runningApplications(withBundleIdentifier: Self.centerID).first(where: {
                   !$0.isTerminated && $0.bundleURL?.path.hasPrefix("/System/") == true
               }) else { detach(); status = .waiting; return }
         if center.processIdentifier == pid, listener != nil { return }
@@ -101,20 +118,16 @@ import Observation
     }
 
     private func refresh() {
-        guard listener != nil, reading == nil else { return }
+        guard listener != nil, reading == nil, let screen = destination else { return }
         check?.cancel()
         let target = pid
         reading = Task { [weak self, probe] in
             // Coalesce layout events while the system animates a new or reused banner.
             do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
-            let displays = NSScreen.screens.compactMap { screen -> CGRect? in
-                guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return nil }
-                return CGDisplayBounds(id)
-            }
-            let value = await probe.read(pid: target, displays: displays)
-            guard let self, !Task.isCancelled, pid == target else { return }
+            let value = CGDisplayIsInMirrorSet(screen) != 0 ? nil : await probe.read(pid: target, display: CGDisplayBounds(screen))
+            guard let self, !Task.isCancelled, pid == target, destination == screen else { return }
             reading = nil
-            guard AXIsProcessTrusted() else { detach(); status = .permission; return }
+            guard AXIsProcessTrusted(), CGDisplayIsInMirrorSet(screen) == 0 else { reconnect(); return }
             accept(value)
         }
     }
@@ -184,7 +197,7 @@ private actor VisibleBannerProbe {
                                          "AXNotificationCenterBannerStack", "AXNotificationCenterAlertStack"]
     private let labels: Set<String> = ["title", "subtitle", "body"]
 
-    func read(pid: pid_t, displays: [CGRect]) -> VisibleBanner? {
+    func read(pid: pid_t, display: CGRect) -> VisibleBanner? {
         guard AXIsProcessTrusted(), !Task.isCancelled else { return nil }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.04)
@@ -200,7 +213,7 @@ private actor VisibleBannerProbe {
             guard role == kAXWindowRole || role == kAXGroupRole || role == kAXScrollAreaRole else { continue }
             let subrole = attribute(element, kAXSubroleAttribute) as? String ?? ""
             if banners.contains(subrole) {
-                if let banner = visibleLabels(element, pid: pid, desktop: desktop, displays: displays, end: end) { return banner }
+                if let banner = visibleLabels(element, pid: pid, desktop: desktop, display: display, end: end) { return banner }
                 continue
             }
             if level >= 9 || subrole.hasPrefix("AXNotificationCenter") { continue }
@@ -210,8 +223,8 @@ private actor VisibleBannerProbe {
     }
 
     private func visibleLabels(_ banner: AXUIElement, pid: pid_t, desktop: AXUIElement,
-                               displays: [CGRect], end: ContinuousClock.Instant) -> VisibleBanner? {
-        guard let bounds = frame(banner), displays.contains(where: { $0.intersects(bounds) }) else { return nil }
+                               display: CGRect, end: ContinuousClock.Instant) -> VisibleBanner? {
+        guard let bounds = frame(banner), display.contains(bounds) else { return nil }
         var result = [String: String]()
         var pending = children(banner).reversed().map { ($0, 0) }
         var count = 0
@@ -224,7 +237,7 @@ private actor VisibleBannerProbe {
             }
             guard role == kAXStaticTextRole, let name = attribute(node, kAXIdentifierAttribute) as? String, labels.contains(name),
                   let region = frame(node), bounds.insetBy(dx: -1, dy: -1).contains(region),
-                  displays.contains(where: { $0.contains(region) }), isTopmost(node, rect: region, pid: pid, desktop: desktop),
+                  display.contains(region), isTopmost(node, rect: region, pid: pid, desktop: desktop),
                   let text = attribute(node, kAXValueAttribute) as? String else { continue }
             // A stack exposing duplicate fields is ambiguous. Never combine two messages.
             guard result[name] == nil else { return nil }

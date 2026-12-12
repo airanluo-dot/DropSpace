@@ -43,14 +43,14 @@ struct DownloadHistoryView: View {
             DownloadPreferencesView(model: model)
         }.onAppear { if directory.isEmpty { directory = defaultDirectory } }
             .onChange(of: defaultDirectory) { previous, value in if directory == previous { directory = value } }
-            .task(id: historyLimit) {
+            .task(id: model.downloads.map { _ in historyLimit }) {
                 guard let downloads = model.downloads else { return }
                 for await _ in await downloads.changes() {
-                    let rows = await downloads.history(limit: historyLimit + 1)
+                    let page = await downloads.historyPage(limit: historyLimit)
                     guard !Task.isCancelled else { return }
-                    history = DownloadHistory.visible(rows, limit: historyLimit)
-                    hasMore = rows.count > history.count
-                    recoveryError = await downloads.recoveryError
+                    history = page.records
+                    hasMore = page.hasMore
+                    recoveryError = page.recoveryError
                 }
             }
     }
@@ -106,9 +106,10 @@ struct DownloadHistoryView: View {
         Task { defer { busy.remove(id) }; do { try await action() } catch { failed = true } }
     }
     private func detail(_ item: DownloadRecord) -> String {
-        let formatter = NumberFormatter(); formatter.locale = Locale(identifier: model.ui.language); formatter.minimumFractionDigits = 2; formatter.maximumFractionDigits = 2
-        func mib(_ bytes: Int64) -> String { formatter.string(from: NSNumber(value: Double(bytes) / 1_048_576)) ?? "0" }
-        let speed = formatter.string(from: NSNumber(value: (item.bytesPerSecond ?? 0) / 1_048_576)) ?? "0"
+        let formatter = FloatingPointFormatStyle<Double>.number.locale(Locale(identifier: model.ui.language))
+            .grouping(.never).precision(.fractionLength(2))
+        func mib(_ bytes: Int64) -> String { (Double(bytes) / 1_048_576).formatted(formatter) }
+        let speed = ((item.bytesPerSecond ?? 0) / 1_048_576).formatted(formatter)
         return mib(item.received) + " / " + (item.total.map { mib($0) + " MiB" } ?? model.ui("DownloadUnknownSize")) + " · " + speed + " MiB/s · " + model.ui("DownloadActiveConnections", String(item.activeConnections ?? 0))
     }
     private func status(_ row: DownloadRecord) -> String {

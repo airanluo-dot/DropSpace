@@ -18,11 +18,16 @@ import DropSpaceInfrastructure
     public private(set) var error: String?
     public private(set) var availablePlayers: [String] = []
     public private(set) var needsConnection: Set<String> = []
+    public private(set) var previewEligible: Set<String> = []
     public let neteaseControls: NativeNeteaseControls
     private let accessible: [String: NativeNeteaseControls]
     private let scripts = MediaScripts()
     @ObservationIgnored private var downloads: MediaArtworkTransport?
     @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private var previews: [String: MediaPreviewSubscription] = [:]
+    @ObservationIgnored private var sleeping = false
+    @ObservationIgnored private var refreshPending = false
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var controlTask: Task<Void, Error>?
     @ObservationIgnored private var controlRevision = 0
@@ -54,14 +59,20 @@ import DropSpaceInfrastructure
         guard new.enableMediaActivity else { stop(); return }
         let changed = old.useMediaSourceAllowList != new.useMediaSourceAllowList ||
             old.allowedMediaSourceAppIDs != new.allowedMediaSourceAppIDs ||
-            old.accessibilityPlayerIDs != new.accessibilityPlayerIDs
+            old.accessibilityPlayerIDs != new.accessibilityPlayerIDs ||
+            old.previewPlayerIDs != new.previewPlayerIDs
         if suspended {
             // Settings can change after reconnect has started a native read.
             // Retire its old consent before it can publish or request artwork.
             if changed || old.showArtwork != new.showArtwork { stop() }
             return
         }
-        if changed { invalidateRead() }
+        if changed {
+            invalidateRead()
+            for id in Array(previews.keys) where !new.previewPlayerIDs.contains(id) || !MediaSourcePolicy.allows(id, settings: new) {
+                removePreview(id)
+            }
+        }
         configurePlayers()
         let source = snapshot.sourceID
         if !MediaSourcePolicy.allows(source, settings: new) || accessible[source]?.connected == false {
@@ -71,15 +82,78 @@ import DropSpaceInfrastructure
             clearArtwork()
             if snapshot.artwork != nil { snapshot.artwork = nil }
         }
-        if timer == nil {
-            let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-                Task { @MainActor in self?.poll() }
-            }
-            timer.tolerance = 0.1
-            RunLoop.main.add(timer, forMode: .common)
-            self.timer = timer
+        if observers.isEmpty {
+            observePlayers()
             poll()
         } else if changed || old.showArtwork != new.showArtwork { poll() }
+    }
+
+    // No per-second workspace scan for an empty allow-list, unavailable
+    // players or an announcement-only session. Workspace events and the
+    // explicit connect action resume discovery when a source can be read.
+    private func observePlayers() {
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
+                     NSWorkspace.didActivateApplicationNotification, NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] event in
+                let id = (event.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
+                Task { @MainActor in
+                    guard let self, !self.observers.isEmpty else { return }
+                    switch name {
+                    case NSWorkspace.willSleepNotification:
+                        self.sleeping = true
+                        self.setPolling(false)
+                        self.invalidateRead()
+                        for source in Array(self.previews.keys) { self.removePreview(source) }
+                    case NSWorkspace.didWakeNotification:
+                        self.sleeping = false
+                        self.poll()
+                    case NSWorkspace.didActivateApplicationNotification:
+                        if id == Bundle.main.bundleIdentifier || id.map({ Self.players[$0] != nil }) == true {
+                            self.poll()
+                        }
+                    default:
+                        guard let id, Self.players[id] != nil else { return }
+                        self.removePreview(id)
+                        self.invalidateRead()
+                        self.poll()
+                    }
+                }
+            })
+        }
+    }
+
+    private func setPolling(_ enabled: Bool) {
+        guard enabled else { timer?.invalidate(); timer = nil; return }
+        guard timer == nil, !suspended, !sleeping else { return }
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.poll(periodic: true) }
+        }
+        timer.tolerance = 0.1
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    private func removePreview(_ source: String) {
+        previews.removeValue(forKey: source)?.stop()
+        if snapshot.isBroadcastOnly, snapshot.sourceID == source { clearSession() }
+    }
+
+    private func updatePreviews(_ eligible: Set<String>) {
+        let selected = eligible.intersection(settings.islandActivity.previewPlayerIDs)
+        for id in Array(previews.keys) where !selected.contains(id) || previews[id]?.current != true { removePreview(id) }
+        if previewEligible != eligible { previewEligible = eligible }
+        for id in selected where previews[id] == nil {
+            previews[id] = MediaPreviewSubscription(source: id) { [weak self] subscription, update in
+                guard let self, self.previews[id] === subscription, subscription.current else { return }
+                switch update {
+                case .clear: subscription.latest = nil
+                case .track(let snapshot): subscription.latest = snapshot
+                }
+                // Recheck user consent before publishing a fresh notification.
+                self.poll()
+            }
+        }
     }
 
     private func configurePlayers() {
@@ -119,7 +193,11 @@ import DropSpaceInfrastructure
     }
 
     public func stop() {
-        timer?.invalidate(); timer = nil
+        setPolling(false)
+        observers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+        observers = []; sleeping = false; refreshPending = false
+        for source in Array(previews.keys) { removePreview(source) }
+        previewEligible = []
         invalidateRead()
         controlTask?.cancel()
         for controls in accessible.values { controls.configure(false) }
@@ -148,19 +226,31 @@ import DropSpaceInfrastructure
             if controls.connected { controls.requestPermission() }
             return
         }
+        removePreview(bundleID)
         let run = generation
         let result = await scripts.permission(bundleID, ask: true)
         guard generation == run, !suspended, !Task.isCancelled else { return }
         if result != noErr { error = Localizer(settings.language)("Mac.MediaAutomationDenied", Self.players[bundleID] ?? bundleID) }
-        else { error = nil; poll() }
+        else { error = nil }
+        poll()
     }
 
-    private func poll() {
-        guard !suspended, settings.islandActivity.enableMediaActivity, task == nil, controlTask == nil else { return }
+    private func poll(periodic: Bool = false) {
+        guard !suspended, !sleeping, settings.islandActivity.enableMediaActivity, controlTask == nil else { return }
+        guard task == nil else {
+            if !periodic { refreshPending = true }
+            return
+        }
+        refreshPending = false
         let run = generation
         task = Task { [weak self] in
             guard let self else { return }
-            defer { if generation == run { task = nil } }
+            defer {
+                if generation == run {
+                    task = nil
+                    if refreshPending { poll() }
+                }
+            }
             do { try await readPlayers(generation: run) }
             catch is CancellationError { }
             catch { if generation == run { self.error = error.localizedDescription } }
@@ -176,12 +266,15 @@ import DropSpaceInfrastructure
         var candidates: [MediaSnapshot] = []
         var artwork: [String: URL] = [:]
         var connections: Set<String> = []
+        var previewable: Set<String> = []
+        var readable = false
         var failure: String?
         let ui = Localizer(settings.language)
         for id in available where MediaSourcePolicy.allows(id, settings: settings.islandActivity) {
             try Task.checkCancellation()
             do {
                 if let controls = accessible[id] {
+                    if controls.connected { readable = true }
                     if let reading = try await controls.snapshot() {
                         candidates.append(reading.snapshot)
                         artwork[id] = reading.artworkURL
@@ -194,9 +287,14 @@ import DropSpaceInfrastructure
                     try Task.checkCancellation()
                     guard status == noErr else {
                         connections.insert(id)
-                        failure = ui("Mac.MediaAutomationDenied", Self.players[id] ?? id)
+                        if status == OSStatus(errAEEventWouldRequireUserConsent) {
+                            previewable.insert(id)
+                        } else {
+                            failure = ui("Mac.MediaAutomationDenied", Self.players[id] ?? id)
+                        }
                         continue
                     }
+                    readable = true
                     let reading = try await scripts.read(id)
                     candidates.append(reading.snapshot)
                     artwork[id] = reading.artworkURL
@@ -207,6 +305,11 @@ import DropSpaceInfrastructure
         try Task.checkCancellation()
         guard generation == run else { throw CancellationError() }
         if needsConnection != connections { needsConnection = connections }
+        setPolling(readable)
+        if !suspended {
+            updatePreviews(previewable)
+            candidates += available.compactMap { previews[$0]?.latest }
+        }
         let selected = PlayerSessionSelection.select(candidates, current: snapshot.sourceID)
         guard selected.hasSession else {
             if snapshot.hasSession { clearSession() }
@@ -215,8 +318,13 @@ import DropSpaceInfrastructure
             return
         }
 
-        error = nil
+        if error != nil { error = nil }
         if snapshot.trackID != selected.trackID { clearArtwork() }
+        if selected.isBroadcastOnly {
+            playbackClock.reset()
+            if snapshot != selected { snapshot = selected }
+            return
+        }
         var metadata = playbackClock.observe(selected)
         if settings.islandActivity.showArtwork, snapshot.trackID == metadata.trackID { metadata.artwork = snapshot.artwork }
         snapshot = metadata
@@ -423,3 +531,31 @@ private actor MediaScripts {
         return output
     }
 }
+
+#if DEBUG && DROPSPACE_WINDOW_REVIEW
+extension NativeMediaService {
+    /// Compiled only into the isolated window-review build. Keep the service
+    /// suspended so the fixture can never issue playback or artwork requests.
+    public func showReviewTrack() {
+        suspend()
+        var track = MediaSnapshot()
+        track.sourceID = "com.dropspace.local-preview"
+        track.sourceName = "DropSpace"
+        track.title = "海风来信"
+        track.artist = "南岸"
+        track.album = "夏至"
+        track.position = 66
+        track.duration = 228
+        track.playing = true
+        track.canSeek = true
+        track.canPlayPause = true
+        track.canSkip = true
+        if let cover = NativeMediaArtwork.reviewCover() {
+            track.artwork = cover.data
+            coverImage = NSImage(data: cover.data)
+            artworkPalette = cover.palette
+        }
+        snapshot = track
+    }
+}
+#endif

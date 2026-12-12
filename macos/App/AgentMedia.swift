@@ -48,7 +48,10 @@ extension AgentCommandHandler {
     }
 
     private func musicState() -> AgentJSON {
-        let media = model.media, current = media.snapshot
+        let media = model.media
+        // Local announcement text has no authenticated sender. Do not relay
+        // it to command clients or treat it as a controllable session.
+        let current = media.snapshot.isBroadcastOnly ? MediaSnapshot() : media.snapshot
         let position = media.heldSeek ?? current.interpolatedPosition()
         let updated = current.observedAt.ISO8601Format()
         let timeline: AgentJSON = .object([

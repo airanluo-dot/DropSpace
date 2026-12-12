@@ -80,7 +80,10 @@ struct WorkspaceItemMenu: View {
         Button(model.ui("Mac.SystemShare")) { model.shareUsingSystem(values) }
             .disabled(!model.canShareUsingSystem(values))
         if let peers = model.devices, values.count == 1, peers.canSendToClipboard(values[0]) {
-            Button(model.ui("Mac.SendToClipboard")) { model.sendToPeerClipboard(values[0]) }
+            Button(model.ui("Mac.SendToClipboard")) {
+                model.presentWorkspaceForAction()
+                model.sendToPeerClipboard(values[0])
+            }
         }
         networkAction(.sendToDevice, values, enabled: devices && available && (values.count == 1 || values.allSatisfy { $0.file != nil }))
         networkAction(.nearbyLink, values, enabled: nearby && available)

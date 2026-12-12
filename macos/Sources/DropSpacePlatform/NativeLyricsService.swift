@@ -82,6 +82,13 @@ import DropSpaceInfrastructure
     }
     public func configure(snapshot: MediaSnapshot, settings: LyricsSettings, target: LyricsTarget, refresh: Bool = false, resetExecution: Bool = false) {
         guard !suspended else { return }
+        #if DEBUG && DROPSPACE_WINDOW_REVIEW
+        var settings = settings
+        if snapshot.sourceID == "com.dropspace.local-preview" {
+            settings.localOnly = true
+            settings.aiTranslationEnabled = false
+        }
+        #endif
         if resetExecution || lastSettings.map({
             $0.enabled != settings.enabled || $0.aiTranslationEnabled != settings.aiTranslationEnabled ||
             $0.aiModelID != settings.aiModelID || $0.gpuAccelerationEnabled != settings.gpuAccelerationEnabled ||
@@ -90,6 +97,9 @@ import DropSpaceInfrastructure
             resetCircuitPending = true; resetBackendPending = true
             preferenceGeneration &+= 1; executionStatus = .init(); canRetryGPU = false
         }
+        // Distributed announcements are local display data. An explicit
+        // refresh or reconnect must not turn them into a provider request.
+        let snapshot = snapshot.isBroadcastOnly ? MediaSnapshot() : snapshot
         playback = snapshot
         var query = LyricsQuery(title: snapshot.title, artist: snapshot.artist, album: snapshot.album, duration: snapshot.duration, trackIdentity: snapshot.trackID, albumArtist: snapshot.albumArtist)
         query.preferredTranslationLanguage = target.rawValue
