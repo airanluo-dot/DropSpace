@@ -424,7 +424,41 @@ public sealed partial class SqliteItemRepository(
         var normalizedSearch = string.IsNullOrWhiteSpace(query.Search)
             ? null
             : SearchNormalizer.Normalize(query.Search);
+        // Microsoft.Data.Sqlite runs sqlite3_step synchronously. Let SQLite
+        // check the token during a long scan, including time before the first
+        // row. Only this search owns the handle until it returns to the pool.
+        var handle = normalizedSearch is not null && cancellationToken.CanBeCanceled ? connection.Handle : null;
+        if (handle is not null)
+        {
+            SQLitePCL.raw.sqlite3_progress_handler(handle, 2048,
+                static state => ((CancellationToken)state).IsCancellationRequested ? 1 : 0, cancellationToken);
+        }
+        try
+        {
+            var page = await QueryPageCoreAsync(connection, query, normalizedSearch, cursor, offset, cancellationToken)
+                .ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return page;
+        }
+        catch (Exception exception) when (cancellationToken.IsCancellationRequested &&
+            (exception is SqliteException { SqliteErrorCode: SQLitePCL.raw.SQLITE_INTERRUPT } ||
+             exception is OperationCanceledException cancelled && cancelled.CancellationToken != cancellationToken))
+        {
+            throw new OperationCanceledException("Query cancelled.", exception, cancellationToken);
+        }
+        finally
+        {
+            if (handle is not null) SQLitePCL.raw.sqlite3_progress_handler(handle, 0, null, null);
+        }
+    }
+
+    private static async Task<ItemQueryPage> QueryPageCoreAsync(
+        SqliteConnection connection, ItemQuery query, string? normalizedSearch, ItemQueryCursor? cursor,
+        int offset, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         var clauses = new List<string> { "i.pending_delete_token IS NULL" };
+
         await using var command = connection.CreateCommand();
 
         if (query.Source is not null)
@@ -456,6 +490,7 @@ public sealed partial class SqliteItemRepository(
         var requestedLimit = Math.Clamp(query.Limit, 1, 100_000);
         command.Parameters.AddWithValue("@limit", requestedLimit + 1);
         var useTrigramIndex = false;
+        var fullHead = false;
         var containsSearch = "instr(i.search_text, @exact) > 0";
         var rankExpression = "0";
         string? windowFilters = null;
@@ -473,16 +508,17 @@ public sealed partial class SqliteItemRepository(
             }
             else
             {
-                if (offset == 0 && requestedLimit <= 250 && normalizedSearch.Length is > 0 and < 8)
+                if (offset == 0 && requestedLimit <= 250 && normalizedSearch.Length > 0)
                 {
                     windowFilters = string.Join(" AND ", clauses);
                 }
 
                 // The trigram tokenizer counts Unicode characters, not UTF-16 code units.
-                useTrigramIndex = normalizedSearch.EnumerateRunes().Take(3).Count() == 3;
+                var headLength = normalizedSearch.EnumerateRunes().Take(8).Count();
+                useTrigramIndex = headLength >= 3;
+                fullHead = headLength == 8;
                 if (useTrigramIndex)
                 {
-                    clauses.Add("items_search MATCH @fts_query");
                     command.Parameters.AddWithValue("@fts_query", EscapeFtsPhrase(normalizedSearch));
                 }
                 else
@@ -519,16 +555,53 @@ public sealed partial class SqliteItemRepository(
             command.Parameters.AddWithValue("@cursor_id", ToBytes(cursor.Id));
         }
 
+        // A deferred read transaction keeps both probes and the page on the
+        // same snapshot without taking the WAL writer lock.
+        using var snapshot = windowFilters is null ? null : connection.BeginTransaction(deferred: true);
+        command.Transaction = snapshot;
+        var window = 4 * (requestedLimit + 1);
         if (windowFilters is not null && useTrigramIndex)
         {
-            // Avoid preparing the timeline query for sparse FTS terms. This
-            // estimate only selects a plan. Each page uses one fresh snapshot.
-            command.CommandText = "SELECT 1 FROM items_search WHERE items_search MATCH @fts_query LIMIT 1 OFFSET (@limit - 1);";
-            if (await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is null) windowFilters = null;
+            // Keep the complete list for a sparse search so FTS only runs once.
+            // For a dense one the rowid span only sizes an optimistic window.
+            command.CommandText = """
+                SELECT CASE WHEN COUNT(*) < @limit THEN json_group_array(hit)
+                            ELSE MAX(hit) - MIN(hit) + 1 END
+                FROM (SELECT rowid AS hit FROM items_search WHERE items_search MATCH @fts_query LIMIT @limit);
+                """;
+            var sample = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+            if (sample is string hitList)
+            {
+                if (hitList == "[]") return new ItemQueryPage([], null, false);
+                command.Parameters.AddWithValue("@hits", hitList);
+                command.CommandText = $"""
+                    {SelectPageColumns}, {rankExpression} AS search_rank
+                    FROM json_each(@hits) AS hit CROSS JOIN items i ON i.rowid = hit.value {ItemJoins}
+                    WHERE {string.Join(" AND ", clauses)}
+                    ORDER BY search_rank, i.created_at_utc DESC, i.id DESC;
+                    """;
+                return await ReadPageRowsAsync(command, requestedLimit, true, query.InlineTextLimit, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            // Allow a quarter extra for gaps and filtered items. Decline a
+            // timeline scan if the estimated cost exceeds sixteen pages.
+            var span = Convert.ToDouble(sample, CultureInfo.InvariantCulture);
+            var maxWindow = 16 * (requestedLimit + 1);
+            if (span > maxWindow) windowFilters = null;
+            else window = Math.Min((int)(span * 1.25), maxWindow);
         }
+        if (useTrigramIndex) clauses.Add("items_search MATCH @fts_query");
+
         if (windowFilters is not null)
         {
-            command.CommandText = RecentSearchSql(windowFilters, rankExpression, useTrigramIndex, containsSearch, cursor is not null);
+            command.Parameters.AddWithValue("@window", window);
+            var prefix = fullHead ? "= substr(@exact, 1, 8)" : "LIKE @prefix ESCAPE '\\'";
+            var plan = cursor is null
+                ? await ProbeSearchAsync(command, prefix, requestedLimit + 1, cancellationToken).ConfigureAwait(false)
+                : new SearchPlan(cursor.SearchRank, false);
+            command.CommandText = RecentSearchSql(windowFilters, rankExpression, useTrigramIndex,
+                containsSearch, cursor is not null, prefix, plan);
             var page = await ReadPageRowsAsync(command, requestedLimit, true, query.InlineTextLimit, cancellationToken).ConfigureAwait(false);
             if (page.HasMore) return page;
         }
@@ -575,41 +648,77 @@ public sealed partial class SqliteItemRepository(
         """;
     private const string RankedOrder = "page.search_rank, page.created_at_utc DESC, page.id DESC";
 
-    private static string RecentSearchSql(string filters, string rank, bool useTrigramIndex,
-        string containsSearch, bool hasCursor)
+    private readonly record struct SearchPlan(int Rank, bool IncludeStronger);
+
+    private const string ExactHead = """
+        substr(i.search_text, 1, 8) COLLATE NOCASE = substr(@exact, 1, 8)
+        AND length(CAST(i.search_text AS BLOB)) = length(CAST(@exact AS BLOB))
+        """;
+
+    private static async Task<SearchPlan> ProbeSearchAsync(SqliteCommand command, string prefix,
+        int limit, CancellationToken cancellationToken)
     {
-        // Short, common terms can fill the whole page from a small time window.
-        // The eight-character index gives a conservative lower bound on rank
-        // for shorter queries. An out-of-scope match can only cause a full sort.
-        // After a cursor, its own rank is the best rank still eligible.
-        const string bestRank = """
-            (SELECT CASE
-              WHEN EXISTS (SELECT 1 FROM items WHERE pending_delete_token IS NULL
-                           AND substr(search_text, 1, 8) COLLATE NOCASE = @exact) THEN 0
-              WHEN EXISTS (SELECT 1 FROM items WHERE pending_delete_token IS NULL
-                           AND substr(search_text, 1, 8) COLLATE NOCASE LIKE @prefix ESCAPE '\') THEN 1
-              ELSE 2 END)
+        // These capped counts are upper bounds, including rows outside the
+        // user's filters. Every stronger hit must fit in the chosen head set.
+        command.CommandText = $"""
+            SELECT
+                (SELECT COUNT(*) FROM (SELECT 1 FROM items i WHERE i.pending_delete_token IS NULL
+                    AND {ExactHead} LIMIT @limit)),
+                (SELECT COUNT(*) FROM (SELECT 1 FROM items i WHERE i.pending_delete_token IS NULL
+                    AND substr(i.search_text, 1, 8) COLLATE NOCASE {prefix} LIMIT @limit));
             """;
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+        var exact = reader.GetInt32(0);
+        var prefixes = reader.GetInt32(1);
+        if (exact >= limit) return new SearchPlan(0, false);
+        if (prefixes >= limit) return new SearchPlan(1, exact != 0);
+        return new SearchPlan(2, prefixes != 0);
+    }
+
+    private static string RecentSearchSql(string filters, string rank, bool trigram,
+        string containsSearch, bool hasCursor, string prefix, SearchPlan plan)
+    {
+        // Rowid bounds FTS work only. The filtered timeline decides which
+        // rows are newer. A cursor makes its own rank the best still eligible.
         const string matches = """
             recent.item_rowid IN (
                 SELECT rowid FROM items_search WHERE items_search MATCH @fts_query
                 AND rowid BETWEEN (SELECT MIN(item_rowid) FROM recent) AND (SELECT MAX(item_rowid) FROM recent))
             """;
-        // The rowid range only bounds FTS work. Actual membership and order
-        // come from the timeline. Return nothing unless the extra row also
-        // fits this rank, so a partial window can never skip a better result.
+        var selectedRank = hasCursor ? "@cursor_rank" : plan.Rank.ToString(CultureInfo.InvariantCulture);
+        var needsRank = hasCursor || plan.Rank != 2 || plan.IncludeStronger;
+        var join = needsRank || !trigram ? "CROSS JOIN items i ON i.rowid = recent.item_rowid" : "";
+        var checkRank = needsRank ? $"AND ({rank}) = {selectedRank}" : "";
+        var page = $"""
+            SELECT recent.*, {selectedRank} AS search_rank
+            FROM recent {join}
+            WHERE {(trigram ? matches : containsSearch)} {checkRank}
+            ORDER BY recent.created_at_utc DESC, recent.id DESC LIMIT @limit
+            """;
+        if (plan.IncludeStronger)
+        {
+            // Recheck the complete set of possible stronger matches, even
+            // those older than the timeline window. The ranks are disjoint.
+            var head = plan.Rank == 1 ? ExactHead : $"substr(i.search_text, 1, 8) COLLATE NOCASE {prefix}";
+            var verify = trigram
+                ? "EXISTS (SELECT 1 FROM items_search WHERE items_search MATCH @fts_query AND rowid = i.rowid)"
+                : containsSearch;
+            page = $"""
+                SELECT * FROM ({page})
+                UNION ALL
+                SELECT i.rowid, i.created_at_utc, i.id, {rank}
+                FROM items i INDEXED BY ix_items_active_search_head
+                WHERE {filters} AND {head} AND ({rank}) < {selectedRank} AND {verify}
+                ORDER BY search_rank, created_at_utc DESC, id DESC LIMIT @limit
+                """;
+        }
         return $"""
             WITH recent AS MATERIALIZED (
                 SELECT i.rowid AS item_rowid, i.created_at_utc, i.id
-                FROM items i WHERE i.pending_delete_token IS NULL {(hasCursor ? "AND " + BeforeCursor : "")}
-                ORDER BY i.created_at_utc DESC, i.id DESC LIMIT 4 * @limit
-            ), page AS MATERIALIZED (
-                SELECT recent.*, {rank} AS search_rank
-                FROM recent CROSS JOIN items i ON i.rowid = recent.item_rowid
-                WHERE {filters} AND {(useTrigramIndex ? matches : containsSearch)}
-                  AND ({rank}) = {(hasCursor ? "@cursor_rank" : bestRank)}
-                ORDER BY recent.created_at_utc DESC, recent.id DESC LIMIT @limit
-            )
+                FROM items i WHERE {filters} {(hasCursor ? "AND " + BeforeCursor : "")}
+                ORDER BY i.created_at_utc DESC, i.id DESC LIMIT @window
+            ), page AS MATERIALIZED ({page})
             {SelectRankedPage}
             WHERE (SELECT COUNT(*) FROM page) = @limit
             ORDER BY {RankedOrder};

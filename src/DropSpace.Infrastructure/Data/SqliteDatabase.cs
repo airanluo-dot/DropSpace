@@ -142,7 +142,7 @@ public sealed class SqliteDatabase(
     [
         new("items", "ix_items_source_created", false, ["source", "pending_delete_token", "created_at_utc", "id"]),
         new("items", "ix_items_active_created", false, ["created_at_utc", "id"]),
-        new("items", "ix_items_active_search_head", false, [string.Empty]),
+        new("items", "ix_items_active_search_head", false, [string.Empty, string.Empty]),
         new("items", "ix_items_active_status", false, ["status"]),
         new("items", "ix_items_payload", false, ["payload_id"]),
         new("items", "ix_items_drop_batch", false, [string.Empty, "created_at_utc", "id"]),
@@ -588,7 +588,8 @@ public sealed class SqliteDatabase(
             CREATE INDEX ix_items_active_created
               ON items(created_at_utc DESC, id DESC) WHERE pending_delete_token IS NULL;
             CREATE INDEX ix_items_active_search_head
-              ON items(substr(search_text, 1, 8) COLLATE NOCASE) WHERE pending_delete_token IS NULL;
+              ON items(substr(search_text, 1, 8) COLLATE NOCASE, length(CAST(search_text AS BLOB)))
+              WHERE pending_delete_token IS NULL;
             CREATE INDEX ix_items_active_status
               ON items(status) WHERE pending_delete_token IS NULL;
             CREATE INDEX ix_items_payload

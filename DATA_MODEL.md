@@ -283,10 +283,15 @@ database. A rollback requires the matching backup and does not include later edi
 - Active timelines order ties by the stored GUID bytes. Source, status, pending
   deletion, non-null payload and drop batch lookups have separate indexes.
   Invalid legacy JSON is excluded from the batch key by the guarded expression.
-- Short searches can use an eight-character, case-insensitive head index
-  to bound the best possible rank. A recent window is sufficient only when it
-  supplies a full page and its continuation row at that rank. Otherwise the
-  repository uses the complete ranked query. Row IDs never determine order.
+- The active search index stores the first eight Unicode characters under
+  SQLite NOCASE and the byte length of the normalized text. Bounded counts
+  identify possible exact and prefix hits. On dense searches a recent window
+  can supply a page only after accounting for all possible stronger matches
+  and the continuation row. A short window falls back to full ranking.
+  Sparse searches reuse their complete set of FTS row IDs. Each page uses
+  one read snapshot and sorts by match rank, timestamp and stored GUID bytes.
+- Cancellable searches install a SQLite progress handler on their private
+  reader. The handler is removed before returning the connection to the pool.
 - Cleanup uses the retry index in last-attempt, creation and ID order. Each
   bounded pass acknowledges only files successfully deleted or already missing.
   Other entries stay in the outbox. The separate file journal covers payloads
