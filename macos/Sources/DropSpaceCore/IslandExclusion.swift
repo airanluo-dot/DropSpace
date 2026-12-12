@@ -122,8 +122,11 @@ public struct IslandHousing: Equatable, Sendable {
             occupied = occupied.union(minimum)
         }
         let padding = camera.height * 0.15 + max(0, extra)
+        // NSWindow can round each child frame independently. Round the shared
+        // reservation outwards first, including its lower hit-test boundary.
+        let bounds = occupied.insetBy(dx: -padding, dy: 0).integral.intersection(screen)
         return IslandExclusion(screen: screen, top: edge, bandHeight: edge - camera.minY,
-                               reserved: occupied.insetBy(dx: -padding, dy: 0).intersection(screen))
+                               reserved: bounds)
     }
 }
 
@@ -182,7 +185,7 @@ public struct IslandExclusion: Equatable, Sendable {
             : nil
         return IslandWingFrames(body: body,
             left: CGRect(x: body.minX, y: body.minY, width: wing, height: height),
-            right: CGRect(x: body.maxX - wing, y: body.minY, width: wing, height: height),
+            right: CGRect(x: reserved.maxX + (outside - wing), y: body.minY, width: wing, height: height),
             center: center)
     }
 }

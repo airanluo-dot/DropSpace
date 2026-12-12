@@ -396,18 +396,25 @@ import DropSpacePlatform
             island.choosePage(.music)
             island.refresh()
         }
+        var issues = [String]()
         @MainActor func inspect(_ name: String, _ expected: IslandContent) async throws {
             for layout in IslandCameraLayout.allCases {
                 model.settings.islandAppearance.cameraLayout = layout
                 island.refresh()
                 try await Task.sleep(for: .milliseconds(200))
+                let label = "compact-\(name)-\(layout.rawValue)"
                 let primary = layout == .layered ? "dropspace-island-center" : "dropspace-island-right"
-                guard island.snapshot.content == expected, island.wrapsCamera,
-                      let b = window.childWindows?.first(where: { $0.identifier?.rawValue == primary }),
-                      b.isVisible, !b.ignoresMouseEvents,
-                      layout == .layered ? b.frame.maxY <= gap.expandedTop + 0.5 : b.frame.minX >= gap.reserved.maxX - 0.5
-                    else { throw Failure.window(name + " " + layout.rawValue) }
-                try await save(window, to: directory.appendingPathComponent("compact-\(name)-\(layout.rawValue).png"))
+                if window.isVisible { try await save(window, to: directory.appendingPathComponent(label + ".png")) }
+                if island.snapshot.content != expected { issues.append("\(label) expected \(expected), got \(island.snapshot.content)") }
+                if !island.wrapsCamera { issues.append("\(label) detached \(island.snapshot.state)") }
+                guard let b = window.childWindows?.first(where: { $0.identifier?.rawValue == primary }) else {
+                    issues.append("\(label) missing \(primary)")
+                    continue
+                }
+                if !b.isVisible || b.ignoresMouseEvents { issues.append("\(label) hidden or ignoring clicks") }
+                let clear = layout == .layered ? b.frame.maxY <= gap.expandedTop + 0.5 : b.frame.minX >= gap.reserved.maxX - 0.5
+                if !clear { issues.append("\(label) B=\(b.frame) reserved=\(gap.reserved)") }
+                print("\(label) \(island.snapshot.content) \(island.snapshot.variant), B=\(b.frame) reserved=\(gap.reserved)")
             }
         }
         model.settings.islandActivity.enableMediaActivity = false
@@ -424,6 +431,7 @@ import DropSpacePlatform
         try await inspect("volume", .volume)
         model.activities.showReviewActivity(.notification)
         try await inspect("notification", .notification)
+        if !issues.isEmpty { throw Failure.window(issues.joined(separator: ", ")) }
     }
 
     // Show the five production materials on one synthetic background, without
