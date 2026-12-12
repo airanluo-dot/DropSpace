@@ -1,5 +1,7 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Unicode;
+using DropSpace.Infrastructure.Network;
 
 namespace DropSpace.Infrastructure.Lyrics;
 
@@ -20,13 +22,18 @@ public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>
     { "music.163.com", "c.y.qq.com", "u.y.qq.com", "lyrics.kugou.com", "songsearch.kugou.com", "lrclib.net", "api.amll.dev" };
 
     public async Task<JsonDocument> GetAsync(string url, CancellationToken token, string? referer = null)
-        => await RequestAsync(url, token, referer, null, null).ConfigureAwait(false);
+        => (await RequestAsync(url, token, referer, null, null).ConfigureAwait(false)).Document;
 
     public async Task<JsonDocument> PostAsync(string url, string json, CancellationToken token, string? referer = null,
         LyricsDiagnosticStage stage = LyricsDiagnosticStage.Search)
-        => await RequestAsync(url, token, referer, json, stage).ConfigureAwait(false);
+        => (await RequestAsync(url, token, referer, json, stage).ConfigureAwait(false)).Document;
 
-    private async Task<JsonDocument> RequestAsync(string url, CancellationToken token, string? referer, string? json,
+    internal readonly record struct Response(JsonDocument Document, int Status, ReadOnlyMemory<byte> Json);
+
+    internal Task<Response> GetForReuseAsync(string url, CancellationToken token) =>
+        RequestAsync(url, token, null, null, null);
+
+    private async Task<Response> RequestAsync(string url, CancellationToken token, string? referer, string? json,
         LyricsDiagnosticStage? requestedStage)
     {
         var uri = new Uri(url);
@@ -63,20 +70,22 @@ public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>
                 }
                 finally { _netEaseAdmission.Release(); }
             }
-            var (document, status) = await GetCoreAsync(url, token, referer, json, provider, stage).ConfigureAwait(false);
+            var response = await GetCoreAsync(uri, token, referer, json, provider, stage).ConfigureAwait(false);
+            var (document, status, _) = response;
             var (code, rejected) = BusinessStatus(document.RootElement, provider, uri.Host == "songsearch.kugou.com");
             if (code == 429 || provider == DropSpace.Core.Models.LyricsProviderKind.NetEase && code == 405)
                 _health.RateLimited(provider, stage);
             else if (rejected) _health.Failed(provider, stage);
             else _health.Succeeded(provider, stage, healthRevision);
-            LyricsRequestTrace.Record("http", new { provider = provider.ToString(), endpoint = uri.GetLeftPart(UriPartial.Path), status, code, rejected });
+            if (LyricsRequestTrace.Enabled)
+                LyricsRequestTrace.Record("http", new { provider = provider.ToString(), endpoint = uri.GetLeftPart(UriPartial.Path), status, code, rejected });
             LyricsDiagnostics.Report(diagnostic, new(provider, stage,
                 rejected && (code == 429 || provider == DropSpace.Core.Models.LyricsProviderKind.NetEase && code == 405)
                     ? LyricsDiagnosticOutcome.RateLimited :
                 rejected ? LyricsDiagnosticOutcome.Rejected : LyricsDiagnosticOutcome.Found,
                 (long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds,
                 HttpStatus: status, ApiCode: code));
-            return document;
+            return response;
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
@@ -88,8 +97,9 @@ public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>
             var outcome = LyricsDiagnostics.Classify(error, token.IsCancellationRequested);
             var networkError = outcome == LyricsDiagnosticOutcome.TransportFailure && requestError?.StatusCode is null
                 ? requestError?.HttpRequestError : null;
-            LyricsRequestTrace.Record("http-failure", new { provider = provider.ToString(), endpoint = uri.GetLeftPart(UriPartial.Path),
-                status = (int?)requestError?.StatusCode, category = outcome.ToString(), networkError = networkError?.ToString() });
+            if (LyricsRequestTrace.Enabled)
+                LyricsRequestTrace.Record("http-failure", new { provider = provider.ToString(), endpoint = uri.GetLeftPart(UriPartial.Path),
+                    status = (int?)requestError?.StatusCode, category = outcome.ToString(), networkError = networkError?.ToString() });
             LyricsDiagnostics.Report(diagnostic, new(provider, stage,
                 outcome,
                 (long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds,
@@ -106,6 +116,11 @@ public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>
         _ => false,
     };
 
+    private static readonly string[] NetEaseStatusFields = ["code"];
+    private static readonly string[] QqStatusFields = ["code", "retcode", "subcode"];
+    private static readonly string[] KugouStatusFields = ["error_code", "errcode", "status"];
+    private static readonly string[] AmllStatusFields = ["status"];
+
     // Reporting only: each adapter remains responsible for its own response
     // contract and terminal rejection. HTTP 200 is not provider-level success.
     private static (int? Code, bool Rejected) BusinessStatus(JsonElement root,
@@ -114,10 +129,10 @@ public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>
         if (root.ValueKind != JsonValueKind.Object) return (null, false);
         var fields = provider switch
         {
-            DropSpace.Core.Models.LyricsProviderKind.NetEase => new[] { "code" },
-            DropSpace.Core.Models.LyricsProviderKind.QqMusic => ["code", "retcode", "subcode"],
-            DropSpace.Core.Models.LyricsProviderKind.Kugou => ["error_code", "errcode", "status"],
-            DropSpace.Core.Models.LyricsProviderKind.Amll => ["status"],
+            DropSpace.Core.Models.LyricsProviderKind.NetEase => NetEaseStatusFields,
+            DropSpace.Core.Models.LyricsProviderKind.QqMusic => QqStatusFields,
+            DropSpace.Core.Models.LyricsProviderKind.Kugou => KugouStatusFields,
+            DropSpace.Core.Models.LyricsProviderKind.Amll => AmllStatusFields,
             _ => [],
         };
         int? seen = null;
@@ -137,10 +152,9 @@ public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>
         return (seen, false);
     }
 
-    private async Task<(JsonDocument Document, int Status)> GetCoreAsync(string url, CancellationToken token, string? referer, string? jsonBody,
+    private async Task<Response> GetCoreAsync(Uri uri, CancellationToken token, string? referer, string? jsonBody,
         DropSpace.Core.Models.LyricsProviderKind provider, LyricsDiagnosticStage stage)
     {
-        var uri = new Uri(url);
         if (uri.Scheme != "https" || !Hosts.Contains(uri.Host) || !uri.IsDefaultPort || !string.IsNullOrEmpty(uri.UserInfo)) throw new InvalidDataException("Untrusted lyrics host.");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(8));
@@ -154,27 +168,40 @@ public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>
         response.EnsureSuccessStatusCode();
         var finalUri = response.RequestMessage?.RequestUri;
         if (finalUri is null || finalUri.Scheme != "https" || !finalUri.IsDefaultPort || !Hosts.Contains(finalUri.Host)) throw new InvalidDataException("Untrusted lyrics response.");
-        if (response.Content.Headers.ContentLength is > MaximumResponseBytes) throw new InvalidDataException("Lyrics response exceeds limit.");
-        await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
-        using var buffer = new MemoryStream();
-        var chunk = new byte[16 * 1024];
-        int count;
-        while ((count = await stream.ReadAsync(chunk, timeout.Token).ConfigureAwait(false)) != 0)
-        {
-            if (buffer.Length + count > MaximumResponseBytes) throw new InvalidDataException("Lyrics response exceeds limit.");
-            buffer.Write(chunk, 0, count);
-        }
+        var bytes = await BoundedHttpContent.ReadAsync(response.Content, MaximumResponseBytes,
+            "Lyrics response exceeds limit.", timeout.Token).ConfigureAwait(false);
         timeout.Token.ThrowIfCancellationRequested();
-        var bytes = buffer.GetBuffer();
-        var length = checked((int)buffer.Length);
+        var json = DecodeJson(bytes, response.Content.Headers.ContentType?.CharSet);
+        timeout.Token.ThrowIfCancellationRequested();
+        var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 32 });
+        if (timeout.IsCancellationRequested)
+        {
+            document.Dispose();
+            timeout.Token.ThrowIfCancellationRequested();
+        }
+        return new(document, (int)response.StatusCode, json);
+    }
+
+    private static ReadOnlyMemory<byte> DecodeJson(ReadOnlyMemory<byte> bytes, string? charset)
+    {
         var encoding = Encoding.UTF8;
-        var charset = response.Content.Headers.ContentType?.CharSet?.Trim('"', '\'');
+        charset = charset?.Trim('"', '\'');
         if (!string.IsNullOrWhiteSpace(charset))
         {
             try { encoding = Encoding.GetEncoding(charset); }
             catch (ArgumentException) { }
         }
-        var json = encoding.GetString(bytes, 0, length).Trim().TrimStart('\uFEFF');
+        // JsonDocument can borrow validated UTF-8 directly. Other encodings,
+        // non-ASCII outer whitespace and malformed input retain legacy decoding.
+        if (encoding.CodePage == Encoding.UTF8.CodePage)
+        {
+            var range = Ascii.Trim(bytes.Span);
+            var trimmed = bytes.Span[range];
+            if (!trimmed.IsEmpty && trimmed[0] is (byte)'{' or (byte)'[' &&
+                trimmed[^1] is (byte)'}' or (byte)']' && Utf8.IsValid(trimmed))
+                return bytes[range];
+        }
+        var json = encoding.GetString(bytes.Span).Trim().TrimStart('\uFEFF');
         // QQ may return a named JSONP envelope even when JSON was requested.
         if (!json.StartsWith('{') && !json.StartsWith('['))
         {
@@ -183,14 +210,7 @@ public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>
             if (begin < 0 || end <= begin) throw new InvalidDataException("Invalid lyrics response.");
             json = json[(begin + 1)..end];
         }
-        timeout.Token.ThrowIfCancellationRequested();
-        var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 32 });
-        if (timeout.IsCancellationRequested)
-        {
-            document.Dispose();
-            timeout.Token.ThrowIfCancellationRequested();
-        }
-        return (document, (int)response.StatusCode);
+        return Encoding.UTF8.GetBytes(json);
     }
 
     // The production transport disables automatic redirects. Follow only bounded,
@@ -233,7 +253,20 @@ public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>
         }
     }
 
-    public static string Escape(string text) => Uri.EscapeDataString(string.Concat(text.EnumerateRunes().Take(2_048).Select(rune => rune.ToString())));
+    public static string Escape(string text)
+    {
+        const int limit = 2_048;
+        if (text.Length <= limit) return Uri.EscapeDataString(text);
+        var length = 0;
+        var remaining = limit;
+        foreach (var rune in text.EnumerateRunes())
+        {
+            length += rune.Utf16SequenceLength;
+            if (--remaining == 0) break;
+        }
+        return Uri.EscapeDataString(text.AsSpan(0, length));
+    }
+
     public static string Text(JsonElement element, string property) => element.ValueKind == JsonValueKind.Object && element.TryGetProperty(property, out var value)
         ? value.ValueKind == JsonValueKind.String ? value.GetString() ?? string.Empty : value.ValueKind == JsonValueKind.Number ? value.GetRawText() : string.Empty : string.Empty;
     public static double Number(JsonElement element, string property)
@@ -250,7 +283,15 @@ public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>
         {
             if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty(name, out element)) return [];
         }
-        return element.ValueKind == JsonValueKind.Array ? element.EnumerateArray().Take(100).ToArray() : [];
+        if (element.ValueKind != JsonValueKind.Array || element.GetArrayLength() == 0) return [];
+        var result = new JsonElement[Math.Min(100, element.GetArrayLength())];
+        var index = 0;
+        foreach (var item in element.EnumerateArray())
+        {
+            result[index++] = item;
+            if (index == result.Length) break;
+        }
+        return result;
     }
     public static string NestedText(JsonElement element, string parent, string property) => element.ValueKind == JsonValueKind.Object && element.TryGetProperty(parent, out var value) && value.ValueKind == JsonValueKind.Object ? Text(value, property) : string.Empty;
 }
