@@ -265,6 +265,8 @@ public sealed partial class MainWindow : Window, IAsyncDisposable
         Close();
     }
 
+    internal Task RetireSettingsAsync() => _mainPage.RetireSettingsAsync();
+
     public void PrepareForShutdown()
     {
         if (_allowClose) return;

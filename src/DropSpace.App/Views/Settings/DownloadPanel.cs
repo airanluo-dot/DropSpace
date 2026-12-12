@@ -43,6 +43,8 @@ public sealed class DownloadPanel : UserControl
     private bool _defaultDirectoryDirty;
     private int _defaultDirectoryEditVersion;
     private int _savingDirectories;
+    private int _savingDirectoryVersion = -1;
+    private Task _directorySave = Task.CompletedTask;
 
     public DownloadPanel(NativeSettingsEditor editor, IAppStringLocalizer strings, nint windowHandle)
     {
@@ -199,13 +201,24 @@ public sealed class DownloadPanel : UserControl
         });
         Grid.SetColumn(select, 1); grid.Children.Add(select); return grid;
     }
-    private async Task SaveDirectoryAsync()
+    internal Task SaveDirectoryAsync()
     {
-        if (_syncing) return;
-        if (!_defaultDirectoryDirty) { RefreshSettings(); return; }
+        if (_syncing) return _directorySave;
+        if (!_defaultDirectoryDirty) { RefreshSettings(); return _directorySave; }
+        if (_savingDirectoryVersion == _defaultDirectoryEditVersion) return _directorySave;
         var value = _defaultDirectory.Text.Trim();
-        if (value == _editor.DefaultDownloadDirectory) { _defaultDirectoryDirty = false; RefreshSettings(); return; }
-        var editVersion = _defaultDirectoryEditVersion;
+        if (_savingDirectories == 0 && value == _editor.DefaultDownloadDirectory)
+        {
+            _defaultDirectoryDirty = false;
+            RefreshSettings();
+            return Task.CompletedTask;
+        }
+        _savingDirectoryVersion = _defaultDirectoryEditVersion;
+        return _directorySave = SaveDirectoryCoreAsync(value, _savingDirectoryVersion);
+    }
+
+    private async Task SaveDirectoryCoreAsync(string value, int editVersion)
+    {
         ++_savingDirectories;
         try { await _editor.UpdateAsync(settings => settings with { DefaultDownloadDirectory = value }); }
         finally

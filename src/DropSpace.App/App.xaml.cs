@@ -533,6 +533,11 @@ public partial class App : Application
         _services = null;
         if (_mainInstance is not null) _mainInstance.Activated -= OnInstanceActivated;
 
+        // Commit the last UI edits while settings publication and its
+        // participants are still live. Later DI disposal is idempotent.
+        if (_window is { } activeWindow)
+            await CleanupAsync("settings edits", activeWindow.RetireSettingsAsync);
+
         await CleanupAsync("application cancellation", () =>
         {
             _appLifetimeCancellation.Cancel();
