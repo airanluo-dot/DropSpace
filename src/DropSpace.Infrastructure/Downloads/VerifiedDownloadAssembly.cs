@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Security.Cryptography;
 using DropSpace.Infrastructure.Storage;
 using Microsoft.Win32.SafeHandles;
@@ -45,31 +44,19 @@ internal sealed class VerifiedDownloadAssembly : IDisposable
         _file.Position = Offset;
         using var part = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var pending = _whole.Clone();
-        var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
         try
         {
-            var remaining = bytes;
-            while (remaining > 0)
-            {
-                var block = buffer.AsMemory(0, (int)Math.Min(remaining, buffer.Length));
-                await (source ?? _file).ReadExactlyAsync(block, token).ConfigureAwait(false);
-                part.AppendData(block.Span);
-                pending.AppendData(block.Span);
-                if (source is not null) await _file.WriteAsync(block, token).ConfigureAwait(false);
-                remaining -= block.Length;
-            }
+            await FileFingerprint.AppendAsync(source ?? _file, bytes, part, token, pending,
+                source is null ? null : _file).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            if (!CryptographicOperations.FixedTimeEquals(part.GetHashAndReset(), expected)) return false;
+            if (source is not null && source.Length != bytes ||
+                !CryptographicOperations.FixedTimeEquals(part.GetHashAndReset(), expected)) return false;
             if (source is not null) _file.Flush(true);
             (_whole, pending) = (pending, _whole);
             Offset = end;
             return true;
         }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
-            pending.Dispose();
-        }
+        finally { pending.Dispose(); }
     }
 
     public void VerifyComplete(string expected)
