@@ -47,7 +47,13 @@ public sealed partial class HttpRangeDownloader
         // A partial sequential response (including a legacy single-connection
         // download) can become a parallel transfer after If-Range confirmation.
         var (saved, offset) = await ReadResumeAsync(uri, staging, token).ConfigureAwait(false);
-        if (offset > 0 && (Connections.Limit == 1 || saved!.Length - offset < 512 * 1024)) return null;
+        if (offset > 0 && saved!.Length is { } known)
+        {
+            // Small unsplittable tails can finish with one ordinary resume
+            // request. Keep larger prefixes eligible for live mode changes.
+            var minimum = Connections.Limit == 1 ? 512 * 1024 : AdaptiveDownloadScheduler.MinimumSharedLength;
+            if (known < 2 * 1024 * 1024 || known - offset < minimum) return null;
+        }
         progress.Report(new(TrackType.File, 0, null, Stage: DownloadStage.WaitingConnection));
         using var lease = await Connections.AcquireAsync(token).ConfigureAwait(false);
         progress.Report(new(TrackType.File, 0, null, ActiveConnections: 1, Stage: DownloadStage.Probing));

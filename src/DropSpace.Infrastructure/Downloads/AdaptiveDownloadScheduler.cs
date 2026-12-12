@@ -25,6 +25,7 @@ internal static class AdaptiveDownloadScheduler
     private const int TickMilliseconds = 50;
     private const int MaxTailWorkers = 32;
     private const int MinSplitBytes = 16 * 1024;
+    internal const int MinimumSharedLength = 2 * MinSplitBytes;
 
     private sealed class Worker(DownloadSlice slice, CancellationTokenSource stop, Task task)
     {
@@ -62,7 +63,7 @@ internal static class AdaptiveDownloadScheduler
             // A trickling request can avoid the idle timeout indefinitely.
             // Reconnect once if peers were much faster, or share a large tail.
             var stalled = rate < peerRate / 3 && left > rate * .5;
-            var worthSplitting = spare && left >= 2 * MinSplitBytes && left > rate;
+            var worthSplitting = spare && left >= MinimumSharedLength && left > rate;
             return left > 0 && (stalled || worthSplitting || spare && rate == 0);
         }
     }
@@ -182,13 +183,14 @@ internal static class AdaptiveDownloadScheduler
                     lastSaved = current;
                 }
 
-                // Wait for a peer to finish before splitting for capacity.
-                // A small file can start below the target with every stream healthy.
+                // Normally wait for a peer to finish. A resumed tail may
+                // start with just one hole and have no peer to free a slot.
                 var workers = Math.Min(target, originalCount);
-                var free = running.Count < workers
+                var nearEnd = progress.NearEnd;
+                var free = running.Count < (nearEnd ? target : workers)
                     ? Math.Min(target - running.Count, concurrency.Free)
                     : 0;
-                var monitor = pending.Count == 0 && !concurrency.Throttled && (free > 0 || progress.NearEnd);
+                var monitor = pending.Count == 0 && !concurrency.Throttled && (free > 0 || nearEnd);
                 var average = (current - initial) / elapsed.TotalSeconds / workers;
                 List<Worker>? slow = null;
                 foreach (var worker in running)
