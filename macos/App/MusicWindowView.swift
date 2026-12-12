@@ -229,12 +229,11 @@ private struct MusicWindowPlaceholder: View {
                 Color(red: 0.24, green: 0.25, blue: 0.48),
                 Color(red: 0.12, green: 0.25, blue: 0.35)
             ], startPoint: .topLeading, endPoint: .bottomTrailing)
-            Circle().fill(.black.opacity(0.18)).padding(side * 0.085)
-            ForEach(0..<5) { index in
-                Circle().stroke(.white.opacity(0.12), lineWidth: max(0.6, side * 0.003))
-                    .padding(side * (0.086 + CGFloat(index) * 0.037))
-            }
-            Circle().fill(.white.opacity(0.13)).padding(side * 0.298)
+            Image(systemName: "opticaldisc.fill")
+                .resizable().scaledToFit()
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(.black.opacity(0.35))
+                .padding(side * 0.085)
             Image(systemName: "music.note").font(.system(size: side * 0.22, weight: .semibold))
                 .shadow(color: .black.opacity(0.2), radius: side * 0.018, y: side * 0.01)
         }
@@ -272,7 +271,7 @@ private struct MusicWindowSources: View {
                         .font(.system(size: 15)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 if !activity.enableMediaActivity {
-                    Button(model.ui("MusicEnabled")) { model.update { $0.islandActivity.enableMediaActivity = true } }
+                    Button(model.ui("MusicEnabled"), systemImage: "music.note") { model.update { $0.islandActivity.enableMediaActivity = true } }
                         .controlSize(.large)
                 } else if !players.isEmpty {
                     VStack(spacing: 0) {
@@ -322,10 +321,10 @@ private struct MusicWindowSources: View {
                 Text(player.name).font(.system(size: 16, weight: .medium)).lineLimit(1)
                 Spacer(minLength: 4)
                 if MediaSourcePolicy.allows(player.id, settings: activity) {
-                    Button(model.ui("OpenItemButton.Content")) { open(player) }
+                    Button(model.ui("OpenItemButton.Content"), systemImage: "arrow.up.forward.square") { open(player) }
                         .accessibilityLabel(model.ui("Mac.PlayerOpen", player.name))
                 } else {
-                    Button(model.ui("ModuleEnable")) {
+                    Button(model.ui("ModuleEnable"), systemImage: "checkmark.circle") {
                         model.update {
                             MediaSourcePolicy.setSelected(player.id, selected: true,
                                 displayed: players.map(\.id), settings: &$0.islandActivity)

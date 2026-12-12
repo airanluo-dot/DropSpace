@@ -5,6 +5,7 @@ import DropSpaceCore
 
 public struct AIModelInspection: Sendable {
     public var installed: Bool
+    public var hasArtifacts: Bool
     public var artifactBytes: Int64
     public var enabled: Bool
     public var pendingCleanup: Bool
@@ -51,8 +52,13 @@ public actor AIModelStore {
         // trust, and must remain responsive while a long transfer owns the gate.
         let model = try catalog.model(id); try Self.validateRoot(root)
         var bytes: Int64 = 0
+        var hasArtifacts = false
         for url in owned(model) {
-            let sum = bytes.addingReportingOverflow(try Self.size(url, allocated: url == assembly(model)) ?? 0)
+            // A cancelled sparse reservation may occupy zero physical bytes
+            // but must still expose Resume and Delete in the component list.
+            guard let size = try Self.size(url, allocated: url == assembly(model)) else { continue }
+            hasArtifacts = true
+            let sum = bytes.addingReportingOverflow(size)
             guard !sum.overflow else { throw DropSpaceError.limit("Model inventory size overflow") }; bytes = sum.partialValue
         }
         for url in [assembly(model)] + model.parts.map({ partURL(model, $0) }) {
@@ -62,7 +68,9 @@ public actor AIModelStore {
         }
         let licensesPresent = try catalog.licenses(model).allSatisfy { try Self.size(license($0)) == $0.bytes }
         let installed = try Self.size(final(model)) == model.fullsize && licensesPresent && !state.pendingRemoval.contains(id)
-        return AIModelInspection(installed: installed, artifactBytes: bytes, enabled: !state.disabled.contains(id), pendingCleanup: state.pendingRemoval.contains(id) || state.pendingFragments?.contains(id) == true)
+        return AIModelInspection(installed: installed, hasArtifacts: hasArtifacts || bytes > 0, artifactBytes: bytes,
+                                 enabled: !state.disabled.contains(id),
+                                 pendingCleanup: state.pendingRemoval.contains(id) || state.pendingFragments?.contains(id) == true)
     }
     public func setEnabled(_ id: String, _ enabled: Bool) async throws {
         guard let gate = gates[id] else { throw DropSpaceError.invalid("Unknown model") }
@@ -212,9 +220,9 @@ public actor AIModelStore {
             await gate.release(permit)
         } catch { await gate.release(permit); throw error }
     }
-    public func retryPendingCleanup() async {
-        for id in state.pendingRemoval { try? await remove(id) }
-        for id in state.pendingFragments ?? [] {
+    public func retryPendingCleanup(only target: String? = nil) async {
+        for id in state.pendingRemoval where target == nil || id == target { try? await remove(id) }
+        for id in state.pendingFragments ?? [] where target == nil || id == target {
             guard let gate = gates[id], let permit = try? await gate.acquire() else { continue }
             if let model = try? catalog.model(id) { try? clearFragments(model) }
             await gate.release(permit)
@@ -237,7 +245,9 @@ public actor AIModelStore {
     }
     private func license(_ asset: AIModelAsset) -> URL { root.appendingPathComponent(asset.sha256 + ".license.txt") }
     private func transient(_ model: AIModelDescriptor) -> [URL] {
-        ([assembly(model)] + model.parts.map { partURL(model, $0) }).flatMap { [$0, $0.appendingPathExtension("resume.json")] } + catalog.licenses(model).map { license($0).appendingPathExtension("resume.json") }
+        let parts = [assembly(model)] + model.parts.map { partURL(model, $0) }
+        let transfers = parts + catalog.licenses(model).map(license)
+        return parts + transfers.flatMap { [$0.appendingPathExtension("resume.json"), $0.appendingPathExtension("request.json")] }
     }
     private func owned(_ model: AIModelDescriptor) -> [URL] { [final(model)] + transient(model) + catalog.licenses(model).map(license) }
     private func save(_ value: State) throws {

@@ -73,7 +73,7 @@ private struct IslandWing: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(IslandPressFeedback(motion: model.settings.overlayMotion))
+                .buttonStyle(.plain)
                 .clipShape(outline)
                 .overlay {
                     if controller.directDropActive {

@@ -13,8 +13,8 @@ struct WorkspaceNotices: View {
                     Text(counts.rejected == 0 ? model.ui("ItemsAdded", String(counts.accepted)) :
                             model.ui("ItemsAddedWithRejected", String(counts.accepted), String(counts.rejected)))
                     Spacer()
-                    Button { model.intakeCounts = nil } label: { Image(systemName: "xmark") }
-                        .buttonStyle(.plain).accessibilityLabel(model.ui("CommonClose"))
+                    Button(model.ui("CommonClose"), systemImage: "xmark") { model.intakeCounts = nil }
+                        .buttonStyle(.borderless).labelStyle(.iconOnly).help(model.ui("CommonClose"))
                 }.accessibilityIdentifier("file-intake-result")
                     .task(id: model.intakeNoticeID) {
                         guard counts.rejected == 0 else { return }
@@ -29,7 +29,7 @@ struct WorkspaceNotices: View {
                 HStack {
                     Text(model.ui(undoKey(receipt), String(receipt.count)))
                     Spacer()
-                    Button(model.ui("UndoButton.Content"), action: model.undo)
+                    Button(model.ui("UndoButton.Content"), systemImage: "arrow.uturn.backward", action: model.undo)
                 }
                 .padding(10).background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
                 .accessibilityIdentifier("workspace-undo")

@@ -34,6 +34,7 @@ import DropSpacePlatform
     var onPaired: (@MainActor (DropLinkPeer) -> Void)?
     var onUnpaired: (@MainActor (UUID) -> Void)?
     var advertisedName: String? { enabled ? identity?.displayName : nil }
+    var handoffRequested: Bool { settings.enableDeviceHandoff && !stopped }
     var clipboardEnabled: Bool { enabled && settings.enableCrossDeviceClipboard }
 
     private let clipboard: CrossDeviceClipboardService
@@ -118,7 +119,7 @@ import DropSpacePlatform
             if !value.enableDeviceHandoff {
                 networkChanges.stop()
                 reconnect?.cancel()
-                if enabled || wasRequested { await disable() }
+                if enabled || wasRequested { await disconnect(endingTransfers: true) }
                 unavailableReason = nil
             } else if enabled {
                 if clipboardChanged {
@@ -160,7 +161,7 @@ import DropSpacePlatform
             guard let self, let permit = try? await lifecycle.acquire() else { return }
             if !Task.isCancelled, settings.enableDeviceHandoff, !stopped,
                force || !enabled || (try? DropLinkNetworkInterface.preferred()) != boundNetwork {
-                await disable()
+                await disconnect(endingTransfers: false)
                 await connect(reconcile: force)
             }
             await lifecycle.release(permit)
@@ -174,7 +175,7 @@ import DropSpacePlatform
         // or an explicit retry creates a new listener.
         Task { [weak self] in
             guard let self, let permit = try? await lifecycle.acquire() else { return }
-            if listenerID == id { await disable() }
+            if listenerID == id { await disconnect(endingTransfers: false) }
             await lifecycle.release(permit)
         }
     }
@@ -230,7 +231,7 @@ import DropSpacePlatform
             error = nil
         } catch {
             if !(error is CancellationError) { unavailableReason = error.localizedDescription }
-            await disable()
+            await disconnect(endingTransfers: false)
         }
     }
 
@@ -315,11 +316,11 @@ import DropSpacePlatform
         return true
     }
     private func requestFiles(_ offer: IncomingTransferOffer) async throws -> Bool {
-        guard enabled else { throw CancellationError() }
+        guard handoffRequested else { return false }
         let sender = peers.first { $0.id == offer.peerID }?.displayName ?? offer.peerID.dropLinkD
         guard try await prompts.receiveFiles(offer.manifest, sender: sender, destination: receiveDestination) else { return false }
         try Task.checkCancellation()
-        return enabled && peers.contains { $0.id == offer.peerID && $0.trustState == .trusted }
+        return handoffRequested && peers.contains { $0.id == offer.peerID && $0.trustState == .trusted }
     }
 
     struct Target: Sendable {
@@ -366,7 +367,10 @@ import DropSpacePlatform
             guard clipboardEnabled else { error = ui("Mac.ManualImageSetup"); return }
             required = .clipboardImage
         } else { error = ui("ActionUnavailable"); return }
-        run(operation: true, clipboard: clipboardOnly || required == .clipboardImage) { owner in
+        // In DropLink v1 an image without a backing file is a clipboard
+        // operation. Tell the user before choosing the destination.
+        let usesClipboard = clipboardOnly || required == .clipboardImage
+        run(operation: true, clipboard: usesClipboard) { owner in
             guard owner.peers.contains(where: { $0.trustState == .trusted }) else {
                 try await owner.prompts.inform(title: owner.ui("NoPairedDevicesTitle"), content: owner.ui("Mac.PairInstructions"))
                 return
@@ -379,24 +383,25 @@ import DropSpacePlatform
                     content: owner.ui(paired ? "Mac.DeviceOffline" : "Mac.PairInstructions"))
                 return
             }
-            guard let id = try await owner.prompts.choose(targets.map(\.peer), clipboard: clipboardOnly),
+            guard let id = try await owner.prompts.choose(targets.map(\.peer), clipboard: usesClipboard),
                   let target = targets.first(where: { $0.peer.id == id }) else { return }
             try Task.checkCancellation()
             if item.file != nil {
                 _ = try await owner.sendFiles(selected, to: target)
                 return
             }
-            let accepted: Bool, category: String?
-            if !clipboardOnly, let text = item.text {
+            let accepted: Bool, failure: String
+            if !usesClipboard, let text = item.text {
                 let result = try await owner.sendText(text, kind: item.kind == .url ? .url : .text, label: item.title, to: target)
-                accepted = result.accepted; category = result.errorCategory
+                accepted = result.accepted
+                failure = result.errorCategory == "rejected" ? "FileTransferRejected" : "ActionUnavailable"
             } else {
                 let result = try await owner.sendClipboard(item, to: target)
-                accepted = result.accepted; category = result.errorCategory
+                accepted = result.accepted
+                failure = result.failureMessageKey
             }
-            let key = category == "rejected" ? "FileTransferRejected" : category == "clipboard-paused" ? "Mac.PeerPaused" : "ActionUnavailable"
             try await owner.prompts.inform(title: owner.ui(accepted ? "TransferSentTitle" : "TransferUnavailableTitle"),
-                                            content: owner.ui(accepted ? "TransferSentContent" : key))
+                                            content: owner.ui(accepted ? "TransferSentContent" : failure))
         }
     }
 
@@ -531,14 +536,14 @@ import DropSpacePlatform
         registration.stop()
         prompts.stop()
         guard let permit = try? await lifecycle.acquire() else { return }
-        await disable()
+        await disconnect(endingTransfers: true)
         observation?.cancel()
         await observation?.value
         observation = nil
         await clipboard.shutdown()
         await lifecycle.release(permit)
     }
-    private func disable() async {
+    private func disconnect(endingTransfers: Bool) async {
         retiring = true
         defer { retiring = false }
         listenerID = UUID()
@@ -546,10 +551,17 @@ import DropSpacePlatform
         pairingTask?.cancel()
         let activeRequests = Array(requests.values)
         for request in activeRequests { request.cancel() }
-        registration.stop(); browser.stop(); clipboardBrowser.stop(); prompts.stop()
+        registration.stop(); browser.stop(); clipboardBrowser.stop()
         for job in jobs.values { job.cancel() }
-        await fileTransfers.shutdown()
-        await transferHost?.stop()
+        // A listener address change does not end an approved file transfer.
+        // The receive host owns the prompt, checked fragments and expiry.
+        // Outbound clients own independent connections. A connection loss
+        // preserves the prepared snapshot for Resume at the new endpoint.
+        if endingTransfers {
+            prompts.stop()
+            await fileTransfers.shutdown()
+            await transferHost?.stop()
+        }
         await server?.stop()
         await host?.shutdown()
         _ = await pairingTask?.result

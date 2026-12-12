@@ -15,7 +15,8 @@ struct IslandReleaseHistory: View {
             HStack {
                 Text(model.ui("ReleaseHistoryTitle")).font(.title.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button(action: controller.dismiss) { Image(systemName: "xmark").frame(width: 32, height: 32) }
+                Button(model.ui("CommonClose"), systemImage: "xmark", action: controller.dismiss)
+                    .labelStyle(.iconOnly).frame(width: 32, height: 32)
                     .buttonStyle(.plain).help(model.ui("CommonClose")).accessibilityIdentifier("CloseReleaseHistory")
             }
             ScrollView {

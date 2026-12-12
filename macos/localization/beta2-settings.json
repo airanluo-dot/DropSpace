@@ -227,29 +227,17 @@
     "pt-BR": "Câmera e atividade do sistema",
     "ru-RU": "Камера и системная активность"
   },
-  "Mac.Island.AutoAvoidance": {
-    "en-US": "Make room for the camera and system content",
-    "zh-CN": "自动避让摄像头和系统内容",
-    "zh-TW": "自動避開相機和系統內容",
-    "ja-JP": "カメラとシステム表示の領域を自動で確保",
-    "ko-KR": "카메라와 시스템 표시 영역 자동 확보",
-    "de-DE": "Platz für Kamera und Systeminhalte lassen",
-    "fr-FR": "Réserver de l’espace à la caméra et au système",
-    "es-ES": "Reservar espacio para la cámara y el contenido del sistema",
-    "pt-BR": "Reservar espaço para a câmera e o conteúdo do sistema",
-    "ru-RU": "Оставлять место для камеры и системных элементов"
-  },
   "Mac.Island.AvoidanceHelp": {
-    "en-US": "In automatic horizontal mode, content stays on either side of the camera. The gap widens for detected system activity. Add space if macOS does not report its full width.",
-    "zh-CN": "横向自动定位时，内容分列摄像头两侧。检测到系统活动时，中间会自动加宽。若 macOS 未提供完整宽度，可手动增加间距。",
-    "zh-TW": "橫向自動定位時，內容會分列相機兩側。偵測到系統活動時，中間會自動加寬。若 macOS 未提供完整寬度，可手動增加間距。",
-    "ja-JP": "横向きで自動配置すると、カメラの両側に情報が表示されます。システムの表示を検出すると間隔が広がります。macOS が全幅を通知しない場合は余白を追加できます。",
-    "ko-KR": "가로 자동 배치에서는 카메라 양쪽에 콘텐츠가 표시됩니다. 시스템 활동이 감지되면 간격이 넓어집니다. macOS가 전체 너비를 알리지 않으면 여백을 추가하세요.",
-    "de-DE": "Bei automatischer horizontaler Platzierung erscheinen Inhalte auf beiden Seiten der Kamera. Erkannte Systemaktivität vergrößert die Lücke. Füge Platz hinzu, falls macOS die Breite nur teilweise meldet.",
-    "fr-FR": "En position horizontale automatique, le contenu apparaît de chaque côté de la caméra. L’espace s’élargit en cas d’activité système détectée. Ajustez la marge si macOS ne signale pas toute la largeur.",
-    "es-ES": "Con la posición horizontal automática, el contenido aparece a ambos lados de la cámara. El espacio se amplía al detectar actividad del sistema. Añade margen si macOS no indica todo el ancho.",
-    "pt-BR": "Na posição horizontal automática, o conteúdo aparece nos dois lados da câmera. O espaço aumenta ao detectar atividade do sistema. Adicione margem se o macOS não informar a largura total.",
-    "ru-RU": "При автоматическом горизонтальном размещении содержимое отображается с обеих сторон камеры. При обнаружении системной активности промежуток увеличивается. Добавьте отступ, если macOS сообщает неполную ширину."
+    "en-US": "The Island fits around the camera and makes room for system activity. On other displays, the gap above it adapts to the available space.",
+    "zh-CN": "灵动岛贴合摄像头，并为系统活动留出空间。其他屏幕上的顶部间距随可用空间自动调整。",
+    "zh-TW": "動態島會貼合相機，並為系統活動保留空間。其他螢幕的頂部間距會隨可用空間自動調整。",
+    "ja-JP": "アイランドはカメラに沿って配置され、システムの表示に合わせて広がります。ほかのディスプレイでは、作業領域に応じて上の余白が調整されます。",
+    "ko-KR": "아일랜드가 카메라를 감싸고 시스템 활동을 위한 공간을 확보합니다. 다른 디스플레이에서는 사용 가능한 공간에 맞게 위쪽 여백을 조절합니다.",
+    "de-DE": "Die Insel schließt an die Kamera an und lässt Platz für Systemaktivität. Auf anderen Displays passt sich der obere Abstand der verfügbaren Fläche an.",
+    "fr-FR": "L’îlot épouse les contours de la caméra et laisse de la place à l’activité du système. Sur les autres écrans, la marge supérieure s’adapte à l’espace disponible.",
+    "es-ES": "La isla rodea la cámara y deja espacio para la actividad del sistema. En otras pantallas, el margen superior se ajusta al espacio disponible.",
+    "pt-BR": "A ilha se ajusta à câmera e deixa espaço para a atividade do sistema. Em outras telas, a margem superior se adapta ao espaço disponível.",
+    "ru-RU": "Островок огибает камеру и оставляет место для системных индикаторов. На других экранах верхний отступ зависит от доступного пространства."
   },
   "Mac.Island.ExtraSpace": {
     "en-US": "Extra space on each side",
@@ -384,16 +372,16 @@
     "ru-RU": "Расширенные эффекты Liquid Glass"
   },
   "Mac.Glass.CaptureHelp": {
-    "en-US": "For adjustable refraction and blur, ScreenCaptureKit samples the area behind the floating island. Processing stays on this Mac. Enabling this option may prompt for Screen Recording access.",
-    "zh-CN": "为了调节折射和模糊效果，ScreenCaptureKit 会对悬浮灵动岛后方的画面取样。画面仅在这台 Mac 上处理。启用时，系统可能会请求屏幕录制权限。",
-    "zh-TW": "為了調整折射和模糊效果，ScreenCaptureKit 會對浮動動態島後方的畫面取樣。畫面僅在這部 Mac 上處理。啟用時，系統可能會要求螢幕錄製權限。",
-    "ja-JP": "屈折とぼかしを調整するため、ScreenCaptureKit でフローティングアイランドの背後をサンプリングします。処理はこの Mac で行われます。有効にすると画面収録の許可を求められる場合があります。",
-    "ko-KR": "굴절과 흐림을 조절하기 위해 ScreenCaptureKit이 떠 있는 아일랜드 뒤쪽 화면을 샘플링합니다. 처리는 이 Mac에서만 이루어집니다. 활성화 시 화면 기록 권한을 요청할 수 있습니다.",
-    "de-DE": "Für einstellbare Brechung und Unschärfe erfasst ScreenCaptureKit den Bereich hinter der schwebenden Insel. Die Verarbeitung erfolgt auf diesem Mac. Beim Aktivieren kann macOS um Erlaubnis zur Bildschirmaufnahme bitten.",
-    "fr-FR": "Pour ajuster la réfraction et le flou, ScreenCaptureKit échantillonne la zone derrière l’îlot flottant. Le traitement reste sur ce Mac. L’activation peut demander l’autorisation d’enregistrer l’écran.",
-    "es-ES": "Para ajustar la refracción y el desenfoque, ScreenCaptureKit toma muestras del área detrás de la isla flotante. El procesamiento se realiza en este Mac. Al activar esta opción se puede solicitar permiso para grabar la pantalla.",
-    "pt-BR": "Para ajustar a refração e o desfoque, o ScreenCaptureKit captura amostras da área atrás da ilha flutuante. O processamento ocorre neste Mac. A ativação pode solicitar permissão para gravar a tela.",
-    "ru-RU": "Для настройки преломления и размытия ScreenCaptureKit считывает область за плавающим островком. Обработка выполняется на этом Mac. При включении система может запросить разрешение на запись экрана."
+    "en-US": "For adjustable refraction and blur, ScreenCaptureKit samples the area behind the Island. Processing stays on this Mac. Enabling this option may prompt for Screen Recording access.",
+    "zh-CN": "为了调节折射和模糊效果，ScreenCaptureKit 会对灵动岛后方的画面取样。画面仅在这台 Mac 上处理。启用时，系统可能会请求屏幕录制权限。",
+    "zh-TW": "為了調整折射和模糊效果，ScreenCaptureKit 會對動態島後方的畫面取樣。畫面僅在這部 Mac 上處理。啟用時，系統可能會要求螢幕錄製權限。",
+    "ja-JP": "屈折とぼかしを調整するため、ScreenCaptureKit でアイランドの背後をサンプリングします。処理はこの Mac で行われます。有効にすると画面収録の許可を求められる場合があります。",
+    "ko-KR": "굴절과 흐림을 조절하기 위해 ScreenCaptureKit이 아일랜드 뒤쪽 화면을 샘플링합니다. 처리는 이 Mac에서만 이루어집니다. 활성화 시 화면 기록 권한을 요청할 수 있습니다.",
+    "de-DE": "Für einstellbare Brechung und Unschärfe erfasst ScreenCaptureKit den Bereich hinter der Insel. Die Verarbeitung erfolgt auf diesem Mac. Beim Aktivieren kann macOS um Erlaubnis zur Bildschirmaufnahme bitten.",
+    "fr-FR": "Pour ajuster la réfraction et le flou, ScreenCaptureKit échantillonne la zone derrière l’îlot. Le traitement reste sur ce Mac. L’activation peut demander l’autorisation d’enregistrer l’écran.",
+    "es-ES": "Para ajustar la refracción y el desenfoque, ScreenCaptureKit toma muestras del área detrás de la isla. El procesamiento se realiza en este Mac. Al activar esta opción se puede solicitar permiso para grabar la pantalla.",
+    "pt-BR": "Para ajustar a refração e o desfoque, o ScreenCaptureKit captura amostras da área atrás da ilha. O processamento ocorre neste Mac. A ativação pode solicitar permissão para gravar a tela.",
+    "ru-RU": "Для настройки преломления и размытия ScreenCaptureKit считывает область за островком. Обработка выполняется на этом Mac. При включении система может запросить разрешение на запись экрана."
   },
   "Mac.Glass.AccessMissing": {
     "en-US": "Using native glass until Screen Recording access is granted. After granting access, reopen DropSpace if prompted and enable the effects again.",

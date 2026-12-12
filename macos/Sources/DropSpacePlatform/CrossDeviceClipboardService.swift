@@ -3,6 +3,16 @@ import UniformTypeIdentifiers
 import DropSpaceCore
 import DropSpaceInfrastructure
 
+public extension ClipboardSyncResponse {
+    var failureMessageKey: String {
+        switch errorCategory {
+        case "clipboard-paused": "Mac.PeerPaused"
+        case "clipboard-receiver-unavailable": "Mac.PeerClipboardUnavailable"
+        default: "ActionUnavailable"
+        }
+    }
+}
+
 public actor CrossDeviceClipboardService {
     public typealias Discover = @Sendable (TimeInterval) async throws -> [DropLinkDevice]
     public typealias Receiver = @Sendable (AdmittedClipboardEvent) async throws -> Void
@@ -127,7 +137,7 @@ public actor CrossDeviceClipboardService {
                 let response = try await client.send(peer: channel.peer, endpoint: channel.endpoint, prepared: prepared)
                 if !response.accepted {
                     let ui = Localizer(settings.language)
-                    let reason = ui(response.errorCategory == "clipboard-paused" ? "Mac.PeerPaused" : "NetworkActionSetupRequired")
+                    let reason = ui(response.failureMessageKey)
                     await failure(channel.peer.displayName + " · " + reason)
                 }
             } catch is CancellationError { throw CancellationError() }

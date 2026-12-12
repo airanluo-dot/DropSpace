@@ -47,7 +47,7 @@ struct OnboardingView: View {
                 Toggle(model.ui("Mac.StartAtLogin"), isOn: $login)
                     .accessibilityIdentifier("first-run-login")
             }.toggleStyle(.checkbox)
-            if let error = model.error { Text(error).foregroundStyle(.red).font(.caption).textSelection(.enabled) }
+            SettingsError(model: model).font(.callout)
             HStack {
                 Button(model.ui("FirstRunSkip")) { save(false) }.keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("first-run-skip")
@@ -83,7 +83,7 @@ struct ImageTransformView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(owner.destination?.path ?? model.ui("QuickActionDefaultDestination")).textSelection(.enabled)
                             .accessibilityIdentifier("image-export-destination")
-                        Button(model.ui("QuickActionChooseFolder"), action: chooseFolder)
+                        Button(model.ui("QuickActionChooseFolder"), systemImage: "folder", action: chooseFolder)
                             .accessibilityIdentifier("image-export-choose-folder")
                     }
                 }
@@ -160,9 +160,9 @@ struct WorkspaceDialogs: ViewModifier {
                     Text(item.title).font(.title2).lineLimit(1).truncationMode(.middle)
                     NativeTextPreview(text: item.text ?? "", monospaced: item.kind == .code).frame(minWidth: 540, minHeight: 320)
                     HStack {
-                        Button(model.ui("CopyItemButton.Content")) { model.copy([item]) }
+                        Button(model.ui("CopyItemButton.Content"), systemImage: "doc.on.doc") { model.copy([item]) }
                         if item.canReference {
-                            Button(model.ui("RetrievalReference.Content")) {
+                            Button(model.ui("RetrievalReference.Content"), systemImage: "rectangle.on.rectangle") {
                                 model.textPreview = nil
                                 model.openReference(item)
                             }
@@ -179,18 +179,18 @@ struct WorkspaceDialogs: ViewModifier {
                     QuickLookPreview(url: item.url).frame(minWidth: 540, minHeight: 320)
                     HStack {
                         if let source = model.previewItem {
-                            Button(model.ui("CopyItemButton.Content")) { model.copy([source]) }
+                            Button(model.ui("CopyItemButton.Content"), systemImage: "doc.on.doc") { model.copy([source]) }
                             if source.file != nil {
-                                Button(model.ui("Mac.Workspace.Reveal")) { model.reveal(source) }
+                                Button(model.ui("Mac.Workspace.Reveal"), systemImage: "folder") { model.reveal(source) }
                             }
                             if source.canReference {
-                                Button(model.ui("RetrievalReference.Content")) {
+                                Button(model.ui("RetrievalReference.Content"), systemImage: "rectangle.on.rectangle") {
                                     model.previewURL = nil
                                     model.openReference(source)
                                 }
                             }
                             if source.source == .recent {
-                                Button(model.ui("RetrievalKeep.Content")) {
+                                Button(model.ui("RetrievalKeep.Content"), systemImage: "tray.and.arrow.down") {
                                     model.previewURL = nil
                                     model.retainRecent(source)
                                 }
@@ -209,11 +209,11 @@ struct WorkspaceDialogs: ViewModifier {
                         Text(digest).font(.system(.body, design: .monospaced)).textSelection(.enabled)
                             .padding(12).background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
                         HStack {
-                            Button(model.ui("CopyHashResult")) {
+                            Button(model.ui("CopyHashResult"), systemImage: "doc.on.doc") {
                                 model.copy([DropItem(source: .space, kind: .text, title: "SHA-256", text: digest)])
                             }
                             if let url = model.hashOutputURL {
-                                Button(model.ui("OpenOutputFolder")) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                                Button(model.ui("OpenOutputFolder"), systemImage: "folder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
                             }
                             Spacer()
                             Button(model.ui("CommonClose")) { model.hashResult = nil }.keyboardShortcut(.cancelAction)

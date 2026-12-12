@@ -215,7 +215,7 @@ private struct InternetSharesView: View {
             }
             if !model.settings.enableInternetSharing { Text(ui("Mac.InternetDisabled")).foregroundStyle(.secondary) }
             if !model.settings.enableInternetSharing || !shares.isConfigured {
-                Button(ui("DevicesSharingSection.Text") + "…") {
+                Button(ui("DevicesSharingSection.Text") + "…", systemImage: "gearshape") {
                     shares.showsPanel = false
                     model.settingsSection = "Devices"
                     model.openSettings?()
@@ -246,7 +246,7 @@ private struct InternetSharesView: View {
                     if let error = record.error { Text(verbatim: error).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
                     if let error = record.cleanupError { Text(verbatim: error).font(.caption).foregroundStyle(.red).textSelection(.enabled) }
                     if record.state == .revoked {
-                        Button(ui("ModuleRetryCleanup")) { shares.revoke(record.id) }
+                        Button(ui("ModuleRetryCleanup"), systemImage: "arrow.clockwise") { shares.revoke(record.id) }
                     } else {
                         Button(ui("RevokeShareButton"), role: .destructive) { revokeTarget = record }.disabled(shares.creating)
                     }

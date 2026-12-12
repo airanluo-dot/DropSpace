@@ -63,15 +63,15 @@ struct MusicPreferences: View {
                 .help(model.ui("AiLyricsGpuAccelerationHelp"))
             Picker(model.ui("AiLyricsGpuBackend"),selection: binding(\.lyrics.gpuBackend)) { Text(model.ui("AiLyricsGpuAutomatic")).tag("automatic"); Text("Metal").tag("metal"); Text("CPU").tag("cpu") }
             aiStatus
-            Button(model.ui("DlcManage"), action: model.openComponentSettings).accessibilityIdentifier("music-manage-components")
+            Button(model.ui("DlcManage"), systemImage: "shippingbox", action: model.openComponentSettings).accessibilityIdentifier("music-manage-components")
             if let service = model.lyrics {
                 if model.settings.lyrics.aiTranslationEnabled && service.translationPaused {
-                    Button(model.ui("AiLyricsResumeTranslation")) { service.resumeTranslation() }
+                    Button(model.ui("AiLyricsResumeTranslation"), systemImage: "play.fill") { service.resumeTranslation() }
                         .accessibilityIdentifier("music-resume-translation").disabled(model.musicRestart.isRetiring || service.clearingCache)
                 }
                 if model.settings.lyrics.aiTranslationEnabled && model.settings.lyrics.gpuAccelerationEnabled &&
                     model.settings.lyrics.gpuBackend != "cpu" && service.canRetryGPU {
-                    Button(model.ui("AiLyricsRetryGpu")) { service.resumeTranslation(retryGPU: true) }
+                    Button(model.ui("AiLyricsRetryGpu"), systemImage: "arrow.clockwise") { service.resumeTranslation(retryGPU: true) }
                         .accessibilityIdentifier("music-retry-gpu").disabled(model.musicRestart.isRetiring || service.clearingCache)
                 }
             }
@@ -147,14 +147,14 @@ struct MusicPreferences: View {
                 range: 0...10, step: 1,
                 format: { $0 == 0 ? model.ui("LyricsCacheDisabled") : number($0) + " GB" })
             SettingTextField(title: model.ui("LyricsFolder"), model: model, key: \.lyrics.localLrcDirectory)
-            Button(model.ui("ChooseFolder")) {
+            Button(model.ui("ChooseFolder"), systemImage: "folder") {
                 let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false
                 panel.begin { result in if result == .OK, let url = panel.url { model.update { $0.lyrics.localLrcDirectory = url.path } } }
             }
             if let lyrics = model.lyrics {
                 LabeledContent(model.ui("Mac.LyricsCacheUsed"), value: byteCount(lyrics.cacheBytes))
                 HStack {
-                    Button(model.ui("ClearLyricsCache")) { confirmsCacheClear = true }
+                    Button(model.ui("ClearLyricsCache"), systemImage: "trash") { confirmsCacheClear = true }
                         .accessibilityIdentifier("AiLyricsClearCache")
                         .disabled(model.musicRestart.isRetiring || lyrics.clearingCache)
                     if lyrics.clearingCache { ProgressView(model.ui("AiLyricsClearingCache")).controlSize(.small) }
@@ -197,7 +197,7 @@ struct MusicPreferences: View {
             if let component = models.catalog.first(where: { $0.id == id }) {
                 Text(model.ui("AiLyricsModelDetails",
                     model.ui(id == "hy-mt2-7b-q8-plain-beta" ? "AiLyricsLargePlainBetaModel" : "AiLyricsPlainBetaModel"),
-                    byteCount(models.store.catalog.downloadBytes(component)),
+                    aiModelSize(models.store.catalog.downloadBytes(component), ui: model.ui),
                     "github.com/airanluo-dot/DropSpace")).font(.caption).foregroundStyle(.secondary)
                 Text(model.ui(id == "hy-mt2-7b-q8-plain-beta" ? "AiLyricsLargePlainBetaHelp" : "AiLyricsPlainBetaHelp"))
                     .font(.caption).foregroundStyle(.secondary)

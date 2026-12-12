@@ -68,20 +68,42 @@ struct ShortcutSettings: View {
     private func editable(_ id: String) -> some View {
         let item = ShortcutTarget(id: id)
         let label = model.ui(item.key)
-        let current = Hotkey.parse(item.current(model.settings))?.symbols ?? model.ui("ShortcutUnassigned")
+        let current = Hotkey.parse(item.current(model.settings))
+        let empty = model.ui("ShortcutUnassigned")
         return SettingsCard {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text(label)
                     Spacer()
-                    Button { target = item } label: { Text(current).frame(minWidth: 134) }
+                    Button { target = item } label: {
+                        ShortcutLabel(chord: current, fallback: empty).frame(minWidth: 134)
+                    }
                         .accessibilityIdentifier("Shortcut-" + id)
                         .accessibilityLabel(label)
-                        .accessibilityValue(current)
+                        .accessibilityValue(current?.canonical ?? empty)
                 }
                 if unavailable.contains(id) { Text(model.ui("HotkeyUnavailable")).font(.caption).foregroundStyle(.red) }
             }
         }
+    }
+}
+
+private struct ShortcutLabel: View {
+    let chord: Hotkey?
+    let fallback: String
+    var body: some View {
+        if let chord {
+            HStack(spacing: 2) {
+                if chord.modifiers.contains("Ctrl") { Image(systemName: "control") }
+                if chord.modifiers.contains("Alt") { Image(systemName: "option") }
+                if chord.modifiers.contains("Shift") { Image(systemName: "shift") }
+                if chord.modifiers.contains("Cmd") { Image(systemName: "command") }
+                if chord.key == "Space" { Image(systemName: "space") }
+                else { Text(chord.key) }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(chord.canonical)
+        } else { Text(fallback) }
     }
 }
 
@@ -90,28 +112,31 @@ private struct ShortcutRecorder: View {
     let target: ShortcutTarget
     @Environment(\.dismiss) private var dismiss
     @State private var candidate: String?
-    @State private var invalid = false
+    private enum Issue { case conflict, save }
+    @State private var issue: Issue?
     @State private var saving = false
-    private var title: String {
-        guard let candidate else { return model.ui("HotkeyRecordPrompt") }
-        return Hotkey.parse(candidate)?.symbols ?? model.ui("ShortcutUnassigned")
-    }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(model.ui(target.key)).font(.title2.bold())
-            Text(title).font(.title3).frame(maxWidth: .infinity, minHeight: 65)
+            Label(model.ui(target.key), systemImage: "keyboard").font(.title2.bold())
+            ShortcutLabel(chord: candidate.flatMap(Hotkey.parse),
+                          fallback: model.ui(candidate == nil ? "HotkeyRecordPrompt" : "ShortcutUnassigned"))
+                .font(.title3).frame(maxWidth: .infinity, minHeight: 65)
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
                 .accessibilityIdentifier("shortcut-candidate")
-            if invalid { Text(model.ui("HotkeyUnavailable")).foregroundStyle(.red) }
+            if let issue {
+                Label(model.ui(issue == .conflict ? "HotkeyUnavailable" : "NativeSettingsSaveFailed"),
+                      systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 if target.id == "MusicWindow" {
-                    Button(model.ui("HotkeyClearBinding")) { candidate = ""; invalid = false }
+                    Button(model.ui("HotkeyClearBinding"), systemImage: "delete.left") { candidate = ""; issue = nil }
                         .accessibilityIdentifier("MusicWindowShortcutClear")
                 }
                 Spacer()
                 Button(model.ui("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(model.ui("HotkeySave"), action: save).keyboardShortcut(.defaultAction)
-                    .disabled(candidate == nil || invalid)
+                    .disabled(candidate == nil || issue == .conflict)
             }
         }
         .padding(24).frame(minWidth: 440, idealWidth: 480)
@@ -144,25 +169,25 @@ private struct ShortcutRecorder: View {
         guard let key = GlobalHotkey.keyCodes.first(where: { $0.value == UInt32(event.keyCode) })?.key,
               let chord = Hotkey.parse((modifiers + [key]).joined(separator: "+")) else {
             candidate = nil
-            invalid = true
+            issue = .conflict
             return true
         }
         candidate = chord.canonical
         var next = model.settings
         target.set(chord.canonical, on: &next)
         do {
-            _ = try next.validated()
+            _ = try next.validated(replacing: model.settings)
             if target.global {
                 let probe = GlobalHotkey(identifier: 3)
                 defer { probe.stop() }
                 try probe.register(chord.canonical)
             }
-            invalid = false
-        } catch { invalid = true }
+            issue = nil
+        } catch { issue = .conflict }
         return true
     }
     private func save() {
-        guard let candidate, !invalid, !saving else { return }
+        guard let candidate, issue != .conflict, !saving else { return }
         saving = true
         Task {
             defer { saving = false }
@@ -171,7 +196,9 @@ private struct ShortcutRecorder: View {
                 dismiss()
             } catch {
                 suspend()
-                invalid = true
+                // A failed disk write does not invalidate the captured key.
+                // Keep the candidate editable and allow a retry.
+                issue = .save
             }
         }
     }
@@ -204,14 +231,6 @@ private struct ShortcutKeyMonitor: NSViewRepresentable {
     static func dismantleNSView(_ view: Capture, coordinator: ()) { view.remove() }
 }
 
-extension Hotkey {
-    var symbols: String {
-        let prefix = [("Ctrl", "⌃"), ("Alt", "⌥"), ("Shift", "⇧"), ("Cmd", "⌘")].compactMap {
-            modifiers.contains($0.0) ? $0.1 : nil
-        }.joined()
-        return prefix + (key == "Space" ? "␣" : key)
-    }
-}
 extension Hotkey {
     var equivalent: KeyEquivalent {
         if key == "Space" { return .space }

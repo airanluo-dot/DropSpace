@@ -31,7 +31,7 @@ struct DownloadHistoryView: View {
                 if failed { Text(model.ui("DownloadError")).foregroundStyle(.red).textSelection(.enabled) }
                 if recoveryError {
                     Text(model.ui("DownloadRecoveryWarning")).foregroundStyle(.orange).textSelection(.enabled)
-                    Button(model.ui("DownloadRetry")) {
+                    Button(model.ui("DownloadRetry"), systemImage: "arrow.clockwise") {
                         change("recover") { await model.downloads?.retryRecovery() }
                     }.disabled(busy.contains("recover")).accessibilityIdentifier("DownloadRetryRecovery")
                 }
@@ -40,7 +40,8 @@ struct DownloadHistoryView: View {
                         .frame(maxHeight: 600).fixedSize(horizontal: false, vertical: true)
                 }
                 if hasMore {
-                    Button(model.ui("DownloadMoreHistory")) { historyLimit += 50 }.accessibilityIdentifier("DownloadMoreHistory")
+                    Button(model.ui("DownloadMoreHistory"), systemImage: "chevron.down") { historyLimit += 50 }
+                        .accessibilityIdentifier("DownloadMoreHistory")
                 }
             }
             DownloadPreferencesView(model: model)
@@ -58,7 +59,7 @@ struct DownloadHistoryView: View {
             }
     }
     private var start: some View {
-        Button(action: enqueue) { Label(model.ui("DownloadStart"), systemImage: "arrow.down") }
+        Button(model.ui("DownloadStart"), systemImage: "arrow.down.circle", action: enqueue)
             .disabled(busy.contains("start")).accessibilityIdentifier("DownloadStart")
     }
     private func enqueue() {
@@ -91,14 +92,14 @@ struct DownloadHistoryView: View {
         case .queued, .connecting, .downloading, .verifying:
             action("DownloadPause", id, "pause") { try await model.downloads?.pause(record.id) }
         case .paused, .failed:
-            action(record.phase == .paused ? "DownloadResume" : "DownloadRetry", id, "play") { try await model.downloads?.resume(record.id) }
+            action(record.phase == .paused ? "DownloadResume" : "DownloadRetry", id,
+                   record.phase == .paused ? "play" : "arrow.clockwise") { try await model.downloads?.resume(record.id) }
         default: EmptyView()
         }
-        if [.completed, .cancelled].contains(record.phase) { action("DownloadRemoveHistory", id, "trash") { try await model.downloads?.removeHistory(record.id) } }
-        else { action("DownloadCancel", id, "xmark") { try await model.downloads?.cancel(record.id) } }
-        if record.phase == .completed {
-            Button { NSWorkspace.shared.activateFileViewerSelecting([record.destination]) } label: { Label(model.ui("DownloadOpenFolder"), systemImage: "folder") }
-        } else { openFolder(record.destination.deletingLastPathComponent().path) }
+        if [.completed, .cancelled].contains(record.phase) {
+            action("DownloadRemoveHistory", id, "minus.circle") { try await model.downloads?.removeHistory(record.id) }
+        } else { action("DownloadCancel", id, "xmark.circle") { try await model.downloads?.cancel(record.id) } }
+        openFolder(record.destination.deletingLastPathComponent().path, record: record)
         if record.cleanupPending == true { action("ModuleRetryCleanup", id, "arrow.clockwise") { try await model.downloads?.retryCleanup(record.id) } }
     }
     private func action(_ key: String, _ id: String, _ icon: String, execute: @escaping @MainActor () async throws -> Void) -> some View {
@@ -126,8 +127,26 @@ struct DownloadHistoryView: View {
         let suffix = switch value { case .queued: "Queued"; case .connecting: "Resolving"; case .downloading: "DownloadingFile"; case .verifying: "Finalizing"; case .paused: "Paused"; case .completed: "Completed"; case .cancelled: "Cancelled"; case .failed: "Failed" }
         return model.ui("DownloadState" + suffix)
     }
-    private func openFolder(_ path: String) -> some View {
-        Button { failed = !path.hasPrefix("/") || !NSWorkspace.shared.open(URL(fileURLWithPath: path)) } label: { Label(model.ui("DownloadOpenFolder"), systemImage: "folder") }
+    private func openFolder(_ path: String, record: DownloadRecord? = nil) -> some View {
+        let id = "DownloadOpenFolder" + (record.map { "-" + $0.id.uuidString } ?? "")
+        return Button(model.ui("DownloadOpenFolder"), systemImage: "folder") {
+            change(id) {
+                let selection = record?.phase == .completed ? record?.destination.path : nil
+                let folder = try await Task.detached(priority: .userInitiated) {
+                    guard path.hasPrefix("/"), !path.contains("\0") else { throw DropSpaceError.invalid("Download folder") }
+                    let url = URL(fileURLWithPath: path, isDirectory: true)
+                    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+                    return url.path
+                }.value
+                // Ask Finder to show the directory, never open a typed file as
+                // an application. A moved download still has a usable folder.
+                let workspace = NSWorkspace.shared
+                if let selection, workspace.selectFile(selection, inFileViewerRootedAtPath: "") { return }
+                guard workspace.selectFile(nil, inFileViewerRootedAtPath: folder) else {
+                    throw DropSpaceError.unavailable("Cannot show the download folder")
+                }
+            }
+        }.disabled(busy.contains(id)).accessibilityIdentifier(id)
     }
 }
 
@@ -165,6 +184,7 @@ private struct DownloadPreferencesView: View {
             }
         }.onAppear { directory = downloadDirectory(model); limits.refresh() }
             .onChange(of: model.settings) { _, _ in limits.refresh(); if !dirty { directory = downloadDirectory(model) } }
+            .onChange(of: model.isQuitting) { _, quitting in if quitting { saveDirectory() } }
             .onDisappear { saveDirectory(); limits.commit() }
     }
     private func saveDirectory() {
@@ -180,6 +200,7 @@ private struct DownloadLimitRow: View {
     var showTitle = true
     @State private var dragging = false
     @FocusState private var focused: Bool
+    @FocusState private var sliderFocused: Bool
     private func update(_ proposed: Double) {
         guard proposed.isFinite else { return }
         let next = min(range.upperBound, max(range.lowerBound, Int(proposed.rounded(.toNearestOrEven))))
@@ -195,8 +216,12 @@ private struct DownloadLimitRow: View {
                            guard dragging != active else { return }
                            dragging = active; editor.interaction(active)
                        })
-                    .onKeyPress(.leftArrow) { update(Double(value - 1)); return .handled }
-                    .onKeyPress(.rightArrow) { update(Double(value + 1)); return .handled }
+                    .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow], phases: [.down, .repeat]) { press in
+                        let increment = press.key == .rightArrow || press.key == .upArrow
+                        update(Double(value + (increment ? 1 : -1)))
+                        return .handled
+                    }
+                    .focused($sliderFocused)
                     .accessibilityLabel(title).accessibilityIdentifier(identifier + "Slider")
                     .accessibilityValue(String(value))
                     .accessibilityAdjustableAction { direction in
@@ -206,9 +231,16 @@ private struct DownloadLimitRow: View {
                         @unknown default: break
                         }
                     }
-                TextField(title, value: $value, format: .number).labelsHidden().frame(width: 100).focused($focused).onSubmit(editor.commit).accessibilityIdentifier(identifier)
+                HStack(spacing: 5) {
+                    TextField(title, value: $value, format: .number).labelsHidden().focused($focused)
+                        .onSubmit(editor.commit).accessibilityIdentifier(identifier)
+                    Stepper(title, value: $value, in: range, onEditingChanged: { if !$0 { editor.commit() } })
+                        .labelsHidden().accessibilityLabel(title).accessibilityValue(String(value))
+                        .accessibilityIdentifier(identifier + "Stepper")
+                }.frame(width: 100)
             }
         }.onChange(of: focused) { _, value in if !value { editor.commit() } }
+            .onChange(of: sliderFocused) { _, value in if !value { editor.commit() } }
             .onDisappear { if dragging { dragging = false; editor.interaction(false) } }
     }
 }
@@ -221,7 +253,7 @@ private struct DownloadFolderField: View {
     var body: some View {
         HStack(spacing: 8) {
             TextField(title, text: $path).labelsHidden().focused($focused).onSubmit(commit).accessibilityIdentifier(id)
-            Button(Localizer(Localizer.match([locale.identifier]))("DownloadChoose")) {
+            Button(Localizer(Localizer.match([locale.identifier]))("DownloadChoose"), systemImage: "folder") {
                 let panel = NSOpenPanel(); panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
                 if path.hasPrefix("/") { panel.directoryURL = URL(fileURLWithPath: path) }
                 let complete: (NSApplication.ModalResponse) -> Void = { response in if response == .OK, let url = panel.url { path = url.path; commit() } }

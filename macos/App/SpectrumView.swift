@@ -60,7 +60,7 @@ struct SpectrumStatus: View {
                 case .capturing: Text(model.ui("Mac.SpectrumSource", model.media.snapshot.sourceName))
                 case .failed:
                     Text(model.ui("Mac.SpectrumFailed", model.spectrum.failure ?? ""))
-                    Button(model.ui("Mac.SpectrumRetry")) { model.spectrum.retry() }.accessibilityIdentifier("spectrum-retry")
+                    Button(model.ui("Mac.SpectrumRetry"), systemImage: "arrow.clockwise") { model.spectrum.retry() }.accessibilityIdentifier("spectrum-retry")
                 }
             }.font(.caption).foregroundStyle(.secondary).accessibilityIdentifier("spectrum-status")
         }

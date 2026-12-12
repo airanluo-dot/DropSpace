@@ -155,6 +155,18 @@
     "pt-BR": "Ative a transferência nos dois dispositivos e conecte-os à mesma rede privada. Para emparelhar com o Windows, comece neste Mac.",
     "ru-RU": "Включите передачу на обоих устройствах и подключите их к одной частной сети. Начните сопряжение с Windows на этом Mac."
   },
+  "Mac.PeerClipboardUnavailable": {
+    "en-US": "The other device can’t receive clipboard items. Open DropSpace on that device and turn on Cross-device Clipboard.",
+    "zh-CN": "对方设备当前无法接收剪贴板内容。请在那台设备上打开 DropSpace，并开启跨设备剪贴板。",
+    "zh-TW": "對方裝置目前無法接收剪貼簿內容。請在該裝置上開啟 DropSpace，並啟用跨裝置剪貼簿。",
+    "ja-JP": "相手のデバイスでクリップボードの内容を受信できません。そのデバイスで DropSpace を開き、デバイス間クリップボードを有効にしてください。",
+    "ko-KR": "상대 기기에서 클립보드 항목을 받을 수 없습니다. 해당 기기에서 DropSpace를 열고 기기 간 클립보드를 켜세요.",
+    "de-DE": "Das andere Gerät kann keine Inhalte der Zwischenablage empfangen. Öffne dort DropSpace und aktiviere die geräteübergreifende Zwischenablage.",
+    "fr-FR": "L’autre appareil ne peut pas recevoir le contenu du presse-papiers. Ouvrez DropSpace sur cet appareil et activez le presse-papiers partagé.",
+    "es-ES": "El otro dispositivo no puede recibir el contenido del portapapeles. Abre DropSpace en ese dispositivo y activa el portapapeles entre dispositivos.",
+    "pt-BR": "O outro dispositivo não pode receber itens da área de transferência. Abra o DropSpace nele e ative a área de transferência entre dispositivos.",
+    "ru-RU": "Другое устройство не может принять содержимое буфера обмена. Откройте на нём DropSpace и включите общий буфер обмена."
+  },
   "Mac.PeerPaused": {
     "en-US": "Clipboard recording is paused on the other device.",
     "zh-CN": "对方设备已暂停剪贴板记录。",

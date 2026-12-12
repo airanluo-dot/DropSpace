@@ -8,41 +8,66 @@ import DropSpacePlatform
 struct WorkspaceNavigation: View {
     let model: WorkspaceModel
     @State private var expanded = false
-    private var pages: [(String, String, String)] {
-        var result = [("space", "NavSpace.Content", "folder"), ("clipboard", "NavClipboard.Content", "clipboard"),
-                      ("pinned", "NavPinned.Content", "pin")]
-        if model.settings.recentFiles.hasEnabledFolders || !model.islandRecent.isEmpty || model.section == "recent" {
-            result.append(("recent", "ItemSourceRecent", "clock"))
-        }
-        result.append(("music", "NavMusic.Content", "speaker.wave.2"))
-        return result
+    private struct Destination: Identifiable {
+        let id: String
+        let title: String
+        let symbol: String
+        let identifier: String
+        let select: @MainActor () -> Void
     }
+
+    private var destinations: [Destination] {
+        func destination(_ id: String, _ key: String, _ symbol: String) -> Destination {
+            Destination(id: id, title: model.ui(key), symbol: symbol, identifier: "navigation-" + id) {
+                model.section = id
+            }
+        }
+        var pages = [
+            destination("space", "NavSpace.Content", "folder"),
+            destination("clipboard", "NavClipboard.Content", "clipboard"),
+            destination("pinned", "NavPinned.Content", "pin")
+        ]
+        if model.settings.recentFiles.hasEnabledFolders || !model.islandRecent.isEmpty || model.section == "recent" {
+            pages.append(destination("recent", "ItemSourceRecent", "clock"))
+        }
+        pages.append(destination("music", "NavMusic.Content", "speaker.wave.2"))
+        for snapshot in model.modules?.active ?? [] {
+            guard let manifest = snapshot.manifest else { continue }
+            let symbol = manifest.ui.icon == "Document" ? "doc" : manifest.ui.icon == "Tools" ? "gearshape" : "puzzlepiece.extension"
+            for page in manifest.ui.pages {
+                let title = ModuleContract.text(manifest, page.title, language: model.ui.language)
+                pages.append(Destination(id: "module:" + manifest.id + "/" + page.id, title: title, symbol: symbol,
+                                         identifier: "navigation-module-" + manifest.id + "-" + page.id) {
+                    model.selectModule(manifest, page: page)
+                })
+            }
+        }
+        return pages
+    }
+
+    private var sidebar: some View {
+        let links = destinations
+        let selection = controlBinding(get: { Optional(model.section) }, set: { id in
+            guard let id, id != model.section else { return }
+            links.first { $0.id == id }?.select()
+        })
+        return List(links, selection: selection) { link in
+            Label(link.title, systemImage: link.symbol)
+                .labelStyle(NavigationLabel(expanded: expanded))
+                .frame(maxWidth: .infinity, alignment: expanded ? .leading : .center)
+                .help(link.title).accessibilityLabel(link.title).accessibilityIdentifier(link.identifier)
+                .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
+        }
+        .environment(\.defaultMinListRowHeight, 36)
+        .listStyle(.sidebar).scrollContentBackground(.hidden).scrollIndicators(.hidden)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Button { expanded.toggle() } label: { Image(systemName: "line.3.horizontal").frame(width: 40, height: 36) }.accessibilityLabel(model.ui("Mac.Workspace.ToggleNav"))
-            ScrollView {
-            VStack(alignment: .leading, spacing: 4) {
-            ForEach(pages, id: \.0) { page in
-                Button { model.section = page.0 } label: {
-                    HStack(spacing: 12) { Image(systemName: page.2).frame(width: 40, height: 36); if expanded { Text(model.ui(page.1)).lineLimit(1); Spacer() } }
-                        .background(model.section == page.0 ? Color.primary.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 6))
-                        .overlay(alignment: .leading) { if model.section == page.0 { Capsule().fill(.tint).frame(width: 3, height: 18) } }
-                }.help(model.ui(page.1)).accessibilityLabel(model.ui(page.1)).accessibilityIdentifier("navigation-" + page.0)
-            }
-            ForEach(model.modules?.active ?? [], id: \.installation.id) { snapshot in
-                if let manifest = snapshot.manifest {
-                    ForEach(manifest.ui.pages, id: \.id) { page in
-                        let title = ModuleContract.text(manifest, page.title, language: model.ui.language)
-                        Button { model.selectModule(manifest, page: page) } label: {
-                            HStack(spacing: 12) { Image(systemName: manifest.ui.icon == "Document" ? "doc" : manifest.ui.icon == "Tools" ? "gearshape" : "puzzlepiece.extension").frame(width: 40, height: 36); if expanded { Text(title).lineLimit(1); Spacer() } }
-                                .background(model.section == "module:" + manifest.id + "/" + page.id ? Color.primary.opacity(0.08) : .clear, in: RoundedRectangle(cornerRadius: 6))
-                                .overlay(alignment: .leading) { if model.section == "module:" + manifest.id + "/" + page.id { Capsule().fill(.tint).frame(width: 3, height: 18) } }
-                        }.help(title).accessibilityLabel(title).accessibilityIdentifier("navigation-module-" + manifest.id + "-" + page.id)
-                    }
-                }
-            }
-            }
-            }.scrollIndicators(.hidden)
+        VStack(alignment: expanded ? .leading : .center, spacing: 4) {
+            Button(model.ui("Mac.Workspace.ToggleNav"), systemImage: "sidebar.left") { expanded.toggle() }
+                .labelStyle(.iconOnly).controlSize(.large).help(model.ui("Mac.Workspace.ToggleNav"))
+                .padding(.horizontal, 8).frame(height: 36)
+            sidebar
             // Hosts remain mounted while switching between item pages, music,
             // modules and settings. This preserves in-flight sheets and popovers.
             if let shares = model.shares {
@@ -68,9 +93,19 @@ struct WorkspaceNavigation: View {
                         }
                     }
             }
-            Button { model.openSettings?() } label: { HStack(spacing: 12) { Image(systemName: "gearshape").frame(width: 40, height: 36); if expanded { Text(model.ui("NavSettings.Content")); Spacer() } } }
-                .help(model.ui("NavSettings.Content")).accessibilityLabel(model.ui("NavSettings.Content")).accessibilityIdentifier("navigation-settings")
-        }.buttonStyle(.plain).padding(4).frame(width: expanded ? 240 : 48).background(.bar)
+            Button(model.ui("NavSettings.Content"), systemImage: "gearshape") { model.openSettings?() }
+                .labelStyle(NavigationLabel(expanded: expanded))
+                .help(model.ui("NavSettings.Content")).accessibilityIdentifier("navigation-settings")
+                .padding(.horizontal, 8).frame(height: 36)
+        }.buttonStyle(.borderless).padding(.vertical, 4).frame(width: expanded ? 240 : 56).background(.bar)
+    }
+}
+
+private struct NavigationLabel: LabelStyle {
+    let expanded: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        if expanded { Label(configuration).labelStyle(.titleAndIcon).lineLimit(1) }
+        else { Label(configuration).labelStyle(.iconOnly) }
     }
 }
 
@@ -81,26 +116,17 @@ private struct NavigationHost: ViewModifier {
     func body(content: Content) -> some View {
         content
             .labelStyle(NavigationLabel(expanded: expanded))
+            .padding(.horizontal, 8)
             .frame(height: active ? 36 : 0)
             .clipped().opacity(active ? 1 : 0)
             .accessibilityHidden(!active).allowsHitTesting(active).disabled(!active)
             .help(label)
     }
-
-    private struct NavigationLabel: LabelStyle {
-        let expanded: Bool
-        func makeBody(configuration: Configuration) -> some View {
-            HStack(spacing: 12) {
-                configuration.icon.frame(width: 40, height: 36)
-                if expanded { configuration.title.lineLimit(1); Spacer() }
-            }
-        }
-    }
 }
 
 struct WorkspaceHeader: View {
     @Bindable var model: WorkspaceModel
-    var searchFocused: FocusState<Bool>.Binding
+    @Binding var requestSearchFocus: Bool
     let availableWidth: CGFloat
     private var title: some View {
         let page = model.section.capitalized
@@ -117,32 +143,16 @@ struct WorkspaceHeader: View {
     }
 
     private var search: some View {
-        HStack {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField(model.ui("SearchBox.PlaceholderText"), text: $model.search)
-                .textFieldStyle(.plain).focused(searchFocused)
-                .accessibilityIdentifier("workspace-search")
-                .onExitCommand {
-                    if !model.search.isEmpty { model.search = "" }
-                    else { searchFocused.wrappedValue = false; model.listFocusRequest = UUID() }
-                }
-                .onSubmit {
-                    guard !model.loadingItems, let item = model.batchProjection.visible.first else { return }
-                    model.selection = [item.id]; searchFocused.wrappedValue = false; model.listFocusRequest = UUID()
-                }
-            if !model.search.isEmpty {
-                Button { model.search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
-                    .buttonStyle(.plain).accessibilityLabel(model.ui("ClearConfirmButton"))
-            }
-        }.padding(8).background(.background, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(searchFocused.wrappedValue ? Color.accentColor : Color.secondary.opacity(0.24)))
+        WorkspaceSearchField(model: model, requestFocus: $requestSearchFocus)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("workspace-search")
     }
 
     private var add: some View {
-        Menu(model.ui("AddButton.Content")) {
-            Button(model.ui("AddFilesMenuItem.Text")) { model.chooseFiles() }
-            Button(model.ui("AddFolderMenuItem.Text")) { model.chooseFiles(foldersOnly: true) }
-            Button(model.ui("AddTextUrlMenuItem.Text")) { model.showsTextIntake = true }
+        Menu(model.ui("AddButton.Content"), systemImage: "plus") {
+            Button(model.ui("AddFilesMenuItem.Text"), systemImage: "doc.badge.plus") { model.chooseFiles() }
+            Button(model.ui("AddFolderMenuItem.Text"), systemImage: "folder.badge.plus") { model.chooseFiles(foldersOnly: true) }
+            Button(model.ui("AddTextUrlMenuItem.Text"), systemImage: "text.badge.plus") { model.showsTextIntake = true }
         }.fixedSize().controlSize(.large).accessibilityIdentifier("workspace-add")
     }
 

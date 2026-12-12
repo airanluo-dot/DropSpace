@@ -40,8 +40,10 @@ struct LyricsFontControl: View {
                         .onSubmit { finishText() }
                         .onExitCommand { restored = false; invalid = false; text = formatted; editingText = false }
                         .accessibilityIdentifier("lyrics-font-size")
-                    Button(model.ui("LyricsResetFonts")) { select(16); flush() }
-                        .accessibilityIdentifier("LyricsFontSizeReset")
+                    ViewThatFits(in: .horizontal) {
+                        resetButton.fixedSize()
+                        resetButton.labelStyle(.iconOnly)
+                    }
                 }
                 Text(model.ui("LyricsOriginalFontPreview")).font(.system(size: draft, weight: .semibold))
                 Text(model.ui("LyricsTranslationFontPreview")).font(.system(size: draft * 0.875)).foregroundStyle(.secondary)
@@ -56,6 +58,11 @@ struct LyricsFontControl: View {
         }
         .onChange(of: model.ui.language) { _, _ in text = formatted; invalid = false; restored = false }
         .onDisappear { flush() }
+    }
+    private var resetButton: some View {
+        Button(model.ui("LyricsResetFonts"), systemImage: "arrow.counterclockwise") { select(16); flush() }
+            .help(model.ui("LyricsResetFonts"))
+            .accessibilityIdentifier("LyricsFontSizeReset")
     }
     private func edit(_ input: String) {
         text = input; restored = false

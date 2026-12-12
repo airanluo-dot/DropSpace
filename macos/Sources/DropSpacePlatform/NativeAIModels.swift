@@ -13,6 +13,7 @@ import DropSpaceInfrastructure
     public private(set) var cancelled = Set<String>()
     public private(set) var cancelling = Set<String>()
     public private(set) var removing = Set<String>()
+    public private(set) var cleaning = Set<String>()
     public private(set) var failedActions: [String: String] = [:]
     public var beforeChange: (@MainActor () async -> Void)?
     public var afterChange: (@MainActor () -> Void)?
@@ -24,14 +25,19 @@ import DropSpaceInfrastructure
     public func refresh() async {
         for model in catalog { await refresh(model.id) }
     }
-    private func refresh(_ id: String) async {
+    public func refresh(_ id: String) async {
         do {
-            inventory[id] = try await store.inspect(id)
-            if failedActions[id] == "Inspect" { failures[id] = nil; failedActions[id] = nil }
+            let item = try await store.inspect(id)
+            inventory[id] = item
+            if failedActions[id] == "Inspect" ||
+                (failedActions[id] == "Delete" && !item.pendingCleanup && !item.hasArtifacts) {
+                failures[id] = nil
+                failedActions[id] = nil
+            }
         } catch { failures[id] = error.localizedDescription; failedActions[id] = "Inspect" }
     }
     public func install(_ id: String) {
-        guard jobs[id] == nil, !removing.contains(id), !cancelling.contains(id) else { return }
+        guard jobs[id] == nil, !removing.contains(id), !cancelling.contains(id), !cleaning.contains(id) else { return }
         cancelled.remove(id); failedActions[id] = nil; progress[id] = nil
         let generation = UUID(); generations[id] = generation; failures[id] = nil; running.insert(id)
         jobs[id] = Task { [weak self] in
@@ -63,7 +69,7 @@ import DropSpaceInfrastructure
         await refresh(id); afterChange?()
     }
     public func remove(_ id: String) async {
-        guard removing.insert(id).inserted else { return }
+        guard !cleaning.contains(id), removing.insert(id).inserted else { return }
         defer { removing.remove(id) }
         await cancel(id); await beforeChange?()
         do { try await store.remove(id); failures[id] = nil; failedActions[id] = nil; cancelled.remove(id); progress[id] = nil }
@@ -71,6 +77,12 @@ import DropSpaceInfrastructure
         await refresh(id); afterChange?()
     }
     public func retryCleanup() async { await store.retryPendingCleanup(); await refresh() }
+    public func retryCleanup(_ id: String) async {
+        guard !running.contains(id), !removing.contains(id), cleaning.insert(id).inserted else { return }
+        defer { cleaning.remove(id) }
+        await store.retryPendingCleanup(only: id)
+        await refresh(id)
+    }
     public func shutdown() async {
         let tasks = Array(jobs.values); generations.removeAll()
         for task in tasks { task.cancel() }; for task in tasks { await task.value }

@@ -213,7 +213,7 @@ private struct NearbySharesView: View {
             Text(ui("NearbyLinksLifetime")).font(.caption).foregroundStyle(.secondary)
             if !model.settings.enableNearbySharing {
                 Text(ui("NearbyLinksDisabled")).foregroundStyle(.secondary)
-                Button(ui("DevicesSharingSection.Text") + "…") {
+                Button(ui("DevicesSharingSection.Text") + "…", systemImage: "gearshape") {
                     shares.showsPanel = false
                     model.settingsSection = "Devices"
                     model.openSettings?()
@@ -273,6 +273,7 @@ struct ShareSheet<Content: View>: View {
                 Button(ui("CommonClose"), action: close).keyboardShortcut(.cancelAction)
             }
         }.padding(24).frame(width: 550)
+            .labelStyle(.titleAndIcon).buttonStyle(.automatic)
     }
 }
 
@@ -305,13 +306,18 @@ struct ShareLinkActions: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(verbatim: descriptor.url.absoluteString).font(.callout.monospaced()).textSelection(.enabled)
                 .accessibilityIdentifier(descriptor.isEncrypted ? "InternetShareURL" : "NearbyShareURL")
-            HStack {
-                Button(ui("CopyShareLink"), action: copy).buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier(descriptor.isEncrypted ? "CopyInternetShare" : "CopyNearbyShare")
-                Button(ui(showsQR ? "Mac.HideQR" : "OpenShareQr"), action: toggleQR)
-                Spacer()
-                Button(ui("RevokeShareButton"), role: .destructive, action: revoke)
-                    .accessibilityIdentifier(descriptor.isEncrypted ? "RevokeInternetShare" : "RevokeNearbyShare")
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    copyButton.fixedSize()
+                    qrButton.fixedSize()
+                    Spacer()
+                    revokeButton.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    copyButton
+                    qrButton
+                    revokeButton
+                }
             }
             if showsQR {
                 NearbyShareQR(value: descriptor.url.absoluteString, failureText: ui("Mac.ShareQRFailed"))
@@ -320,6 +326,19 @@ struct ShareLinkActions: View {
                     .accessibilityLabel(ui(descriptor.isEncrypted ? "Mac.SecureQR" : "NearbyLinkQrAutomationName"))
             }
         }.padding(12).background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var copyButton: some View {
+        Button(ui("CopyShareLink"), systemImage: "doc.on.doc", action: copy)
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier(descriptor.isEncrypted ? "CopyInternetShare" : "CopyNearbyShare")
+    }
+    private var qrButton: some View {
+        Button(ui(showsQR ? "Mac.HideQR" : "OpenShareQr"), systemImage: showsQR ? "eye.slash" : "qrcode", action: toggleQR)
+    }
+    private var revokeButton: some View {
+        Button(ui("RevokeShareButton"), role: .destructive, action: revoke)
+            .accessibilityIdentifier(descriptor.isEncrypted ? "RevokeInternetShare" : "RevokeNearbyShare")
     }
 }
 

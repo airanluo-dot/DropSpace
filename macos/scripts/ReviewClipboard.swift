@@ -5,7 +5,7 @@ import DropSpaceCore
 import DropSpacePlatform
 
 @MainActor enum ReviewClipboard {
-    private enum Failure: Error { case isolation, preferences, write, capture, deduplication, preview, copy }
+    private enum Failure: Error { case isolation, preferences, write, capture, deduplication, preview, copy, searchFocus, search, clearSearch }
 
     static func run(_ model: WorkspaceModel,
                     snapshot: @MainActor (String, String) async throws -> Void) async throws {
@@ -102,6 +102,22 @@ import DropSpacePlatform
         let restored = try await model.preferences.load()
         guard restored.clipboardPaused, restored.recentFiles == original else { throw Failure.preferences }
         print("OK clipboard and file relay preferences saved, reloaded and restored")
+
+        // Exercise the app's own field editor without sending keyboard events.
+        model.searchFocusRequest = UUID()
+        try await wait(for: .searchFocus) {
+            (model.workspaceWindow?.firstResponder as? NSTextView)?.isFieldEditor == true
+        }
+        guard let editor = model.workspaceWindow?.firstResponder as? NSTextView else { throw Failure.searchFocus }
+        editor.insertText("灯塔", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try await wait(for: .search) {
+            model.search == "灯塔" && !model.loadingItems && model.items.count == 1 && model.items.first?.id == card.id
+        }
+        editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        try await wait(for: .clearSearch) {
+            model.search.isEmpty && !model.loadingItems && model.items.count == 2
+        }
+        print("OK local search field, Chinese substring and Escape")
         model.navigate(to: "space")
         print("OK isolated named pasteboard, two records, duplicate suppression, text preview and self-copy")
     }

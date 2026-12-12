@@ -42,6 +42,7 @@ public enum SettingsMerge {
             return result
         }
         let value = try apply(object(baseline),object(requested),object(latest))
-        return try JSONDecoder().decode(AppSettings.self,from:JSONSerialization.data(withJSONObject:value)).validated()
+        return try JSONDecoder().decode(AppSettings.self, from: JSONSerialization.data(withJSONObject: value))
+            .validated(replacing: latest)
     }
 }

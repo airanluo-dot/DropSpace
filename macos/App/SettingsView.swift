@@ -22,7 +22,7 @@ struct SettingsView: View {
         VStack(spacing: 0) {
             SettingsNavigation(model: model, categories: categories, selection: $model.settingsSection)
             Divider()
-            if let error = model.error { Text(error).foregroundStyle(.red).textSelection(.enabled).padding(.horizontal, 24) }
+            SettingsError(model: model).padding(.horizontal, 24)
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     switch section {
@@ -41,6 +41,11 @@ struct SettingsView: View {
                     }
                 }.frame(maxWidth: 780, alignment: .leading).padding(24).frame(maxWidth: .infinity, alignment: .leading)
             }.id(section)
+        }
+        .onKeyPress(.tab) { press in
+            guard press.modifiers == .control || press.modifiers == [.control, .shift] else { return .ignored }
+            model.settingsSection = SettingsNavigation.adjacent(to: section, in: categories, backwards: press.modifiers.contains(.shift))
+            return .handled
         }
         .onChange(of: section, initial: true) { _, value in
             if !visible(value) { explicit.insert(value) }
@@ -106,8 +111,13 @@ struct SettingsView: View {
             }.buttonStyle(.plain).accessibilityIdentifier("AboutReleaseHistory")
                 .accessibilityLabel(model.ui("AboutReleaseHistoryHint")).help(model.ui("AboutReleaseHistoryHint"))
             Text(Baseline.display).font(.system(size: 28, weight: .semibold)).textSelection(.enabled)
-            Text(model.ui("AboutReleaseHistoryHint")).foregroundStyle(.secondary)
-            Link("GitHub", destination: URL(string: "https://github.com/airanluo-dot/DropSpace")!)
+            Button(model.ui("ViewReleaseNotesButton.Content"), systemImage: "clock.arrow.circlepath") {
+                model.island?.showReleaseHistory()
+            }
+            .accessibilityIdentifier("AboutReleaseHistoryButton")
+            Link(destination: URL(string: "https://github.com/airanluo-dot/DropSpace")!) {
+                Label("GitHub", systemImage: "arrow.up.forward.square")
+            }
         }.frame(maxWidth: .infinity).padding(.top, 42)
     }
 }

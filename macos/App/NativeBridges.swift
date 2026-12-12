@@ -4,6 +4,72 @@ import Quartz
 import UniformTypeIdentifiers
 import DropSpacePlatform
 
+/// AppKit owns the search glyph, cancel button, focus ring and field editor.
+struct WorkspaceSearchField: NSViewRepresentable {
+    let model: WorkspaceModel
+    @Binding var requestFocus: Bool
+
+    func makeCoordinator() -> Delegate { Delegate(model: model) }
+
+    func makeNSView(context: Context) -> NSSearchField {
+        let field = NSSearchField()
+        field.controlSize = .large
+        field.sendsSearchStringImmediately = true
+        field.sendsWholeSearchString = false
+        field.delegate = context.coordinator
+        field.target = context.coordinator
+        field.action = #selector(Delegate.searchChanged(_:))
+        field.setAccessibilityIdentifier("workspace-search")
+        return field
+    }
+
+    func updateNSView(_ field: NSSearchField, context: Context) {
+        let title = model.ui("SearchBox.PlaceholderText")
+        field.placeholderString = title
+        field.setAccessibilityLabel(title)
+        if field.stringValue != model.search, (field.currentEditor() as? NSTextView)?.hasMarkedText() != true {
+            field.stringValue = model.search
+        }
+        if requestFocus {
+            Task { @MainActor [weak field] in
+                guard requestFocus, let field, let window = field.window else { return }
+                window.makeFirstResponder(field)
+                field.selectText(nil)
+                requestFocus = false
+            }
+        }
+    }
+
+    @MainActor final class Delegate: NSObject, NSSearchFieldDelegate {
+        let model: WorkspaceModel
+        init(model: WorkspaceModel) { self.model = model }
+
+        @objc func searchChanged(_ field: NSSearchField) {
+            guard (field.currentEditor() as? NSTextView)?.hasMarkedText() != true else { return }
+            model.search = field.stringValue
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+            guard !textView.hasMarkedText() else { return false }
+            switch command {
+            case #selector(NSResponder.insertNewline(_:)):
+                guard !model.loadingItems, let item = model.batchProjection.visible.first else { return true }
+                model.selection = [item.id]
+            case #selector(NSResponder.cancelOperation(_:)):
+                if !control.stringValue.isEmpty {
+                    control.stringValue = ""
+                    model.search = ""
+                    return true
+                }
+            default: return false
+            }
+            control.window?.makeFirstResponder(nil)
+            model.listFocusRequest = UUID()
+            return true
+        }
+    }
+}
+
 struct NativeTextPreview: NSViewRepresentable {
     let text: String
     let monospaced: Bool

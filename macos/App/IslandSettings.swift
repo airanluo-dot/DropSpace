@@ -10,15 +10,12 @@ struct IslandSettings: View {
     var body: some View {
         appearance
         SettingsGroup(model.ui("Mac.Island.Avoidance")) {
-            SettingsSwitch(model: model, title: "Mac.Island.AutoAvoidance", key: \.islandAppearance.avoidNativeIsland,
-                           help: "Mac.Island.AvoidanceHelp")
-            if model.settings.islandAppearance.avoidNativeIsland {
-                IslandCaptureSwitch(model: model, key: \.measureNativeIsland, title: "Mac.Island.Measure",
-                                    detail: "Mac.Island.MeasureHelp", missing: "Mac.Island.MeasureDenied",
-                                    identifier: "island-measure-system")
-                SettingsValueSlider(title: model.ui("Mac.Island.ExtraSpace"), model: model,
-                                    key: \.islandAppearance.nativeIslandPadding, range: 0...240, step: 2) { "\(Int($0)) pt" }
-            }
+            Text(model.ui("Mac.Island.AvoidanceHelp")).font(.callout).foregroundStyle(.secondary)
+            IslandCaptureSwitch(model: model, key: \.measureNativeIsland, title: "Mac.Island.Measure",
+                                detail: "Mac.Island.MeasureHelp", missing: "Mac.Island.MeasureDenied",
+                                identifier: "island-measure-system")
+            SettingsValueSlider(title: model.ui("Mac.Island.ExtraSpace"), model: model,
+                                key: \.islandAppearance.nativeIslandPadding, range: 0...240, step: 2) { "\(Int($0)) pt" }
         }
         behavior
         IslandPositionSettings(model: model)
@@ -116,14 +113,14 @@ private struct IslandPositionSettings: View {
                         HStack(spacing: 12) {
                             coordinate("X", $x)
                             coordinate("Y", $y)
-                            Button(model.ui("ApplyIslandPlacementButton.Content")) { apply(to: selected) }
+                            Button(model.ui("ApplyIslandPlacementButton.Content"), systemImage: "checkmark") { apply(to: selected) }
                                 .disabled(coordinates == nil)
-                            Button(model.ui("ResetIslandPlacementButton.Content")) {
+                            Button(model.ui("ResetIslandPlacementButton.Content"), systemImage: "arrow.counterclockwise") {
                                 model.update { $0.overlayPlacements.removeValue(forKey: selectedID) }
                                 reset(selected, placement: nil)
                             }
                         }
-                        Button(model.ui("AdjustIslandPlacementButton.Content")) {
+                        Button(model.ui("AdjustIslandPlacementButton.Content"), systemImage: "arrow.up.and.down.and.arrow.left.and.right") {
                             model.island?.beginPositionEdit(displayID: selectedID)
                         }
                         Text(model.ui("Mac.Island.Coordinates")).font(.caption).foregroundStyle(.secondary)
@@ -137,6 +134,9 @@ private struct IslandPositionSettings: View {
         .onChange(of: model.settings.overlayMonitor) { _, _ in load(choose: true) }
         .onChange(of: selectedID) { _, _ in load(choose: false) }
         .onChange(of: saved) { _, _ in load(choose: false) }
+        .onChange(of: model.settings.islandAppearance.compactScale) { _, _ in
+            if saved?.custom != true { load(choose: false) }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
             screens = NSScreen.screens
             load(choose: selected == nil)
@@ -165,14 +165,21 @@ private struct IslandPositionSettings: View {
     }
     private func load(choose: Bool) {
         if choose {
-            let target = screens.first { IslandController.screenKey($0) == model.settings.overlayMonitor } ?? screens.first
+            let target = model.settings.overlayMonitor == "automatic"
+                ? screens.first { $0.islandHousing != nil } ?? NSScreen.main ?? screens.first
+                : screens.first { IslandController.screenKey($0) == model.settings.overlayMonitor } ?? screens.first
             if let target { selectedID = IslandController.screenKey(target) }
         }
         if let selected { reset(selected, placement: saved) }
     }
     private func reset(_ screen: NSScreen, placement: MonitorPlacement?) {
-        x = String(Int((placement?.x ?? screen.visibleFrame.midX - screen.frame.minX).rounded()))
-        y = String(Int((placement?.y ?? screen.frame.maxY - screen.visibleFrame.maxY + 8).rounded()))
+        let custom = placement.flatMap { $0.custom ? $0 : nil }
+        let housing = screen.islandHousing
+        let proposed = screen.islandViewport(compactScale: model.settings.islandAppearance.compactScale).anchor(below: nil)
+        let center = housing?.camera.midX ?? proposed.x
+        let top = housing?.top ?? proposed.y
+        x = String(Int((custom?.x ?? center - screen.frame.minX).rounded()))
+        y = String(Int((custom?.y ?? screen.frame.maxY - top).rounded()))
     }
     private func apply(to screen: NSScreen) {
         guard let point = coordinates else { return }
@@ -209,7 +216,7 @@ private struct DragSettings: View {
                     Text(model.ui("Mac.Drag.Exclusions")).font(.callout).foregroundStyle(.secondary)
                 }
             }
-            Button(model.ui("CopyDragCompatibilityReportButton.Content")) {
+            Button(model.ui("CopyDragCompatibilityReportButton.Content"), systemImage: "doc.on.doc") {
                 guard let report = model.island?.drag.compatibilityReport, let clipboard = model.clipboard else { return }
                 do { try clipboard.copySensitive(report); copied = true }
                 catch { model.error = error.localizedDescription }

@@ -34,6 +34,9 @@ jobs:
       - name: Review the requested windows in an isolated profile
         if: contains(github.event.head_commit.message, '[inspect]')
         run: macos/scripts/check-native.sh --review-windows
+      - name: Resolve native control symbols in AppKit
+        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[inspect]') }}
+        run: python3 macos/scripts/review-symbols.py
       - name: Preserve the explicitly requested native window review
         if: always() && contains(github.event.head_commit.message, '[inspect]')
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

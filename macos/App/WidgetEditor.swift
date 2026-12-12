@@ -83,7 +83,7 @@ struct WidgetEditor: View {
             selectionControls
             Text(model.ui("WidgetLibrary")).font(.title3.weight(.semibold))
             grid(layout.library, isLibrary: true)
-            Button(model.ui("WidgetsReset")) {
+            Button(model.ui("WidgetsReset"), systemImage: "arrow.counterclockwise") {
                 edits.enqueue(model) { $0 = .default; return true }
             }.accessibilityIdentifier("widgets-reset")
         }
@@ -99,7 +99,7 @@ struct WidgetEditor: View {
                     })) {
                         Text(model.ui("WidgetNone")).tag(nil as WidgetID?)
                         ForEach([WidgetID.clock, .resourceUsage], id: \.self) { id in
-                            Text(model.ui(id.titleKey)).tag(Optional(id))
+                            Label(model.ui(id.titleKey), systemImage: id.symbol).tag(Optional(id))
                         }
                     }.accessibilityIdentifier("widgets-compact-\(index)")
                 }
@@ -191,21 +191,13 @@ struct WidgetEditor: View {
             HStack(spacing: 12) {
                 if let item = selected {
                     Text(model.ui(item.id.titleKey)).lineLimit(1)
-                    ForEach(item.id.sizes, id: \.self) { size in
-                        let active = item.size == size
-                        let title = model.ui("WidgetSize") + " \(size.columns) × \(size.rows)"
-                        Button {
-                            edits.enqueue(model, id: item.id) { $0.resize(item.id, to: size) }
-                        } label: {
-                            RoundedRectangle(cornerRadius: 3).stroke(active ? Color.accentColor : .secondary, lineWidth: 2)
-                                .frame(width: CGFloat(size.columns) * 12, height: CGFloat(size.rows) * 12)
-                                .frame(width: 30, height: 28)
-                        }.accessibilityLabel(title).help(title).accessibilityAddTraits(active ? .isSelected : [])
-                    }
+                    sizeControl(item)
                 } else { Text(model.ui("WidgetSelect")).foregroundStyle(.secondary) }
                 Spacer()
-                Button(model.ui("WidgetRemove")) { if let selected { remove(selected.id) } }.disabled(selected == nil)
-                Button(model.ui("WidgetUndo")) { edits.undoLast(model) }.disabled(edits.undo == nil || edits.pending != 0)
+                Button(model.ui("WidgetRemove"), systemImage: "minus.circle") { if let selected { remove(selected.id) } }
+                    .disabled(selected == nil)
+                Button(model.ui("WidgetUndo"), systemImage: "arrow.uturn.backward") { edits.undoLast(model) }
+                    .disabled(edits.undo == nil || edits.pending != 0)
             }.frame(minHeight: 34)
             if let item = selected {
                 HStack(spacing: 20) {
@@ -216,6 +208,27 @@ struct WidgetEditor: View {
                 }.fixedSize()
             }
         }
+    }
+    @ViewBuilder private func sizeControl(_ item: WidgetPlacement) -> some View {
+        if item.id.sizes.count > 1 {
+            Picker(model.ui("WidgetSize"), selection: controlBinding(get: { item.size }, set: { size in
+                edits.enqueue(model, id: item.id) { $0.resize(item.id, to: size) }
+            })) {
+                ForEach(item.id.sizes, id: \.self) { size in
+                    sizeLabel(size).tag(size)
+                }
+            }
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
+            .accessibilityIdentifier("widgets-size-" + item.id.rawValue)
+        } else {
+            sizeLabel(item.size).foregroundStyle(.secondary)
+        }
+    }
+    private func sizeLabel(_ size: WidgetSize) -> some View {
+        let dimensions = "\(size.columns) × \(size.rows)"
+        let symbol = size.rows > 1 ? "square.grid.2x2" : size.columns > 1 ? "rectangle" : "square"
+        let description = model.ui("WidgetSize") + " " + dimensions
+        return Label(dimensions, systemImage: symbol).accessibilityLabel(description).help(description)
     }
     private func move(_ id: WidgetID, dx: Int, dy: Int) {
         edits.enqueue(model, id: id) { layout in

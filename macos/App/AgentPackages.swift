@@ -68,7 +68,7 @@ extension AgentCommandHandler {
             }
             let inventory = AgentJSON.array(models.catalog.map { package($0) } + [PackageProjection.netease(model)])
             if command == "dlc.refresh" { return inventory }
-            let busy = !models.running.isEmpty || !models.removing.isEmpty || model.neteaseControls.busy
+            let busy = !models.running.isEmpty || !models.removing.isEmpty || !models.cleaning.isEmpty || model.neteaseControls.busy
             return .object(["isBusy": .bool(busy), "packages": inventory])
         }
         let id = try args.string("id", max: 128)
@@ -77,9 +77,7 @@ extension AgentCommandHandler {
         let ui = model.ui
         switch command {
         case "dlc.download":
-            let count = bytes(item), locale = Locale(identifier: ui.language)
-            let size = ui("DlcSizeFormat", (Double(count) / 1e9).formatted(.number.precision(.fractionLength(2)).locale(locale)),
-                          count.formatted(.number.locale(locale)))
+            let size = aiModelSize(bytes(item), ui: ui)
             let details = ui("DlcDownloadConfirm", item.name, size) + "\n\n" + ui("DlcSource", AIModelCatalog.releaseBase)
             guard try await confirm(command, details) else { return .cancelled }
             try Task.checkCancellation()
@@ -236,7 +234,7 @@ private enum PackageProjection {
     @MainActor static func resource(_ item: AIModelDescriptor, models: NativeAIModels, downloadBytes: Int64) -> AgentJSON {
         let id = item.id, info = models.inventory[id], status = models.progress[id]
         let state: String
-        if models.removing.contains(id) { state = "Removing" }
+        if models.removing.contains(id) || models.cleaning.contains(id) { state = "Removing" }
         else if models.cancelling.contains(id) { state = "Canceling" }
         else if models.running.contains(id) { state = "Downloading" }
         else if models.failures[id] != nil { state = "Failed" }
@@ -248,10 +246,10 @@ private enum PackageProjection {
             "purposeResourceKey": .string(purpose), "downloadBytes": .int(downloadBytes), "canDownload": .bool(true)
         ])
         let inspection: AgentJSON = info.map { value in
-            .object(["isInstalled": .bool(value.installed), "hasArtifacts": .bool(value.artifactBytes > 0),
+            .object(["isInstalled": .bool(value.installed), "hasArtifacts": .bool(value.hasArtifacts),
                      "installedBytes": .int(value.artifactBytes), "enabled": .bool(value.enabled), "pendingCleanup": .bool(value.pendingCleanup),
-                     "canDownload": .bool(!models.running.contains(id)), "unavailableReasonResourceKey": .null,
-                     "canDelete": .bool(value.artifactBytes > 0 || value.pendingCleanup)])
+                     "canDownload": .bool(!models.running.contains(id) && !models.removing.contains(id) && !value.pendingCleanup),
+                     "unavailableReasonResourceKey": .null, "canDelete": .bool(value.hasArtifacts || value.pendingCleanup)])
         } ?? .null
         let transfer: AgentJSON = status.map { progress in
             let sample = progress.metrics

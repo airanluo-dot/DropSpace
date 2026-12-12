@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory(prefix='DropSpaceReview-') as isolated:
         'privacyChoicesCompleted': True, 'clipboardPaused': True, 'language': 'zh-CN',
         'startAtLogin': False, 'autoCheckForUpdates': False, 'showFileRelaySettingsPage': True,
         'theme': 'light',
-        'islandAppearance': {'theme': 'light', 'resident': True, 'avoidNativeIsland': False, 'idleContent': 'clock'},
+        'islandAppearance': {'theme': 'light', 'resident': True, 'idleContent': 'clock'},
         'overlayMotion': 'reduced', 'automaticDownloadConnections': True,
         'islandActivity': {'useMediaSourceAllowList': True, 'allowedMediaSourceAppIDs': []},
         'lyrics': {'enabled': True, 'localOnly': True, 'localLrcDirectory': isolated, 'aiTranslationEnabled': False},

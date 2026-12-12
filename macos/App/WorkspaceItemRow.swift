@@ -32,29 +32,29 @@ struct WorkspaceItemMenu: View {
     var body: some View {
         let values = useSelection ? model.actionSelection(for: item) : [item]
         let pin = values.contains { !$0.isPinned }
-        if item.canOpen { Button(model.ui("OpenItemButton.Content")) { model.open(item) } }
-        if item.status == .available { Button(model.ui("PreviewItemMenuItem.Text")) { model.preview(item) } }
-        if item.canReference { Button(model.ui("RetrievalReference.Content")) { model.openReference(item) } }
-        if item.source == .recent { Button(model.ui("RetrievalKeep.Content")) { model.retainRecent(item) } }
-        if item.canLocate { Button(model.ui("LocateItemButton.Content")) { model.replaceReference(item) } }
+        if item.canOpen { Button(model.ui("OpenItemButton.Content"), systemImage: QuickAction.open.symbol) { model.open(item) } }
+        if item.status == .available { Button(model.ui("PreviewItemMenuItem.Text"), systemImage: QuickAction.preview.symbol) { model.preview(item) } }
+        if item.canReference { Button(model.ui("RetrievalReference.Content"), systemImage: "rectangle.on.rectangle") { model.openReference(item) } }
+        if item.source == .recent { Button(model.ui("RetrievalKeep.Content"), systemImage: "tray.and.arrow.down") { model.retainRecent(item) } }
+        if item.canLocate { Button(model.ui("LocateItemButton.Content"), systemImage: "folder.badge.questionmark") { model.replaceReference(item) } }
         if item.file != nil, item.status == .available {
-            Button(model.ui("Mac.Workspace.Reveal")) { model.reveal(item) }
+            Button(model.ui("Mac.Workspace.Reveal"), systemImage: QuickAction.showInFolder.symbol) { model.reveal(item) }
         }
-        if item.kind == .url { Button(model.ui("DownloadUrl")) { model.downloadItem(item) } }
+        if item.kind == .url { Button(model.ui("DownloadUrl"), systemImage: "arrow.down.circle") { model.downloadItem(item) } }
         if item.kind == .image, item.payloadPath != nil {
-            Button(model.ui("ExportItemButton.Content")) { model.exportImage(item) }.disabled(!item.canCopy)
+            Button(model.ui("ExportItemButton.Content"), systemImage: "square.and.arrow.up") { model.exportImage(item) }.disabled(!item.canCopy)
         }
         Divider()
-        Button(model.ui("CopyItemButton.Content")) { model.copy(values) }.disabled(!ItemSelection.supportsCopy(values))
+        Button(model.ui("CopyItemButton.Content"), systemImage: QuickAction.copy.symbol) { model.copy(values) }.disabled(!ItemSelection.supportsCopy(values))
         if values.allSatisfy({ $0.file != nil }) {
-            Button(model.ui("RetrievalCopyPath.Content")) { model.copy(values, pathOnly: true) }
+            Button(model.ui("RetrievalCopyPath.Content"), systemImage: QuickAction.copyPath.symbol) { model.copy(values, pathOnly: true) }
                 .disabled(!ItemSelection.supportsCopy(values))
         }
-        Button(model.ui(pin ? "ItemPin" : "ItemUnpin")) { model.pin(values, pin) }
+        Button(model.ui(pin ? "ItemPin" : "ItemUnpin"), systemImage: pin ? "pin" : "pin.slash") { model.pin(values, pin) }
         localActions(values)
         networkActions(values)
         Divider()
-        Button(model.ui("RemoveItemMenuItem.Text"), role: .destructive) {
+        Button(model.ui("RemoveItemMenuItem.Text"), systemImage: "trash", role: .destructive) {
             if useSelection { model.requestRemoval(values) } else { model.remove(values) }
         }
     }
@@ -66,7 +66,7 @@ struct WorkspaceItemMenu: View {
         if !actions.isEmpty {
             Divider()
             ForEach(actions, id: \.self) { action in
-                Button(model.ui(action.labelResource)) { model.perform(action, values) }
+                Button(model.ui(action.labelResource), systemImage: action.symbol) { model.perform(action, values) }
             }
         }
     }
@@ -77,11 +77,11 @@ struct WorkspaceItemMenu: View {
         let nearby = model.settings.enableNearbySharing && model.shares != nil
         let secure = model.settings.enableInternetSharing && model.internetShares?.isConfigured == true
         Divider()
-        Button(model.ui("Mac.SystemShare")) { model.shareUsingSystem(values) }
+        Button(model.ui("Mac.SystemShare"), systemImage: "square.and.arrow.up") { model.shareUsingSystem(values) }
             .disabled(!model.canShareUsingSystem(values))
         if devices, model.settings.enableCrossDeviceClipboard, values.count == 1,
            let peers = model.devices, peers.canSendToClipboard(values[0]) {
-            Button(model.ui("Mac.SendToClipboard")) {
+            Button(model.ui("Mac.SendToClipboard"), systemImage: "clipboard") {
                 model.presentWorkspaceForAction()
                 model.sendToPeerClipboard(values[0])
             }
@@ -91,12 +91,12 @@ struct WorkspaceItemMenu: View {
         networkAction(.internetLink, values, enabled: secure && available)
         let paired = model.devices?.peers.contains(where: { $0.trustState == .trusted }) == true
         let ready = devices && nearby && secure && model.settings.enableCrossDeviceClipboard && paired
-        Button(model.ui("DevicesSharingSection.Text") + "…") { model.settingsSection = "Devices"; model.openSettings?() }
+        Button(model.ui("DevicesSharingSection.Text") + "…", systemImage: "gearshape") { model.settingsSection = "Devices"; model.openSettings?() }
             .help(model.ui(ready ? "DevicesSharingSection.Text" : "NetworkActionSetupRequired"))
     }
 
     private func networkAction(_ action: QuickAction, _ items: [DropItem], enabled: Bool) -> some View {
-        Button(model.ui(action.labelResource)) { model.perform(action, items) }
+        Button(model.ui(action.labelResource), systemImage: action.symbol) { model.perform(action, items) }
             .disabled(!enabled).help(model.ui(enabled ? action.labelResource : "NetworkActionSetupRequired"))
     }
 }
@@ -187,13 +187,12 @@ struct WorkspaceItemRow: View {
                                                  preferences: model.settings.quickActionPreferences).primary
         return HStack(spacing: 6) {
             ForEach(actions, id: \.self) { action in
-                Button { model.perform(action, values) } label: {
-                    Image(systemName: action.symbol).font(.system(size: 14, weight: .medium))
-                        .frame(width: 26, height: 24).contentShape(Rectangle())
-                }.accessibilityLabel(model.ui(action.labelResource)).help(model.ui(action.labelResource))
+                let title = model.ui(action.labelResource)
+                Button(title, systemImage: action.symbol) { model.perform(action, values) }
+                    .help(title)
                     .accessibilityIdentifier("workspace-action-" + action.rawValue + "-" + item.id.uuidString)
             }
-        }.buttonStyle(.plain).fixedSize()
+        }.labelStyle(.iconOnly).buttonStyle(.borderless).controlSize(.large).fixedSize()
     }
 
     private func controls(_ values: [DropItem]) -> some View {
@@ -203,7 +202,7 @@ struct WorkspaceItemRow: View {
                 primaryControls(values).labelStyle(.iconOnly).fixedSize()
             }
             Spacer(minLength: 0)
-            Menu(model.ui("MoreItemButton.Content")) {
+            Menu(model.ui("MoreItemButton.Content"), systemImage: "ellipsis.circle") {
                 WorkspaceItemMenu(item: item, model: model, useSelection: true, hidePrimary: true)
             }.fixedSize()
         }.buttonStyle(.bordered).controlSize(.regular).lineLimit(1)
@@ -213,11 +212,11 @@ struct WorkspaceItemRow: View {
         let pin = values.contains { !$0.isPinned }
         return HStack(spacing: 6) {
             if item.canOpen {
-                actionButton("OpenItemButton.Content", "arrow.up.forward.square") { model.open(item) }
+                actionButton("OpenItemButton.Content", QuickAction.open.symbol) { model.open(item) }
             } else if item.status == .available {
-                actionButton("PreviewItemMenuItem.Text", "eye") { model.preview(item) }
+                actionButton("PreviewItemMenuItem.Text", QuickAction.preview.symbol) { model.preview(item) }
             }
-            actionButton("CopyItemButton.Content", "doc.on.doc") { model.copy(values) }
+            actionButton("CopyItemButton.Content", QuickAction.copy.symbol) { model.copy(values) }
                 .disabled(!ItemSelection.supportsCopy(values))
             actionButton(pin ? "ItemPin" : "ItemUnpin", pin ? "pin" : "pin.slash") { model.pin(values, pin) }
             if item.canLocate {
@@ -235,20 +234,6 @@ struct WorkspaceItemRow: View {
 
     private func actionButton(_ resource: String, _ symbol: String, perform: @escaping @MainActor () -> Void) -> some View {
         let title = model.ui(resource)
-        return Button(action: perform) { Label(title, systemImage: symbol) }.help(title)
-    }
-}
-
-private extension QuickAction {
-    var symbol: String {
-        switch self {
-        case .hashSha256: "number"
-        case .compressZip: "doc.zipper"
-        case .generateQr: "qrcode"
-        case .resizeImage: "arrow.up.left.and.arrow.down.right"
-        case .convertImage: "photo.on.rectangle"
-        case .stripMetadata: "eraser"
-        default: "ellipsis"
-        }
+        return Button(title, systemImage: symbol, action: perform).help(title)
     }
 }

@@ -32,7 +32,9 @@ struct MacUpdateSettingsView: View {
             }
             SettingsCard {
                 VStack(alignment: .leading, spacing: 6) {
-                    Link("DropSpace · macOS (DMG)", destination: model.updates?.release?.installer.url ?? MacUpdateOrigin.downloads)
+                    Link(destination: model.updates?.release?.installer.url ?? MacUpdateOrigin.downloads) {
+                        Label("DropSpace · macOS (DMG)", systemImage: "externaldrive")
+                    }
                     Text(ui("Mac.UpdateSecurity")).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
                 }
             }
@@ -87,17 +89,22 @@ struct MacUpdateSettingsView: View {
 
     @ViewBuilder private func actions(_ updates: NativeUpdateService) -> some View {
         if updates.isBusy {
-            if updates.phase != .installing { Button(ui("CommonCancel")) { updates.cancel() }.accessibilityIdentifier("CancelUpdate") }
+            if updates.phase != .installing {
+                Button(ui("CommonCancel"), systemImage: "xmark.circle") { updates.cancel() }.accessibilityIdentifier("CancelUpdate")
+            }
         } else {
-            Button(ui("CheckUpdatesButton.Content")) { updates.check() }.accessibilityIdentifier("CheckUpdates")
+            Button(ui("CheckUpdatesButton.Content"), systemImage: "arrow.clockwise") { updates.check() }
+                .accessibilityIdentifier("CheckUpdates")
             if updates.canDownload {
-                Button(ui("DownloadUpdateButton.Content")) { updates.download() }.accessibilityIdentifier("DownloadUpdate")
+                Button(ui("DownloadUpdateButton.Content"), systemImage: "arrow.down.circle") { updates.download() }
+                    .accessibilityIdentifier("DownloadUpdate")
             }
             if updates.canInstall, let archive = updates.archive {
-                Button(ui("InstallUpdateButton.Content")) { updates.install() }
+                Button(ui("InstallUpdateButton.Content"), systemImage: "arrow.triangle.2.circlepath") { updates.install() }
                     .buttonStyle(.borderedProminent).accessibilityIdentifier("InstallUpdate")
-                Button(ui("OpenUpdateLocationButton.Content")) { NSWorkspace.shared.activateFileViewerSelecting([archive]) }
-                    .accessibilityIdentifier("OpenUpdateLocation")
+                Button(ui("OpenUpdateLocationButton.Content"), systemImage: "folder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([archive])
+                }.accessibilityIdentifier("OpenUpdateLocation")
             }
         }
     }
@@ -116,7 +123,8 @@ struct MacUpdateSettingsView: View {
                 Text(plan.manifest.tag).fontWeight(.medium).textSelection(.enabled)
                 Text(ui(label)).foregroundStyle(.secondary)
                 if let backup = plan.recoveryBundle {
-                    Button(ui("Mac.UpdateBackup")) { NSWorkspace.shared.activateFileViewerSelecting([backup]) }
+                    Button(ui("Mac.UpdateBackup"), systemImage: "folder") { NSWorkspace.shared.activateFileViewerSelecting([backup]) }
+                        .accessibilityIdentifier("OpenUpdateBackup-" + plan.id.uuidString)
                 }
             }
         }
@@ -142,18 +150,20 @@ struct NativeDownloadProgress: View {
     let metrics: DownloadMetrics
     let total: Int64?
     let ui: Localizer
+    var name: String?
 
     var body: some View {
         let stage = metrics.stage.rawValue
         let label = ui("DownloadStage" + stage.prefix(1).uppercased() + stage.dropFirst())
         if let total, total > 0 {
-            ProgressView(value: Double(min(metrics.received, total)), total: Double(total)).accessibilityLabel(label)
-        } else { ProgressView().controlSize(.small).accessibilityLabel(label) }
+            ProgressView(value: Double(min(metrics.received, total)), total: Double(total)).accessibilityLabel(name ?? label)
+        } else { ProgressView().controlSize(.small).accessibilityLabel(name ?? label) }
         Text(detail(stage: label)).font(.callout).monospacedDigit().foregroundStyle(.secondary)
     }
 
     private func detail(stage: String) -> String {
-        func bytes(_ value: Int64) -> String { ByteCountFormatter.string(fromByteCount: value, countStyle: .file) }
+        let style = ByteCountFormatStyle(style: .file, spellsOutZero: false, locale: Locale(identifier: ui.language))
+        func bytes(_ value: Int64) -> String { style.format(value) }
         var values = [stage, bytes(metrics.received) + " / " + (total.map(bytes) ?? ui("DownloadUnknownSize"))]
         if metrics.bytesPerSecond > 0 { values.append(bytes(Int64(metrics.bytesPerSecond)) + "/s") }
         if metrics.activeConnections > 0 { values.append(ui("DownloadActiveConnections", String(metrics.activeConnections))) }

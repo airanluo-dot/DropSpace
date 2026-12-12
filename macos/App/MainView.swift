@@ -6,7 +6,7 @@ import DropSpacePlatform
 struct MainView: View {
     @Bindable var model: WorkspaceModel
     @Environment(\.openWindow) private var openWindow
-    @FocusState private var searchFocused: Bool
+    @State private var requestSearchFocus = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -18,7 +18,7 @@ struct MainView: View {
                         NativeModulePage(model: model, modules: modules, manifest: selected.manifest, page: selected.page)
                             .id(model.section + "/" + selected.manifest.version)
                     } else {
-                        WorkspaceHeader(model: model, searchFocused: $searchFocused, availableWidth: viewport.size.width)
+                        WorkspaceHeader(model: model, requestSearchFocus: $requestSearchFocus, availableWidth: viewport.size.width)
                         WorkspaceNotices(model: model)
                         if model.section == "music" { MusicView(model: model) }
                         else {
@@ -38,7 +38,7 @@ struct MainView: View {
         }
         .onChange(of: model.searchFocusRequest) {
             if !model.isItemSection { model.section = "space" }
-            Task { @MainActor in searchFocused = true }
+            requestSearchFocus = true
         }
         .onChange(of: model.section) {
             model.search = ""
@@ -245,11 +245,11 @@ private struct WorkspaceMessage: View {
     var body: some View {
         if let message = model.error ?? model.status {
             HStack(alignment: .top) {
-                Image(systemName: model.error == nil ? "checkmark.circle" : "exclamationmark.triangle")
+                Image(systemName: model.error == nil ? "checkmark.circle" : "exclamationmark.triangle").accessibilityHidden(true)
                 Text(message).lineLimit(5).textSelection(.enabled).help(message)
                 Spacer()
-                Button { model.error = nil; model.status = nil } label: { Image(systemName: "xmark") }
-                    .buttonStyle(.plain).accessibilityLabel(model.ui("CommonClose"))
+                Button(model.ui("CommonClose"), systemImage: "xmark") { model.error = nil; model.status = nil }
+                    .buttonStyle(.borderless).labelStyle(.iconOnly).help(model.ui("CommonClose"))
             }
             .padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)).padding()
             .accessibilityIdentifier(model.error == nil ? "workspace-status" : "statusError")

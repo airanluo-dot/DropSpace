@@ -56,11 +56,11 @@ struct ModuleInventoryView: View {
                         .font(.callout).foregroundStyle(.secondary)
                 } else { Text(ui("DlcNotInstalled")).foregroundStyle(.secondary) }
                 if let package {
-                    let size = ByteCountFormatter.string(fromByteCount: package.bytes, countStyle: .file)
+                    let size = ByteCountFormatStyle(style: .file, spellsOutZero: false, locale: Locale(identifier: ui.language)).format(package.bytes)
                     Text(package.version + " · " + ui("DlcDownloadSize", size)).font(.callout).foregroundStyle(.secondary)
                 }
                 if let progress = snapshot.progress {
-                    NativeDownloadProgress(metrics: progress, total: package?.bytes, ui: ui)
+                    NativeDownloadProgress(metrics: progress, total: package?.bytes, ui: ui, name: ui("DlcPackageProgress", name))
                 } else if item.transaction != .none { Text(ui(transactionKey(item.transaction))) }
                 if let code = item.errorCode {
                     Text(failure(code, manifest: manifest)).font(.callout).foregroundStyle(.red).textSelection(.enabled)
@@ -99,7 +99,20 @@ struct ModuleInventoryView: View {
     }
 
     private func action(_ key: String, _ id: String, enabled: Bool, execute: @escaping () -> Void) -> some View {
-        Button(ui(key), action: execute).disabled(!enabled).accessibilityIdentifier(key + "-" + id)
+        let symbol = switch key {
+        case "DlcCancel": "xmark.circle"
+        case "DlcDownload": "arrow.down.circle"
+        case "DlcRetry", "ModuleRetryCleanup": "arrow.clockwise"
+        case "ModuleEnable": "play"
+        case "ModuleDisable": "stop"
+        case "PageTitleSettings": "gearshape"
+        case "ModuleClearData": "eraser"
+        case "DlcDelete": "trash"
+        default: "puzzlepiece.extension"
+        }
+        let role: ButtonRole? = ["DlcDelete", "ModuleClearData"].contains(key) ? .destructive : nil
+        return Button(role: role, action: execute) { Label(ui(key), systemImage: symbol) }
+            .disabled(!enabled).accessibilityIdentifier(key + "-" + id)
     }
     private func failure(_ code: String, manifest: ModuleManifest? = nil) -> String {
         if code.hasPrefix("HostInterfaceRequired") || code.hasPrefix("RequiredCapabilityMissing") {
@@ -142,7 +155,7 @@ struct NativeModulePage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Button(model.ui("CommonClose"), action: model.closeModule)
+                Button(model.ui("CommonClose"), systemImage: "xmark", action: model.closeModule)
                 Text(text(page?.title ?? manifest.name)).font(.system(size: 28, weight: .semibold))
                 if let page { Text(text(page.description)).foregroundStyle(.secondary) }
                 if let page, !page.actions.isEmpty {
@@ -188,7 +201,7 @@ struct NativeModulePage: View {
         SettingsCard {
             VStack(alignment: .leading, spacing: 14) {
                 if saved == nil {
-                    if failed { Button(model.ui("DlcRetry")) { reload = UUID() } }
+                    if failed { Button(model.ui("DlcRetry"), systemImage: "arrow.clockwise") { reload = UUID() } }
                     else { ProgressView().controlSize(.small) }
                 } else {
                     ForEach(manifest.ui.settings, id: \.id) { setting in
@@ -204,7 +217,7 @@ struct NativeModulePage: View {
                             }
                         }
                     }.disabled(busy)
-                    Button(model.ui("ModuleSave")) {
+                    Button(model.ui("ModuleSave"), systemImage: "checkmark") {
                         guard let worker else { return }
                         let current = values
                         perform { runtime in

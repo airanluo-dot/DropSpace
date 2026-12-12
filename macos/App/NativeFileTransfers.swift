@@ -180,7 +180,7 @@ struct FileTransfersButton: View {
         @Bindable var transfers = devices.fileTransfers
         let count = transfers.activeCount + devices.activeReceives
         Button { transfers.showsPanel.toggle() } label: {
-            Label(ui("FileTransfersTitle") + (count == 0 ? "" : " (\(count))"), systemImage: "arrow.left.arrow.right")
+            Label(ui("FileTransfersTitle") + (count == 0 ? "" : " (\(count))"), systemImage: "arrow.up.arrow.down")
         }
         .accessibilityIdentifier("FileTransfersButton")
         .popover(isPresented: $transfers.showsPanel) { FileTransfersView(devices: devices, ui: ui) }
@@ -213,7 +213,7 @@ private struct FileTransfersView: View {
                         if transfers.entries.isEmpty { Text(ui("FileTransfersEmpty")).foregroundStyle(.secondary) }
                         ForEach(transfers.entries) { entry in
                             VStack(alignment: .leading, spacing: 6) {
-                                Label(entry.name, systemImage: "arrow.up.right").fontWeight(.semibold).lineLimit(2).help(entry.name)
+                                Label(entry.name, systemImage: "square.and.arrow.up").fontWeight(.semibold).lineLimit(2).help(entry.name)
                                 Text(ui("FileTransferTarget", entry.peerName)).foregroundStyle(.secondary)
                                 Text(ui(entry.stageKey)).accessibilityIdentifier("FileTransferStage-" + entry.id.dropLinkN)
                                 TransferProgress(ui: ui, current: entry.bytes, total: entry.total, pending: !entry.settled)
@@ -226,9 +226,15 @@ private struct FileTransfersView: View {
                                     Button(ui("CommonCancel")) { transfers.cancel(entry.id) }
                                         .accessibilityLabel(ui("FileTransferCancelAutomationName", entry.name, entry.peerName))
                                 }
-                                if devices.enabled && transfers.resumablePeer(entry.id) != nil {
-                                    Button(ui("DownloadResume")) { devices.resumeTransfer(entry.id) }
-                                        .disabled(devices.discovering || transfers.activeCount + devices.sending >= 2)
+                                if transfers.resumablePeer(entry.id) != nil {
+                                    Button(ui("DownloadResume"), systemImage: "play") { devices.resumeTransfer(entry.id) }
+                                        .disabled(!devices.enabled || devices.discovering || transfers.activeCount + devices.sending >= 2)
+                                        .accessibilityIdentifier("ResumeTransfer-" + entry.id.dropLinkN)
+                                        .accessibilityLabel(ui("DownloadResume") + " · " + entry.name + " · " + entry.peerName)
+                                    if !devices.enabled {
+                                        Text(ui(devices.handoffRequested ? "Mac.LocalNetworkAccess" : "DevicesDisabledContent"))
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
                                 }
                             }.frame(maxWidth: .infinity, alignment: .leading)
                             Divider()
@@ -244,6 +250,7 @@ private struct FileTransfersView: View {
                 Button(ui("CommonClose")) { transfers.showsPanel = false }.keyboardShortcut(.cancelAction)
             }
         }.padding(20).frame(width: 420)
+        .labelStyle(.titleAndIcon).buttonStyle(.automatic)
         .onAppear { receiving = transfers.activeCount == 0 && (devices.activeReceives > 0 || transfers.entries.isEmpty && !devices.receivedTransfers.isEmpty) }
         .onChange(of: transfers.activeCount) { old, new in if new > old { receiving = false } }
     }
@@ -281,7 +288,7 @@ private struct ReceivedTransferRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             let name = transfer.manifest.items.map(\.displayName).joined(separator: ", ")
-            Label(name, systemImage: "arrow.down.left").fontWeight(.semibold).lineLimit(2).help(name)
+            Label(name, systemImage: "square.and.arrow.down").fontWeight(.semibold).lineLimit(2).help(name)
             let peer = devices.peers.first { $0.id == transfer.peer }?.displayName ?? transfer.peer.dropLinkD
             let date = transfer.createdAt.formatted(.dateTime.year().month().day().hour().minute().locale(Locale(identifier: ui.language)))
             Text("\(peer) · \(date)").font(.caption).foregroundStyle(.secondary)
@@ -291,18 +298,18 @@ private struct ReceivedTransferRow: View {
                 DisclosureGroup(ui("Mac.SavedItems", String(transfer.completedPaths.count))) {
                     Text(transfer.completedPaths.joined(separator: "\n")).font(.caption).textSelection(.enabled)
                 }
-                Button(ui("ShowInFolderMenuItem.Text")) {
+                Button(ui("ShowInFolderMenuItem.Text"), systemImage: "folder") {
                     let files = transfer.completedPaths.map { transfer.destination.appendingPathComponent($0) }
                     NSWorkspace.shared.activateFileViewerSelecting(files)
                 }.accessibilityIdentifier("RevealReceive-" + transfer.id.dropLinkN)
             }
-            if devices.enabled && !transfer.state.isTerminal && transfer.state != .verifying {
+            if devices.handoffRequested && !transfer.state.isTerminal && transfer.state != .verifying {
                 Button(ui("CommonCancel")) { devices.cancelReceive(transfer.id) }
                     .accessibilityIdentifier("CancelReceive-" + transfer.id.dropLinkN)
             }
             if transfer.pendingCleanup, transfer.state.isTerminal, let error = transfer.cleanupError {
                 Text(error).font(.caption).foregroundStyle(.secondary)
-                Button(ui("ModuleRetryCleanup")) { devices.retryTransferCleanup() }
+                Button(ui("ModuleRetryCleanup"), systemImage: "arrow.clockwise") { devices.retryTransferCleanup() }
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }

@@ -238,11 +238,11 @@ struct IslandRetrievalView: View {
                     .frame(height: 32)
                 Button {
                     if state.showingPreview { state.closePreview() } else { model.island?.closeDetail() }
-                } label: { Image(systemName: "arrow.backward").frame(width: 24, height: 24) }
+                } label: { Image(systemName: "chevron.backward").frame(width: 24, height: 24) }
                     .accessibilityLabel(model.ui("RetrievalBack.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"))
             }
             HStack {
-                Picker("", selection: controlBinding(get: { state.filter }, set: state.setFilter)) {
+                Picker(model.ui("RetrievalOpen.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"), selection: controlBinding(get: { state.filter }, set: state.setFilter)) {
                     Text(model.ui("RetrievalAll.Content")).tag(0)
                     Text(model.ui("RetrievalRecent.Content")).tag(1)
                     Text(model.ui("RetrievalPinned.Content")).tag(2)
@@ -334,16 +334,16 @@ struct IslandRetrievalView: View {
         .disabled(!state.canAct)
     }
     @ViewBuilder private func actionButtons(_ item: DropItem?) -> some View {
-        Button(model.ui("RetrievalCopy.Content")) { state.copy() }.buttonStyle(.borderedProminent)
-        Button(model.ui(state.showingPreview ? "RetrievalBack.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" : "RetrievalPreview.Content")) {
+        Button(model.ui("RetrievalCopy.Content"), systemImage: "doc.on.doc") { state.copy() }.buttonStyle(.borderedProminent)
+        Button(model.ui(state.showingPreview ? "RetrievalBack.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" : "RetrievalPreview.Content"), systemImage: state.showingPreview ? "chevron.backward" : "eye") {
             if state.showingPreview { state.closePreview() } else { state.showPreview() }
         }
         if let item {
-            if item.canReference { Button(model.ui("RetrievalReference.Content")) { model.openReference(item) } }
-            if item.source == .recent { Button(model.ui("RetrievalKeep.Content")) { model.retainRecent(item) } }
-            if item.file != nil { Button(model.ui("RetrievalCopyPath.Content")) { state.copy(path: true) } }
+            if item.canReference { Button(model.ui("RetrievalReference.Content"), systemImage: "rectangle.on.rectangle") { model.openReference(item) } }
+            if item.source == .recent { Button(model.ui("RetrievalKeep.Content"), systemImage: "tray.and.arrow.down") { model.retainRecent(item) } }
+            if item.file != nil { Button(model.ui("RetrievalCopyPath.Content"), systemImage: QuickAction.copyPath.symbol) { state.copy(path: true) } }
             Spacer(minLength: 0)
-            Button(model.ui("RetrievalRemove.Content"), role: .destructive) { state.closePreview(); model.remove([item]) }
+            Button(model.ui("RetrievalRemove.Content"), systemImage: "trash", role: .destructive) { state.closePreview(); model.remove([item]) }
         }
     }
 }

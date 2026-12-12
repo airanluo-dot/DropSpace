@@ -19,4 +19,23 @@ extension QuickAction {
         case .internetLink: "CreateSecureInternetLinkAction.Text"
         }
     }
+
+    var symbol: String {
+        switch self {
+        case .open: "arrow.up.forward.square"
+        case .showInFolder: "folder"
+        case .copy: "doc.on.doc"
+        case .copyPath: "doc.on.clipboard"
+        case .preview: "eye"
+        case .hashSha256: "number"
+        case .compressZip: "doc.zipper"
+        case .generateQr: "qrcode"
+        case .resizeImage: "arrow.up.left.and.arrow.down.right"
+        case .convertImage: "photo.on.rectangle"
+        case .stripMetadata: "eraser"
+        case .sendToDevice: "paperplane"
+        case .nearbyLink: "link"
+        case .internetLink: "lock.shield"
+        }
+    }
 }

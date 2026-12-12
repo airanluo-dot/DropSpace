@@ -217,7 +217,7 @@ private struct PairingConfirmationView: View {
         case .choose(let choices, _):
             Picker(ui("SelectDeviceTitle"), selection: controlBinding(get: { selected ?? choices[0].id }, set: { selected = $0 })) {
                 ForEach(choices) { peer in
-                    Text(peer.selectionLabel).tag(peer.id)
+                    Label(peer.selectionLabel, systemImage: peer.platform.deviceSymbol).tag(peer.id)
                 }
             }.labelsHidden().accessibilityIdentifier("HandoffPeerChoice")
         case .message(_, let content):
@@ -252,10 +252,12 @@ extension DevicePlatform {
     }
     var deviceSymbol: String {
         switch self {
-        case .macOS: "desktopcomputer"
-        case .iOS, .android: "smartphone"
+        case .macOS, .linux: "desktopcomputer"
+        case .iOS: "iphone"
+        case .android: "smartphone"
         case .iPadOS: "ipad"
-        default: "pc"
+        case .windows: "pc"
+        case .unknown: "questionmark.circle"
         }
     }
 }

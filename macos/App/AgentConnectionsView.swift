@@ -31,13 +31,13 @@ struct AgentConnectionsView: View {
                             .textFieldStyle(.roundedBorder)
                             .onSubmit { if canCreate { create() } }
                             .accessibilityIdentifier("agent-name")
-                        Button(model.ui("AgentCreateKey"), action: create)
+                        Button(model.ui("AgentCreateKey"), systemImage: "key", action: create)
                             .disabled(!canCreate)
                             .accessibilityIdentifier("agent-create")
                     }
                     if let invitation {
                         Text(model.ui("AgentInvitationReady", invitation.expiresAt.formatted(date: .omitted, time: .shortened)))
-                        Button(model.ui("AgentCopyInstallPrompt")) { copy(invitation) }
+                        Button(model.ui("AgentCopyInstallPrompt"), systemImage: "doc.on.doc") { copy(invitation) }
                             .disabled(state?.endpoint == nil || working)
                             .accessibilityIdentifier("agent-copy-setup")
                     }
@@ -76,17 +76,19 @@ struct AgentConnectionsView: View {
                 }
                 Spacer()
                 if binding.paired {
-                    Button(model.ui("Mac.Agent.CopyMCP")) { copyConfiguration(binding.id) }
+                    Button(model.ui("Mac.Agent.CopyMCP"), systemImage: "doc.on.doc") { copyConfiguration(binding.id) }
                         .disabled(working || state?.endpoint == nil)
                         .accessibilityLabel(model.ui("Mac.Agent.CopyMCP") + " · " + binding.name)
                         .accessibilityIdentifier("agent-copy-mcp-" + binding.id.uuidString)
                 }
-                Button(model.ui("AgentRevoke"), role: .destructive) {
+                Button(role: .destructive) {
                     perform {
                         try await model.agentAccess.revoke(binding.id)
                         if invitation?.id == binding.id { invitation = nil }
                         message = model.ui("AgentRevoked")
                     }
+                } label: {
+                    Label(model.ui("AgentRevoke"), systemImage: "xmark.shield")
                 }.disabled(working)
                     .accessibilityLabel(model.ui("AgentRevoke") + " · " + binding.name)
                     .accessibilityIdentifier("agent-revoke-" + binding.id.uuidString)

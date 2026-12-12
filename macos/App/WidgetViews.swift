@@ -79,7 +79,7 @@ struct WidgetGrid: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             Group {
                 if layout.expanded.isEmpty {
-                    Button(model.ui("WidgetsEmpty.Text")) { model.settingsSection = "Widgets"; model.openSettings?() }
+                    Button(model.ui("WidgetsEmpty.Text"), systemImage: "plus.square.dashed") { model.settingsSection = "Widgets"; model.openSettings?() }
                         .buttonStyle(.borderless)
                 } else {
                     grid(layout.expanded, date: context.date)
@@ -289,10 +289,14 @@ private struct WidgetTile: View {
             HStack(spacing: 6) {
                 Text(digits(runtime.stopwatchSeconds)).monospacedDigit().lineLimit(1)
                 timerAction(runtime.stopwatchStarted != nil, action: runtime.toggleStopwatch)
-                Button(action: runtime.resetStopwatch) { Image(systemName: "arrow.counterclockwise") }
-                    .help(model.ui("StopwatchReset.Text")).accessibilityLabel(model.ui("StopwatchReset.Text"))
+                Button(action: runtime.resetStopwatch) {
+                    Label(model.ui("StopwatchReset.Text"), systemImage: "arrow.counterclockwise")
+                        .labelStyle(.iconOnly).frame(width: 24, height: 24).contentShape(Rectangle())
+                }.help(model.ui("StopwatchReset.Text"))
             }
-        }.contextMenu { Button(model.ui("StopwatchReset.Text"), action: runtime.resetStopwatch) }
+        }.contextMenu {
+            Button(model.ui("StopwatchReset.Text"), systemImage: "arrow.counterclockwise", action: runtime.resetStopwatch)
+        }
     }
     private var timerControls: some View {
         let timer = runtime.timer(id)
@@ -329,14 +333,15 @@ private struct WidgetTile: View {
                 else { Text(text) }
             }
         }
-        Button(model.ui("Mac.Widget.Custom")) { seconds = runtime.timer(id).duration; customDuration = true }
+        Button(model.ui("Mac.Widget.Custom"), systemImage: "timer") { seconds = runtime.timer(id).duration; customDuration = true }
         Divider()
-        Button(model.ui("WidgetTimerReset.Text")) { runtime.editTimer(id) { $0.reset() } }
+        Button(model.ui("WidgetTimerReset.Text"), systemImage: "arrow.counterclockwise") { runtime.editTimer(id) { $0.reset() } }
     }
     private func timerAction(_ running: Bool, action: @escaping () -> Void) -> some View {
         let label = model.ui(running ? "StopwatchPause" : "StopwatchStart")
         return Button(action: action) {
-            Image(systemName: running ? "pause.fill" : "play.fill").frame(width: 24, height: 24).contentShape(Rectangle())
+            Label(label, systemImage: running ? "pause.fill" : "play.fill")
+                .labelStyle(.iconOnly).frame(width: 24, height: 24).contentShape(Rectangle())
         }.accessibilityLabel(name + " · " + label).help(label)
     }
     private func digits(_ seconds: Int, totalMinutes: Bool = false) -> String {

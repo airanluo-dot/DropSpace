@@ -25,20 +25,15 @@ struct NeteaseControlsView: View {
                         Text(model.ui(controls.hasTimeline ? "MusicWindowSeekUnavailable" : "MediaEstimatedTimeline"))
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                    HStack {
-                        ForEach(NeteaseTransportCommand.allCases.filter { controls.commands.contains($0) }, id: \.self) { command in
-                            Button(model.ui(commandKey(command))) { controls.perform(command) }
-                                .accessibilityIdentifier("netease-" + command.rawValue)
-                        }
+                    ViewThatFits(in: .horizontal) {
+                        transport.fixedSize(horizontal: true, vertical: false)
+                        transport.labelStyle(.iconOnly)
                     }
                 }
                 PlayerConnectionButton(model: model, source: NativeNeteaseControls.bundleID, component: true)
-                HStack {
-                    Button(model.ui("Mac.PlayerInspectControls")) { controls.inspect() }
-                        .accessibilityIdentifier("netease-inspect")
-                    if controls.state == .notRunning {
-                        Button(model.ui("Mac.PlayerOpen", model.ui("LyricsProviderNetEase"))) { controls.openPlayer() }
-                    }
+                ViewThatFits(in: .horizontal) {
+                    HStack { playerActions }.fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading) { playerActions }
                 }
             }.disabled(controls.busy || model.musicRestart.isRetiring || model.isQuitting)
         }.onAppear { controls.setVisible(true) }
@@ -46,6 +41,13 @@ struct NeteaseControlsView: View {
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 controls.inspect()
             }
+    }
+    @ViewBuilder private var playerActions: some View {
+        Button(model.ui("Mac.PlayerInspectControls"), systemImage: "arrow.clockwise") { controls.inspect() }
+            .accessibilityIdentifier("netease-inspect")
+        if controls.state == .notRunning {
+            Button(model.ui("Mac.PlayerOpen", model.ui("LyricsProviderNetEase")), systemImage: "arrow.up.forward.square") { controls.openPlayer() }
+        }
     }
     private var statusKey: String {
         switch controls.state {
@@ -59,12 +61,26 @@ struct NeteaseControlsView: View {
         case .failed: "Mac.PlayerControlFailure"
         }
     }
-    private func commandKey(_ value: NeteaseTransportCommand) -> String {
-        switch value {
-        case .play: "MediaPlayLabel"
-        case .pause: "MediaPauseLabel"
-        case .previous: "MediaPrevious.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"
-        case .next: "MediaNext.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"
+    private var transport: some View {
+        HStack {
+            ForEach(NeteaseTransportCommand.allCases.filter { controls.commands.contains($0) }, id: \.self) { command in
+                let action = command.playbackAction
+                let title = model.ui(action.titleKey)
+                Button(title, systemImage: action.symbol) { controls.perform(command) }
+                    .help(title).accessibilityLabel(title)
+                    .accessibilityIdentifier("netease-" + command.rawValue)
+            }
+        }
+    }
+}
+
+private extension NeteaseTransportCommand {
+    var playbackAction: PlaybackAction {
+        switch self {
+        case .play: .play
+        case .pause: .pause
+        case .previous: .previous
+        case .next: .next
         }
     }
 }

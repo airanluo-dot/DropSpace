@@ -205,7 +205,7 @@ private struct ReferenceWindowView: View {
             HStack {
                 Toggle(model.ui("ReferenceKeepOnTop"), isOn: $owner.topmost).accessibilityIdentifier("ReferenceTopmost")
                 Spacer()
-                Button(model.ui("CopyItemButton.Content"), action: owner.copy)
+                Button(model.ui("CopyItemButton.Content"), systemImage: QuickAction.copy.symbol, action: owner.copy)
                     .disabled(!owner.hasContent || owner.copying).accessibilityIdentifier("ReferenceCopy")
             }
             if let key = owner.statusKey {
@@ -220,11 +220,11 @@ private struct ReferenceWindowView: View {
             } else { Spacer() }
             if owner.image != nil {
                 HStack {
-                    Button { owner.setZoom(owner.zoom / 1.25) } label: { Image(systemName: "minus.magnifyingglass") }
-                        .accessibilityLabel(model.ui("ReferenceZoomOut")).accessibilityIdentifier("ReferenceZoomOut")
+                    Button(model.ui("ReferenceZoomOut"), systemImage: "minus.magnifyingglass") { owner.setZoom(owner.zoom / 1.25) }
+                        .labelStyle(.iconOnly).help(model.ui("ReferenceZoomOut")).accessibilityIdentifier("ReferenceZoomOut")
                     Text(owner.zoom, format: .percent.precision(.fractionLength(0))).monospacedDigit().frame(minWidth: 46)
-                    Button { owner.setZoom(owner.zoom * 1.25) } label: { Image(systemName: "plus.magnifyingglass") }
-                        .accessibilityLabel(model.ui("ReferenceZoomIn")).accessibilityIdentifier("ReferenceZoomIn")
+                    Button(model.ui("ReferenceZoomIn"), systemImage: "plus.magnifyingglass") { owner.setZoom(owner.zoom * 1.25) }
+                        .labelStyle(.iconOnly).help(model.ui("ReferenceZoomIn")).accessibilityIdentifier("ReferenceZoomIn")
                     Button(model.ui("ReferenceFitImage"), action: owner.fit)
                 }
             }

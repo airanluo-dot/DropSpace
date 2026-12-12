@@ -85,7 +85,6 @@ public struct IslandAppearanceSettings: Codable, Equatable, Sendable {
     public var liquidGlassDispersion: Double = 75
     public var liquidGlassDarkOverlay: Double = 0
     public var liquidGlassRefreshRate = IslandGlassRefreshRate.standard
-    public var avoidNativeIsland = true
     public var measureNativeIsland = false
     public var nativeIslandPadding: Double = 0
     public var hideIslandWhenMusicWindowVisible = false
@@ -164,7 +163,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public static let languages = ["en-US", "zh-CN", "zh-TW", "ja-JP", "ko-KR", "de-DE", "fr-FR", "es-ES", "pt-BR", "ru-RU"]
     public static let shortcutDefaults = ["Space": "Cmd+1", "Clipboard": "Cmd+2", "Pinned": "Cmd+3", "Search": "Cmd+F", "SearchAlternate": "Cmd+L", "Settings": "Cmd+Shift+S", "SettingsAlternate": "Cmd+,", "Undo": "Cmd+Z"]
     public func shortcut(_ id: String) -> String { keyboardShortcuts[id] ?? Self.shortcutDefaults[id] ?? "" }
-    public func validated() throws -> AppSettings {
+    public func validated(replacing previous: AppSettings? = nil) throws -> AppSettings {
         func require(_ ok: Bool, _ name: String) throws { if !ok { throw DropSpaceError.invalid(name) } }
         try require(version == 1, "Unsupported settings version")
         try require((1...256).contains(maxDownloadConnections) && (1...3).contains(maxConcurrentDownloads), "Download concurrency")
@@ -183,10 +182,20 @@ public struct AppSettings: Codable, Equatable, Sendable {
             let selected = $0.value.actions.compactMap { $0 }
             return ["file", "image", "text", "url"].contains($0.key) && $0.value.actions.count <= 3 && Set(selected).count == selected.count
         }, "Quick actions")
-        guard let panelShortcut = Hotkey.parse(quickPanelHotkey) else { throw DropSpaceError.invalid("Global shortcut") }
+        // Beta 1 allowed bindings that collide with native menu commands. Keep
+        // reading those profiles and changing unrelated settings. Check only
+        // new combinations submitted from the recorder or an Agent.
+        func shortcutChange(_ value: String, from old: String?) -> Hotkey? {
+            guard let chord = Hotkey.parse(value) else { return nil }
+            if let old, chord.isFixedCommand, Hotkey.parse(old) != chord { return nil }
+            return chord
+        }
+        guard let panelShortcut = shortcutChange(quickPanelHotkey, from: previous?.quickPanelHotkey) else {
+            throw DropSpaceError.invalid("Global shortcut")
+        }
         try require(keyboardShortcuts.keys.allSatisfy { Self.shortcutDefaults[$0] != nil }, "Unknown shortcut")
         let gestures = try Self.shortcutDefaults.keys.map { id -> String in
-            guard let chord = Hotkey.parse(shortcut(id)) else { throw DropSpaceError.invalid("Shortcut: " + id) }
+            guard let chord = shortcutChange(shortcut(id), from: previous?.shortcut(id)) else { throw DropSpaceError.invalid("Shortcut: " + id) }
             return chord.canonical
         }
         try require(Set(gestures).count == gestures.count, "Duplicate shortcut")
@@ -194,7 +203,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         var result = self
         if !["space", "clipboard", "pinned", "recent", "music"].contains(launchPage) { result.launchPage = "space" }
         if !musicWindowHotkey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            guard let musicShortcut = Hotkey.parse(musicWindowHotkey),
+            guard let musicShortcut = shortcutChange(musicWindowHotkey, from: previous?.musicWindowHotkey),
                   musicShortcut != panelShortcut, !gestures.contains(musicShortcut.canonical) else {
                 throw DropSpaceError.invalid("Invalid or conflicting music window shortcut")
             }
@@ -246,6 +255,13 @@ public struct Hotkey: Equatable, Sendable {
     public let modifiers: [String]
     public let key: String
     public var canonical: String { (modifiers + [key]).joined(separator: "+") }
+    fileprivate var isFixedCommand: Bool {
+        switch canonical {
+        case "Cmd+Q", "Cmd+O", "Cmd+N", "Cmd+W", "Cmd+M", "Cmd+H", "Cmd+Shift+Z",
+             "Cmd+A", "Cmd+X", "Cmd+C", "Cmd+V": true
+        default: false
+        }
+    }
     public static func parse(_ value: String) -> Hotkey? {
         guard value.count <= 128 else { return nil }
         let parts = value.split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }

@@ -46,7 +46,7 @@ struct GeneralSettings: View {
             ForEach(["file", "image", "text", "url"], id: \.self) { profile in
                 SettingsCard { QuickActionEditor(model: model, profile: profile) }
             }
-            Button(model.ui("ResetAllQuickActions")) { model.update { $0.quickActionPreferences = AppSettings().quickActionPreferences } }
+            Button(model.ui("ResetAllQuickActions"), systemImage: "arrow.counterclockwise") { model.update { $0.quickActionPreferences = AppSettings().quickActionPreferences } }
                 .accessibilityIdentifier("quick-actions-reset-all")
         }
         StoragePreferences(model: model)
@@ -55,7 +55,7 @@ struct GeneralSettings: View {
         SettingsGroup(model.ui("AppearanceSection.Text")) {
             SettingsSwitch(model: model, title: "Mac.StartAtLogin", key: \.startAtLogin)
             if SMAppService.mainApp.status == .requiresApproval {
-                Button(model.ui("Mac.SystemSettings")) { SMAppService.openSystemSettingsLoginItems() }
+                Button(model.ui("Mac.SystemSettings"), systemImage: "gearshape") { SMAppService.openSystemSettingsLoginItems() }
             }
             SettingsRow(title: model.ui("LanguageTitle.Text")) {
                 Picker(model.ui("LanguageTitle.Text"), selection: model.preference(\.language)) {
@@ -91,9 +91,7 @@ struct GeneralSettings: View {
     }
     private func integer(_ title: String, _ key: WritableKeyPath<AppSettings, Int>, _ range: ClosedRange<Int>) -> some View {
         SettingsRow(title: model.ui(title)) {
-            SettingsNumber(title: model.ui(title), current: config[keyPath: key], range: range) { value in
-                try await model.updateChecked { $0[keyPath: key] = value }
-            }
+            SettingsNumber(title: model.ui(title), model: model, key: key, range: range)
         }
     }
     private func limit(_ title: String, _ key: WritableKeyPath<AppSettings, Int64>, _ maximum: Double,
@@ -142,7 +140,7 @@ private struct StoragePreferences: View {
                         Text(model.ui("StorageSummary", ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)))
                     } else { Text(model.ui(unavailable ? "StorageUnavailable" : "StorageCalculating")) }
                     Text(model.paths.root.path).font(.caption).textSelection(.enabled)
-                    Button(model.ui("Mac.OpenData")) { NSWorkspace.shared.open(model.paths.root) }
+                    Button(model.ui("Mac.OpenData"), systemImage: "folder") { NSWorkspace.shared.open(model.paths.root) }
                 }
             }
             Text(model.ui("ClearHistoryDescription.Text")).foregroundStyle(.secondary)
@@ -150,7 +148,7 @@ private struct StoragePreferences: View {
                 clearButton(.lastHour, "ClearLastHourButton.Content")
                 clearButton(.today, "ClearTodayButton.Content")
                 clearButton(.all, "ClearAllButton.Content")
-                if model.undoReceipt != nil { Button(model.ui("UndoButton.Content")) { model.undo() } }
+                if model.undoReceipt != nil { Button(model.ui("UndoButton.Content"), systemImage: "arrow.uturn.backward") { model.undo() } }
             }.disabled(checking)
         }
         .task(id: model.undoReceipt?.id) {
@@ -205,7 +203,7 @@ private struct QuickActionEditor: View {
                         slot(index)
                     }
                 }
-                Button(model.ui("ResetQuickActions")) { model.update { $0.quickActionPreferences[profile] = .init() } }
+                Button(model.ui("ResetQuickActions"), systemImage: "arrow.counterclockwise") { model.update { $0.quickActionPreferences[profile] = .init() } }
                     .accessibilityIdentifier("quick-actions-reset-" + profile)
             }
         }
@@ -225,11 +223,11 @@ private struct QuickActionEditor: View {
             })) {
                 Text(model.ui("QuickActionNone")).tag(nil as QuickAction?)
                 ForEach(QuickActionRules.registeredLocalActions, id: \.self) { action in
-                    Text(model.ui(action.labelResource)).tag(Optional(action))
+                    Label(model.ui(action.labelResource), systemImage: action.symbol).tag(Optional(action))
                         .disabled(action != selected && preference.actions.contains(action))
                 }
                 if let selected, !QuickActionRules.registeredLocalActions.contains(selected) {
-                    Text(model.ui(selected.labelResource)).tag(Optional(selected))
+                    Label(model.ui(selected.labelResource), systemImage: selected.symbol).tag(Optional(selected))
                 }
             }.labelsHidden()
                 .accessibilityIdentifier("quick-actions-\(profile)-\(index)")

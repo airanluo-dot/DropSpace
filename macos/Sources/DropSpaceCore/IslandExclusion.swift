@@ -1,5 +1,34 @@
 import Foundation
 
+/// The same top anchor is used by compact, expanded and drag layouts. Using
+/// the resting radius keeps a lyric change or a file drop from shifting it.
+public struct IslandViewport: Equatable, Sendable {
+    public let workArea: CGRect
+    public let gap: CGFloat
+
+    public init(workArea: CGRect, compactScale: Double, backingScale: CGFloat) {
+        self.workArea = workArea
+        let edge = min(workArea.width, workArea.height)
+        let radius = IslandGeometry.compact(.idle).radius * compactScale
+        // The geometric mean gives larger workspaces more air without letting
+        // the margin grow as fast as the resolution. Align to a backing pixel.
+        let spacing = min(sqrt(edge * radius) / 8, radius * 1.5, edge / 16)
+        gap = (spacing * backingScale).rounded() / backingScale
+    }
+
+    public func anchor(below exclusion: IslandExclusion?) -> CGPoint {
+        if let exclusion {
+            return CGPoint(x: exclusion.reserved.midX, y: min(workArea.maxY, exclusion.expandedTop))
+        }
+        return CGPoint(x: workArea.midX, y: workArea.maxY - gap)
+    }
+
+    public func contentSize(below exclusion: IslandExclusion?) -> CGSize {
+        CGSize(width: max(1, workArea.width - 2 * gap),
+               height: max(1, anchor(below: exclusion).y - workArea.minY - gap))
+    }
+}
+
 /// All inputs use AppKit global points. Neither the display origin nor the camera
 /// is assumed to be at a particular position on the main display.
 public struct IslandHousing: Equatable, Sendable {
@@ -55,26 +84,32 @@ public struct IslandHousing: Equatable, Sendable {
             if powerBanner { minimum = minimum.union(minimum.offsetBy(dx: 0, dy: -unit * 1.5)) }
             occupied = occupied.union(minimum)
         }
-        let padding = 6 + max(0, extra)
-        return IslandExclusion(screen: screen, top: top, reserved: occupied.insetBy(dx: -padding, dy: 0).intersection(screen))
+        let padding = camera.height * 0.15 + max(0, extra)
+        return IslandExclusion(screen: screen, top: top, bandHeight: top - camera.minY,
+                               reserved: occupied.insetBy(dx: -padding, dy: 0).intersection(screen))
     }
 }
 
 public struct IslandExclusion: Equatable, Sendable {
     public let screen: CGRect
     public let top: CGFloat
+    public let bandHeight: CGFloat
     public let reserved: CGRect
 
-    public var expandedTop: CGFloat { min(reserved.minY - 6, top) }
+    public var expandedTop: CGFloat { min(reserved.minY, top) }
     public var availableSide: CGFloat {
-        max(0, min(reserved.minX - screen.minX, screen.maxX - reserved.maxX) - 12)
+        max(0, min(reserved.minX - screen.minX, screen.maxX - reserved.maxX) - bandHeight / 3)
     }
     public func compact(_ content: IslandGeometry, scale: Double) -> IslandGeometry? {
         // If macOS expands a card all the way across the usable area, move
         // below it. Never squeeze an actionable control into the camera gap.
         guard availableSide >= 42 else { return nil }
         let side = min(availableSide, max(42, (content.width * scale / 2).rounded(.up)))
-        let height = max(min(48, top - reserved.minY), content.height * scale)
+        // Trim the floating capsule's vertical padding to the camera band.
+        // A tall system card only changes the clearance for expanded content.
+        let restingHeight = IslandGeometry.compact(.idle).height
+        let trim = min(restingHeight / 5, max(0, restingHeight - bandHeight))
+        let height = max(bandHeight, (content.height - trim) * scale)
         return IslandGeometry(width: reserved.width + 2 * side, height: height, radius: min(height / 2, side))
     }
     /// Only side content participates in the width spring. A newly enlarged

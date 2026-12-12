@@ -86,19 +86,19 @@ struct PlayerConnectionButton: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if source == NativeNeteaseControls.bundleID && !component {
-                Button(model.ui("NeteaseEnhancementTitle"), action: model.openComponentSettings)
+                Button(model.ui("NeteaseEnhancementTitle"), systemImage: "shippingbox", action: model.openComponentSettings)
             } else if let controls {
                 if !allowed { Text(model.ui("Mac.PlayerAccessBlocked")).font(.caption).foregroundStyle(.secondary) }
                 if !enabled {
-                    Button(connectTitle) { confirming = true }
+                    Button(connectTitle, systemImage: "link") { confirming = true }
                         .disabled(!allowed || controls.state == .notInstalled)
                         .accessibilityIdentifier("media-enable-" + source)
                 } else {
                     if allowed && controls.state == .needsPermission {
-                        Button(model.ui("Mac.PlayerAllowAccessibility")) { controls.requestPermission() }
+                        Button(model.ui("Mac.PlayerAllowAccessibility"), systemImage: "accessibility") { controls.requestPermission() }
                             .accessibilityIdentifier(component ? "netease-request-access" : "media-request-" + source)
                     }
-                    Button(model.ui(component ? "NeteaseEnhancementRemove" : "Mac.PlayerDisconnect")) { save(false) }
+                    Button(model.ui(component ? "NeteaseEnhancementRemove" : "Mac.PlayerDisconnect"), systemImage: "minus.circle") { save(false) }
                         .accessibilityIdentifier("media-disable-" + source)
                 }
             } else if allowed && model.media.automationDenied.contains(source) {
@@ -112,7 +112,7 @@ struct PlayerConnectionButton: View {
                 .help(model.ui("Mac.MediaAutomationDenied", name))
                 .accessibilityIdentifier("media-automation-settings-" + source)
             } else if allowed {
-                Button(connectTitle) { Task { await model.media.connect(source) } }
+                Button(connectTitle, systemImage: "link") { Task { await model.media.connect(source) } }
                     .accessibilityIdentifier("media-automate-" + source)
             }
         }

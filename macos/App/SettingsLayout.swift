@@ -6,6 +6,12 @@ struct SettingsNavigation: View {
     let model: WorkspaceModel
     let categories: [String]
     @Binding var selection: String
+    @FocusState private var focused: String?
+
+    static func adjacent(to page: String, in pages: [String], backwards: Bool) -> String {
+        guard let index = pages.firstIndex(of: page) else { return pages.first ?? page }
+        return pages[(index + (backwards ? pages.count - 1 : 1)) % pages.count]
+    }
     private func title(_ category: String) -> String {
         switch category {
         case "Agents": model.ui("AgentConnectionsTitle")
@@ -14,44 +20,53 @@ struct SettingsNavigation: View {
         default: model.ui("SettingsPage" + category)
         }
     }
-    private func layout(in width: CGFloat) -> (pages: [String], inset: CGFloat) {
-        let labels = categories.map { category in
-            let label = title(category) as NSString
-            return ceil(label.size(withAttributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]).width)
+    private struct Tab: Identifiable {
+        let id: String
+        let title: String
+        let width: CGFloat
+    }
+    private func layout(in width: CGFloat) -> [Tab] {
+        let tabs = categories.map { category in
+            let name = title(category)
+            let size = (name as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)])
+            return Tab(id: category, title: name, width: ceil(size.width) + 24)
         }
-        // Enabling Relay and Devices still leaves room for all twelve short
-        // titles at the default width. Use spare space before adding overflow.
-        let inset = floor((width - labels.reduce(0, +)) / CGFloat(2 * categories.count))
-        if inset >= 9 { return (categories, min(16, inset)) }
-        let sizes = labels.map { $0 + 24 }
-        guard let active = categories.firstIndex(of: selection) else { return ([], 12) }
-        // Keep the current page visible when chosen from overflow, including
-        // immediately after a language change, without reordering the tabs.
-        var remaining = width - sizes[active] - 60
-        var chosen = [selection]
-        for index in categories.indices where index != active {
-            guard sizes[index] <= remaining else { break }
-            remaining -= sizes[index]
-            chosen.append(categories[index])
+        // Different title lengths need different widths. A native button toggle
+        // keeps all twelve Chinese tabs visible at 820 pt without truncating
+        // longer languages or moving the active page into the overflow menu.
+        if tabs.reduce(CGFloat(0), { $0 + $1.width }) <= width { return tabs }
+        guard let active = tabs.first(where: { $0.id == selection }) else { return [] }
+        var remaining = width - active.width - 60
+        var visible = [selection]
+        for tab in tabs where tab.id != selection {
+            guard tab.width <= remaining else { break }
+            remaining -= tab.width
+            visible.append(tab.id)
         }
-        return (categories.filter(chosen.contains), 12)
+        return tabs.filter { visible.contains($0.id) }
     }
     var body: some View {
         GeometryReader { geometry in
             let tabs = layout(in: geometry.size.width)
-            let overflow = categories.filter { !tabs.pages.contains($0) }
+            let visible = tabs.map(\.id)
+            let overflow = categories.filter { !visible.contains($0) }
             HStack(spacing: 0) {
-                ForEach(tabs.pages, id: \.self) { category in
-                    Button { selection = category } label: {
-                        Text(title(category)).lineLimit(1).padding(.horizontal, tabs.inset).frame(height: 44)
-                            .contentShape(Rectangle())
-                            .overlay(alignment: .bottom) {
-                                if selection == category {
-                                    Capsule().fill(.tint).frame(height: 3).padding(.horizontal, tabs.inset)
-                                }
-                            }
+                ForEach(tabs) { tab in
+                    let category = tab.id
+                    Toggle(isOn: controlBinding(get: { selection == category }, set: { if $0 { selection = category } })) {
+                        Text(tab.title).lineLimit(1).minimumScaleFactor(0.9)
                     }
-                    .buttonStyle(.plain)
+                    .toggleStyle(.button)
+                    .frame(width: tab.width, height: 44)
+                    .help(tab.title)
+                    .focused($focused, equals: category)
+                    .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
+                        guard press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else { return .ignored }
+                        let next = Self.adjacent(to: category, in: categories, backwards: press.key == .leftArrow)
+                        selection = next
+                        focused = next
+                        return .handled
+                    }
                     .accessibilityAddTraits(selection == category ? .isSelected : [])
                     .accessibilityIdentifier("settings-tab-" + category)
                 }
@@ -62,7 +77,8 @@ struct SettingsNavigation: View {
                                 .accessibilityIdentifier("settings-tab-" + category)
                         }
                     } label: {
-                        Image(systemName: "ellipsis").frame(width: 36, height: 44)
+                        Label(model.ui("Mac.SettingsOverflow"), systemImage: "ellipsis.circle")
+                            .labelStyle(.iconOnly).frame(width: 36, height: 44)
                     }.menuStyle(.borderlessButton).fixedSize()
                         .accessibilityLabel(model.ui("Mac.SettingsOverflow"))
                         .help(model.ui("Mac.SettingsOverflow"))
@@ -70,6 +86,28 @@ struct SettingsNavigation: View {
                 Spacer(minLength: 0)
             }
         }.frame(height: 44).padding(.horizontal, 8)
+    }
+}
+
+/// The workspace can also report a list of failed file imports. Keep the
+/// settings controls reachable even when that list is taller than the window.
+struct SettingsError: View {
+    let model: WorkspaceModel
+    var body: some View {
+        if let error = model.error {
+            HStack(alignment: .top, spacing: 8) {
+                Label {
+                    Text(error).lineLimit(4).textSelection(.enabled).help(error)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle")
+                }.foregroundStyle(.red)
+                Spacer(minLength: 4)
+                Button(model.ui("CommonClose"), systemImage: "xmark") { model.error = nil }
+                    .labelStyle(.iconOnly).buttonStyle(.borderless)
+                    .help(model.ui("CommonClose"))
+            }
+            .padding(.vertical, 8).accessibilityIdentifier("settings-error")
+        }
     }
 }
 
@@ -113,7 +151,7 @@ struct SettingsValueSlider: View {
     @State private var draft: Double
     @State private var editing = false
     @State private var pending = false
-    @State private var revision = 0
+    @State private var writes = SettingWrites<Double>()
     @State private var delay: Task<Void, Never>?
     @FocusState private var focused: Bool
     init(title: String, model: WorkspaceModel, key: WritableKeyPath<AppSettings, Double>, range: ClosedRange<Double>, step: Double, format: @escaping (Double) -> String) {
@@ -156,7 +194,9 @@ struct SettingsValueSlider: View {
                         .frame(minWidth: 80, alignment: .trailing).help(format(draft))
                 }
             }
-        }.onChange(of: read(model.settings)) { _, value in if !editing && !pending { draft = value } }
+        }.onChange(of: read(model.settings)) { _, value in
+            if !editing && !pending && writes.submitted == nil { draft = value }
+        }
             .onChange(of: focused) { _, value in if !value { editing = false; flush() } }
             .onDisappear { flush() }
     }
@@ -170,14 +210,17 @@ struct SettingsValueSlider: View {
     private func queue(_ value: Double) {
         let next = min(range.upperBound, max(range.lowerBound, (value / step).rounded() * step))
         guard next != draft else { return }
-        draft = next; pending = true; revision += 1
+        draft = next; pending = true
         delay?.cancel(); delay = Task { do { try await Task.sleep(for: .milliseconds(350)) } catch { return }; flush() }
     }
     private func flush() {
-        delay?.cancel(); delay = nil; guard pending else { return }
-        pending = false; let value = draft, run = revision
-        guard accept(value) else { draft = read(model.settings); return }
-        let save = model.update { write(&$0, value) }
-        Task { await save.value; if run == revision && !editing && !pending { draft = read(model.settings) } }
+        delay?.cancel(); delay = nil
+        let last = writes.submitted ?? read(model.settings)
+        guard pending else { if !editing { draft = last }; return }
+        pending = false
+        guard draft != last, accept(draft) else { draft = last; return }
+        writes.commit(draft, model: model, write: write) {
+            if !editing && !pending { draft = read(model.settings) }
+        }
     }
 }

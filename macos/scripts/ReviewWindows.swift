@@ -79,6 +79,14 @@ import DropSpacePlatform
                 model.settingsSection = page
                 try await snapshot("preferences-" + page.lowercased(), "settings")
             }
+            if let preferences = NSApp.windows.first(where: { $0.identifier?.rawValue == "settings" }) {
+                preferences.setContentSize(.init(width: 720, height: 560))
+                model.settingsSection = "Shortcuts"
+                try await snapshot("preferences-compact-shortcuts", "settings")
+                model.settingsSection = "About"
+                try await snapshot("preferences-compact-about", "settings")
+                preferences.setContentSize(.init(width: 820, height: 660))
+            }
             model.musicWindow.show(model)
             try await snapshot("music-window", "music-window")
             model.media.showReviewTrack()
@@ -96,11 +104,19 @@ import DropSpacePlatform
             try await snapshot("island-compact")
             receipt += try await reviewWings(island, directory)
             guard model.lyrics?.document.lines.isEmpty == false else { throw Failure.lyrics }
+            let accessibility = NSWorkspace.shared
+            receipt += "Reduce transparency \(accessibility.accessibilityDisplayShouldReduceTransparency), increase contrast \(accessibility.accessibilityDisplayShouldIncreaseContrast)\n"
             model.settings.islandAppearance.glassStyle = .glass
             island.openPage(.music)
             try await snapshot("island-liquid-glass")
+            guard model.settings.islandAppearance.glassStyle == .glass else { throw Failure.window("Liquid Glass setting") }
             model.settings.islandAppearance.glassStyle = .ink
             try await snapshot("island-ink")
+            guard model.settings.islandAppearance.glassStyle == .ink else { throw Failure.window("Ink setting") }
+            let black = try Data(contentsOf: directory.appendingPathComponent("island-playing.png"))
+            let glass = try Data(contentsOf: directory.appendingPathComponent("island-liquid-glass.png"))
+            let ink = try Data(contentsOf: directory.appendingPathComponent("island-ink.png"))
+            receipt += "Rendered Liquid Glass differs from black \(glass != black), ink differs from Liquid Glass \(ink != glass)\n"
             model.settings.islandAppearance.glassStyle = .solid
             model.settings.islandAppearance.orientation = .vertical
             island.refresh()
@@ -124,13 +140,20 @@ import DropSpacePlatform
     // AppKit child panels and hit regions, not just the model calculation.
     private static func reviewWings(_ island: IslandController, _ directory: URL) async throws -> String {
         guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "dropspace-island" }),
-              let frame = window.screen?.frame else { throw Failure.window("island") }
+              let screen = window.screen, let model = island.model else { throw Failure.window("island") }
+        let frame = screen.frame
+        let viewport = screen.islandViewport(compactScale: model.settings.islandAppearance.compactScale)
+        var receipt = ""
+        if screen.islandHousing == nil {
+            let measured = viewport.workArea.maxY - window.frame.maxY
+            guard abs(measured - viewport.gap) <= 1, measured > 0 else { throw Failure.window("floating gap") }
+            receipt += "AppKit work area \(viewport.workArea), adaptive gap \(measured), expected \(viewport.gap)\n"
+        }
         let top = frame.maxY, side = frame.width / 2 - 30
         guard let housing = IslandHousing(screen: frame, topInset: 40,
             left: .init(x: frame.minX, y: top - 40, width: side, height: 40),
             right: .init(x: frame.midX + 30, y: top - 40, width: side, height: 40)) else { throw Failure.overlap }
         let card = CGRect(x: frame.midX - 174, y: top - 98, width: 379, height: 92)
-        var receipt = ""
         var priorWidth: CGFloat?
         for active in [false, true] {
             let gap = housing.exclusion(systemFrames: active ? [card] : [], playing: true,
@@ -155,7 +178,8 @@ import DropSpacePlatform
             receipt += record
             // A single-window capture of a child can include its entire window group.
             try await save(window, to: directory.appendingPathComponent(name + ".png"))
-            guard left.frame.maxX <= gap.reserved.minX + 0.5, right.frame.minX >= gap.reserved.maxX - 0.5,
+            guard abs(window.frame.maxY - housing.top) <= 1,
+                  left.frame.maxX <= gap.reserved.minX + 0.5, right.frame.minX >= gap.reserved.maxX - 0.5,
                   abs((priorWidth ?? width) - width) < 1.1,
                   abs(window.frame.width - gap.reserved.width - width) < 1.1 else { throw Failure.overlap }
             priorWidth = width
@@ -164,6 +188,39 @@ import DropSpacePlatform
         try await Task.sleep(for: .milliseconds(480))
         try await save(window, to: directory.appendingPathComponent("island-system-glass.png"))
         island.model?.settings.islandAppearance.glassStyle = .solid
+        let key = IslandController.screenKey(screen)
+        let custom = MonitorPlacement(custom: true, x: frame.width * 0.35, y: frame.height / 4)
+        model.settings.overlayPlacements[key] = custom
+        island.updateLayout()
+        guard !island.wrapsCamera, !window.ignoresMouseEvents,
+              abs(window.frame.midX - frame.minX - custom.x) <= 1,
+              abs(frame.maxY - window.frame.maxY - custom.y) <= 1,
+              window.childWindows?.contains(where: { $0.identifier?.rawValue == "dropspace-island-left" }) != true
+            else { throw Failure.window("custom position") }
+        receipt += "Custom position \(window.frame), "
+        model.settings.overlayPlacements.removeValue(forKey: key)
+        island.updateLayout()
+        guard island.wrapsCamera, window.ignoresMouseEvents, abs(window.frame.maxY - housing.top) <= 1 else {
+            throw Failure.window("restore automatic position")
+        }
+        receipt += "restored \(window.frame)\n"
+        island.openPage(.music)
+        guard window.frame.maxY <= card.minY + 0.5, !island.wrapsCamera, !window.ignoresMouseEvents else {
+            throw Failure.window("expanded activity")
+        }
+        receipt += "Expanded window \(window.frame) below \(card.minY)\n"
+        island.collapse()
+        let cutout = top - 33
+        let shoulder = (frame.width - 200) / 2
+        guard let notch = IslandHousing(screen: frame, topInset: 33,
+            left: .init(x: frame.minX, y: cutout, width: shoulder, height: 33),
+            right: .init(x: frame.midX + 100, y: cutout, width: shoulder, height: 33)) else { throw Failure.overlap }
+        island.reviewExclusion = notch.exclusion(systemFrames: [], playing: true, receivingInput: false, powerBanner: false, extra: 0)
+        island.updateLayout()
+        guard island.wrapsCamera, abs(window.frame.maxY - top) <= 1 else { throw Failure.window("notch") }
+        receipt += "Notch window \(window.frame) against display top \(top)\n"
+        try await Task.sleep(for: .milliseconds(240))
+        try await save(window, to: directory.appendingPathComponent("island-notch.png"))
         island.reviewExclusion = nil
         island.dismiss()
         return receipt

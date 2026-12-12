@@ -76,7 +76,10 @@ public struct DropLinkTransferClient: Sendable {
             let result: TransferCompleteResponse = try await json(peer: peer, endpoint: endpoint, method: "POST", path: DropLinkRoute.transfer(session, action: "complete"), body: Data("{}".utf8))
             guard result.sessionId == session else { throw DropSpaceError.invalid("Transfer completion response session") }; return result
         } catch {
-            if Task.isCancelled || error is CancellationError { await cancelBestEffort(peer: peer, endpoint: endpoint, session: session); throw CancellationError() }
+            // Only a cancelled sender owns a remote cancellation. Network
+            // can also report a cancelled connection during an address change.
+            if Task.isCancelled { await cancelBestEffort(peer: peer, endpoint: endpoint, session: session); throw CancellationError() }
+            if error is CancellationError { throw URLError(.networkConnectionLost) }
             throw error
         }
     }

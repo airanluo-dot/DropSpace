@@ -55,7 +55,7 @@ public enum AgentSettings {
                   !value.overlayMonitor.isEmpty, value.overlayMonitor.count <= 256 else {
                 throw AgentError.invalid("Invalid launch page or display.")
             }
-            return try value.validated()
+            return try value.validated(replacing: previous)
         } catch let error as AgentError { throw error }
         catch { throw AgentError.invalid("Invalid preference value.") }
     }

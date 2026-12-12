@@ -146,9 +146,9 @@ Mac 字段用声明类型加属性名标识。声明位于 `macos/Sources/DropSp
 
 ## Mac 专有配置与边界
 
-- `IslandAppearanceSettings.avoidNativeIsland` 默认开启。自动横向定位时，使用当前屏幕的安全区域、摄像头两侧可用区域和可见的相邻系统窗口计算保留区。紧凑内容分列两侧，左右空间会随保留区扩大。展开卡片位于下方。竖向或手动定位时保留用户布局。系统没有提供完整活动边界时，播放、输入和供电事件只能帮助估算余量。可用 `IslandAppearanceSettings.nativeIslandPadding` 在两侧各增加 0 至 240 点。硬件上各种系统活动的覆盖效果还需实测。
+- 灵动岛使用当前显示器的安全区域、摄像头两侧可用区域和相邻系统窗口计算位置。紧凑内容分列两侧，竖排与展开卡片位于保留区下方。普通屏幕的留白按工作区和缩放自动计算。用户可为每台显示器单独指定位置和恢复默认。播放、输入和供电事件可以补充未公开完整边界的活动。可用 `IslandAppearanceSettings.nativeIslandPadding` 在两侧各增加 0 至 240 点。见[摄像头与屏幕布局](ISLAND.md)。
 - `IslandAppearanceSettings.measureNativeIsland` 默认关闭。开启并获得录屏权限后，`IslandContourMonitor` 仅在目标屏幕上匹配系统 MenuBarAgent 窗口，读取摄像头周围局部的透明度以测量轮廓。未找到窗口时保留几何估计。轮廓测量不读取横幅标签、音频或麦克风数据。默认音量输出事件产生短暂的额外避让，用户关闭音量提示时，避让仍可工作。
-- `IslandAppearanceSettings.glassTint` 控制原生玻璃着色。`IslandAppearanceSettings.opticalGlassEnabled` 默认关闭。用户亲自启用高级效果时才请求屏幕录制权限。ScreenCaptureKit 只在悬浮玻璃样式下取样面板背后的局部区域及模糊边缘，Metal 在本机处理。权限不足时继续使用原生材质。
+- `IslandAppearanceSettings.glassTint` 控制原生玻璃着色。`IslandAppearanceSettings.opticalGlassEnabled` 默认关闭。用户亲自启用高级效果时才请求屏幕录制权限。ScreenCaptureKit 只在使用玻璃材质时取样面板背后的局部区域及模糊边缘。摄像头两侧的光学效果分别限定在各自的区域，Metal 在本机处理。权限不足时继续使用原生材质。
 - `IslandActivitySettings.accessibilityPlayerIDs` 保存用户为播放控制选择的应用。`IslandActivitySettings.previewPlayerIDs` 仅记录本机用户逐项选择的 Apple Music 或 Spotify 只读状态预览。在用户尚未决定自动化权限时，可显示播放器广播的标题、艺术家及播放状态。这两组权限都不允许 Agent 读取或修改。`LyricsSettings.translationScrollMode` 支持按时长与宽度自适应滚动及固定速度。原文与译文字号由一个持久化值计算。旧的诊断来源选择模型和选择模式均已退役。
 - `AppSettings.internetShareBackendURL` 是部署方的本机配置。智能体读写投影排除该地址、播放器授权列表及配对凭据。`RecentFileSettings.hasEnabledFolders` 从当前目录列表计算，无需保存。
 

@@ -13,7 +13,7 @@ struct LyricsView: View {
                         ProgressView().controlSize(.small).accessibilityLabel(model.ui("Mac.LyricsCheckingSources"))
                     }
                     Spacer()
-                    Button(model.ui("Mac.LyricsRefresh")) {
+                    Button(model.ui("Mac.LyricsRefresh"), systemImage: "arrow.clockwise") {
                         service.configure(snapshot: model.media.snapshot, settings: model.settings.lyrics,
                                           target: model.settings.lyricsTranslationTarget, refresh: true)
                     }.disabled(model.musicRestart.isRetiring || service.clearingCache || model.media.snapshot.title.isEmpty)

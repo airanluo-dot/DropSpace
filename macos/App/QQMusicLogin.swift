@@ -15,23 +15,27 @@ struct QQMusicAccountCard: View {
             if let notice = service.qqNoticeKey, notice != stateKey {
                 Text(model.ui(notice)).foregroundStyle(.orange)
             }
-            HStack {
-                let saved = service.qqStatus?.hasSavedSession == true
-                if service.qqStatus?.state != .connected && service.qqStatus?.state != .saved {
-                    Button(model.ui(saved ? "QqMusicSignInAgain" : "QqMusicSignIn")) { model.qqMusicLogin.open(model) }
-                        .accessibilityIdentifier("QqMusicSignIn")
-                }
-                if saved {
-                    if service.qqStatus?.state == .rejected || service.qqNoticeKey == "QqMusicCheckFailed" {
-                        Button(model.ui("QqMusicCheck")) { Task { await service.verifyQQMusic() } }
-                    }
-                    Button(model.ui("QqMusicSignOut")) {
-                        model.qqMusicLogin.close()
-                        Task { await service.signOutQQMusic() }
-                    }.accessibilityIdentifier("QqMusicSignOut")
-                }
+            ViewThatFits(in: .horizontal) {
+                HStack { accountActions }.fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading) { accountActions }
             }.disabled(service.qqChecking || model.musicRestart.isRetiring)
         }.task { await service.loadQQMusicStatus() }
+    }
+    @ViewBuilder private var accountActions: some View {
+        let saved = service.qqStatus?.hasSavedSession == true
+        if service.qqStatus?.state != .connected && service.qqStatus?.state != .saved {
+            Button(model.ui(saved ? "QqMusicSignInAgain" : "QqMusicSignIn"), systemImage: "person.crop.circle") { model.qqMusicLogin.open(model) }
+                .accessibilityIdentifier("QqMusicSignIn")
+        }
+        if saved {
+            if service.qqStatus?.state == .rejected || service.qqNoticeKey == "QqMusicCheckFailed" {
+                Button(model.ui("QqMusicCheck"), systemImage: "arrow.clockwise") { Task { await service.verifyQQMusic() } }
+            }
+            Button(model.ui("QqMusicSignOut"), systemImage: "rectangle.portrait.and.arrow.right") {
+                model.qqMusicLogin.close()
+                Task { await service.signOutQQMusic() }
+            }.accessibilityIdentifier("QqMusicSignOut")
+        }
     }
     private var stateKey: String {
         switch service.qqStatus?.state {
@@ -89,20 +93,32 @@ private struct QQMusicLoginView: View {
             LoginBrowser(webView: flow.webView)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
-            HStack {
-                if flow.saving { ProgressView().controlSize(.small) }
-                Text(model.ui(flow.saving ? "QqMusicChecking" : flow.statusKey)).foregroundStyle(.secondary)
-                Spacer()
-                if flow.canRetry {
-                    Button(model.ui("QqMusicCheck")) { flow.start() }
+            ViewThatFits(in: .horizontal) {
+                HStack { status.fixedSize(horizontal: true, vertical: false); Spacer(); loginActions.fixedSize() }
+                VStack(alignment: .leading, spacing: 8) {
+                    status
+                    HStack { Spacer(); loginActions }
                 }
-                Button(model.ui("QqMusicCloseLogin")) { model.qqMusicLogin.close() }
-                    .keyboardShortcut(.cancelAction).disabled(flow.saving)
-                Button(model.ui("QqMusicUseLogin")) { flow.save(service) { model.qqMusicLogin.close() } }
-                    .buttonStyle(.borderedProminent).accessibilityIdentifier("QqMusicUseLogin")
-                    .disabled(!flow.ready || flow.saving || service.qqChecking || model.musicRestart.isRetiring)
             }
         }.padding(16)
+    }
+    private var status: some View {
+        HStack {
+            if flow.saving { ProgressView().controlSize(.small) }
+            Text(model.ui(flow.saving ? "QqMusicChecking" : flow.statusKey)).foregroundStyle(.secondary)
+        }
+    }
+    private var loginActions: some View {
+        HStack {
+            if flow.canRetry {
+                Button(model.ui("QqMusicCheck"), systemImage: "arrow.clockwise") { flow.start() }
+            }
+            Button(model.ui("QqMusicCloseLogin"), systemImage: "xmark") { model.qqMusicLogin.close() }
+                .keyboardShortcut(.cancelAction).disabled(flow.saving)
+            Button(model.ui("QqMusicUseLogin"), systemImage: "checkmark") { flow.save(service) { model.qqMusicLogin.close() } }
+                .buttonStyle(.borderedProminent).accessibilityIdentifier("QqMusicUseLogin")
+                .disabled(!flow.ready || flow.saving || service.qqChecking || model.musicRestart.isRetiring)
+        }
     }
     private struct LoginBrowser: NSViewRepresentable {
         let webView: WKWebView

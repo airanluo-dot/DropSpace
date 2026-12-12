@@ -25,6 +25,7 @@ struct MusicView: View {
                         } else {
                             VStack(spacing: 12) {
                                 Image(systemName: "music.note.list").font(.system(size: 32)).foregroundStyle(.secondary)
+                                    .accessibilityHidden(true)
                                 Text(model.ui("MediaNoSession.Text")).multilineTextAlignment(.center)
                                 if let error = media.error {
                                     Text(error).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -48,7 +49,7 @@ struct MusicView: View {
                                 Text(model.ui("Mac.PlayerConnectionHelp")).font(.callout).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Image(systemName: "chevron.forward").foregroundStyle(.tertiary)
+                            Image(systemName: "chevron.forward").foregroundStyle(.tertiary).accessibilityHidden(true)
                         }.contentShape(Rectangle())
                     }.buttonStyle(.plain)
                     .accessibilityLabel(model.ui("NeteaseEnhancementTitle") + " · " + model.ui("DlcManage"))

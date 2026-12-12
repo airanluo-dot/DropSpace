@@ -6,6 +6,7 @@ struct IslandMusicView: View {
     let model: WorkspaceModel
     var active = true
     var isIsland = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var editing = false
     @State private var seek = 0.0
     @State private var capturedIdentity: String?
@@ -58,11 +59,9 @@ struct IslandMusicView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             VStack(spacing: 12) {
                 if model.settings.islandActivity.showProgress { timeline }
-                HStack(spacing: 28) {
-                    Button { command(.previous) } label: { Image(systemName: "backward.end.fill").frame(width: 48, height: 44) }.disabled(!media.canSkipPrevious).accessibilityLabel(model.ui("MediaPrevious.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"))
-                    Button { command(.playPause) } label: { Image(systemName: media.playing ? "pause.fill" : "play.fill").font(.system(size: 28)).frame(width: 56, height: 44) }.disabled(!media.canPlayPause).accessibilityLabel(model.ui(media.playing ? "MediaPauseLabel" : "MediaPlayLabel")).accessibilityIdentifier("media-playpause")
-                    Button { command(.next) } label: { Image(systemName: "forward.end.fill").frame(width: 48, height: 44) }.disabled(!media.canSkipNext).accessibilityLabel(model.ui("MediaNext.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"))
-                }.buttonStyle(.plain)
+                PlaybackButtons(model: model, reduced: model.settings.overlayMotion == .reduced ||
+                    (model.settings.overlayMotion == .system && reduceMotion)) { command($0) }
+                    .buttonStyle(.plain)
                 if let error = model.media.error { Text(error).font(.system(size: 11)).foregroundStyle(.red) }
             }
         }.padding(.horizontal, 28).padding(.top, 24).padding(.bottom, 16)
@@ -169,7 +168,14 @@ struct IslandCurrentLyrics: View {
                     }.frame(maxHeight: showsNextLine ? .infinity : 112).id("\(snapshot.trackID)|\(presentation.lineIndex ?? -1)")
                     if showsNextLine, let index = LyricsDisplay.nextLine(document, position: position, delay: model.settings.lyrics.delayMilliseconds) {
                         Divider()
-                        HStack(spacing: 8) { Image(systemName: "chevron.down").font(.system(size: 10)); Text(document.lines[index].text).font(.system(size: model.settings.lyrics.fontSize * 13 / 16)).lineLimit(1) }.foregroundStyle(.secondary)
+                        Label {
+                            Text(document.lines[index].text)
+                                .font(.system(size: model.settings.lyrics.fontSize * 13 / 16)).lineLimit(1)
+                        } icon: {
+                            Image(systemName: "chevron.down").font(.system(size: 10))
+                        }
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(model.ui("MediaNextLyricLabel") + " " + document.lines[index].text)
                     }
                 }
             }

@@ -76,7 +76,7 @@ struct DeviceSettingsView: View {
                     .disabled(model.internetShares == nil)
                     if let shares = model.internetShares {
                         InternetBackendSettings(model: model, shares: shares)
-                        Button(model.ui("Mac.InternetManage"), systemImage: "lock") {
+                        Button(model.ui("Mac.InternetManage"), systemImage: "lock.shield") {
                             model.openMainWindow?(); shares.showsPanel = true
                         }
                         .accessibilityIdentifier("ManageInternetLinks")
@@ -120,7 +120,7 @@ private struct DeviceConnectionControls: View {
                     Text(model.ui("DeviceServiceUnavailable", issue)).foregroundStyle(.red).textSelection(.enabled)
                 }
                 Spacer()
-                Button(model.ui("DownloadRetry")) { devices.retryConnection() }
+                Button(model.ui("DownloadRetry"), systemImage: "arrow.clockwise") { devices.retryConnection() }
                     .accessibilityIdentifier("RetryDeviceHandoff")
             }
             networkHelp
@@ -141,9 +141,9 @@ private struct DeviceConnectionControls: View {
             Text(model.ui("Mac.PairInstructions")).font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
-                Button(model.ui("RefreshDevicesButton.Content")) { devices.discover() }
+                Button(model.ui("RefreshDevicesButton.Content"), systemImage: "arrow.clockwise") { devices.discover() }
                     .disabled(devices.discovering || devices.pairing).accessibilityIdentifier("RefreshDevicesButton")
-                Button(model.ui("PairDeviceButton.Content")) { devices.pairSelected() }
+                Button(model.ui("PairDeviceButton.Content"), systemImage: "link.badge.plus") { devices.pairSelected() }
                     .disabled(devices.selected == nil || devices.discovering || devices.pairing)
                     .accessibilityIdentifier("PairDeviceButton")
                 if devices.discovering || devices.pairing || devices.sending > 0 {
@@ -188,7 +188,7 @@ private struct DeviceConnectionControls: View {
             Text(model.ui("Mac.LocalNetworkAccess")).font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let settings = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.systempreferences") {
-                Button(model.ui("Mac.SystemSettings")) { NSWorkspace.shared.open(settings) }
+                Button(model.ui("Mac.SystemSettings"), systemImage: "gearshape") { NSWorkspace.shared.open(settings) }
                     .controlSize(.small).accessibilityIdentifier("OpenLocalNetworkSettings")
             }
         }

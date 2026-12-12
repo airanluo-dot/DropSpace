@@ -25,11 +25,12 @@ struct FileRelaySettingsView: View {
                         }
                     }
                     Spacer()
-                    Button(model.ui(directory.isPaused ? "RelayResume" : "RelayPause")) {
+                    Button(model.ui(directory.isPaused ? "RelayResume" : "RelayPause"),
+                           systemImage: directory.isPaused ? "play" : "pause") {
                         change(directory, paused: !directory.isPaused)
                     }
                     Button(role: .destructive) { change(directory, paused: nil) } label: {
-                        Image(systemName: "minus.circle")
+                        Label(model.ui("RelayRemoveDirectory"), systemImage: "minus.circle").labelStyle(.iconOnly)
                     }.help(model.ui("RelayRemoveDirectory")).accessibilityLabel(model.ui("RelayRemoveDirectory"))
                 }.disabled(model.savingSettings)
             }
@@ -55,10 +56,9 @@ struct FileRelaySettingsView: View {
 
     private func retention(_ key: String, _ path: WritableKeyPath<RecentFileSettings, Int>,
                            _ range: ClosedRange<Int>) -> some View {
-        SettingsRow(title: model.ui(key)) {
-            SettingsNumber(title: model.ui(key), current: model.settings.recentFiles[keyPath: path], range: range) { value in
-                try await model.updateChecked { $0.recentFiles[keyPath: path] = value }
-            }
+        let parent: WritableKeyPath<AppSettings, RecentFileSettings> = \.recentFiles
+        return SettingsRow(title: model.ui(key)) {
+            SettingsNumber(title: model.ui(key), model: model, key: parent.appending(path: path), range: range)
         }
     }
 

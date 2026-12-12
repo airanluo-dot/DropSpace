@@ -74,8 +74,10 @@ struct IslandView: View {
                       onDragPresence: controller.dragPresence, onDropAccepted: controller.dropAccepted) {
             ZStack {
                 if controller.motion.compact > 0.001 {
-                    Button(action: controller.open) { compact }
-                        .buttonStyle(IslandPressFeedback(motion: model.settings.overlayMotion))
+                    Button(action: controller.open) {
+                        compact.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+                    }
+                        .buttonStyle(.plain)
                         .frame(width: controller.compactGeometry.width, height: controller.compactGeometry.height)
                         .scaleEffect(controller.compactScale).opacity(controller.motion.compact)
                         .allowsHitTesting(controller.snapshot.state == .compact)
@@ -216,10 +218,16 @@ struct IslandView: View {
             if controller.page != .widgets { rail(previous: true).frame(maxWidth: .infinity, alignment: .leading) }
             if controller.page != .clipboard { rail(previous: false).frame(maxWidth: .infinity, alignment: .trailing) }
             HStack(spacing: 3) {
-                Button { controller.showFromHotkey() } label: { Image(systemName: "magnifyingglass").frame(width: 30, height: 30) }
+                Button { controller.showFromHotkey() } label: {
+                    Label(model.ui("RetrievalOpen.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"), systemImage: "magnifyingglass")
+                        .labelStyle(.iconOnly).frame(width: 30, height: 30).contentShape(Rectangle())
+                }
                     .accessibilityIdentifier("island-retrieval-open")
                     .help(model.ui("RetrievalOpen.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"))
-                Button(action: controller.collapse) { Image(systemName: "chevron.up").frame(width: 30, height: 30) }
+                Button(action: controller.collapse) {
+                    Label(model.ui("OverlayCollapseButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"), systemImage: "chevron.up")
+                        .labelStyle(.iconOnly).frame(width: 30, height: 30).contentShape(Rectangle())
+                }
                     .accessibilityIdentifier("island-collapse")
                     .help(model.ui("OverlayCollapseButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"))
             }
@@ -239,26 +247,16 @@ struct IslandView: View {
         }
     }
     private func rail(previous: Bool) -> some View {
-        Button { if let page = IslandPage(rawValue: controller.page.rawValue + (previous ? -1 : 1)) { controller.choosePage(page) } }
-        label: { Capsule().fill(.secondary).frame(width: 4, height: 38).frame(width: 22, height: 100) }
-            .buttonStyle(.plain).accessibilityLabel(model.ui((previous ? "IslandPreviousPage" : "IslandNextPage") + ".[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"))
-            .accessibilityIdentifier(previous ? "island-previous-page" : "island-next-page")
-    }
-}
-struct IslandPressFeedback: ButtonStyle {
-    let motion: Motion
-    @Environment(\.accessibilityReduceMotion) private var systemReduced
-    @State private var hovered = false
-    func makeBody(configuration: Configuration) -> some View {
-        let reduced = motion == .reduced || motion == .system && systemReduced
-        let animation: Animation? = reduced ? nil : .easeOut(duration: 0.083)
-        return configuration.label
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .scaleEffect(configuration.isPressed && !reduced ? 0.985 : 1)
-            .background(Color.primary.opacity(configuration.isPressed ? 0.08 : hovered ? 0.035 : 0))
-            .animation(animation, value: hovered).animation(animation, value: configuration.isPressed)
-            .onHover { hovered = $0 }
+        let title = model.ui((previous ? "IslandPreviousPage" : "IslandNextPage") + ".[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name")
+        return Button {
+            if let page = IslandPage(rawValue: controller.page.rawValue + (previous ? -1 : 1)) { controller.choosePage(page) }
+        } label: {
+            Label(title, systemImage: previous ? "chevron.left" : "chevron.right")
+                .labelStyle(.iconOnly).font(.body.weight(.semibold)).foregroundStyle(.secondary)
+                .frame(width: 24, height: 100).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help(title)
+        .accessibilityIdentifier(previous ? "island-previous-page" : "island-next-page")
     }
 }
 struct IslandLogo: View {
@@ -288,7 +286,12 @@ struct IslandItems: View {
                     if !clipboard { Text(model.ui("OverlayExpandedSubtitle.Text")).font(.system(size: 12)).foregroundStyle(.secondary) }
                 }
                 Spacer()
-                if clipboard { Button(model.ui(model.settings.clipboardPaused ? "ClipboardIslandResume" : "ClipboardIslandPause")) { model.update { $0.clipboardPaused.toggle() } } }
+                if clipboard {
+                    Button(model.ui(model.settings.clipboardPaused ? "ClipboardIslandResume" : "ClipboardIslandPause"),
+                           systemImage: model.settings.clipboardPaused ? "play" : "pause") {
+                        model.update { $0.clipboardPaused.toggle() }
+                    }
+                }
                 Color.clear.frame(width: 58, height: 2)
             }
             ScrollView { LazyVStack(alignment: .leading, spacing: 4) { ForEach(items) {
@@ -314,7 +317,7 @@ struct IslandItems: View {
             HStack(spacing: 8) {
                 if !clipboard { Text(model.ui("OverlayRemoveHint.Text")).font(.system(size: 11)).foregroundStyle(.tertiary) }
                 Spacer(minLength: 0)
-                Button(model.ui(clipboard ? "ClipboardIslandOpenMain.Content" : "OverlayOpenMainButton.Content")) {
+                Button(model.ui(clipboard ? "ClipboardIslandOpenMain.Content" : "OverlayOpenMainButton.Content"), systemImage: "macwindow") {
                     model.island?.collapse()
                     model.navigate(to: clipboard ? "clipboard" : "space")
                 }
@@ -338,19 +341,22 @@ struct IslandItemRow: View {
                 }
                 if !clipboard { IslandQuickActions(item: item, model: model) }
             }.frame(maxWidth: .infinity, alignment: .leading)
-            if clipboard { Button(model.ui("ClipboardIslandCopy.Content")) { model.copy([item]) }.disabled(!item.canCopy) }
+            if clipboard { Button(model.ui("ClipboardIslandCopy.Content"), systemImage: "doc.on.doc") { model.copy([item]) }.disabled(!item.canCopy) }
             else if item.canLocate {
-                Button { model.replaceReference(item) } label: { Image(systemName: "folder.badge.questionmark") }
-                    .help(model.ui("LocateItemButton.Content"))
+                Button(model.ui("LocateItemButton.Content"), systemImage: "folder.badge.questionmark") { model.replaceReference(item) }
+                    .labelStyle(.iconOnly).help(model.ui("LocateItemButton.Content"))
             } else if item.canOpen {
-                Button { model.open(item) } label: { Image(systemName: "arrow.up.forward") }
-                    .help(model.ui("OverlayOpenItemButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"))
+                let title = model.ui("OverlayOpenItemButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name")
+                Button(title, systemImage: QuickAction.open.symbol) { model.open(item) }.labelStyle(.iconOnly).help(title)
             } else {
-                Button { model.island?.preview(item) } label: { Image(systemName: "eye") }
-                    .disabled(item.status != .available).help(model.ui("RetrievalPreview.Content"))
+                Button(model.ui("RetrievalPreview.Content"), systemImage: "eye") { model.island?.preview(item) }
+                    .labelStyle(.iconOnly).disabled(item.status != .available).help(model.ui("RetrievalPreview.Content"))
             }
-            Button { model.pin([item], !item.isPinned) } label: { Image(systemName: item.isPinned ? "pin.fill" : "pin") }.help(model.ui(item.isPinned ? "ItemUnpin" : "ItemPin"))
-            Button { model.remove([item]) } label: { Image(systemName: "xmark") }.help(model.ui("OverlayRemoveItemButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"))
+            let pin = model.ui(item.isPinned ? "ItemUnpin" : "ItemPin")
+            Button(pin, systemImage: item.isPinned ? "pin.fill" : "pin") { model.pin([item], !item.isPinned) }
+                .labelStyle(.iconOnly).help(pin)
+            let remove = model.ui("OverlayRemoveItemButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name")
+            Button(remove, systemImage: "xmark") { model.remove([item]) }.labelStyle(.iconOnly).help(remove)
         }.buttonStyle(.borderless).padding(.horizontal, clipboard ? 0 : 8).padding(.vertical, 5).frame(minHeight: clipboard ? 44 : 48)
             .contentShape(Rectangle())
             .contextMenu { WorkspaceItemMenu(item: item, model: model, useSelection: false) }
@@ -360,7 +366,16 @@ struct IslandQuickActions: View {
     let item: DropItem; let model: WorkspaceModel
     var body: some View {
         let partition = QuickActionRules.partition(available: QuickActionRules.localCapabilities([item]), items: [item], preferences: model.settings.quickActionPreferences)
-        HStack(spacing: 4) { ForEach(partition.primary, id: \.self) { action in Button(model.ui(action.labelResource)) { model.perform(action, [item]) }.font(.system(size: 11)) } }
+        let actions = HStack(spacing: 8) {
+            ForEach(partition.primary, id: \.self) { action in
+                Button(model.ui(action.labelResource), systemImage: action.symbol) { model.perform(action, [item]) }
+                    .help(model.ui(action.labelResource))
+            }
+        }.font(.caption).controlSize(.small)
+        ViewThatFits(in: .horizontal) {
+            actions.labelStyle(.titleAndIcon).fixedSize()
+            actions.labelStyle(.iconOnly)
+        }
     }
 }
 

@@ -41,6 +41,8 @@ import DropSpacePlatform
     private(set) var wrapsCamera = false
     private let systemRegion: IslandSystemRegion
     private var exclusion: IslandExclusion?
+    private var anchor = CGPoint.zero
+    private var workArea = CGRect.zero
     #if DEBUG && DROPSPACE_WINDOW_REVIEW
     var reviewExclusion: IslandExclusion?
     #endif
@@ -229,9 +231,9 @@ import DropSpacePlatform
         else { dismiss() }
     }
     private func arrow(x: Int, y: Int) -> Bool {
-        if editingPosition, let panel, let screen = display {
+        if editingPosition, let panel {
             let frame = panel.frame.offsetBy(dx: CGFloat(x * 10), dy: CGFloat(y * 10))
-            panel.setFrame(Self.clamped(frame, to: screen.visibleFrame), display: true)
+            panel.setFrame(Self.clamped(frame, to: workArea), display: true)
             return true
         }
         guard expanded, detail == nil, x != 0, let next = IslandPage(rawValue: page.rawValue + x) else { return false }
@@ -270,14 +272,16 @@ import DropSpacePlatform
               let panel else { return }
         editingScreenID = Self.screenKey(screen)
         let oldFrame = panel.frame
-        let width = min(IslandGeometry.placementEditor.width, screen.visibleFrame.width)
-        let height = min(IslandGeometry.placementEditor.height, screen.visibleFrame.height)
-        let saved = model?.settings.overlayPlacements[Self.screenKey(screen)]
+        let viewport = screen.islandViewport(compactScale: model?.settings.islandAppearance.compactScale ?? 1)
+        let width = min(IslandGeometry.placementEditor.width, viewport.workArea.width)
+        let height = min(IslandGeometry.placementEditor.height, viewport.workArea.height)
+        let saved = model?.settings.overlayPlacements[Self.screenKey(screen)].flatMap { $0.custom ? $0 : nil }
         let useCurrent = screen.frame.intersects(oldFrame) && panel.isVisible
-        let center = useCurrent ? oldFrame.midX : saved?.custom == true ? screen.frame.minX + (saved?.x ?? 0) : screen.visibleFrame.midX
-        let top = useCurrent ? oldFrame.maxY : saved?.custom == true ? screen.frame.maxY - (saved?.y ?? 0) : screen.visibleFrame.maxY - 8
+        let origin = viewport.anchor(below: nil)
+        let center = useCurrent ? oldFrame.midX : saved.map { screen.frame.minX + $0.x } ?? origin.x
+        let top = useCurrent ? oldFrame.maxY : saved.map { screen.frame.maxY - $0.y } ?? origin.y
         let frame = CGRect(x: center - width / 2, y: top - height, width: width, height: height)
-        panel.setFrame(Self.clamped(frame, to: screen.visibleFrame), display: true)
+        panel.setFrame(Self.clamped(frame, to: viewport.workArea), display: true)
         detail = nil; editingPosition = true; deadlineTask?.cancel(); experience.open(now: Date()); apply()
         panel.isMovableByWindowBackground = true; panel.makeKey()
     }
@@ -319,7 +323,7 @@ import DropSpacePlatform
         if event.type == .rightMouseUp { rightHoldTask?.cancel(); rightOrigin = nil; moveOrigin = nil; return editingPosition }
         if event.type == .rightMouseDragged, editingPosition, let origin = rightOrigin, let frame = moveOrigin {
             let point = NSEvent.mouseLocation
-            if let screen = display { panel?.setFrame(Self.clamped(frame.offsetBy(dx: point.x - origin.x, dy: point.y - origin.y), to: screen.visibleFrame), display: true) }
+            panel?.setFrame(Self.clamped(frame.offsetBy(dx: point.x - origin.x, dy: point.y - origin.y), to: workArea), display: true)
             return true
         }
         return false
@@ -335,7 +339,7 @@ import DropSpacePlatform
             let id = Self.screenKey(selectedScreen)
             if let current = NSScreen.screens.first(where: { Self.screenKey($0) == id }) { return current }
         }
-        return NSScreen.main ?? primary
+        return NSScreen.screens.first { $0.islandHousing != nil } ?? NSScreen.main ?? primary
     }
     static func screenKey(_ screen: NSScreen) -> String {
         guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
@@ -354,24 +358,29 @@ import DropSpacePlatform
         let settings = model.settings
         let appearance = settings.islandAppearance
         let reduced = settings.overlayMotion == .reduced || settings.overlayMotion == .system && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let custom = settings.overlayPlacements[Self.screenKey(screen)]?.custom == true
+        let custom = settings.overlayPlacements[Self.screenKey(screen)].flatMap { $0.custom ? $0 : nil }
         let visible = snapshot.state != .hidden && snapshot.state != .dismissing
         isVertical = appearance.orientation == .vertical
-        exclusion = systemRegion.update(screen: screen, visible: visible && !editingPosition && appearance.avoidNativeIsland && !custom && !isVertical,
-                                        playing: model.media.snapshot.playing, extra: appearance.nativeIslandPadding,
-                                        measure: appearance.measureNativeIsland)
+        let automatic = !editingPosition && custom == nil
+        let region = systemRegion.update(screen: screen, visible: visible && automatic,
+                                         playing: model.media.snapshot.playing, extra: appearance.nativeIslandPadding,
+                                         measure: appearance.measureNativeIsland)
+        if snapshot.state != .dismissing || !automatic || exclusion?.screen != screen.frame { exclusion = region }
         #if DEBUG && DROPSPACE_WINDOW_REVIEW
-        if let reviewExclusion { exclusion = reviewExclusion }
+        if automatic, let reviewExclusion { exclusion = reviewExclusion }
         #endif
-        let available = screen.visibleFrame
-        let freeHeight = max(1, min(available.maxY, exclusion?.expandedTop ?? available.maxY) - available.minY)
+        let viewport = screen.islandViewport(compactScale: appearance.compactScale)
+        workArea = viewport.workArea
+        anchor = custom.map { CGPoint(x: screen.frame.minX + $0.x, y: screen.frame.maxY - $0.y) }
+            ?? viewport.anchor(below: exclusion)
+        let available = viewport.contentSize(below: exclusion)
         func fit(_ value: Double, _ geometry: IslandGeometry) -> Double {
-            min(value, min(max(1, available.width - 36) / geometry.width, max(1, freeHeight - 34) / geometry.height))
+            min(value, available.width / geometry.width, available.height / geometry.height)
         }
         var compact: IslandGeometry
         switch snapshot.variant {
         case .music:
-            compact = musicGeometry(model, screen: screen)
+            compact = musicGeometry(model, screen: screen, availableSize: available)
         case .idle where model.modules?.contributions.first != nil:
             compact = .init(width: 180, height: 40, radius: 20)
         default:
@@ -384,8 +393,8 @@ import DropSpacePlatform
         compactScale = fit(appearance.compactScale, compact)
         switch detail {
         case .history:
-            expandedGeometry = .init(width: min(920, max(320, available.width - 48)),
-                                     height: min(640, max(240, freeHeight - 64)), radius: 28)
+            expandedGeometry = .init(width: min(920, max(320, available.width)),
+                                     height: min(640, max(240, available.height)), radius: 28)
         case .retrieval where retrieval.showingPreview:
             expandedGeometry = .init(width: 760, height: 580, radius: 28)
         default:
@@ -397,14 +406,14 @@ import DropSpacePlatform
         else if snapshot.state == .expanded { geometry = expandedGeometry }
         else if snapshot.state == .compact { geometry = compact }
         else { geometry = .files(snapshot.state) }
-        let scale = editingPosition ? 1 : expanded ? expandedScale : snapshot.state == .compact ? compactScale : fit(1, geometry)
+        let scale = expanded && !editingPosition ? expandedScale : snapshot.state == .compact ? compactScale : fit(1, geometry)
         geometry.width *= scale; geometry.height *= scale; geometry.radius *= scale
-        if snapshot.state == .compact, let exclusion, let attached = exclusion.compact(compact, scale: compactScale) {
+        if snapshot.state == .compact, !isVertical, let exclusion, let attached = exclusion.compact(compact, scale: compactScale) {
             geometry = attached
             geometry.width -= exclusion.reserved.width
             if wings == nil { wings = IslandWings(controller: self, model: model) }
             wrapsCamera = true
-        } else {
+        } else if snapshot.state != .dismissing || exclusion == nil {
             wrapsCamera = false
             wings?.hide()
         }
@@ -463,14 +472,14 @@ import DropSpacePlatform
         glow?.refresh()
     }
     private func position() {
-        guard let model, let panel, let screen = display, !hiddenForSleep else { return }
+        guard let panel, !hiddenForSleep else { return }
         defer { glow?.refresh() }
         panel.alphaValue = motion.opacity
         let size = CGSize(width: motion.width, height: motion.height)
         var frame: CGRect
         if editingPosition {
             frame = Self.clamped(.init(x: panel.frame.midX - size.width / 2, y: panel.frame.maxY - size.height,
-                                       width: size.width, height: size.height), to: screen.visibleFrame)
+                                       width: size.width, height: size.height), to: workArea)
         } else if wrapsCamera, let exclusion {
             // Widen the gap *before* moving the sides during a change. No part
             // of a spring transition may move interactive content over macOS.
@@ -480,17 +489,12 @@ import DropSpacePlatform
             wings?.present(layout, owner: panel, alpha: motion.opacity * motion.compact)
             return
         } else {
-            let placement = model.settings.overlayPlacements[Self.screenKey(screen)]
-            let custom = placement?.custom == true ? placement : nil
-            let center = custom.map { screen.frame.minX + $0.x } ?? screen.visibleFrame.midX
-            let top = custom.map { screen.frame.maxY - $0.y } ??
-                min(screen.visibleFrame.maxY - 8, exclusion?.expandedTop ?? screen.frame.maxY - screen.safeAreaInsets.top - 8)
-            frame = Self.clamped(.init(x: center - size.width / 2, y: top - size.height,
-                                       width: size.width, height: size.height), to: screen.visibleFrame)
+            frame = Self.clamped(.init(x: anchor.x - size.width / 2, y: anchor.y - size.height,
+                                       width: size.width, height: size.height), to: workArea)
         }
         if panel.frame != frame { panel.setFrame(frame, display: true) }
     }
-    private func musicGeometry(_ model: WorkspaceModel, screen: NSScreen) -> IslandGeometry {
+    private func musicGeometry(_ model: WorkspaceModel, screen: NSScreen, availableSize: CGSize) -> IslandGeometry {
         let media = model.media.snapshot, settings = model.settings
         let showLyrics = !media.isBroadcastOnly && settings.islandActivity.showLyricsInCompact && settings.lyrics.enabled
         let document = model.lyrics?.document
@@ -509,8 +513,8 @@ import DropSpacePlatform
         if isVertical {
             width = max(VerticalLyricRun.advance(of: text, font: font), VerticalLyricRun.advance(of: secondary, font: smaller)) + 4
         } else { width = max(primarySize.width, secondarySize.width) + 4 }
-        let length = isVertical ? screen.visibleFrame.height : screen.visibleFrame.width
-        let available = max(40, length / settings.islandAppearance.compactScale - 36)
+        let length = isVertical ? availableSize.height : availableSize.width
+        let available = max(40, length / settings.islandAppearance.compactScale)
         let maximum = settings.lyrics.unlimitedScrollingWidth ? available : Double(settings.lyrics.scrollingMaxWidth)
         let textWidth = settings.islandActivity.compactDynamicWidth ? min(width, maximum) : 180
         let showBars = settings.islandActivity.showSpectrum && model.spectrum.hasPresentation
@@ -521,7 +525,7 @@ import DropSpacePlatform
         let naturalWidth = min(available, presentation?.interlude == true ? 40 * 476.0 / 110 :
             max(180, 28 + ceil(textWidth * screen.backingScaleFactor) / screen.backingScaleFactor + artWidth + spectrumWidth))
         let height = presentation?.interlude == true ? 40 : max(40, min(340, max(28, primarySize.height) + (secondary.isEmpty ? 0 : secondarySize.height) + 12))
-        let lengthNeeded = exclusion == nil ? naturalWidth : min(available, max(184, 2 * (textWidth + 20)))
+        let lengthNeeded = isVertical || exclusion == nil ? naturalWidth : min(available, max(184, 2 * (textWidth + 20)))
         let cross = isVertical && showBars ? max(48, height) : height
         return .init(width: lengthNeeded, height: cross, radius: min(lengthNeeded, cross) / 2)
     }

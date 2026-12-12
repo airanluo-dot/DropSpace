@@ -4,6 +4,20 @@ import IOKit.ps
 import ApplicationServices
 import DropSpaceCore
 
+public extension NSScreen {
+    var islandHousing: IslandHousing? {
+        IslandHousing(screen: frame, topInset: safeAreaInsets.top,
+                      left: auxiliaryTopLeftArea, right: auxiliaryTopRightArea)
+    }
+    func islandViewport(compactScale: Double) -> IslandViewport {
+        let inset = safeAreaInsets
+        let safe = CGRect(x: frame.minX + inset.left, y: frame.minY + inset.bottom,
+                          width: frame.width - inset.left - inset.right, height: frame.height - inset.top - inset.bottom)
+        return IslandViewport(workArea: visibleFrame.intersection(safe), compactScale: compactScale,
+                              backingScale: backingScaleFactor)
+    }
+}
+
 /// Combines the camera, window geometry and system state without a prompt.
 /// The separate opt-in contour monitor contributes only a rectangle.
 @MainActor public final class IslandSystemRegion {
@@ -36,8 +50,7 @@ import DropSpaceCore
         if !wasVisible { onChange?() }
     }
     public func update(screen: NSScreen, visible: Bool, playing: Bool, extra: Double, measure: Bool) -> IslandExclusion? {
-        let next = visible ? IslandHousing(screen: screen.frame, topInset: screen.safeAreaInsets.top,
-                                         left: screen.auxiliaryTopLeftArea, right: screen.auxiliaryTopRightArea) : nil
+        let next = visible ? screen.islandHousing : nil
         if next != housing {
             stop()
             housing = next
