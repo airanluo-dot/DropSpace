@@ -2,7 +2,7 @@
 
 ## Release target: v1.4.0-beta.1
 
-The current Beta target is `v1.4.0-beta.1` (Beta 1). Since Windows 1.3 Beta5, search and batch imports do less work, long text loads on demand in the Island, and music playback avoids redundant drawing. The release also addresses stale previews, pin changes across windows, and interrupted downloads.
+The current Beta target is `v1.4.0-beta.1` (Beta 1). Since Windows 1.3 Beta5, search and batch imports do less work, long text loads on demand in the main window and the Island, and music playback avoids redundant drawing. The release also addresses stale previews, pin changes across windows, and interrupted downloads.
 
 v1.3.0 is the immediate upgrade baseline for this release. The database upgrade creates a backup before rebuilding indexes. [Release notes](.github/release-notes/v1.4.0-beta.1.md) · [Performance and compatibility checks](docs/dev/performance-1.4-beta-1.md)
 

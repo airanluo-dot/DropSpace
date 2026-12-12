@@ -13,7 +13,7 @@ Official website: https://airanluo-dot.github.io/DropSpace/
 
 DropSpace **1.3.0** brings the Dynamic Island to the Windows 11 taskbar. Dock it on any edge, read lyrics vertically, or show the time when the Island is idle. [1.3.0 release notes](.github/release-notes/v1.3.0.md)
 
-The current Beta target is `v1.4.0-beta.1` (Beta 1). Large histories are faster to search, and the Island uses less memory when listing long text. [Beta release notes](.github/release-notes/v1.4.0-beta.1.md) · [Performance measurements](docs/dev/performance-1.4-beta-1.md)
+The current Beta target is `v1.4.0-beta.1` (Beta 1). Large histories are faster to search, and the main window and the Island use less memory when listing long text. [Beta release notes](.github/release-notes/v1.4.0-beta.1.md) · [Performance measurements](docs/dev/performance-1.4-beta-1.md)
 
 v1.3.0 is the immediate upgrade baseline for this release. The first launch creates a database backup and upgrades the indexes to schema 7. Read the [rollback guidance](.github/release-notes/v1.4.0-beta.1.md#before-you-upgrade) before switching channels.
 
