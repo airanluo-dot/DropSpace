@@ -673,6 +673,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     public Task CopyTextAsync(string text, CancellationToken token = default) => _clipboard.CopyTextAsync(text, token);
     public Task CopyAgentInvitationAsync(string text) => _clipboard.CopySensitiveTextAsync(text);
 
+    internal Task UpdateRecovery { get; private set; } = Task.CompletedTask;
+
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         Settings = await _settingsCoordinator.LoadAsync(cancellationToken);
@@ -688,14 +690,26 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         await _spaceCountRefresh.RequestAsync(0, cancellationToken);
         await _clipboard.InitializeAsync(cancellationToken);
         ClipboardStatusText = FormatClipboardStatus(_clipboard.Status);
-        await _updates.RecoverPendingAsync(cancellationToken);
-        UpdateStatus = _updates.Status;
+        // A pending installer or portable package may be hundreds of MB.
+        // The workspace can load while it is verified. Keep the original
+        // ordering for startup into Settings and for update commands.
+        UpdateRecovery = RecoverUpdateAsync(cancellationToken);
+        TrackBackgroundTask(UpdateRecovery, "pending update recovery");
         // Background work is owned by the ViewModel, even when initialization was
         // called with a non-cancelable startup token. Tie it to the lifetime token so
         // maintenance shutdown cannot wait indefinitely for a storage scan that was
         // started with CancellationToken.None.
         TrackBackgroundTask(RefreshStorageSummaryAsync(_lifetimeCancellation.Token), "storage summary refresh");
+        if (Settings.LaunchPage == "Settings") await UpdateRecovery;
         await NavigateAsync(Settings.LaunchPage, cancellationToken);
+    }
+
+    private async Task RecoverUpdateAsync(CancellationToken startup)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(startup, _lifetimeCancellation.Token);
+        var token = linked.Token;
+        await Task.Run(() => _updates.RecoverPendingAsync(token), token);
+        if (!_disposed && !token.IsCancellationRequested) UpdateStatus = _updates.Status;
     }
 
     private AppSettings MigrateLegacyOverlayPlacements(AppSettings settings)
@@ -739,6 +753,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     {
         try
         {
+            await UpdateRecovery.WaitAsync(cancellationToken);
             var status = await _updates.CheckAtStartupAsync(Settings, cancellationToken);
             await PersistLastUpdateCheckAsync(status, cancellationToken);
         }
@@ -750,6 +765,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
 
     public async Task CheckForUpdatesManuallyAsync(CancellationToken cancellationToken = default)
     {
+        await UpdateRecovery.WaitAsync(cancellationToken);
         var status = await _updates.CheckManuallyAsync(Settings, cancellationToken);
         await PersistLastUpdateCheckAsync(status, cancellationToken);
     }

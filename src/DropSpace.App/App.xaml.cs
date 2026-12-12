@@ -365,6 +365,7 @@ public partial class App : Application
                     // Record the update before display-dependent services initialize. A restarted
                     // installer process must be able to confirm the new version even when Windows
                     // is temporarily headless or the display topology is still reconnecting.
+                    await viewModel.UpdateRecovery.WaitAsync(_appLifetimeCancellation.Token);
                     await _services.GetRequiredService<IUpdateService>().MarkUpdatedLaunchAsync(updatedVersion);
                     viewModel.ShowUpdatedVersion(updatedVersion);
                 }
@@ -380,6 +381,9 @@ public partial class App : Application
                 await _musicWindowHotkey.StartAsync(viewModel.Settings.MusicWindowHotkey);
                 _systemActivities = _services.GetRequiredService<SystemActivityExperienceService>();
                 _systemActivities.Initialize();
+                // Activation and Agent commands can observe the update state.
+                // The main window, Island and media services are usable already.
+                await viewModel.UpdateRecovery.WaitAsync(_appLifetimeCancellation.Token);
                 _services.GetRequiredService<MaintenanceShutdownService>().MarkReady();
                 _startupReady = true;
                 while (_pendingActivations.TryDequeue(out var pendingActivation))
