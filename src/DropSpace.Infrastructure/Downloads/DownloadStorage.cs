@@ -24,7 +24,7 @@ internal static class DownloadStorage
     // holds unrelated files. Enumerate the directory once instead of issuing
     // a separate file probe for every possible connection.
     private static readonly FrozenSet<string> RangeArtifacts = Enumerable.Range(0, DownloadConnectionBudget.Maximum)
-        .Select(PartName).Append("identity.json").Append("identity.json.tmp")
+        .Select(PartName).Append(RangeDownloadFile.BodyName).Append("identity.json").Append("identity.json.tmp")
         .ToFrozenSet(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
     public static IEnumerable<string> Artifacts(string staging)
@@ -35,6 +35,16 @@ internal static class DownloadStorage
             var path = ReparseSafePathPolicy.ResolveOwnedFilePathForDeletion(root, Path.GetFileName(staging) + suffix);
             if (File.Exists(path)) yield return ReparseSafePathPolicy.ResolveExistingContainedPath(root, path);
         }
+        foreach (var file in RangeFiles(staging)) yield return file;
+    }
+    internal static void ClearRanges(string staging)
+    {
+        foreach (var path in RangeFiles(staging).ToArray()) File.Delete(path);
+    }
+
+    private static IEnumerable<string> RangeFiles(string staging)
+    {
+        var root = Path.GetDirectoryName(staging)!;
         var ranges = staging + ".ranges";
         if (!Directory.Exists(ranges)) yield break;
         foreach (var path in ExistingRangeFiles(root, ranges, partsOnly: false)) yield return path;

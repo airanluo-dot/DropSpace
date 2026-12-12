@@ -175,12 +175,12 @@ public sealed class SettingsApplicationCoordinator(
                 stage = "SettingsStageStore";
                 rollback.Committed("download-limits", () =>
                 {
-                    downloads?.Connections.SetLimit(current.MaxDownloadConnections);
+                    downloads?.Connections.SetLimit(current.MaxDownloadConnections, current.AutomaticDownloadConnections);
                     downloads?.Transfers.SetLimit(current.MaxConcurrentDownloads);
                     downloads?.Bandwidth.SetLimit(current.DownloadSpeedLimitBytesPerSecond);
                     return Task.CompletedTask;
                 });
-                downloads?.Connections.SetLimit(next.MaxDownloadConnections);
+                downloads?.Connections.SetLimit(next.MaxDownloadConnections, next.AutomaticDownloadConnections);
                 downloads?.Transfers.SetLimit(next.MaxConcurrentDownloads);
                 downloads?.Bandwidth.SetLimit(next.DownloadSpeedLimitBytesPerSecond);
                 rollback.Committed("settings-store", () => settingsService.UpdateAsync(

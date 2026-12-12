@@ -834,7 +834,9 @@
   <data name="DownloadSettings" xml:space="preserve"><value>다운로드 설정</value></data>
   <data name="DownloadConcurrentCount" xml:space="preserve"><value>동시 다운로드</value></data>
   <data name="DownloadConnections" xml:space="preserve"><value>최대 연결(1~256)</value></data>
-  <data name="DownloadConnectionsHint" xml:space="preserve"><value>파일, 모델, 구성 요소에 공통으로 적용됩니다. 전송이 진행됨에 따라 연결 수가 늘어납니다. 작은 파일이나 안전한 범위 요청을 지원하지 않는 서버에서는 더 적은 연결을 사용합니다.</value></data>
+  <data name="DownloadConnectionsAutomatic" xml:space="preserve"><value>자동</value></data>
+  <data name="DownloadConnectionsAutomaticHint" xml:space="preserve"><value>네트워크 속도와 진행 중인 작업 수에 따라 파일, 모델, 업데이트, 구성 요소에 연결을 자동으로 할당합니다. 수동으로 설정한 한도는 적용되지 않습니다.</value></data>
+  <data name="DownloadConnectionsHint" xml:space="preserve"><value>파일, 모델, 업데이트, 구성 요소가 이 한도를 공유합니다. 파일이 작거나 서버에 제한이 있으면 더 적은 연결을 사용합니다.</value></data>
   <data name="DownloadSpeed" xml:space="preserve"><value>속도 제한 (MiB/s)</value></data>
   <data name="DownloadUnlimited" xml:space="preserve"><value>무제한 · 0은 무제한입니다. 1 MiB/s = 1,048,576바이트/초</value></data>
   <data name="DownloadDefaultDirectory" xml:space="preserve"><value>기본 다운로드 폴더</value></data>
@@ -848,7 +850,7 @@
   <data name="DownloadStateQueued" xml:space="preserve"><value>대기 중</value></data>
   <data name="DownloadStateResolving" xml:space="preserve"><value>연결 중</value></data>
   <data name="DownloadStateDownloadingFile" xml:space="preserve"><value>다운로드 중</value></data>
-  <data name="DownloadStateFinalizing" xml:space="preserve"><value>확인 및 저장 중</value></data>
+  <data name="DownloadStateFinalizing" xml:space="preserve"><value>파일 저장 중</value></data>
   <data name="DownloadStateCompleted" xml:space="preserve"><value>완료됨</value></data>
   <data name="DownloadStatePaused" xml:space="preserve"><value>일시중지됨</value></data>
   <data name="DownloadStateFailed" xml:space="preserve"><value>다운로드에 실패했습니다. 재시도 가능</value></data>

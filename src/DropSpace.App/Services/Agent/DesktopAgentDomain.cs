@@ -16,7 +16,7 @@ public sealed class DesktopAgentDomain : AppAgentDomain
     private static readonly HashSet<string> WritableSettings = new(StringComparer.Ordinal)
     {
         "islandActivity","lyrics","islandAppearance","islandContentPriority","systemActivities","widgets",
-        "maxDownloadConnections","maxConcurrentDownloads","downloadSpeedLimitBytesPerSecond","defaultDownloadDirectory",
+        "automaticDownloadConnections","maxDownloadConnections","maxConcurrentDownloads","downloadSpeedLimitBytesPerSecond","defaultDownloadDirectory",
         "clipboardPaused","captureImages","captureFiles","captureFolders","startWithWindows","retentionDays","retentionItemCount",
         "maxImageBytes","maxImagePixels","maxClipboardFileBytes","maxClipboardFileTotalBytes","maxClipboardFileItems","maxTextCharacters",
         "theme","language","lyricsTranslationTarget","closeBehavior","launchPage","overlayMotion","overlayMonitor","fileDragWakeMode",

@@ -1,53 +1,49 @@
 // Ported from NovaClip Beta8, b798c571dad1cae03c16129e4b4c43b85b428d7a.
+using System.Diagnostics;
+
 namespace DropSpace.Infrastructure.Downloads;
 
-/// <summary>Grows a bounded worker group only while transfers make progress.</summary>
+/// <summary>Managed packages keep their fixed, validator-bound parts. Change
+/// only how many requests are admitted as the current ones finish.</summary>
 internal static class AdaptiveDownloadScheduler
 {
-    public static async Task RunAsync(int count, int maximum, Func<int, Task> download,
-        Func<long> completedBytes, CancellationToken cancellationToken)
+    public static async Task RunAsync(int count, int maximum, DownloadConcurrencyController concurrency,
+        Func<int, Task> download, Func<long> completedBytes, CancellationToken token)
     {
         if (count <= 0) return;
-        maximum = Math.Clamp(maximum, 1, Math.Min(count, DownloadConnectionBudget.Maximum));
-        var next = -1;
-        var workers = new List<Task>();
-        // The ramp-up interval controls when to add more workers. It must not
-        // delay merging a fast transfer after the last part has been claimed.
-        var assigned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        void AddWorker() => workers.Add(WorkerAsync());
-        async Task WorkerAsync()
-        {
-            while (true)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var index = Interlocked.Increment(ref next);
-                if (index >= count) return;
-                if (index == count - 1) assigned.TrySetResult();
-                await download(index).ConfigureAwait(false);
-            }
-        }
-        for (var i = 0; i < Math.Min(4, maximum); i++) AddWorker();
+        maximum = Math.Clamp(maximum, 1, count);
         var previous = completedBytes();
+        var target = Math.Min(maximum, concurrency.Update(0, previous, false));
+        var next = 0;
+        var running = new List<Task>();
+        var start = Stopwatch.GetTimestamp();
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(50));
+        var tick = timer.WaitForNextTickAsync().AsTask();
         try
         {
-            while (workers.Count < maximum && Volatile.Read(ref next) < count - 1 && !workers.Any(task => task.IsFaulted))
+            while ((next < count || running.Count > 0) && !token.IsCancellationRequested)
             {
-                var tick = Task.Delay(150, cancellationToken);
-                if (await Task.WhenAny(assigned.Task, tick).ConfigureAwait(false) == assigned.Task) break;
-                await tick.ConfigureAwait(false);
-                var current = completedBytes();
-                if (current > previous)
+                while (next < count && running.Count < target) running.Add(download(next++));
+                if (await Task.WhenAny(running.Append(tick)).ConfigureAwait(false) != tick)
                 {
-                    var target = Math.Min(maximum, workers.Count * 2);
-                    while (workers.Count < target && Volatile.Read(ref next) < count - 1) AddWorker();
+                    if (running.Any(task => task.IsFaulted || task.IsCanceled)) break;
+                    running.RemoveAll(task => task.IsCompletedSuccessfully);
+                    continue;
                 }
+                tick = timer.WaitForNextTickAsync().AsTask();
+                var current = completedBytes();
+                var elapsed = (long)Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                target = Math.Min(maximum, concurrency.Update(elapsed, current, current > previous && next < count,
+                    running.Count));
                 previous = current;
             }
         }
         finally
         {
-            // Observe every worker on cancellation or source failure as well as on success.
-            await Task.WhenAll(workers).ConfigureAwait(false);
+            // Part failures cancel their siblings. Observe all of them before
+            // merging, returning a rejected range, or releasing the transfer.
+            await Task.WhenAll(running).ConfigureAwait(false);
         }
+        token.ThrowIfCancellationRequested();
     }
 }

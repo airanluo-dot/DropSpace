@@ -836,7 +836,9 @@ Downloading does not enable AI or change your selected model or GPU mode.</value
   <data name="DownloadSettings" xml:space="preserve"><value>Download settings</value></data>
   <data name="DownloadConcurrentCount" xml:space="preserve"><value>Simultaneous downloads</value></data>
   <data name="DownloadConnections" xml:space="preserve"><value>Maximum connections (1–256)</value></data>
-  <data name="DownloadConnectionsHint" xml:space="preserve"><value>Shared by files, models and components. Connections increase as the transfer makes progress. Small files and servers without safe range support use fewer connections.</value></data>
+  <data name="DownloadConnectionsAutomatic" xml:space="preserve"><value>Automatic</value></data>
+  <data name="DownloadConnectionsAutomaticHint" xml:space="preserve"><value>DropSpace adjusts connections across files, models, updates and components based on download speed and active tasks. The manual limit does not apply.</value></data>
+  <data name="DownloadConnectionsHint" xml:space="preserve"><value>Files, models, updates and components share this limit. Small files and some servers use fewer connections.</value></data>
   <data name="DownloadSpeed" xml:space="preserve"><value>Speed limit (MiB/s)</value></data>
   <data name="DownloadUnlimited" xml:space="preserve"><value>Unlimited · 0 is unlimited; 1 MiB/s = 1,048,576 bytes/s</value></data>
   <data name="DownloadDefaultDirectory" xml:space="preserve"><value>Default download folder</value></data>
@@ -850,7 +852,7 @@ Downloading does not enable AI or change your selected model or GPU mode.</value
   <data name="DownloadStateQueued" xml:space="preserve"><value>Queued</value></data>
   <data name="DownloadStateResolving" xml:space="preserve"><value>Connecting</value></data>
   <data name="DownloadStateDownloadingFile" xml:space="preserve"><value>Downloading</value></data>
-  <data name="DownloadStateFinalizing" xml:space="preserve"><value>Verifying and saving</value></data>
+  <data name="DownloadStateFinalizing" xml:space="preserve"><value>Saving file</value></data>
   <data name="DownloadStateCompleted" xml:space="preserve"><value>Completed</value></data>
   <data name="DownloadStatePaused" xml:space="preserve"><value>Paused</value></data>
   <data name="DownloadStateFailed" xml:space="preserve"><value>Download failed; retry available</value></data>

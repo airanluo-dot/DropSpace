@@ -834,7 +834,9 @@ La descarga no activa la IA ni cambia el modelo seleccionado o el modo de GPU.</
   <data name="DownloadSettings" xml:space="preserve"><value>Ajustes de descarga</value></data>
   <data name="DownloadConcurrentCount" xml:space="preserve"><value>Descargas simultáneas</value></data>
   <data name="DownloadConnections" xml:space="preserve"><value>Conexiones máximas (1–256)</value></data>
-  <data name="DownloadConnectionsHint" xml:space="preserve"><value>Compartido por archivos, modelos y componentes. Las conexiones aumentan a medida que avanza la transferencia. Los archivos pequeños y los servidores sin soporte de rango seguro utilizan menos conexiones.</value></data>
+  <data name="DownloadConnectionsAutomatic" xml:space="preserve"><value>Automático</value></data>
+  <data name="DownloadConnectionsAutomaticHint" xml:space="preserve"><value>DropSpace reparte las conexiones entre archivos, modelos, actualizaciones y componentes según la velocidad y el número de descargas activas. El límite manual no se aplica.</value></data>
+  <data name="DownloadConnectionsHint" xml:space="preserve"><value>Los archivos, los modelos, las actualizaciones y los componentes comparten este límite. Los archivos pequeños y algunos servidores usan menos conexiones.</value></data>
   <data name="DownloadSpeed" xml:space="preserve"><value>Límite de velocidad (MiB/s)</value></data>
   <data name="DownloadUnlimited" xml:space="preserve"><value>Ilimitado · 0 es ilimitado; 1 MiB/s = 1.048.576 bytes/s</value></data>
   <data name="DownloadDefaultDirectory" xml:space="preserve"><value>Carpeta de descarga predeterminada</value></data>
@@ -848,7 +850,7 @@ La descarga no activa la IA ni cambia el modelo seleccionado o el modo de GPU.</
   <data name="DownloadStateQueued" xml:space="preserve"><value>En cola</value></data>
   <data name="DownloadStateResolving" xml:space="preserve"><value>Conectando</value></data>
   <data name="DownloadStateDownloadingFile" xml:space="preserve"><value>Descargando</value></data>
-  <data name="DownloadStateFinalizing" xml:space="preserve"><value>Verificar y guardar</value></data>
+  <data name="DownloadStateFinalizing" xml:space="preserve"><value>Guardando el archivo</value></data>
   <data name="DownloadStateCompleted" xml:space="preserve"><value>Completado</value></data>
   <data name="DownloadStatePaused" xml:space="preserve"><value>En pausa</value></data>
   <data name="DownloadStateFailed" xml:space="preserve"><value>La descarga falló; reintento disponible</value></data>

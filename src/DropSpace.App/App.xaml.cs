@@ -209,7 +209,7 @@ public partial class App : Application
                 persistedSettings = await settingsService.UpdateAsync(settings => settings with
                 { DefaultDownloadDirectory = NativeFolderPickerService.GetDownloadsDirectory() });
             var downloads = _services.GetRequiredService<DropSpace.Infrastructure.Downloads.HttpRangeDownloader>();
-            downloads.Connections.SetLimit(persistedSettings.MaxDownloadConnections);
+            downloads.Connections.SetLimit(persistedSettings.MaxDownloadConnections, persistedSettings.AutomaticDownloadConnections);
             downloads.Transfers.SetLimit(persistedSettings.MaxConcurrentDownloads);
             downloads.Bandwidth.SetLimit(persistedSettings.DownloadSpeedLimitBytesPerSecond);
             // Recovery owns its I/O failures and lifetime. A slow or inaccessible user
