@@ -13,7 +13,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # This branch-only step can stage the reviewed candidate once. It cannot
+  # publish the draft, replace assets, accept external input or run app code.
+  stage-mac-draft:
+    name: Stage the verified Apple Silicon packages in the Beta 2 draft
+    if: >-
+      github.event_name == 'push' && github.actor == github.repository_owner &&
+      github.repository == 'airanluo-dot/DropSpace' &&
+      github.event.before == '7c6a1c95cc3fa144a900483e6bbca1a09d354704'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Match the approved build and stage only its four distribution files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          repo="repos/$GITHUB_REPOSITORY"
+          tag='macos-v0.1.0-beta.2'
+          gh api "$repo/actions/runs/49002037106" | jq -e '
+            .conclusion == "success" and .head_sha == "6f13eaef008b69b00bfdcc527fb27aafd5ea1a46"'
+          gh api "$repo/actions/artifacts/16629346623/zip" > candidate.zip
+          echo 'f9c07201ddf8490b50cea7fb71b2b6ebb3d26e0a5520c779b37f656fa0a019b2  candidate.zip' | sha256sum -c -
+          unzip -q candidate.zip DropSpace-macOS-arm64.dmg DropSpace-macOS-arm64.zip SHA256SUMS-macos.txt update-manifest-macos.json
+          echo 'ea9ac2f907f59af79da8dd377cdab11d15828d52443a02b0ef970e539da64fdf  SHA256SUMS-macos.txt' | sha256sum -c -
+          sha256sum -c SHA256SUMS-macos.txt
+          gh api "$repo/releases/479678281" | jq -e --arg tag "$tag" '
+            .draft and .prerelease and .tag_name == $tag and (.assets | length) == 0 and
+            .target_commitish == "c635eafe59beb70e3273255b8a11dd62a6b4e7db"'
+          gh release upload "$tag" --repo "$GITHUB_REPOSITORY" DropSpace-macOS-arm64.dmg DropSpace-macOS-arm64.zip SHA256SUMS-macos.txt update-manifest-macos.json
   native:
+    if: github.event.before != '7c6a1c95cc3fa144a900483e6bbca1a09d354704'
     runs-on: macos-26
     timeout-minutes: 60
     steps:
