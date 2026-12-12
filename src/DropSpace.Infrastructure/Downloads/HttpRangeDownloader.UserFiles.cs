@@ -94,13 +94,14 @@ public sealed partial class HttpRangeDownloader
             offset > 0 ? saved!.ETag : null, ct), token).ConfigureAwait(false);
         if (head.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable) return null;
         RetryExecutor.EnsureSuccess(head);
-        if (head.StatusCode == HttpStatusCode.OK && head.Content.Headers.ContentRange is null)
+        if (DownloadRequestPolicy.CanReuseFullResponse(head,
+            offset > 0 && saved!.ETag == head.Headers.ETag?.ToString() ? saved.Length : null))
             return new(null, await SaveBodyAsync(uri, staging, head, 0, progress, null, null, token, userFile: true).ConfigureAwait(false));
         var range = head.Content.Headers.ContentRange;
         var tag = head.Headers.ETag;
         if (head.StatusCode != HttpStatusCode.PartialContent || range?.Unit != "bytes" ||
             range.From != offset || range.To != offset || range.Length is not { } length || length <= offset ||
-            tag is null || tag.IsWeak || tag.Tag == "*" || HasEncoding(head)) return null;
+            tag is null || tag.IsWeak || tag.Tag == "*" || DownloadRequestPolicy.HasEncoding(head)) return null;
         if (length < 2 * 1024 * 1024 || head.Content.Headers.ContentLength is { } probeLength && probeLength != 1) return null;
         if (offset > 0 && (saved!.ETag != tag.ToString() || saved.Length is { } oldLength && oldLength != length)) offset = 0;
         // Only the headers choose a plan. The probe byte is never part of the file.
@@ -137,7 +138,7 @@ public sealed partial class HttpRangeDownloader
             RetryExecutor.EnsureSuccess(response);
             var range = response.Content.Headers.ContentRange;
             var contentLength = response.Content.Headers.ContentLength;
-            if (response.StatusCode != HttpStatusCode.PartialContent || HasEncoding(response) ||
+            if (response.StatusCode != HttpStatusCode.PartialContent || DownloadRequestPolicy.HasEncoding(response) ||
                 range?.Unit != "bytes" || range.From != from || range.To != slice.End || range.Length != probe.Length ||
                 response.Headers.ETag?.ToString() != probe.ETag ||
                 contentLength is { } declared && declared != slice.End - from + 1)
@@ -179,7 +180,4 @@ public sealed partial class HttpRangeDownloader
     private static bool IsUserFileTransient(Exception error) => error is IOException io
         ? io is HttpIOException or EndOfStreamException || io.InnerException is System.Net.Sockets.SocketException
         : IsTransient(error);
-
-    private static bool HasEncoding(HttpResponseMessage response) =>
-        response.Content.Headers.ContentEncoding.Any(value => !value.Equals("identity", StringComparison.OrdinalIgnoreCase));
 }

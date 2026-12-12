@@ -180,7 +180,9 @@ public sealed partial class HttpRangeDownloader(ILogger<HttpRangeDownloader>? lo
             progress?.Report(new(TrackType.File, offset, expected, ActiveConnections: 1, Stage: DownloadStage.Connecting));
             response = await _deadline.RunAsync(ct => policy.SendAsync(uri, offset > 0 ? offset : null, null, offset > 0 ? metadata!.ETag : null, ct), token).ConfigureAwait(false);
             if (offset > 0 && (response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable ||
-                response.StatusCode == HttpStatusCode.PartialContent && !ValidResume(response, metadata!, offset)))
+                response.StatusCode == HttpStatusCode.PartialContent && !ValidResume(response, metadata!, offset) ||
+                response.StatusCode == HttpStatusCode.OK && !DownloadRequestPolicy.CanReuseFullResponse(response,
+                    metadata!.ETag == response.Headers.ETag?.ToString() ? metadata.Length : expected)))
             {
                 response.Dispose();
                 response = await _deadline.RunAsync(ct => policy.SendAsync(uri, null, null, null, ct), token).ConfigureAwait(false);
@@ -199,8 +201,10 @@ public sealed partial class HttpRangeDownloader(ILogger<HttpRangeDownloader>? lo
         IProgress<TrackProgress>? progress, long? expected, long? maximumBytes, CancellationToken token, bool userFile = false)
     {
         var metadataPath = path + ".resume.json";
-        if (HasEncoding(response))
+        if (DownloadRequestPolicy.HasEncoding(response))
             throw new InvalidDataException("Encoded download response is unsupported.");
+        if (offset == 0 && response.Content.Headers.Contains("Content-Range"))
+            throw new InvalidDataException("Unexpected content range on a full download.");
         var total = offset > 0 ? response.Content.Headers.ContentRange!.Length : response.Content.Headers.ContentLength;
         if (expected is { } size && total is { } declared && size != declared) throw new InvalidDataException("Unexpected download size.");
         total ??= expected;

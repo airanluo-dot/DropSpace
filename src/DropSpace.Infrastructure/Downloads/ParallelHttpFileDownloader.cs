@@ -45,10 +45,8 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
             catch { response.Dispose(); throw; }
         }, retryPolicy, IsTransient, cancellationToken, (attempt, error, delay) =>
             progress?.Report(new(TrackType.File, 0, expectedBytes, Stage: DownloadStage.RetryWaiting, Attempt: attempt, ErrorCode: error.GetType().Name))).ConfigureAwait(false);
-        if (head.StatusCode == HttpStatusCode.OK && ReceiveWholeFileAsync is not null &&
-            !head.Content.Headers.Contains("Content-Range") && !HasEncoding(head) &&
-            head.Content.Headers.ContentLength is > 1 and var wholeLength &&
-            (expectedBytes is null || expectedBytes == wholeLength) && !File.Exists(stagingPath))
+        if (ReceiveWholeFileAsync is not null && DownloadRequestPolicy.CanReuseFullResponse(head, expectedBytes) &&
+            !File.Exists(stagingPath))
         {
             // A 200 with a full, declared body is already a sequential GET.
             // Preserve the normal resume path if there is a partial on disk.
@@ -58,7 +56,7 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
         var tag = head.Headers.ETag;
         if (head.StatusCode != HttpStatusCode.PartialContent || range?.Unit != "bytes" ||
             range.From != 0 || range.To != 0 || range.Length is not > 0 ||
-            tag is null || tag.IsWeak || tag.Tag == "*" || HasEncoding(head)) return null;
+            tag is null || tag.IsWeak || tag.Tag == "*" || DownloadRequestPolicy.HasEncoding(head)) return null;
         if (head.Content.Headers.ContentLength is { } probeLength && probeLength != 1) return null;
         await using (var probeBody = await head.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -176,7 +174,7 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
                         throw new RangeRejectedException();
                     RetryExecutor.EnsureSuccess(response);
                     var receivedRange = response.Content.Headers.ContentRange;
-                    if (response.StatusCode != HttpStatusCode.PartialContent || HasEncoding(response) ||
+                    if (response.StatusCode != HttpStatusCode.PartialContent || DownloadRequestPolicy.HasEncoding(response) ||
                         receivedRange?.Unit != "bytes" || receivedRange.From != part.From + existing ||
                         receivedRange.To != part.To || receivedRange.Length != length ||
                         response.Headers.ETag?.ToString() != validator ||
@@ -240,8 +238,6 @@ public sealed class ParallelHttpFileDownloader(DownloadRequestPolicy policy, Tim
     }
 
     private static string PartPath(string directory, int index) => DownloadStorage.Safe(directory, Path.Combine(directory, DownloadStorage.PartName(index)));
-    private static bool HasEncoding(HttpResponseMessage response) =>
-        response.Content.Headers.ContentEncoding.Any(value => !value.Equals("identity", StringComparison.OrdinalIgnoreCase));
     private static bool IsTransient(Exception exception) => exception is IOException or TimeoutException ||
         exception is HttpRequestException { StatusCode: null or HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests } ||
         exception is HttpRequestException { StatusCode: >= HttpStatusCode.InternalServerError };

@@ -13,6 +13,16 @@ public sealed class DownloadRequestPolicy(HttpClient client, Func<Uri, bool> tru
         if (!trusted(uri) || uri.UserInfo.Length != 0) throw new InvalidDataException("Untrusted download destination.");
     }
 
+    internal static bool HasEncoding(HttpResponseMessage response) =>
+        response.Content.Headers.ContentEncoding.Any(value => !value.Equals("identity", StringComparison.OrdinalIgnoreCase));
+
+    // Some servers send just the requested probe byte with HTTP 200. When
+    // framing cannot distinguish that from the whole file, issue a plain GET.
+    internal static bool CanReuseFullResponse(HttpResponseMessage response, long? expectedBytes = null) =>
+        response.StatusCode == HttpStatusCode.OK && !response.Content.Headers.Contains("Content-Range") &&
+        !HasEncoding(response) && response.Content.Headers.ContentLength is > 1 and var length &&
+        (expectedBytes is null || expectedBytes == length);
+
     public async Task<HttpResponseMessage> SendAsync(Uri uri, long? from, long? to, string? etag, CancellationToken token)
     {
         for (var hop = 0; hop < 6; hop++)
