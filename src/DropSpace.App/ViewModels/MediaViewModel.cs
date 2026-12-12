@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DropSpace.Core.Lyrics;
@@ -13,6 +14,15 @@ namespace DropSpace.App.ViewModels;
 
 public sealed class MediaViewModel : ObservableObject
 {
+    // The observer names are constant, including during high-rate playback.
+    private static readonly PropertyChangingEventArgs PositionChanging = new(nameof(Position));
+    private static readonly PropertyChangedEventArgs PositionChanged = new(nameof(Position));
+    private static readonly PropertyChangedEventArgs PositionSecondsChanged = new(nameof(PositionSeconds));
+    private static readonly PropertyChangedEventArgs LyricsChanged = new(nameof(Lyrics));
+    private static readonly PropertyChangingEventArgs SpectrumChanging = new(nameof(Spectrum));
+    private static readonly PropertyChangedEventArgs SpectrumChanged = new(nameof(Spectrum));
+    private static readonly PropertyChangedEventArgs SpectrumBarsChanged = new(nameof(SpectrumBarLevels));
+
     private MediaSessionSnapshot _session = MediaSessionSnapshot.Empty;
     private LyricsHighlightFrame _lyrics = LyricsHighlightFrame.Empty;
     private LyricsDocument _lyricsDocument = LyricsDocument.Empty;
@@ -168,7 +178,7 @@ public sealed class MediaViewModel : ObservableObject
             if (hadSpectrumPresentation != HasSpectrumPresentationFor(currentTrack)) OnPropertyChanged(nameof(HasSpectrumPresentation));
             if (startChanged)
             {
-                OnPropertyChanged(nameof(PositionSeconds)); OnPropertyChanged(nameof(ElapsedText));
+                OnPropertyChanged(PositionSecondsChanged); OnPropertyChanged(nameof(ElapsedText));
             }
             if (previous.Timeline.End != value.Timeline.End ||
                 (previous.Timeline.Duration > TimeSpan.Zero) != (value.Timeline.Duration > TimeSpan.Zero))
@@ -195,7 +205,7 @@ public sealed class MediaViewModel : ObservableObject
             var index = FindLyricIndex(value.Line);
             SetProperty(ref _currentLyricIndex, index, nameof(CurrentLyricIndex));
             // Observers of the frame can now read its corresponding row index immediately.
-            OnPropertyChanged(nameof(Lyrics));
+            OnPropertyChanged(LyricsChanged);
             NotifyLyricTextChanges();
         }
     }
@@ -245,13 +255,18 @@ public sealed class MediaViewModel : ObservableObject
             var hadSpectrumPresentation = HasSpectrumPresentationFor(trackIdentity);
             if (IsPlaying && value.CaptureMode == AudioCaptureMode.ProcessLoopback)
                 _spectrumPresentationTrackIdentity = trackIdentity;
-            SetProperty(ref _spectrum, value);
+            if (_spectrum != value)
+            {
+                OnPropertyChanging(SpectrumChanging);
+                _spectrum = value;
+                OnPropertyChanged(SpectrumChanged);
+            }
             var now = System.Diagnostics.Stopwatch.GetTimestamp();
             var elapsed = _spectrumTick == 0 ? 1d / 60 : System.Diagnostics.Stopwatch.GetElapsedTime(_spectrumTick, now).TotalSeconds;
             _spectrumTick = now;
             if (HasSpectrumPresentationFor(trackIdentity) && Settings.IslandActivity.ShowSpectrum &&
                 _capsules.Advance(value.Bands, IsPlaying, IsReducedMotion, elapsed))
-                OnPropertyChanged(nameof(SpectrumBarLevels));
+                OnPropertyChanged(SpectrumBarsChanged);
             if (hadSpectrumPresentation != HasSpectrumPresentationFor(trackIdentity)) OnPropertyChanged(nameof(HasSpectrumPresentation));
         }
     }
@@ -277,10 +292,13 @@ public sealed class MediaViewModel : ObservableObject
         get => _position;
         internal set
         {
+            if (_position == value) return;
             var oldElapsed = DisplaySeconds(Position - Session.Timeline.Start);
             var oldRemaining = DisplaySeconds(Session.Timeline.End - Position);
-            if (!SetProperty(ref _position, value)) return;
-            OnPropertyChanged(nameof(PositionSeconds));
+            OnPropertyChanging(PositionChanging);
+            _position = value;
+            OnPropertyChanged(PositionChanged);
+            OnPropertyChanged(PositionSecondsChanged);
             if (oldElapsed != DisplaySeconds(Position - Session.Timeline.Start)) OnPropertyChanged(nameof(ElapsedText));
             if (Session.Timeline.Duration > TimeSpan.Zero && oldRemaining != DisplaySeconds(Session.Timeline.End - Position))
                 OnPropertyChanged(nameof(RemainingText));
