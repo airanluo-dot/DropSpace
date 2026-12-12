@@ -217,30 +217,52 @@ public static partial class LyricsMatcher
     public static string? FindCreditedArtistName(string fullCredit, IEnumerable<string> names) =>
         FindCreditedArtistName(fullCredit, names, false);
 
-    public static string? FindCreditedArtistName(string fullCredit, IEnumerable<string> names, bool multipleSourceArtists)
+    public static string? FindCreditedArtistName(string fullCredit, IEnumerable<string> names, bool multipleSourceArtists) =>
+        FindCreditedArtistName(RequestedCredits(fullCredit, multipleSourceArtists), names);
+
+    private static string[] RequestedCredits(string fullCredit, bool multipleSourceArtists)
     {
         var requested = ArtistCredits(fullCredit);
-        if (multipleSourceArtists && (fullCredit.Contains('/') || fullCredit.Contains('／')))
-            requested = requested.Concat(ArtistCreditSeparator.Split(Limit(fullCredit)).SelectMany(SlashCredits))
+        if (multipleSourceArtists && fullCredit.AsSpan().ContainsAny('/', '／'))
+            return requested.Concat(ArtistCreditSeparator.Split(Limit(fullCredit)).SelectMany(SlashCredits))
                 .Distinct(StringComparer.Ordinal).ToArray();
-        return names.FirstOrDefault(name =>
+        return requested;
+    }
+
+    private static string? FindCreditedArtistName(string[] requested, IEnumerable<string> names)
+    {
+        foreach (var name in names)
         {
             var parts = ArtistCredits(name);
-            return parts.Length > 0 && parts.All(requested.Contains);
-        });
+            if (parts.Length > 0 && parts.All(requested.Contains)) return name;
+        }
+        return null;
     }
 
     // Each row contains one source artist's canonical name followed by that
     // artist's aliases. Never turn an individual alias into a whole band's credit.
     public static string[] ProjectArtistCredits(LyricsQuery query, string[][] sourceArtists)
     {
-        return query.ArtistCandidates.Take(4).Select(requested =>
+        if (sourceArtists.Length == 0) return [];
+        var candidates = query.ArtistCandidates;
+        var result = new List<string>(candidates.Count);
+        var credits = new string[sourceArtists.Length];
+        var unique = new HashSet<string>(StringComparer.Ordinal);
+        for (var index = 0; index < Math.Min(4, candidates.Count); index++)
         {
-            var credits = sourceArtists.Select(names =>
-                FindCreditedArtistName(requested, names, sourceArtists.Length > 1) ?? names[0]).ToArray();
-            return credits.Select(Normalize).Distinct(StringComparer.Ordinal).Count() == credits.Length
-                ? string.Join("; ", credits) : string.Empty;
-        }).Where(credit => credit.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
+            var requested = RequestedCredits(candidates[index], sourceArtists.Length > 1);
+            unique.Clear();
+            for (var artist = 0; artist < sourceArtists.Length; artist++)
+            {
+                var names = sourceArtists[artist];
+                credits[artist] = FindCreditedArtistName(requested, names) ?? names[0];
+                if (!unique.Add(Normalize(credits[artist]))) break;
+            }
+            if (unique.Count != credits.Length) continue;
+            var credit = string.Join("; ", credits);
+            if (credit.Length > 0 && !result.Contains(credit)) result.Add(credit);
+        }
+        return result.ToArray();
     }
 
     // Collection admission is not authorization to publish an original. Unknown
@@ -394,6 +416,7 @@ public static partial class LyricsMatcher
 
     private static double ArtistSimilarity(string left, string right)
     {
+        if (left == right) return ArtistCredits(left).Length > 0 ? 1 : 0;
         if (Sakanaction(left) && Sakanaction(right)) return 1;
         var requested = ArtistCredits(left);
         var candidates = ArtistCredits(right);
@@ -427,8 +450,16 @@ public static partial class LyricsMatcher
             ? split.Select(CanonicalArtistCredit).ToArray() : [CanonicalArtistCredit(credit)];
     }
 
-    private static string[] ArtistCredits(string value) => ArtistCreditSeparator.Split(Limit(value))
-        .Select(CanonicalArtistCredit).Where(item => item.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
+    private static string[] ArtistCredits(string value)
+    {
+        var credits = ArtistCreditSeparator.Split(Limit(value));
+        if (credits.Length == 1)
+        {
+            credits[0] = CanonicalArtistCredit(credits[0]);
+            return credits[0].Length == 0 ? [] : credits;
+        }
+        return credits.Select(CanonicalArtistCredit).Where(item => item.Length > 0).Distinct(StringComparer.Ordinal).ToArray();
+    }
 
     private static bool KnownFastXRecordingCredits(LyricsQuery query, string title, string artist, string album,
         double durationSeconds, IReadOnlyList<string> requested)
@@ -629,7 +660,7 @@ public static partial class LyricsMatcher
 
     private static string Edition(string title, bool contentRating)
     {
-        foreach (Match edition in ReleaseEdition.Matches(Limit(title)))
+        for (var edition = ReleaseEdition.Match(Limit(title)); edition.Success; edition = edition.NextMatch())
         {
             var kind = Normalize(edition.Groups["kind"].Value);
             if (contentRating == (kind is "clean" or "explicit")) return kind;
@@ -652,6 +683,7 @@ public static partial class LyricsMatcher
 
     public static bool HasVersionConflict(string requested, string candidate)
     {
+        if (requested == candidate) return false;
         var requestedEdition = Edition(requested, contentRating: true);
         var candidateEdition = Edition(candidate, contentRating: true);
         if (requestedEdition.Length > 0 && candidateEdition.Length > 0 &&
@@ -662,15 +694,10 @@ public static partial class LyricsMatcher
             return true;
         var requestedLabels = Labels(requested);
         var candidateLabels = Labels(candidate);
-        if (requestedLabels.Count == 0)
-        {
-            // A plain SMTC title must not silently resolve to a Live/Remix/Acoustic candidate
-            // merely because the base title is similar. Less meaningful labels such as
-            // "Original" and "Version" are intentionally not treated as a hard conflict.
-            return candidateLabels.Count > 0;
-        }
-
-        return !requestedLabels.SetEquals(candidateLabels);
+        // A plain SMTC title must not resolve to a Live/Remix/Acoustic candidate.
+        // "Original" and "Version" alone do not constitute a hard conflict.
+        if (requestedLabels is null) return candidateLabels is not null;
+        return candidateLabels is null || !requestedLabels.SetEquals(candidateLabels);
     }
 
     private static string? LanguageVersion(string value)
@@ -699,20 +726,23 @@ public static partial class LyricsMatcher
         };
     }
 
-    private static HashSet<string> Labels(string value)
+    private static HashSet<string>? Labels(string value)
     {
-        var labels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        HashSet<string>? labels = null;
         var title = SearchTitle(value).Normalize(NormalizationForm.FormKC);
         var suffix = RecordingSuffix.Match(title);
         if (suffix.Success && suffix.Index > 0)
         {
-            labels.Add(CanonicalRecordingKind(suffix.Groups["kind"].Value));
+            labels = new(StringComparer.OrdinalIgnoreCase) { CanonicalRecordingKind(suffix.Groups["kind"].Value) };
             if (suffix.Groups["before"].Success) labels.Add(suffix.Groups["before"].Value);
             if (suffix.Groups["after"].Success) labels.Add(suffix.Groups["after"].Value);
             title = title[..suffix.Index];
         }
-        foreach (Match word in DisambiguatingVersionWords.Matches(title))
+        for (var word = DisambiguatingVersionWords.Match(title); word.Success; word = word.NextMatch())
+        {
+            labels ??= new(StringComparer.OrdinalIgnoreCase);
             labels.Add(CanonicalRecordingKind(word.Value));
+        }
         return labels;
     }
 
