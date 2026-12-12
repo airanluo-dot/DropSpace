@@ -19,6 +19,8 @@ Use the Mac DMG for this upgrade. Older installations can reject metadata that n
 ## System features
 
 - Automatic positioning combines the screen’s safe areas with system window geometry and activity signals. A system surface can hide its live bounds. Use extra spacing in Island settings when necessary. Vertical and manually positioned Islands stay in the usable work area.
+- Optional contour measurement uses Screen Recording access to examine only the opacity of a selected system menu bar window near the camera. It is off by default and independent of optical glass. macOS can exclude protected surfaces from capture.
 - The default glass uses macOS materials. Optional optical effects need Screen Recording access to sample a small area behind the floating panel. Audio spectrum, media control, notification banners and device connections have separate permission requirements.
 - Player controls and timing depend on the connected application. Local AI translation needs a separate model download and sufficient memory. The included fastText model identifies languages.
+- When connecting to Windows 1.4.0 Beta 1, start pairing from the Mac. The Windows sender currently limits new pairing requests to Windows peers. Confirm the same six digits on both devices.
 - Internet sharing needs a compatible HTTPS backend. A managed Mac can restrict local-network discovery, automation or software installation. An ad-hoc update can require renewing permissions for this app.

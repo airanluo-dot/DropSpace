@@ -30,7 +30,7 @@ def git(*command, data=None):
 
 
 def save(name, value):
-    text = json.dumps(value, indent=2, ensure_ascii=False) + '\n'
+    text = value if isinstance(value, str) else json.dumps(value, indent=2, ensure_ascii=False) + '\n'
     path = output / name
     if args.check:
         if not path.is_file() or text != path.read_text(encoding='utf-8'):
@@ -67,30 +67,73 @@ def inventory():
     counts = collections.Counter(x['path'].split('/')[0] for x in table)
     print(len(table), 'tagged files', dict(counts))
     save('baseline-inventory.json', dict(tag=tag, baseline=commit, counts=counts, files=table))
-    return source
+    return source, [path for path, _ in files]
+
+
+def surfaces(paths):
+    # Companion XAML and code-behind share a row in the reviewed UI map.
+    windows = [Path(path) for path in paths if re.fullmatch(
+        r'src/DropSpace\.App/(?:(?:Views|ViewModels)/.+|[^/]+)\.(?:cs|xaml)', path)]
+    expected = {path.name.removesuffix('.cs').removesuffix('.xaml') for path in windows}
+    mapped = set()
+    for line in (output / 'SURFACES.md').read_text(encoding='utf-8').splitlines():
+        if not line.startswith('| ') or line.startswith('| Windows '):
+            continue
+        names, native, action = (value.strip() for value in line.split('|')[1:-1])
+        for name in names.split():
+            if name in mapped:
+                raise SystemExit('Duplicate UI mapping: ' + name)
+            mapped.add(name)
+        files = re.findall(r'\]\(([^)]+)\)', native)
+        if not action or (not files and native != 'Windows 专属'):
+            raise SystemExit('Missing UI entry point: ' + names)
+        for file in files:
+            if not (output / file).is_file():
+                raise SystemExit('Missing native file: ' + file)
+    if mapped != expected:
+        raise SystemExit('Review Windows surfaces: ' + str(sorted(mapped ^ expected)))
+    print(len(windows), 'Windows view, view model and window files accounted for in', len(mapped), 'file groups')
 
 
 def commands(source):
     declarations = {}
+    locations = {}
     pattern = re.compile(r'Add\("([a-z0-9_.]+)",\s*"(?:[^"\\]|\\.)*",\s*(true|false),\s*"([^"]*)"')
     for path, code in source.items():
         if path.endswith('AgentDomain.cs'):
-            for name, mutation, arguments in pattern.findall(code):
+            for match in pattern.finditer(code):
+                name, mutation, arguments = match.groups()
                 declarations[name] = (mutation, arguments)
+                locations[name] = (path, code.count('\n', 0, match.start()) + 1)
     catalog = (mac / 'Sources/DropSpaceCore/AgentCatalog.swift').read_text()
     exposed = {name: (mutation, arguments) for name, arguments, mutation in re.findall(
         r'\.init\(\.\w+, "([a-z0-9_.]+)", "([^"]*)", (true|false),', catalog)}
     if not declarations or exposed != declarations:
         raise SystemExit('Command or parameter drift: ' + str(sorted(
             name for name in set(declarations) | set(exposed) if exposed.get(name) != declarations.get(name))))
-    implementations = {}
+    implementations = collections.defaultdict(dict)
     for path in sorted((mac / 'App').glob('Agent*.swift')):
-        for name in re.findall(r'"([a-z0-9_]+\.[a-z0-9_.]+)"', path.read_text()):
+        code = path.read_text(encoding='utf-8')
+        for match in re.finditer(r'"([a-z0-9_]+\.[a-z0-9_.]+)"', code):
+            name = match[1]
             if name in declarations:
-                implementations.setdefault(name, []).append(path.name)
+                implementations[name].setdefault(path.name, code.count('\n', 0, match.start()) + 1)
     missing = declarations.keys() - implementations.keys()
     if missing:
         raise SystemExit('Review commands with no literal in native adapters: ' + str(sorted(missing)))
+    listing = [
+        '# 本机智能体命令对照', '',
+        f'由 [audit-beta2.py](../../scripts/audit-beta2.py) 根据 Windows {tag} 和 [Mac 命令目录](../../Sources/DropSpaceCore/AgentCatalog.swift) 生成。',
+        '点击命令名可查看 Windows 原始定义。右栏列出 Mac 适配器首次引用的位置。变更标志沿用命令定义，系统权限和人工确认见[使用说明](AGENT.md)。',
+        '此表用于核对接口和定位代码。运行结果见[验证记录](VERIFICATION.md)。', '',
+        '| 命令 | 参数 | 变更 | Mac 源文件 |', '|---|---|---|---|'
+    ]
+    for name, (mutation, arguments) in sorted(declarations.items()):
+        path, line = locations[name]
+        reference = f'https://github.com/airanluo-dot/DropSpace/blob/{commit}/{path}#L{line}'
+        links = ' · '.join(f'[{p[:-6]}](../../App/{p}#L{n})' for p, n in implementations[name].items())
+        listing.append(f'| [{name}]({reference}) | {arguments or "—"} | {"是" if mutation == "true" else "否"} | {links} |')
+    save('COMMANDS.md', '\n'.join(listing) + '\n')
     print(len(exposed), 'matching command signatures and mutation flags, native adapter references located')
 
 
@@ -126,7 +169,8 @@ def settings(source):
     print(len(entries), 'mapped settings', dict(collections.Counter(x['status'] for x in entries)))
 
 
-sources = inventory()
+sources, paths = inventory()
 commands(sources)
 if not args.sources_only:
+    surfaces(paths)
     settings(sources)

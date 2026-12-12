@@ -172,7 +172,7 @@ private final class CompactLyricTextView: NSView {
     private var fittedPrimary: FittedRow?, fittedSecondary: FittedRow?
     private struct FittedRow {
         let text: String
-        let length: CGFloat
+        let length: Double
         let column: VerticalLyricRun?
     }
     private struct Paint: Equatable {
@@ -231,9 +231,9 @@ private final class CompactLyricTextView: NSView {
             let first = value.original, second = value.translated
             column = value.vertical ? VerticalLyricRun.layout(value.primary, font: font) : nil
             secondaryColumn = value.vertical ? VerticalLyricRun.layout(value.secondary, font: subfont) : nil
-            primaryWidth = (column?.length ?? first.width) + 4
+            primaryWidth = Double(column?.length ?? first.width) + 4
             primaryHeight = max(28, first.height)
-            secondaryWidth = (secondaryColumn?.length ?? second.width) + 4
+            secondaryWidth = Double(secondaryColumn?.length ?? second.width) + 4
             secondaryHeight = value.secondary.isEmpty ? 0 : second.height
             rtl = VerticalText.rightToLeft(value.primary)
             secondaryRTL = VerticalText.rightToLeft(value.secondary)
@@ -273,8 +273,8 @@ private final class CompactLyricTextView: NSView {
                 highlighted = word.start + (word.end - word.start) * frame.wordProgress
             }
         }
-        let pixelWidth = ((input.vertical ? bounds.height : bounds.width) * scale).rounded() / scale
-        let fixedWidth = input.geometrySettled && (!input.scrolling || input.reduced) ? pixelWidth : nil
+        let pixelWidth = Double(((input.vertical ? bounds.height : bounds.width) * scale).rounded() / scale)
+        let fixedWidth: Double? = input.geometrySettled && (!input.scrolling || input.reduced) ? pixelWidth : nil
         if fixedWidth != fittedWidth {
             fittedWidth = fixedWidth
             fittedPrimary = nil; fittedSecondary = nil; lastPaint = nil
@@ -287,7 +287,7 @@ private final class CompactLyricTextView: NSView {
                 }
             }
         }
-        func viewport(_ width: Double) -> Double { width <= pixelWidth + 0.5 / max(1, scale) ? max(width, pixelWidth) : pixelWidth }
+        func viewport(_ width: Double) -> Double { width <= pixelWidth + 0.5 / max(1, Double(scale)) ? max(width, pixelWidth) : pixelWidth }
         if state.timelineRevision != input.timelineRevision || state.scrollMode != input.scrollMode {
             state.timelineRevision = input.timelineRevision; state.scrollMode = input.scrollMode
             state.lastMarqueePosition = input.marqueePosition
@@ -344,11 +344,11 @@ private final class CompactLyricTextView: NSView {
     }
     /// Static text must end at a grapheme boundary, including flags, combining
     /// marks and family emoji. VoiceOver receives the original complete row.
-    private static func fit(_ text: String, size: Double, width: CGFloat, vertical: Bool) -> FittedRow? {
+    private static func fit(_ text: String, size: Double, width: Double, vertical: Bool) -> FittedRow? {
         guard !text.isEmpty else { return nil }
         let font = NSFont.systemFont(ofSize: size)
-        func measure(_ value: String) -> CGFloat {
-            vertical ? VerticalLyricRun.advance(of: value, font: font) : (value as NSString).size(withAttributes: [.font: font]).width
+        func measure(_ value: String) -> Double {
+            Double(vertical ? VerticalLyricRun.advance(of: value, font: font) : (value as NSString).size(withAttributes: [.font: font]).width)
         }
         var low = 0, high = text.count
         while low < high {
@@ -392,9 +392,9 @@ private final class CompactLyricTextView: NSView {
         }
         let text = fittedPrimary?.text ?? input.primary
         let secondary = fittedSecondary?.text ?? input.secondary
-        let displayed = fittedPrimary?.length ?? primaryWidth
-        let displayedSecondary = fittedSecondary?.length ?? secondaryWidth
-        let highlight = min(highlighted, displayed)
+        let displayed: Double = fittedPrimary?.length ?? primaryWidth
+        let displayedSecondary: Double = fittedSecondary?.length ?? secondaryWidth
+        let highlight: Double = min(highlighted, displayed)
         let x = start(displayed, primaryOffset, rtl)
         let point = CGPoint(x: 2 + x, y: max(0, (primaryHeight - textSize.height) / 2))
         let alpha = 1 - interludeOpacity
@@ -415,8 +415,8 @@ private final class CompactLyricTextView: NSView {
             if highlight < displayed { drawText(text, font: font, color: .secondaryLabelColor, at: point) }
             if highlight > 0 {
                 NSGraphicsContext.saveGraphicsState()
-                NSBezierPath(rect: .init(x: rtl ? x + displayed - highlight : x, y: 0,
-                                         width: highlight, height: primaryHeight)).addClip()
+                let clipStart: CGFloat = rtl ? x + CGFloat(displayed - highlight) : x
+                NSBezierPath(rect: NSRect(x: clipStart, y: 0, width: CGFloat(highlight), height: CGFloat(primaryHeight))).addClip()
                 drawText(text, font: font, color: .labelColor, at: point)
                 NSGraphicsContext.restoreGraphicsState()
             }

@@ -1,13 +1,13 @@
 # 0.1.0 Beta 2 悬浮岛光学玻璃
 
-Windows 基线为 `f0febba` 的 `src/DropSpace.MusicBackground/LiquidGlass/LiquidGlass.hlsl`、`LiquidGlassRenderer.cs` 和 `Services/OverlayMaterialController.cs`。macOS 的三处实现为 `App/OpticalGlass.swift`、`OpticalGlassRenderer.swift` 和 `OpticalGlass.metal`。视图位于系统材质之上、文字与交互层之下。未启用、权限缺失或捕获和 GPU 处理失败时显示系统材质。
+Windows 基线取自 `v1.4.0-beta.1`（`5bc2a79`，复核至 `f0febba`）的 `src/DropSpace.MusicBackground/LiquidGlass/LiquidGlass.hlsl`、`LiquidGlassRenderer.cs` 和 `Services/OverlayMaterialController.cs`。macOS 的三处实现为 `App/OpticalGlass.swift`、`OpticalGlassRenderer.swift` 和 `OpticalGlass.metal`。视图位于系统材质之上、文字与交互层之下。未启用、权限缺失或捕获和 GPU 处理失败时显示系统材质。
 
 ## 取样范围与生命周期
 
 - 设置中的开关默认关闭，仅直接启用时可请求屏幕录制权限。应用内代理不能修改这一项。启动取样前调用 `CGPreflightScreenCaptureAccess()`。已保存的设置不会从背景视图触发权限申请。
 - 仅可见的悬浮玻璃使用 [ScreenCaptureKit 的 sourceRect](https://developer.apple.com/documentation/screencapturekit/scstreamconfiguration/sourcerect)。将 AppKit 全局坐标换算为显示器左上角起算的本地坐标，按实际缩放换算输出像素。模糊核与双线性插值所需边缘裁至该屏幕范围。跨屏悬浮岛、包围摄像头的两翼、实色和亚克力材质都不取样。
 - 使用[应用排除过滤器](https://developer.apple.com/documentation/screencapturekit/sccontentfilter/init(display:excludingapplications:exceptingwindows:))排除 DropSpace 本身及后续创建的光晕面板。只接收屏幕输出，关闭音频、麦克风和指针。Metal 直接读取 IOSurface 纹理，仅保留当前画面及尚未完成的 GPU 工作，未实现像素回读、保存或传输。
-- 隐藏、关闭、切换显示器、设备或屏幕休眠、会话失活、增加对比度、减少透明度和关闭光学选项都会移除图层并停止流。位置或尺寸变化先停用旧区域，在几何稳定 65 毫秒后按新区重建，移动过程保留原生材质。
+- 隐藏、关闭、切换显示器、设备或屏幕休眠、会话失活、增加对比度、减少透明度和关闭光学选项都会移除图层并停止流。停用时同步关闭帧入口并移除 `SCStream` 输出，排队中的旧帧不再绘制，渲染队列释放最近画面、临时纹理并刷新 Core Video 纹理缓存。已编码的 Metal 命令仅保持资源至 GPU 完成。位置或尺寸变化先停用旧区域，在几何稳定 65 毫秒后按新区重建，移动过程保留原生材质。
 
 ## 视觉行为
 

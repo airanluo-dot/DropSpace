@@ -6,8 +6,9 @@ description: Maintain DropSpace app features, optional modules, native UI, websi
 # DropSpace maintenance
 
 Use the [repository guide](../../../AGENTS.md) for worktrees, verification and releases.
-Follow the current implementation of the affected feature. The [Windows app map](references/app-ui.md)
-and [website and release API map](references/website-api.md) identify entry points.
+Follow the current implementation of the affected feature. The [Windows app map](references/app-ui.md),
+[macOS app map](../../../macos/README.md) and [website and release API map](references/website-api.md)
+identify entry points.
 
 ## Feature placement
 

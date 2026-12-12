@@ -13,6 +13,7 @@ import DropSpacePlatform
     private(set) var pairing = false
     private(set) var sending = 0
     private(set) var searched = false
+    private(set) var discoveryFailed = false
     private(set) var clipboardStatus: String?
     private(set) var devices: [DropLinkDevice] = []
     private(set) var peers: [DropLinkPeer] = []
@@ -242,11 +243,23 @@ import DropSpacePlatform
         discovering = true
         pairedName = nil
         defer { discovering = false }
-        let found = try await browser.discover(seconds: seconds)
+        let found: [DropLinkDevice]
+        do { found = try await browser.discover(seconds: seconds) }
+        catch is CancellationError { throw CancellationError() }
+        catch {
+            // A failed refresh (including privacy denial) invalidates the
+            // previous selection. Never offer to pair at a stale address.
+            devices.removeAll()
+            selected = nil
+            searched = false
+            discoveryFailed = true
+            throw error
+        }
         try Task.checkCancellation()
         guard enabled else { throw CancellationError() }
         devices = found.filter { $0.id != identity.deviceID }
         searched = true
+        discoveryFailed = false
         if !devices.contains(where: { $0.id == selected }) { selected = nil }
         try await refreshPeers()
         error = nil
@@ -545,7 +558,7 @@ import DropSpacePlatform
         let owned = Array(jobs.values)
         for job in owned { await job.value }
         server = nil; host = nil; endpoint = nil; fingerprint = nil; boundNetwork = nil; identity = nil
-        devices.removeAll(); selected = nil; searched = false; pairedName = nil; clipboardStatus = nil
+        devices.removeAll(); selected = nil; searched = false; discoveryFailed = false; pairedName = nil; clipboardStatus = nil
     }
     private func run(operation: Bool = false, clipboard: Bool = false, _ action: @escaping @MainActor (NativeDevices) async throws -> Void) {
         guard !stopped, !retiring else { return }

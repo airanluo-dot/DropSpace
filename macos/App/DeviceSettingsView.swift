@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import DropSpaceCore
 
@@ -83,6 +84,9 @@ struct DeviceSettingsView: View {
                 }
             }
         }
+        .onChange(of: model.devices?.error) { previous, current in
+            if current == nil, model.error == previous { model.error = nil }
+        }
     }
 
     private func labels(_ prefix: String, detail: String) -> some View {
@@ -154,7 +158,7 @@ private struct DeviceConnectionControls: View {
                 Text(devices.devices.isEmpty ? model.ui("NoDevicesFound") : model.ui("DevicesFound", String(devices.devices.count)))
                     .foregroundStyle(.secondary)
             }
-            if !devices.discovering && ((devices.searched && devices.devices.isEmpty) || devices.error != nil) {
+            if !devices.discovering && ((devices.searched && devices.devices.isEmpty) || devices.discoveryFailed) {
                 networkHelp
             }
             if !devices.devices.isEmpty {
@@ -180,8 +184,14 @@ private struct DeviceConnectionControls: View {
         }
     }
     private var networkHelp: some View {
-        Text(model.ui("Mac.LocalNetworkAccess")).font(.caption).foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 12) {
+            Text(model.ui("Mac.LocalNetworkAccess")).font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let settings = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.systempreferences") {
+                Button(model.ui("Mac.SystemSettings")) { NSWorkspace.shared.open(settings) }
+                    .controlSize(.small).accessibilityIdentifier("OpenLocalNetworkSettings")
+            }
+        }
     }
 }
 

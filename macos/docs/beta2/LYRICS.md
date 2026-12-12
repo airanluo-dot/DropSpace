@@ -1,6 +1,6 @@
 # 0.1.0 Beta 2 歌词、QQ 音乐与本地翻译核对
 
-本次按 Windows `v1.4.0-beta.1`（`f0febba`）的可用入口与实际调用路径核对。播放器、窗口和音频参见[音乐体验](MEDIA.md)。文末区分了本次检查和还需在 Mac 实测的部分。
+本次按 Windows `v1.4.0-beta.1`（`5bc2a79`，复核至 `f0febba`）的可用入口与实际调用路径核对。播放器、窗口和音频参见[音乐体验](MEDIA.md)。文末区分了本次检查和还需在 Mac 实测的部分。
 
 | Windows 入口或实现 | macOS 实现 | 行为与边界 |
 |---|---|---|
@@ -38,6 +38,14 @@ Linux Swift 6.2.3 对实际 Core、来源、缓存、翻译、服务和命令处
 - 在 522 份本地歌词中找到指定文件，核对空标题覆盖、歌手继承和同名冲突。
 - 模拟旧请求迟到和新记录成功发布，确认只在新记录生效后移除旧缓存。模拟连续四次内存压力拒绝，确认不会暂停翻译，后续重试可以完成。
 - 用内存存储和合成会话验证同时成功的查询优先于迟到的拒绝，独立的拒绝会标为待重新验证，退出后迟到的成功不会恢复会话。全程未连接 QQ 服务器。
+
+## 按需检查安装包
+
+在 Apple Silicon 上完成同一提交的 `macos/scripts/package.py` 后，从仓库根目录运行 `python3 macos/scripts/review-language.py`。参数 `--archive` 可指定对应的本机 ZIP。脚本验证解压后应用的签名，使用包内两个 worker、语言模型和组件清单，并链接同次构建的 Release Swift 模块。Windows `LyricsLanguageSmoke.cs` 中的原文同语判定、目标切换、预测缓存和模型复用都由实际 Swift 宿主检查。仅执行默认命令不会下载翻译模型。
+
+- 已有本地 1.8B 模型时附加 `--model /path/to/model.gguf`。脚本使用模型旁边的原始许可或应用保存的许可，单独存放时加 `--license /path/to/LICENSE.txt`。
+- 只有显式指定 `--fetch-18b` 才会从[公开组件镜像](https://github.com/airanluo-dot/DropSpace/releases/tag/models-hy-mt2-q8-v1)读取模型与许可。脚本要求已设置 `RUNNER_TEMP`，使用应用的下载器和校验逻辑，退出时清理临时目录。上游 [Tencent 许可](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/blob/a0c709d9fac510f2c807aa3af52872340dc37a4a/LICENSE.txt)为 Apache 2.0，保留版权声明和随附许可。包内独立的 fastText 模型适用 CC BY-SA 3.0，详见[第三方说明](../THIRD-PARTY.md)。
+- 两种模型输入都用 CPU 翻译两句自拟中文，再用 fastText 判定结果语言。翻译进程沿用 3 GiB 常驻内存上限和 1 GiB 启动余量。只有 JSON 中 `translation.status` 为 `passed` 表示真实 CPU 翻译已完成。`not_requested` 表示未请求，`skipped` 说明资源不足。该流程未覆盖 Metal、7B、人工译文质量评价或登录。
 
 ## Mac 验收边界
 

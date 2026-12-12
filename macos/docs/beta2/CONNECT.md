@@ -18,9 +18,17 @@
 
 ## 互通范围
 
-- Windows 的 DeviceHandoffService.PairAsync 及 CrossDeviceClipboardService.ConfigurePeerAsync 仍限制 Windows 发起配对或为非 Windows 设备配置剪贴板。Windows 接收配对时校验已知平台，Mac 正常声明 MacOS。与 Windows 配对时请从 Mac 发起。此处只说明代码路径，未确认两台设备间的实际互通。
+- 两台设备都要打开设备交接并连接到同一个专用网络。在 Mac 上刷新设备，选中 Windows 电脑后发起配对。保持 Mac 上的六位数字可见，在 Windows 上核对并确认。
+- 两端都使用 _dropspace._tcp.local 服务。WindowsDnsSdDiscoveryService.ParseAnnouncement 能读出 macos 平台值，但要求同一包内带有 PTR、SRV、TXT 和 IPv4 地址。Bonjour 的实际回包、局域网的组播策略会影响 Windows 端能否看到 Mac。看见设备也不代表能从该端发起配对。
+- Windows 的 MainPage.OnPairDeviceClicked 和 TransferAgentDomain 都经由 DeviceHandoffService.PairAsync，发起方要求对方是 Windows。CrossDeviceClipboardService.ConfigurePeerAsync 同样限制 Windows 端主动配置。平台值大小写和合法数字形式都会解析为同一个 MacOS 枚举，没有受支持的元数据别名能改变判断。Mac 的 Bonjour 信息、设备描述和配对请求都如实声明 MacOS。Windows 的 DropLinkHost 接收配对时接受已知的 MacOS 平台。以上结论来自源码核对，未确认两台真机的实际互通。
 - 附近分享默认 10 分钟有效，只适合可信私有网络。互联网分享默认 24 小时，要求用户预先配置兼容的 HTTPS 服务。链接中的片段是解密材料，不会随 HTTP 请求发送给服务端。
 - 休眠和切换网络后会重新解析可用端点。分块续传依赖当前进程保留的源文件快照和接收端仍存在的会话。应用重启可以恢复历史并处理暂存清理，不能继续上一次进程中尚未完成的发送。
+
+## 本地网络与菜单
+
+- 按 [Apple TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy) 声明本地网络用途和 Bonjour 服务类型。首次开启时可见服务启动进度。没有可用的设备或发现失败时，界面提供系统设置入口和“隐私与安全性 → 本地网络”路径。撤销权限后刷新失败会移除上次的设备选择。
+- 系统分享选择器、设备交接、跨设备剪贴板、附近链接和互联网分享有独立入口。关闭同步会取消等待中的剪贴板选择和发送，保留普通交接。关闭交接同时关闭同步。读取已配对设备列表只读取元数据。隐藏的导航按钮不会获得键盘焦点。管理已有分享不要求重新开启创建开关。
+- 设备开关保留原生辅助功能标签及说明。配对窗口逐位读出验证码，发送列表和取消配对对话框都带公开指纹前缀，可区分同名设备。服务地址有可见字段名，可用回车保存。
 
 ## 本轮检查
 
@@ -28,4 +36,6 @@
 - 针对实际风险，在隔离临时目录使用本机 SQLite、Glibc 对应的文件接口和 OpenSSL SHA-256 运行了接收流程。确认本地批准只能应用一次，两个分块中的重复提交不重复计数，进度与 SQLite 事务一致，整文件校验通过，清理后发布的文件仍保留。
 - 验证了时间偏差下的乱序重放记录、单设备名额回退、剪贴板回执移除后重试、图片模式限制、HTTPS 来源解析。交接路由检查覆盖网址规范化、保留片段、摘要不符、重复和过期。以多块文件和带片段的网址检查分享暂存、摘要及累计进度。原文件被替换后附近分享拒绝读取，暂存副本保持不变，清理只删除暂存。
 - 使用临时粘贴板替身检查服务输入，覆盖文件优先、带查询与片段的网址延迟提交、图片字节上限。修正了读取未声明文本类型可能挤掉图片的问题。对照 TransferAgentDomain.cs 的命令名与 AgentTransfer.swift 的分支，22 项相符。
+- 查看第二轮 820 × 660 设备设置截图后，补上地址字段名并简化提示。以 NativeDevices、CrossDeviceClipboardService 和 AgentTransfer 配合隔离的系统接口替身，检查旧配置纠正、关闭时读取设备列表、钥匙串故障后重试、关闭同步时取消选择与挂起请求、保留设备交接，以及禁用时 Agent 发送不进行网络发现。
+- 模拟已发现设备后被拒绝访问网络，确认旧选择清空，再次刷新能恢复。使用实际 DropLinkPairingClient 与本地模拟传输、密钥计算和确认窗口，检查请求如实声明 MacOS，用户取消时发送拒绝决定，不写入信任记录。
 - 未运行大范围功能测试。没有向真实设备、系统选择器或互联网后端发送用户数据。真实局域网双机互通、Keychain 交互、本地网络授权、菜单和系统服务交互、网络切换、加密服务端上传及撤销仍需在目标环境验证。Apple Silicon 构建及界面检查以本次构建记录为准。

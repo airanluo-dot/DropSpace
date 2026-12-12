@@ -67,3 +67,6 @@ jobs:
       - name: Review a Beta 1 profile with the installed candidate
         if: contains(github.event.head_commit.message, '[upgrade]') && contains(github.event.head_commit.message, '[package]')
         run: python3 macos/scripts/review-upgrade.py
+      - name: Review the packaged language workers and optional 1.8B translation
+        if: contains(github.event.head_commit.message, '[language]') && contains(github.event.head_commit.message, '[package]')
+        run: python3 macos/scripts/review-language.py --fetch-18b

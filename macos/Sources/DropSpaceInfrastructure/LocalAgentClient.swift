@@ -96,11 +96,12 @@ public struct LocalAgentClient: Sendable {
         let env = ProcessInfo.processInfo.environment
         let profile = discovery.deletingLastPathComponent().deletingLastPathComponent()
         guard env["DROPSPACE_REVIEW_BINDING"] == bindingID.uuidString,
-              env["DROPSPACE_DATA_DIRECTORY"] == profile.path,
+              let directory = env["DROPSPACE_DATA_DIRECTORY"],
+              URL(fileURLWithPath: directory).resolvingSymlinksInPath().path == profile.resolvingSymlinksInPath().path,
               profile.lastPathComponent.hasPrefix("DropSpaceReview-"),
               profile.deletingLastPathComponent().resolvingSymlinksInPath().path ==
                 FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path,
-              discovery == profile.appendingPathComponent("Agent/endpoint.json") else {
+              discovery.path == profile.appendingPathComponent("Agent/endpoint.json").path else {
             throw AgentError.invalid("Review profile required.")
         }
         try await store.remove(account)
