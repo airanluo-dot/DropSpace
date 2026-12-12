@@ -66,6 +66,21 @@ public sealed class HttpRangeDownloader(ILogger<HttpRangeDownloader>? logger = n
         try
         {
             DownloadStorage.Safe(Path.GetDirectoryName(stagingPath)!, stagingPath);
+            var expectedHash = sha256 is null ? null : Convert.FromHexString(sha256);
+            // A crash can leave the fully assembled output in staging. Only an
+            // independently supplied size and digest can authorize reuse without
+            // contacting the origin. Neither the journal nor an ETag is proof.
+            if (expectedHash is not null && expectedBytes is { } required &&
+                new FileInfo(stagingPath) is { Exists: true } staged && staged.Length == required)
+            {
+                policy.EnsureTrusted(uri);
+                if (await VerifyAsync(required, expectedHash).ConfigureAwait(false))
+                {
+                    progress?.Report(new(TrackType.File, required, required, Stage: DownloadStage.Completed));
+                    return;
+                }
+            }
+
             var connections = Connections.Limit;
             long? length = null;
             // A known small file cannot be split. With a single connection we
@@ -80,22 +95,27 @@ public sealed class HttpRangeDownloader(ILogger<HttpRangeDownloader>? logger = n
                 length = await parallel.TryDownloadAsync(uri, stagingPath, connections, new(), progress, token,
                     expectedBytes, maximumBytes).ConfigureAwait(false);
             }
-            if (length is null) await DownloadSequentialAsync(null, null).ConfigureAwait(false);
-            if (sha256 is not null)
+            var received = length ?? await DownloadSequentialAsync(null, null).ConfigureAwait(false);
+            if (expectedHash is not null && !await VerifyAsync(received, expectedHash).ConfigureAwait(false))
             {
-                progress?.Report(new(TrackType.File, new FileInfo(stagingPath).Length, expectedBytes, Stage: DownloadStage.Verifying));
-                await using var input = new FileStream(stagingPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
-                if (!CryptographicOperations.FixedTimeEquals(await FileFingerprint.ComputeHashAsync(input, input.Length, token).ConfigureAwait(false), Convert.FromHexString(sha256)))
-                {
-                    await input.DisposeAsync().ConfigureAwait(false);
-                    DownloadStorage.Clean(stagingPath);
-                    throw new InvalidDataException("Download hash mismatch.");
-                }
+                DownloadStorage.Clean(stagingPath);
+                throw new InvalidDataException("Download hash mismatch.");
             }
-            progress?.Report(new(TrackType.File, new FileInfo(stagingPath).Length, expectedBytes, Stage: DownloadStage.Completed));
+            progress?.Report(new(TrackType.File, received, expectedBytes, Stage: DownloadStage.Completed));
         }
         catch (OperationCanceledException error) when (!callerToken.IsCancellationRequested && deadline.IsCancellationRequested)
         { throw new DownloadTransferTimeoutException(error); }
+
+        async Task<bool> VerifyAsync(long length, byte[] expectedHash)
+        {
+            progress?.Report(new(TrackType.File, length, expectedBytes, Stage: DownloadStage.Verifying));
+            await using var input = new FileStream(stagingPath, FileMode.Open, FileAccess.Read, FileShare.Read, 1,
+                FileOptions.Asynchronous | FileOptions.SequentialScan);
+            if (input.Length != length) return false;
+            var actual = await FileFingerprint.ComputeHashAsync(input, length, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            return CryptographicOperations.FixedTimeEquals(actual, expectedHash);
+        }
 
         Task<long> DownloadSequentialAsync(HttpResponseMessage? first, IDisposable? probeLease) =>
             _retry.ExecuteAsync(async ct =>

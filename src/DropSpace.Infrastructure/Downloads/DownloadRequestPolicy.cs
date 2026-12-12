@@ -8,11 +8,16 @@ public sealed class DownloadRequestPolicy(HttpClient client, Func<Uri, bool> tru
 {
     public DownloadRequestPolicy Observe(Action<string, int?> observation) => new(client, trusted, headers,
         (host, status) => { observer?.Invoke(host, status); observation(host, status); });
+    internal void EnsureTrusted(Uri uri)
+    {
+        if (!trusted(uri) || uri.UserInfo.Length != 0) throw new InvalidDataException("Untrusted download destination.");
+    }
+
     public async Task<HttpResponseMessage> SendAsync(Uri uri, long? from, long? to, string? etag, CancellationToken token)
     {
         for (var hop = 0; hop < 6; hop++)
         {
-            if (!trusted(uri) || uri.UserInfo.Length != 0) throw new InvalidDataException("Untrusted download destination.");
+            EnsureTrusted(uri);
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             headers?.Invoke(request);
             request.Headers.AcceptEncoding.Clear();
