@@ -30,9 +30,10 @@ public sealed partial class MainViewModel
         return card.IsPresentationRetired ? null : card;
     }
 
-    internal async Task RefreshRetainedRetrievalAsync()
+    internal async Task RefreshRetainedRetrievalAsync(ItemSource source = ItemSource.Space)
     {
-        await PublishSpaceProjectionChangedAsync(CancellationToken.None);
+        if (source == ItemSource.Clipboard) NotifyClipboardProjectionChanged();
+        else await PublishSpaceProjectionChangedAsync(CancellationToken.None);
         await ReloadAsync();
     }
 }

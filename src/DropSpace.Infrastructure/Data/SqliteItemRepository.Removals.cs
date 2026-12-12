@@ -224,8 +224,9 @@ public sealed partial class SqliteItemRepository
         return await RunRemovalAsync(async command =>
         {
             PrepareRetention(command, ItemSource.Clipboard, ageCutoffUtc, countLimit, protectedKeys);
-            var result = await DeleteAndQueueAsync(command, cancellationToken).ConfigureAwait(false);
-            return new RetentionResult(result.RemovedCount, result.PayloadPaths);
+            var removedIds = new List<Guid>();
+            var result = await DeleteAndQueueAsync(command, cancellationToken, removedIds).ConfigureAwait(false);
+            return new RetentionResult(result.RemovedCount, result.PayloadPaths) { RemovedIds = removedIds };
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -259,9 +260,10 @@ public sealed partial class SqliteItemRepository
             """;
     }
 
-    private static async Task<FinalizedRemovalResult> DeleteAndQueueAsync(SqliteCommand command, CancellationToken token)
+    private static async Task<FinalizedRemovalResult> DeleteAndQueueAsync(SqliteCommand command,
+        CancellationToken token, List<Guid>? removedIds = null)
     {
-        command.CommandText += " RETURNING payload_id;";
+        command.CommandText += removedIds is null ? " RETURNING payload_id;" : " RETURNING payload_id, id;";
         var removed = 0;
         List<Guid>? payloads = null;
         await using (var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false))
@@ -269,6 +271,7 @@ public sealed partial class SqliteItemRepository
             while (await reader.ReadAsync(token).ConfigureAwait(false))
             {
                 removed++;
+                removedIds?.Add(ReadGuid(reader, 1));
                 if (!reader.IsDBNull(0)) (payloads ??= []).Add(ReadGuid(reader, 0));
             }
         }

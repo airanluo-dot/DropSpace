@@ -149,6 +149,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         Items.CollectionChanged += OnProjectionChanged;
         _clipboard.ItemCaptured += OnItemCaptured;
         _clipboard.ItemImported += OnItemCaptured;
+        _clipboard.HistoryPruned += OnClipboardHistoryPruned;
         _clipboard.StatusChanged += OnClipboardStatusChanged;
         _recentItems.DirectorySettingsChanged += OnRelayDirectorySettingsChanged;
         _updates.StatusChanged += OnUpdateStatusChanged;
@@ -158,6 +159,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     public ObservableCollection<ItemCardViewModel> Items { get; } = [];
 
     public event EventHandler<SpaceProjectionChangedEventArgs>? SpaceProjectionChanged;
+
+    internal event EventHandler? ClipboardProjectionChanged;
+
+    private void NotifyClipboardProjectionChanged() =>
+        NativeSubscriberNotification.Invoke(ClipboardProjectionChanged, this, _logger);
 
     public event EventHandler? ReleaseHistoryRequested;
     public void OpenReleaseHistory() => ReleaseHistoryRequested?.Invoke(this, EventArgs.Empty);
@@ -864,7 +870,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         ArgumentNullException.ThrowIfNull(card);
         var previousState = card.IsPinned;
         var nextState = !previousState;
-        await _pinItems.SetAsync([card.Id], nextState, cancellationToken);
+        var change = await _pinItems.SetAsync([card.Id], nextState, cancellationToken);
+        if (change.AffectedCount > 0 && card.Item.Source == ItemSource.Clipboard) NotifyClipboardProjectionChanged();
         var refreshed = await _repository.GetAsync(card.Id, cancellationToken);
         if (_disposed) return;
         if (refreshed is not null)
@@ -964,6 +971,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         // Undo may complete while this operation is waiting to return to the UI.
         // Only the still-current removal may retire rows or mark pending pages.
         if (_disposed || removal is null) return;
+        if (card.Item.Source == ItemSource.Clipboard) NotifyClipboardProjectionChanged();
         if (!string.Equals(_undo.State?.Token, removal.Token, StringComparison.Ordinal))
         {
             // A replacement operation may have committed this removal while an
@@ -1139,6 +1147,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         cancellationToken.ThrowIfCancellationRequested();
         if (_disposed) return;
 
+        if (replaced && item.Source == ItemSource.Clipboard) NotifyClipboardProjectionChanged();
         var projectedCard = _projectedCards.GetValueOrDefault(item.Id);
         var projectedGeneration = projectedCard?.PresentationGeneration ?? -1;
         var refreshed = await _repository.GetAsync(item.Id, cancellationToken);
@@ -1279,11 +1288,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             includePinned: false,
             "UndoClearedItems",
             cancellationToken);
+        if (state is not null) NotifyClipboardProjectionChanged();
         await _clipboard.ResetCaptureSequenceAsync(cancellationToken);
         var result = new ClearResult(state?.ItemCount ?? 0, Array.Empty<string>());
 
         Status = AppUiMessage.Resource("ItemsCleared", result.RemovedCount);
-        if (CurrentSection is "Clipboard" or "Pinned")
+        // A search includes all sources, even when opened from Space.
+        if (state is not null && (CurrentSection is "Clipboard" or "Pinned" || !string.IsNullOrWhiteSpace(SearchText)))
         {
             await ReloadAsync(cancellationToken);
         }
@@ -1308,6 +1319,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             return false;
         }
 
+        NotifyClipboardProjectionChanged();
         Status = AppUiMessage.Resource("UndoCompleted");
         if (!IsSettingsVisible)
         {
@@ -1351,6 +1363,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         Items.CollectionChanged -= OnProjectionChanged;
         _clipboard.ItemCaptured -= OnItemCaptured;
         _clipboard.ItemImported -= OnItemCaptured;
+        _clipboard.HistoryPruned -= OnClipboardHistoryPruned;
         _clipboard.StatusChanged -= OnClipboardStatusChanged;
         _recentItems.DirectorySettingsChanged -= OnRelayDirectorySettingsChanged;
         _updates.StatusChanged -= OnUpdateStatusChanged;
@@ -1727,6 +1740,31 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             Interlocked.Increment(ref _reloadRevision);
             _projectionRead?.Cancel();
         }
+    }
+
+    private void OnClipboardHistoryPruned(object? sender, IReadOnlyList<Guid> removedIds) =>
+        _dispatcher.TryEnqueue(() => ApplyClipboardPruning(removedIds));
+
+    private void ApplyClipboardPruning(IReadOnlyList<Guid> removedIds)
+    {
+        if (_disposed) return;
+        // Retention already knows the committed IDs. Do not replace a scrolled
+        // page, or let a query started before the delete reintroduce them.
+        foreach (var journal in _projectionLoads) journal.RemovedIds.UnionWith(removedIds);
+        var before = Items.Count;
+        foreach (var id in removedIds)
+        {
+            if (!_projectedCards.TryGetValue(id, out var card)) continue;
+            card.RetirePresentation();
+            RemoveMainProjectionCard(card);
+        }
+        if (Items.Count != before)
+        {
+            ApplyBatchProjectionState();
+            ItemCount = Items.Count;
+            IsEmpty = Items.Count == 0;
+        }
+        NotifyClipboardProjectionChanged();
     }
 
     private void OnClipboardStatusChanged(object? sender, ClipboardCaptureStatus status)

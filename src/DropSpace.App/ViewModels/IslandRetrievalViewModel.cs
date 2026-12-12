@@ -42,6 +42,7 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
         _clipboard.ItemCaptured += OnCaptured;
         _clipboard.ItemImported += OnCaptured;
         _main.SpaceProjectionChanged += OnSpaceChanged;
+        _main.ClipboardProjectionChanged += OnClipboardChanged;
         _main.PropertyChanged += OnMainChanged;
     }
 
@@ -285,7 +286,11 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
     private void SetStatus(string key, bool fromRefresh = false)
     { _statusFromRefresh = fromRefresh; _status = AppUiMessage.Resource(key); OnPropertyChanged(nameof(Status)); }
     private void OnRecentChanged(object? sender, EventArgs args) => RequestRefresh();
-    private void OnCaptured(object? sender, DropItem item) => RequestRefresh();
+    private void OnCaptured(object? sender, DropItem item) => OnClipboardChanged(sender, EventArgs.Empty);
+    private void OnClipboardChanged(object? sender, EventArgs args)
+    {
+        if (Filter != 1) RequestRefresh();
+    }
     private void OnSpaceChanged(object? sender, SpaceProjectionChangedEventArgs args) => RequestRefresh();
     private void OnMainChanged(object? sender, PropertyChangedEventArgs args)
     {
@@ -298,6 +303,7 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
         _disposed = true; ++_revision; _read?.Cancel(); _read?.Dispose();
         _recent.Changed -= OnRecentChanged; _clipboard.ItemCaptured -= OnCaptured;
         _clipboard.ItemImported -= OnCaptured; _main.SpaceProjectionChanged -= OnSpaceChanged;
+        _main.ClipboardProjectionChanged -= OnClipboardChanged;
         _main.PropertyChanged -= OnMainChanged; _owners.Clear();
     }
 }

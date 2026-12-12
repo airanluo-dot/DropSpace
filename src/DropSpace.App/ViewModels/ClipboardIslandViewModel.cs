@@ -6,7 +6,6 @@ using DropSpace.App.Services;
 using DropSpace.Core.Abstractions;
 using DropSpace.Core.Collections;
 using DropSpace.Core.Models;
-using DropSpace.Core.Undo;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Dispatching;
 
@@ -32,6 +31,7 @@ public sealed class ClipboardIslandViewModel : ObservableObject, IAsyncDisposabl
     {
         _main = main; _capture = capture; _strings = strings; _logger = logger; _dispatcher = dispatcher;
         _main.PropertyChanged += OnMainChanged;
+        _main.ClipboardProjectionChanged += OnClipboardChanged;
         _capture.ItemCaptured += OnCaptured;
         _capture.ItemImported += OnCaptured;
         _worker = RunAsync();
@@ -86,7 +86,6 @@ public sealed class ClipboardIslandViewModel : ObservableObject, IAsyncDisposabl
         {
             SetError(AppUiMessage.Empty, ClipboardErrorOrigin.None);
             await action();
-            _refresh.Writer.TryWrite(true);
         }
         catch (Exception exception)
         {
@@ -123,7 +122,11 @@ public sealed class ClipboardIslandViewModel : ObservableObject, IAsyncDisposabl
             if (existing.TryMergePresentation(refreshed)) _main.RefreshPrimaryQuickActions(existing);
         });
     }
-    private void OnCaptured(object? sender, DropItem item) { if (Volatile.Read(ref _visible)) _refresh.Writer.TryWrite(true); }
+    private void OnCaptured(object? sender, DropItem item) => OnClipboardChanged(sender, EventArgs.Empty);
+    private void OnClipboardChanged(object? sender, EventArgs args)
+    {
+        if (Volatile.Read(ref _visible)) _refresh.Writer.TryWrite(true);
+    }
     private void OnMainChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName == nameof(MainViewModel.Settings)) OnPropertyChanged(nameof(PauseLabel));
@@ -132,10 +135,6 @@ public sealed class ClipboardIslandViewModel : ObservableObject, IAsyncDisposabl
             foreach (var item in Items) item.RefreshLanguage();
             OnPropertyChanged(nameof(Error));
         }
-        // Pinning in the main window publishes Undo state without a status toast.
-        if (_visible && (args.PropertyName is nameof(MainViewModel.StatusMessage) or nameof(MainViewModel.Settings) ||
-            args.PropertyName == nameof(MainViewModel.UndoState) && _main.UndoState?.Kind == UndoOperationKind.PinChange))
-            _refresh.Writer.TryWrite(true);
     }
     private async Task RunAsync()
     {
@@ -187,6 +186,7 @@ public sealed class ClipboardIslandViewModel : ObservableObject, IAsyncDisposabl
         if (_disposed) return;
         _disposed = true;
         _main.PropertyChanged -= OnMainChanged;
+        _main.ClipboardProjectionChanged -= OnClipboardChanged;
         _capture.ItemCaptured -= OnCaptured;
         _capture.ItemImported -= OnCaptured;
         _stop.Cancel(); _refresh.Writer.TryComplete(); await _worker; _stop.Dispose();

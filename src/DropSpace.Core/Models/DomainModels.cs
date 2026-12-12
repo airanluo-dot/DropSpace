@@ -224,7 +224,10 @@ public sealed record FinalizedRemovalResult(int RemovedCount, IReadOnlyList<stri
     public IReadOnlyList<string> PayloadRelativePaths => PayloadPaths;
 }
 
-public sealed record RetentionResult(int RemovedCount, IReadOnlyList<string> PayloadPaths);
+public sealed record RetentionResult(int RemovedCount, IReadOnlyList<string> PayloadPaths)
+{
+    public IReadOnlyList<Guid> RemovedIds { get; init; } = [];
+}
 
 /// <summary>All active members and their combined pin state from one read.</summary>
 public sealed record DropBatchSelection(IReadOnlyList<Guid> Ids, bool AllPinned);

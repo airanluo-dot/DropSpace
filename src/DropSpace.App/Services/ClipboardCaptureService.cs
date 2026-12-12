@@ -143,6 +143,8 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
 
     public event EventHandler<DropItem>? ItemCaptured;
 
+    internal event EventHandler<IReadOnlyList<Guid>>? HistoryPruned;
+
     /// <summary>
     /// Raised for a remote item after it has been durably imported. This is deliberately
     /// separate from <see cref="ItemCaptured"/> so cross-device propagation can update the
@@ -1709,6 +1711,7 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
                     .ConfigureAwait(false);
             if (result.RemovedCount > 0)
             {
+                NativeSubscriberNotification.Invoke(HistoryPruned, this, result.RemovedIds, _logger);
                 try { await _previews.ClearAsync(cancellationToken).ConfigureAwait(false); }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
                 {
