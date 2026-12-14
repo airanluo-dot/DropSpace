@@ -31,6 +31,7 @@ internal sealed class OverlayMaterialController : IDisposable
         IWindowsCapabilityService capabilities,
         nint window,
         Grid materialHost,
+        Action advanceMotion,
         Func<double?> monitorRefreshRate)
     {
         _backdrop = backdrop;
@@ -42,7 +43,7 @@ internal sealed class OverlayMaterialController : IDisposable
         _backdrop.CornerRadius = new CornerRadius(0);
         _capabilities = capabilities;
         _monitorRefreshRate = monitorRefreshRate;
-        _glass = new LiquidGlassSurface(window) { Opacity = 0 };
+        _glass = new LiquidGlassSurface(window) { Opacity = 0, BeforeFrameRender = advanceMotion };
         materialHost.Children.Insert(0, _glass);
         _glass.StateChanged += OnGlassStateChanged;
     }
@@ -118,13 +119,14 @@ internal sealed class OverlayMaterialController : IDisposable
 
     public void SetCornerRadius(CornerRadius radius) => _fallback.CornerRadius = radius;
 
-    internal void SetGeometry(OverlayRegionSignature geometry, double dpi = 1, double expandedProgress = 0)
+    internal void SetGeometry(OverlayRegionSignature geometry, int hostWidth, int hostHeight,
+        double dpi, double expandedProgress)
     {
         _geometry = geometry;
         // Apply replays this geometry before enabling Acrylic on fallback.
         if (IsUsingDesktopAcrylic) _acrylic?.SetGeometry(geometry);
         _glass.SetGeometry(new GlassFrame(geometry.LeftPixels, geometry.TopPixels, geometry.WidthPixels,
-            geometry.HeightPixels, geometry.TopRadiusPixels, geometry.BottomRadiusPixels, (float)dpi,
+            geometry.HeightPixels, geometry.TopRadiusPixels, geometry.BottomRadiusPixels, hostWidth, hostHeight, (float)dpi,
             (float)Math.Clamp(expandedProgress, 0, 1)));
     }
 

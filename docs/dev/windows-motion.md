@@ -1,0 +1,75 @@
+# Windows motion and material ownership
+
+## The Island
+
+`IslandExperienceCoordinator` selects the current presentation. `OverlayMotionController`
+advances damped springs over the measured interval, sharing the transfer coefficients for
+channels with the same profile. Only a fully settled capsule starts expansion with an
+initial velocity. Retargeting preserves each channel's current value and velocity.
+`OverlayFramePacer` admits at most one update per display deadline. A capture callback can
+advance a due pose before drawing. Without a fresh capture the composition callback still
+drives the shape. Reduced motion applies the settled pose in the current dispatcher turn.
+
+`OverlayFrameGeometry` resolves the client rectangle once in physical pixels. The native
+window region, glow, material and XAML transform use that rectangle. The native region is
+also the interaction boundary. The compact button fills the shrinking silhouette while
+its inner view keeps the content centered. The compact press scale is local to that view.
+A flyout or submenu owns the frontmost position until it closes.
+
+- Liquid Glass uses a stationary client-sized swap chain. The shader viewport starts at
+  the region's physical offset. The desktop source starts at the client origin plus that
+  offset, relative to the captured monitor. The texture allocation may be larger than
+  the sampled region. Keep the exact logical viewport, UV scale and last texel clamp.
+  A small swap-chain source stretched over the host magnifies the wrong part of the image.
+- Each partial present supplies the union of old and new bounds. Uncovered pixels become
+  transparent. A host resize requires a full clear. The pixel shader retains the two
+  25-tap blur passes. When the input bounds and blur match, a GPU predicate compares every
+  sampled source texel. Only equal samples can reuse the blur. Repeated captures at an
+  unchanged pose need no new present. New geometry supersedes pending comparisons.
+- The live capture keeps the Island excluded, and releases its leases on hide or monitor
+  change. A captured texture's native address can be recycled. Compare managed leases.
+  Failures keep the existing Acrylic, solid and accessibility fallbacks.
+- Acrylic uses the existing 64 by 64 subpixel lattice. Mirrored pairs share their local
+  geometry. Most size changes update just the group offsets and solid spans. The XAML
+  outline bounds the handoff between layout and the independently committed mask.
+  The mask owns antialiasing and the three-sample shutter.
+
+## Content
+
+- Main-window paging, validation and batch actions keep the full accepted query. The
+  ListView receives only visible rows. Folded file rows request their storage assets
+  when revealed. Search results replace a page with one collection reset. Passive
+  changes retain the existing card identity where possible. Island retrieval keeps
+  native drag and IME composition edits frozen until the interaction ends.
+- On explicit file drop, some Windows sources project only 16 storage items. Both
+  windows accept a longer native file list only if all 16 paths agree in order.
+  Read one beyond the import limit so the normal admission check still sees overflow.
+- Music keeps one set of cover, title, controls and lyrics elements. The title moves
+  around the artwork's lower corner. Keep the reading column at its final wrap width
+  while revealing it, and apply the moving edge to the existing row masks. Minimize
+  and hide stop background rendering and release presentation ownership.
+
+## Manual checks
+
+Run related scenarios only when changing these paths. Use a fresh output directory
+and an isolated Release preview on a local interactive desktop.
+
+```powershell
+./scripts/Measure-LiquidGlass.ps1 -Executable ./artifacts/release/DropSpace.exe -OutputDirectory .local/glass-review -Tier Ultra -Samples 1 -CheckProjection -CheckMovement -CheckLifecycle
+```
+
+The full-copy comparison detects sampling changes before presentation. A presenter
+transform can pass that comparison while visibly scaling a corner across the whole
+surface. `-CheckProjection` therefore uses a second, clear, empty Island session with
+a colored target. It measures the visible target, freezes the sampled background,
+and changes the target to a solid color. The resulting registration check compares
+physical strips through both the compact and expanded material. This also rejects a
+missing transparent lens. It saves error statistics in `projection/projection.json`.
+Keep the cursor and other windows clear. The strips do not verify the refracting
+rim, live refresh latency or other monitors.
+
+For a visual pass, inspect the rim, text and click areas during partial reversals,
+then drag a temporary file over the retracting surface and cancel. Check timer
+flyouts for at least a second with the submenu open. A live popup can still be
+behind its owner. Compare the actual window order and pointer target. For timing,
+stop recording and sample active intervals separately from intentional stillness.

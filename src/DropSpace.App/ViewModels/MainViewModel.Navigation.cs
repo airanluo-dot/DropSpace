@@ -121,13 +121,13 @@ public sealed partial class MainViewModel
                 projectedItems = merged.Take(MaximumLiveClipboardItems).ToArray();
             }
 
-            ClearMainProjection();
+            ClearMainProjection(replacing: true);
             AppendProjectionItems(projectedItems);
             _acceptedProjection = request;
             _projectionCursor = page.NextCursor;
             HasMoreItems = page.HasMore;
             ApplyPendingPins(journal);
-            ApplyBatchProjectionState();
+            ApplyBatchProjectionState(replace: true);
             if (liveOverflow)
             {
                 // If removal filtered every visible row, the journal still owns the
@@ -341,18 +341,27 @@ public sealed partial class MainViewModel
             var card = new ItemCardViewModel(item, _strings);
             RefreshPrimaryQuickActions(card);
             Items.Add(card);
+            if (card.IsGrouped && NeedsStorageAssets(item))
+            {
+                // Wait until the complete page has elected a header. A large
+                // folded batch should resolve one thumbnail, not every file.
+                card.StorageAssetsDeferred = true;
+                continue;
+            }
             if (item.File is not null) checks ??= _fileReferences.CreateAvailabilityBatch();
             _ = LoadMainCardAssetsAsync(card, checks: checks);
         }
     }
 
-    private void ClearMainProjection()
+    private void ClearMainProjection(bool replacing = false)
     {
         // Retire accepted cards when a replacement page arrives or the destination changes.
         // Failed/stale same-section refreshes retain the visible cards and their work.
         CancelAllMainCardAssets();
         _acceptedProjection = null;
-        Items.Clear();
+        if (Items.Count != 0) Items.Clear();
+        if (!replacing && _rows.Count != 0) _rows.Clear();
+        _publishedCount = 0;
     }
 
     // Each pending page owns only mutations that can invalidate its snapshot.
@@ -380,7 +389,9 @@ public sealed partial class MainViewModel
         var token = pending.Token;
         try
         {
-            await Task.Delay(220, token);
+            // A cleared search restores the page immediately. Coalesce a short
+            // typing burst without making a completed query wait another 220 ms.
+            if (!string.IsNullOrWhiteSpace(SearchText)) await Task.Delay(85, token);
             token.ThrowIfCancellationRequested();
             if (!ReferenceEquals(_pendingSearch, pending)) return;
             _pendingSearch = null;

@@ -106,7 +106,9 @@ public sealed class SettingsForm : UserControl
         var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
         var panel = new Grid { ColumnSpacing = 12, HorizontalAlignment = HorizontalAlignment.Stretch };
         panel.ColumnDefinitions.Add(new()); panel.ColumnDefinitions.Add(new() { Width = new GridLength(120) });
-        panel.Children.Add(slider); Grid.SetColumn(label, 1); panel.Children.Add(label);
+        uint? pointer = null;
+        var readout = SettingsLayout.SliderReadout(slider, label, () => pointer.HasValue, out var highlight);
+        panel.Children.Add(slider); Grid.SetColumn(readout, 1); panel.Children.Add(readout);
         AutomationProperties.SetName(slider, _strings.Get(key)); AutomationProperties.SetAutomationId(slider, key);
         // Give the full available row to precision-sensitive ranges. A fixed
         // readout column keeps signs, digit counts and unlimited/off wording
@@ -117,30 +119,45 @@ public sealed class SettingsForm : UserControl
         if (footer is not null) body.Children.Add(footer);
         body.Padding = new(0, 10, 0, 10);
         AddSetting(body);
-        uint? pointer = null;
+        double? presented = null;
+        void Present(double value)
+        {
+            if (presented == value) return;
+            presented = value;
+            var text = format(value);
+            label.Text = text;
+            ToolTipService.SetToolTip(label, text);
+            AutomationProperties.SetHelpText(slider, text);
+        }
         _refresh.Add(() =>
         {
             if (pointer is not null || _editor.HasPendingEdit(key)) return;
-            var value = read(_editor.Settings); slider.Value = value; label.Text = format(value);
-            ToolTipService.SetToolTip(label, label.Text); AutomationProperties.SetHelpText(slider, label.Text);
+            var value = read(_editor.Settings);
+            if (slider.Value != value) slider.Value = value;
+            Present(value);
         });
         slider.ValueChanged += (_, args) =>
         {
             if (_syncing || !double.IsFinite(args.NewValue)) return;
             var value = Math.Clamp(Math.Round(args.NewValue / step, MidpointRounding.AwayFromZero) * step, minimum, maximum);
-            label.Text = format(value);
-            ToolTipService.SetToolTip(label, label.Text); AutomationProperties.SetHelpText(slider, label.Text);
+            if (presented == value) return;
+            Present(value);
             _editor.QueueEdit(key, settings => write(settings, value));
         };
         slider.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) =>
         {
             var point = args.GetCurrentPoint(slider);
-            if (point.IsInContact || point.Properties.IsLeftButtonPressed) pointer = args.Pointer.PointerId;
+            if (point.IsInContact || point.Properties.IsLeftButtonPressed)
+            {
+                pointer = args.Pointer.PointerId;
+                highlight();
+            }
         }), true);
         async void FinishPointer(object sender, PointerRoutedEventArgs args)
         {
             if (pointer != args.Pointer.PointerId) return;
             pointer = null;
+            highlight();
             await _editor.FlushEditsAsync(); Refresh();
         }
         slider.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(FinishPointer), true);

@@ -137,7 +137,7 @@ public sealed class FeatureModuleInventoryView : UserControl
                         !token.IsCancellationRequested && ReferenceEquals(owner, _lifetime)) await _runtime.ClearDataAsync(installation.Id);
                 });
             body.Children.Add(buttons);
-            _cards.Children.Add(new Border { Child = body, Padding = new(16), CornerRadius = new(12), Background = Application.Current.Resources["CardBackgroundFillColorDefaultBrush"] as Brush });
+            _cards.Children.Add(new Border { Child = body, Padding = new(16), CornerRadius = new(12), Style = (Style)Application.Current.Resources["DropSpaceCardStyle"] });
         }
     }
 

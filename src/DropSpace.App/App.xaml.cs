@@ -271,6 +271,9 @@ public partial class App : Application
                 _services.GetRequiredService<GlobalQuickPanelHotkeyService>(),
                 _services.GetRequiredService<GlobalMusicWindowHotkeyService>(),
                 _services.GetRequiredService<Services.Media.MusicWindowService>());
+            // Apply the stored override before the first HWND activation. The
+            // normal settings subscription still owns subsequent theme changes.
+            _window.ApplyTheme(persistedSettings.Theme);
             var agentWindow = _window;
             _services.GetRequiredService<Services.Agent.AppAgentDesktopControl>().Attach(
                 agentWindow.ShowAndActivate, agentWindow.Hide,

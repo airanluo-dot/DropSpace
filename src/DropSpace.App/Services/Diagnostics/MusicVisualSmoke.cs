@@ -129,9 +129,11 @@ internal static class MusicVisualSmoke
                     experience, services.GetRequiredService<MediaApplicationIconService>(), strings, 0,
                     services.GetRequiredService<Services.Dlc.DlcManagerService>(), () => { });
                 var pageRoot = CreateRoot(theme, 980, 680);
+                page.SetActive(true);
                 pageRoot.Children.Add(page);
                 stage = $"music-page-{theme}-{scenario}";
                 captures.Add(await CaptureAsync(host, pageRoot, page, media, strings, output, stage, "music-page-component", scenario));
+                page.SetActive(false);
             }
             if (sessions.IsAvailable || sessions.AvailableSources.Count != 0)
                 throw new InvalidOperationException("Native media discovery was activated during the fixture.");
@@ -216,6 +218,15 @@ internal static class MusicVisualSmoke
                 Math.Abs(quiet.Height - quiet.Width) > 0.1)
                 failures.Add($"At scale {scale}, artwork {cover}, first bar {quiet}, peak bar {peak}.");
         }
+
+        // A meter-only update must reach the bars without re-laying out the lyric.
+        var beforeSpectrum = compact.RefreshCount;
+        var peakHeight = bars[^1].Height;
+        media.Spectrum = new SpectrumFrame(AudioCaptureMode.ProcessLoopback, [1, .8, .6, .4, .2, 0], 1);
+        await WaitForPresentationFrameAsync(root);
+        if (compact.RefreshCount != beforeSpectrum || bars[^1].Height >= peakHeight ||
+            Math.Abs(bars[0].Height - peakHeight) > .01)
+            failures.Add("The isolated spectrum update missed a bar or repeated lyric layout.");
 
         var observedRefreshNotifications = 0;
         void ObserveNotification(object? sender, PropertyChangedEventArgs args)
@@ -510,6 +521,11 @@ internal static class MusicVisualSmoke
             IsReducedMotion = true, PositionEstimated = false,
             Settings = new AppSettings
             {
+                // Keep the synthetic translation and its independent target in sync.
+                // No system-language preference participates in this fixture.
+                LyricsTranslationTarget = strings.Culture.Name == "zh-CN"
+                    ? LyricsTranslationTarget.SimplifiedChinese : LyricsTranslationTarget.English,
+                LyricsTranslationTargetExplicit = true,
                 Lyrics = new LyricsSettings { Enabled = scenario != "lyrics-off", SecondaryLyrics = scenario != "no-translation", FontSize = scenario == "long-font32" ? 32 : 16 },
                 IslandActivity = new IslandActivitySettings { ShowSpectrum = false },
             },

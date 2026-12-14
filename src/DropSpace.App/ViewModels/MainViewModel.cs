@@ -429,7 +429,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
 
     public IReadOnlyList<OverlayMonitorChoice> AvailableOverlayMonitors => _monitorLayout.GetMonitors()
         .Select((monitor, index) => new OverlayMonitorChoice(
-            monitor.Id,
+            monitor,
             monitor.IsPrimary
                 ? _strings.Format("OverlayMonitorPrimaryChoice", index + 1)
                 : _strings.Format("OverlayMonitorChoice", index + 1)))
@@ -443,6 +443,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         settings ??= Settings;
         var monitor = _monitorLayout.GetMonitors().FirstOrDefault(candidate =>
             string.Equals(candidate.Id, monitorId, StringComparison.Ordinal));
+        return ResolvePlacement(monitorId, monitor, settings);
+    }
+
+    // Surface creation already resolved the stable identity, work area and DPI.
+    // Use that same topology until the host receives a display change. Persisting
+    // user choices still validates the live monitor identity independently.
+    internal OverlayMonitorPlacement GetOverlayPlacement(MonitorDescriptor monitor, AppSettings? settings = null) =>
+        ResolvePlacement(monitor.Id, monitor, settings ?? Settings);
+
+    private static OverlayMonitorPlacement ResolvePlacement(string monitorId, MonitorDescriptor? monitor, AppSettings settings)
+    {
         if (monitor is { IsPersistent: false })
         {
             return new OverlayMonitorPlacement(PlacementMode.Automatic, 0, 0);
@@ -1556,6 +1567,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     {
         // Text, links, code and colors do not need an asset worker, native
         // semaphore, cancellation owner or tracked background task.
+        card.StorageAssetsDeferred = false;
         if (!NeedsStorageAssets(card.Item)) return Task.CompletedTask;
         ItemReadLifetime owner;
         ItemReadLifetime? previous;
@@ -2020,6 +2032,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     }
 }
 
-public sealed record OverlayMonitorChoice(string Id, string DisplayName);
+public sealed record OverlayMonitorChoice(MonitorDescriptor Monitor, string DisplayName)
+{
+    public string Id => Monitor.Id;
+}
 
 public sealed record SpaceProjectionChangedEventArgs(long Revision, int ItemCount);

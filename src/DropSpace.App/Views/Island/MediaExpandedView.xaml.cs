@@ -27,6 +27,7 @@ public sealed partial class MediaExpandedView : UserControl
     private string _lyricViewportText = string.Empty;
     private readonly MediaTimeline _timeline = new();
     private bool _contentDirty = true;
+    private bool _refreshTimeline = true;
     private bool _updating;
     private bool _presentationActive = true;
     public MediaExpandedView()
@@ -77,10 +78,17 @@ public sealed partial class MediaExpandedView : UserControl
     }
     private void OnChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName == nameof(MediaViewModel.Spectrum)) return;
+        if (args.PropertyName == nameof(MediaViewModel.SpectrumBarLevels))
+        {
+            _renderQueue.Request();
+            return;
+        }
         if (!MediaViewModel.IsFrameChange(args.PropertyName)) _contentDirty = true;
         if (args.PropertyName == nameof(MediaViewModel.CurrentLyricIndex) && CanRender)
         {
             CancelRender();
+            _refreshTimeline = true;
             Render();
         }
         else RequestRender();
@@ -97,7 +105,11 @@ public sealed partial class MediaExpandedView : UserControl
         }
     }
     private bool CanRender => _presentationActive && IsLoaded && Visibility == Visibility.Visible;
-    private void RequestRender() => _renderQueue.Request();
+    private void RequestRender()
+    {
+        _refreshTimeline = true;
+        _renderQueue.Request();
+    }
     private void CancelRender() => _renderQueue.Cancel();
 
     private void OnVisibilityChanged(DependencyObject sender, DependencyProperty property)
@@ -113,6 +125,12 @@ public sealed partial class MediaExpandedView : UserControl
     private void Render()
     {
         if (_view is null) return;
+        if (!_refreshTimeline && !_contentDirty)
+        {
+            if (Spectrum.Visibility == Visibility.Visible) Spectrum.Present(_view.SpectrumBarLevels);
+            return;
+        }
+        _refreshTimeline = false;
         _updating = true;
         try
         {

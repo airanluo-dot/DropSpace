@@ -113,7 +113,7 @@ public sealed class FeatureModulePage : UserControl
     private static Border Card(UIElement body) => new()
     {
         Child = body, Padding = new(16), CornerRadius = new(12),
-        Background = Application.Current.Resources["CardBackgroundFillColorDefaultBrush"] as Brush,
+        Style = (Style)Application.Current.Resources["DropSpaceCardStyle"],
     };
     private async Task RunAsync(Func<CancellationToken, Task> operation)
     {

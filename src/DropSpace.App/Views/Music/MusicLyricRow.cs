@@ -45,13 +45,13 @@ internal sealed class MusicLyricRow : Grid
     private int _completedLength = -1;
     private CompositionVisualSurface? _surface;
     private CompositionSurfaceBrush? _surfaceBrush;
-    private CompositionEffectFactory? _factory;
+    private readonly Func<Compositor, CompositionEffectBrush> _createBlur;
     private CompositionEffectBrush? _blur;
     private CompositionLinearGradientBrush? _edge;
     private CompositionMaskBrush? _mask;
     private SpriteVisual? _sprite;
     private float _blurAmount = -1, _emphasis = -1;
-    private float _edgeStart, _edgeEnd;
+    private float _edgeStart, _edgeEnd, _rowTop;
     private bool _reducedMotion;
     internal bool TranslationVisible => _translation.Visibility == Visibility.Visible;
     internal double HighlightedCharacters { get; private set; }
@@ -59,8 +59,9 @@ internal sealed class MusicLyricRow : Grid
     internal bool EffectReady => _sprite is not null;
     internal string? EffectFailure { get; private set; }
 
-    internal MusicLyricRow()
+    internal MusicLyricRow(Func<Compositor, CompositionEffectBrush> createBlur)
     {
+        _createBlur = createBlur;
         _original.Inlines.Add(_run);
         _text.Children.Add(_original);
         _content.Children.Add(_text); _content.Children.Add(_translation);
@@ -268,7 +269,7 @@ internal sealed class MusicLyricRow : Grid
         _layoutDirty = _glyphs.Count == 0;
     }
 
-    internal void Focus(int distance, bool idle, double top, double viewportHeight, bool reducedMotion)
+    internal void Focus(int distance, bool idle, double top, double viewportHeight, bool reducedMotion, float revealInset)
     {
         EnsureEffect();
         var amount = !idle || distance == 0 ? 0 : (float)Math.Min(7, .9 + distance * 1.15);
@@ -286,11 +287,20 @@ internal sealed class MusicLyricRow : Grid
         {
             // The same viewport-relative gradient crosses every row, so the
             // first/last glyph fades continuously rather than one whole row at a time.
-            var start = (float)-top;
+            _rowTop = (float)top;
             var end = (float)(viewportHeight - top);
-            if (_edgeStart != start) _edge.StartPoint = new Vector2(0, _edgeStart = start);
             if (_edgeEnd != end) _edge.EndPoint = new Vector2(0, _edgeEnd = end);
+            SetRevealInset(revealInset);
         }
+    }
+
+    internal void SetRevealInset(float inset)
+    {
+        // During the portrait handoff, feather the moving edge with the row's
+        // existing mask. Keep its lower endpoint fixed and avoid new surfaces.
+        if (_edge is null) return;
+        var start = Math.Min(_edgeEnd - 1, inset - _rowTop);
+        if (_edgeStart != start) _edge.StartPoint = new Vector2(0, _edgeStart = start);
     }
 
     private void EnsureEffect()
@@ -304,8 +314,7 @@ internal sealed class MusicLyricRow : Grid
             _surfaceBrush = compositor.CreateSurfaceBrush(_surface);
             _surfaceBrush.Stretch = CompositionStretch.None;
             _surfaceBrush.HorizontalAlignmentRatio = _surfaceBrush.VerticalAlignmentRatio = 0;
-            _factory = compositor.CreateEffectFactory(new GaussianBlurEffectDescription("Softness", new CompositionEffectSourceParameter("content")), ["Softness.BlurAmount"]);
-            _blur = _factory.CreateBrush(); _blur.SetSourceParameter("content", _surfaceBrush);
+            _blur = _createBlur(compositor); _blur.SetSourceParameter("content", _surfaceBrush);
             _edge = compositor.CreateLinearGradientBrush();
             _edgeStart = _edgeEnd = float.NaN;
             _edge.MappingMode = CompositionMappingMode.Absolute;
@@ -356,7 +365,7 @@ internal sealed class MusicLyricRow : Grid
         ElementCompositionPreview.GetElementVisual(_sourceHost).Opacity = 1;
         _sprite?.Dispose(); _sprite = null;
         _mask?.Dispose(); _mask = null; _edge?.Dispose(); _edge = null;
-        _blur?.Dispose(); _blur = null; _factory?.Dispose(); _factory = null;
+        _blur?.Dispose(); _blur = null;
         _surfaceBrush?.Dispose(); _surfaceBrush = null; _surface?.Dispose(); _surface = null;
         _blurAmount = -1;
     }

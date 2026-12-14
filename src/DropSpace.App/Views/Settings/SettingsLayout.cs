@@ -9,12 +9,39 @@ internal static class SettingsLayout
 {
     public static void Reveal(ScrollViewer scroll, FrameworkElement target)
     {
-        var offset = target.TransformToVisual((UIElement)scroll.Content).TransformPoint(default).Y;
         if (target is SettingsValueSlider slider) slider.FocusSlider();
         else if (target is Control { IsEnabled: true, IsTabStop: true } control) control.Focus(FocusState.Keyboard);
         else scroll.Focus(FocusState.Programmatic);
-        var top = offset - Math.Max(0, (scroll.ViewportHeight - target.ActualHeight) * 0.35);
-        scroll.ChangeView(null, Math.Clamp(top, 0, scroll.ScrollableHeight), null, true);
+        // An expanding section can still have the outgoing visual transform.
+        // Let XAML resolve the destination after its next arrange instead of
+        // mixing today's scroll extent with an animated screen coordinate.
+        target.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = .35, AnimationDesired = false });
+    }
+
+    // A native thumb popup remembers its pre-scroll anchor and can obscure
+    // another setting after a search jump. Keep feedback with the true value
+    // (including units and nonlinear ranges), outside the slider's hit area.
+    internal static Grid SliderReadout(Slider slider, TextBlock label, Func<bool> dragging, out Action refresh)
+    {
+        slider.IsThumbToolTipEnabled = false;
+        var host = new Grid { MinWidth = 54, HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center };
+        var backplate = new Border
+        {
+            Style = (Style)Application.Current.Resources["DropSpaceSliderFeedbackStyle"],
+            CornerRadius = new CornerRadius(6), Opacity = 0, IsHitTestVisible = false,
+            OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(100) },
+        };
+        label.Margin = new Thickness(6, 3, 6, 3);
+        label.HorizontalAlignment = HorizontalAlignment.Center;
+        host.Children.Add(backplate);
+        host.Children.Add(label);
+        void Highlight() => backplate.Opacity = dragging() || slider.FocusState == FocusState.Keyboard ? .16 : 0;
+        refresh = Highlight;
+        slider.GotFocus += (_, _) => Highlight();
+        slider.LostFocus += (_, _) => Highlight();
+        slider.Unloaded += (_, _) => backplate.Opacity = 0;
+        return host;
     }
 
     public static TextBlock Heading(string title)

@@ -22,6 +22,7 @@ public sealed partial class WidgetsExpandedView : UserControl
     private readonly Dictionary<NativeWidgetId, TextBlock> _values = [];
     private readonly Dictionary<NativeWidgetId, WidgetPlacement> _placements = [];
     private readonly Dictionary<NativeWidgetId, Button> _timerButtons = [];
+    private readonly Dictionary<NativeWidgetId, bool> _actionStates = [];
     private readonly Dictionary<NativeWidgetId, Button> _timerValueButtons = [];
     private readonly List<MenuFlyout> _timerFlyouts = [];
     private Button? _stopwatchButton, _clipboardButton;
@@ -75,6 +76,7 @@ public sealed partial class WidgetsExpandedView : UserControl
     }
     public void SetActive(bool active)
     {
+        if (!active && !_active) return;
         _active = active;
         if (!active) { RetireNativeActions(); CloseTimerMenus(); RetireModuleContent(); }
         _view?.SetVisible(this, active && IsLoaded);
@@ -210,7 +212,7 @@ public sealed partial class WidgetsExpandedView : UserControl
     {
         RetireNativeActions();
         CloseTimerMenus();
-        _timerFlyouts.Clear(); _timerValueButtons.Clear();
+        _timerFlyouts.Clear(); _timerValueButtons.Clear(); _actionStates.Clear();
         Tiles.Children.Clear(); _timerButtons.Clear(); _values.Clear(); _placements.Clear(); _stopwatchButton = null; _clipboardButton = null; _clipboardAction = null;
         if (_view is null) return;
         _layout = _view.Enabled ? _view.Layout : null;
@@ -454,6 +456,13 @@ public sealed partial class WidgetsExpandedView : UserControl
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
     };
 
+    private bool ActionChanged(NativeWidgetId id, bool value)
+    {
+        if (_actionStates.TryGetValue(id, out var previous) && previous == value) return false;
+        _actionStates[id] = value;
+        return true;
+    }
+
     private void RenderData()
     {
         var data = _view?.Snapshot;
@@ -461,16 +470,20 @@ public sealed partial class WidgetsExpandedView : UserControl
         foreach (var (id, button) in _timerButtons)
         {
             var timer = id == NativeWidgetId.FocusTimer ? _view.FocusTimer : _view.Countdown;
-            ((DropSpaceSymbol)button.Content).SymbolKey = timer.IsRunning ? "pause.fill" : "play.fill";
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, _view.Text("Widget" + id + ".Text") + ": " + _view.TimerActionLabel(id));
-            ToolTipService.SetToolTip(button, _view.TimerActionLabel(id));
+            var running = timer.IsRunning;
+            if (!ActionChanged(id, running)) continue;
+            var action = _view.TimerActionLabel(id);
+            ((DropSpaceSymbol)button.Content).SymbolKey = running ? "pause.fill" : "play.fill";
+            AutomationProperties.SetName(button, _view.Text("Widget" + id + ".Text") + ": " + action);
+            ToolTipService.SetToolTip(button, action);
         }
-        if (_stopwatchButton?.Content is DropSpaceSymbol stopwatch)
+        if (_stopwatchButton is not null && ActionChanged(NativeWidgetId.Stopwatch, _view.StopwatchRunning) &&
+            _stopwatchButton.Content is DropSpaceSymbol stopwatch)
         {
             stopwatch.SymbolKey = _view.StopwatchRunning ? "pause.fill" : "play.fill";
             AutomationProperties.SetName(_stopwatchButton, _view.StopwatchActionLabel);
         }
-        if (_clipboardButton is not null && _clipboardAction is not null)
+        if (_clipboardButton is not null && _clipboardAction is not null && ActionChanged(NativeWidgetId.ClipboardPause, _view.ClipboardPaused))
         {
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_clipboardButton, _view.ClipboardPauseLabel);
             ToolTipService.SetToolTip(_clipboardButton, _view.ClipboardPauseLabel);
@@ -497,14 +510,13 @@ public sealed partial class WidgetsExpandedView : UserControl
             };
             if (text.Text == reading) continue;
             text.Text = reading;
-            if (id is not (NativeWidgetId.FocusTimer or NativeWidgetId.Countdown))
-                ToolTipService.SetToolTip(text, _view.Text("Widget" + id + ".Text") + "\n" + reading);
-        }
-        foreach (var (id, button) in _timerValueButtons)
-        {
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button,
-                _view.Text("Widget" + id + ".Text") + ": " + _view.Text("WidgetTimerDuration") + ", " + _values[id].Text);
-            ToolTipService.SetToolTip(button, _view.Text("WidgetTimerDuration") + ": " + _values[id].Text + "\n" + _view.Text("WidgetTimerDurationHelp"));
+            if (_timerValueButtons.TryGetValue(id, out var button))
+            {
+                var duration = _view.Text("WidgetTimerDuration");
+                AutomationProperties.SetName(button, _view.Text("Widget" + id + ".Text") + ": " + duration + ", " + reading);
+                ToolTipService.SetToolTip(button, duration + ": " + reading + "\n" + _view.Text("WidgetTimerDurationHelp"));
+            }
+            else ToolTipService.SetToolTip(text, _view.Text("Widget" + id + ".Text") + "\n" + reading);
         }
     }
     private void CloseTimerMenus()

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Reflection;
 using DropSpace.Core.Abstractions;
 using Microsoft.UI.Xaml;
@@ -27,6 +28,8 @@ public sealed class XamlResourceOverride : DependencyObject
         "Title",
     ];
 
+    // Cache writable control metadata, never controls, language choices or misses.
+    private static readonly ConcurrentDictionary<Type, PropertyInfo[]> LocalizableProperties = new();
     private static IAppStringLocalizer? _strings;
 
     public static readonly DependencyProperty UidProperty =
@@ -74,13 +77,15 @@ public sealed class XamlResourceOverride : DependencyObject
                 label.TextWrapping = TextWrapping.Wrap;
         }
 
-        foreach (var propertyName in LocalizedPropertyNames)
-        {
-            if (strings.TryGet($"{uid}.{propertyName}", out var value))
-            {
-                TrySetLocalizedProperty(target, propertyName, value);
-            }
-        }
+        var properties = LocalizableProperties.GetOrAdd(target.GetType(), static type =>
+            LocalizedPropertyNames.Select(name => type.GetProperty(name, BindingFlags.Instance | BindingFlags.Public))
+                .OfType<PropertyInfo>()
+                .Where(property => property.CanWrite &&
+                    (property.PropertyType == typeof(string) || property.PropertyType == typeof(object)))
+                .ToArray());
+        foreach (var property in properties)
+            if (strings.TryGet($"{uid}.{property.Name}", out var value))
+                property.SetValue(target, value);
 
         if (target is DependencyObject dependencyObject &&
             strings.TryGet($"{uid}{AutomationNameSuffix}", out var automationName))
@@ -99,31 +104,19 @@ public sealed class XamlResourceOverride : DependencyObject
 
     private static void OnUidChanged(DependencyObject target, DependencyPropertyChangedEventArgs args)
     {
-        if (args.NewValue is not string uid || string.IsNullOrWhiteSpace(uid))
-        {
-            return;
-        }
-
-        Apply(target, uid);
         if (target is FrameworkElement element)
         {
-            // x:Uid resources can be applied after attached properties during XAML construction.
-            // Reapply once the element is in the visual tree so an explicit app choice wins.
-            element.Loaded += (_, _) => Apply(element, uid);
+            if (args.OldValue is string { Length: > 0 }) element.Loaded -= OnLocalizedElementLoaded;
+            if (args.NewValue is string { Length: > 0 }) element.Loaded += OnLocalizedElementLoaded;
         }
+        if (args.NewValue is string uid && !string.IsNullOrWhiteSpace(uid)) Apply(target, uid);
     }
 
-    private static void TrySetLocalizedProperty(object target, string propertyName, string value)
+    // XAML may finish assigning properties after the attached UID. Read the
+    // current UID and language on each load, including recycled list buttons.
+    private static void OnLocalizedElementLoaded(object sender, RoutedEventArgs args)
     {
-        var property = target.GetType().GetProperty(
-            propertyName,
-            BindingFlags.Instance | BindingFlags.Public);
-        if (property?.CanWrite != true ||
-            (property.PropertyType != typeof(string) && property.PropertyType != typeof(object)))
-        {
-            return;
-        }
-
-        property.SetValue(target, value);
+        if (sender is FrameworkElement element && GetUid(element) is { Length: > 0 } uid)
+            Apply(element, uid);
     }
 }

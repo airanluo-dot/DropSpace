@@ -67,7 +67,7 @@ public sealed partial class OverlayWindow
         if (_closing || _presentationSnapshot is null) return;
         UpdateExpandedContentLayout();
         ApplySnapshot(_presentationSnapshot, _isActiveWindow, _isActiveWindow,
-            _viewModel.FileDragWakeMode, _viewModel.GetOverlayPlacement(_monitor.Id));
+            _viewModel.FileDragWakeMode, _viewModel.GetOverlayPlacement(_monitor));
     }
 
     private void OnRetrievalOpen(object sender, RoutedEventArgs args)

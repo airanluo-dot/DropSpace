@@ -7,6 +7,8 @@ Measures the Windows island over a moving background using a private diagnostic 
 .NOTES
 Run both builds on the same display with the same tier, scale and island state. Each sample uses
 ten seconds of motion. The output contains capture timing and CPU submission times.
+-CheckProjection also checks physical placement after desktop composition, in a separate
+session with a colored target and clear tint. Only error statistics are retained.
 #>
 [CmdletBinding()]
 param(
@@ -17,7 +19,8 @@ param(
     [switch]$Compact,
     [ValidateRange(0.5, 2.0)][double]$Scale = 1,
     [switch]$CheckLifecycle,
-    [switch]$CheckMovement
+    [switch]$CheckMovement,
+    [switch]$CheckProjection
 )
 
 $ErrorActionPreference = 'Stop'
@@ -64,12 +67,19 @@ function Invoke-Session([string]$session, [bool]$measure, [bool]$lifecycle) {
     $run = Join-Path $output $session
     $stateFile = Join-Path $run 'state.json'
     $seed = Join-Path $output "$session-settings.json"
-    @{ IslandAppearance = @{
+    $settings = @{ IslandAppearance = @{
         MaterialStyle = 1; Resident = !$lifecycle; CompactScale = $Scale; ExpandedScale = $Scale
         LiquidGlassRefreshRate = $tiers[$Tier]; LiquidGlassBlur = 2; LiquidGlassRefraction = 100
         LiquidGlassDispersion = 75; LiquidGlassBlackGradient = $true; LiquidGlassDarkOverlay = 0
-        LiquidGlassRefractionWidth = 200
-    } } | ConvertTo-Json | Set-Content -LiteralPath $seed -Encoding utf8NoBOM
+        LiquidGlassRefractionWidth = 200; GlassTint = [int]($session -eq 'projection')
+    } }
+    if ($session -eq 'projection') {
+        # Keep the probe strips free of opaque tile content.
+        $settings.Widgets = @{ Enabled = $true; Layout = @{
+            Expanded = @(); Compact = @{ Left = $null; Right = $null; Center = $null }
+        } }
+    }
+    $settings | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $seed -Encoding utf8NoBOM
 
     $start = [Diagnostics.ProcessStartInfo]::new($exe)
     $start.WorkingDirectory = Split-Path -LiteralPath $exe
@@ -82,6 +92,13 @@ function Invoke-Session([string]$session, [bool]$measure, [bool]$lifecycle) {
         Wait-Diagnostic { [IO.File]::Exists((Join-Path $run 'ready.txt')) } 'startup' 50
         Assert-Glass (Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json) 'Expanded'
         [IO.File]::Copy($stateFile, (Join-Path $run 'expanded.json'))
+        if ($session -eq 'projection') {
+            Assert-Glass (Send-Control 'projection-check' 'reexpanded') 'Expanded'
+            $check = Get-Content -LiteralPath (Join-Path $run 'projection.json') -Raw | ConvertFrom-Json
+            if (!$check.compact.passed -or !$check.expanded.passed) {
+                throw "Desktop glass registration failed. See $run/projection.json."
+            }
+        }
         if ($measure) {
             if ($Compact) { Assert-Glass (Send-Control 'compact' 'compact') 'Compact' }
             for ($i = 0; $i -lt $Samples; $i++) { $null = Send-Control 'measure' }
@@ -150,3 +167,4 @@ function Invoke-Session([string]$session, [bool]$measure, [bool]$lifecycle) {
 $separateLifecycle = $Compact -and $CheckLifecycle
 Invoke-Session 'run' $true ($CheckLifecycle -and !$separateLifecycle)
 if ($separateLifecycle) { Invoke-Session 'lifecycle' $false $true }
+if ($CheckProjection) { Invoke-Session 'projection' $false $false }

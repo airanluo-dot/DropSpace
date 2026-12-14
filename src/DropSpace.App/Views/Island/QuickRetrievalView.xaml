@@ -28,6 +28,9 @@
       <ListView x:Name="Results" ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedItem, Mode=TwoWay}"
           SelectionMode="Single" CanDragItems="True" DragItemsStarting="OnDragStarting" DragItemsCompleted="OnDragCompleted"
           IsItemClickEnabled="True" ItemClick="OnResultClick">
+        <ListView.ItemContainerTransitions>
+          <TransitionCollection><ReorderThemeTransition /><RepositionThemeTransition /></TransitionCollection>
+        </ListView.ItemContainerTransitions>
         <ListView.ItemContainerStyle>
           <Style TargetType="ListViewItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="8,4"/></Style>
         </ListView.ItemContainerStyle>

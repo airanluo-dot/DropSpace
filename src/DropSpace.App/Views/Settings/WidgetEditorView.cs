@@ -141,8 +141,9 @@ public sealed partial class WidgetEditorView : UserControl
     {
         var placements = _editor.Settings.Widgets.Layout.Expanded;
         if (_renderedLayout is not null && placements.SequenceEqual(_renderedLayout)) return;
+        var membershipChanged = _renderedLayout is null || _renderedLayout.Length != placements.Count ||
+            placements.Any(p => !_placedButtons.ContainsKey(p.Id));
         _renderedLayout = placements.ToArray();
-        _library.Children.Clear(); _library.RowDefinitions.Clear();
         if (_grid.Children.Count == 0)
         {
             for (var row = 0; row < WidgetLayoutPolicy.Rows; row++)
@@ -205,9 +206,26 @@ public sealed partial class WidgetEditorView : UserControl
                 button.Style = ThemeStyle("DropSpaceWidgetEditorButtonStyle");
                 _grid.Children.Add(button);
             }
+            else if (button.IsLoaded && button.Tag is TileMotion motion && _grid.ActualWidth > 0)
+            {
+                var dx = Grid.GetColumn(button) - placement.Column;
+                var dy = Grid.GetRow(button) - placement.Row;
+                if (dx != 0 || dy != 0)
+                    motion.Rebase(dx * (_grid.ActualWidth + _grid.ColumnSpacing) / WidgetLayoutPolicy.Columns,
+                        dy * (_grid.ActualHeight + _grid.RowSpacing) / WidgetLayoutPolicy.Rows);
+            }
             AutomationProperties.SetName(button, $"{WidgetName(placement.Id)}, {_strings.Get("WidgetColumn")} {placement.Column + 1}, {_strings.Get("WidgetRow")} {placement.Row + 1}");
             Grid.SetColumn(button, placement.Column); Grid.SetRow(button, placement.Row); Grid.SetColumnSpan(button, placement.ColumnSpan); Grid.SetRowSpan(button, placement.RowSpan);
         }
+        if (membershipChanged) RebuildLibrary(placements);
+        UpdateGridSizes();
+        RefreshSelection();
+    }
+
+    private void RebuildLibrary(IReadOnlyList<WidgetPlacement> placements)
+    {
+        _library.Children.Clear();
+        _library.RowDefinitions.Clear();
         var available = Enum.GetValues<NativeWidgetId>().Where(id => !placements.Any(item => item.Id == id)).ToArray();
         var cells = new HashSet<(int Column, int Row)>();
         var previews = new List<(NativeWidgetId Id, WidgetPlacement Placement)>();
@@ -248,8 +266,6 @@ public sealed partial class WidgetEditorView : UserControl
             Grid.SetColumnSpan(button,placement.ColumnSpan); Grid.SetRowSpan(button,placement.RowSpan);
             _library.Children.Add(button);
         }
-        UpdateGridSizes();
-        RefreshSelection();
     }
     private Button CreateDragButton(NativeWidgetId id, string label)
     {
@@ -263,80 +279,139 @@ public sealed partial class WidgetEditorView : UserControl
         var content = new WidgetFace(new TextBlock { Text = caption, FontSize = 12 }, captionBelow: true);
         content.SetPrimary(new DropSpaceSymbol { SymbolKey = NativeWidgetIcons.SymbolKey(id), IconSize = 19,
             HorizontalAlignment = HorizontalAlignment.Center });
-        var dragTransform = new TranslateTransform();
-        var button = new Button { Content = content, CornerRadius = WidgetFace.Radius, VerticalContentAlignment = VerticalAlignment.Stretch, MinWidth = 0, MinHeight = 0, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(4), ManipulationMode = ManipulationModes.None, RenderTransform = dragTransform };
+        var button = new Button { Content = content, CornerRadius = WidgetFace.Radius, VerticalContentAlignment = VerticalAlignment.Stretch, MinWidth = 0, MinHeight = 0, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(4), ManipulationMode = ManipulationModes.None };
+        var motion = new TileMotion(button, _motionSettings);
+        var dragTransform = motion.Offset;
+        button.RenderTransform = dragTransform;
+        button.Tag = motion;
         ToolTipService.SetToolTip(button, label);
         AutomationProperties.SetName(button, label);
         Windows.Foundation.Point? pressedAt = null;
+        uint? pointerId = null;
         var dragging = false;
+        WidgetLayout? previewLayout = null;
+        (int Column, int Row) cell = default;
+
+        void Cancel()
+        {
+            if (pointerId is not null)
+            {
+                _suppressClicks.Remove(id);
+                _dropPreview.Visibility = Visibility.Collapsed;
+            }
+            pointerId = null;
+            pressedAt = null;
+            dragging = false;
+            button.Opacity = 1;
+            motion.Reset();
+        }
+
+        button.Unloaded += (_, _) => Cancel();
         button.AddHandler(PointerPressedEvent, new PointerEventHandler((_, args) =>
         {
             var point = args.GetCurrentPoint(_grid);
-            if (point.Properties.IsLeftButtonPressed)
-            {
-                pressedAt = point.Position;
-                button.CapturePointer(args.Pointer);
-            }
+            if (!point.Properties.IsLeftButtonPressed || pointerId is not null) return;
+            pointerId = args.Pointer.PointerId;
+            previewLayout = null;
+            pressedAt = point.Position;
+            motion.Begin();
+            button.CapturePointer(args.Pointer);
         }), true);
         button.AddHandler(PointerReleasedEvent, new PointerEventHandler(async (_, args) =>
         {
+            if (pointerId != args.Pointer.PointerId || pressedAt is not { } origin) return;
             var shouldPlace = dragging;
-            var origin = pressedAt;
-            pressedAt = null; dragging = false; _dropPreview.Visibility = Visibility.Collapsed; button.Opacity = 1; dragTransform.X = dragTransform.Y = 0;
+            var revision = motion.Revision;
+            pointerId = null;
+            pressedAt = null;
+            dragging = false;
+            motion.Release();
+            _dropPreview.Visibility = Visibility.Collapsed;
+            button.Opacity = 1;
             button.ReleasePointerCapture(args.Pointer);
-            if (!shouldPlace) return;
+            if (!shouldPlace) { motion.Settle(); return; }
             args.Handled = true;
-            DispatcherQueue.TryEnqueue(() => _suppressClicks.Remove(id));
-            var libraryPoint = args.GetCurrentPoint(_library).Position;
-            if (libraryPoint.X >= 0 && libraryPoint.Y >= 0 && libraryPoint.X < _library.ActualWidth && libraryPoint.Y < _library.ActualHeight)
+            DispatcherQueue.TryEnqueue(() =>
             {
-                await RemoveAsync(id);
-                return;
-            }
-            var target = args.GetCurrentPoint(_grid).Position;
-            if (target.X < 0 || target.Y < 0 || target.X >= _grid.ActualWidth || target.Y >= _grid.ActualHeight) return;
-            var column = (int)(target.X / ((_grid.ActualWidth + _grid.ColumnSpacing) / WidgetLayoutPolicy.Columns));
-            var row = (int)(target.Y / ((_grid.ActualHeight + _grid.RowSpacing) / WidgetLayoutPolicy.Rows));
-            var existing = _editor.Settings.Widgets.Layout.Expanded.FirstOrDefault(item => item.Id == id);
-            if (existing is not null && origin is { } start)
+                if (pointerId is null) _suppressClicks.Remove(id);
+            });
+            try
             {
-                column = existing.Column + (int)Math.Round((target.X - start.X) / ((_grid.ActualWidth + _grid.ColumnSpacing) / WidgetLayoutPolicy.Columns));
-                row = existing.Row + (int)Math.Round((target.Y - start.Y) / ((_grid.ActualHeight + _grid.RowSpacing) / WidgetLayoutPolicy.Rows));
+                var libraryPoint = args.GetCurrentPoint(_library).Position;
+                if (libraryPoint.X >= 0 && libraryPoint.Y >= 0 && libraryPoint.X < _library.ActualWidth && libraryPoint.Y < _library.ActualHeight)
+                {
+                    await RemoveAsync(id);
+                    return;
+                }
+                var target = args.GetCurrentPoint(_grid).Position;
+                if (target.X < 0 || target.Y < 0 || target.X >= _grid.ActualWidth || target.Y >= _grid.ActualHeight) return;
+                motion.Move(target.X - origin.X, target.Y - origin.Y);
+                var (column, row) = DropCell(target, _editor.Settings.Widgets.Layout);
+                await PlaceAsync(id, column, row);
             }
-            try { await PlaceAsync(id, column, row); }
             catch (Exception) { SetError(_strings.Get("WidgetDropFailed")); }
+            finally
+            {
+                // A saved move was already rebased by Rebuild. An older save
+                // must not reset a new gesture on the same retained button.
+                if (motion.Revision == revision) motion.Settle();
+            }
         }), true);
-        button.AddHandler(PointerCanceledEvent, new PointerEventHandler((_, _) => { _suppressClicks.Remove(id); pressedAt = null; dragging = false; _dropPreview.Visibility = Visibility.Collapsed; button.Opacity = 1; dragTransform.X = dragTransform.Y = 0; }), true);
+        button.AddHandler(PointerCanceledEvent, new PointerEventHandler((_, args) =>
+        {
+            if (pointerId == args.Pointer.PointerId) Cancel();
+        }), true);
         button.AddHandler(PointerCaptureLostEvent, new PointerEventHandler((_, args) =>
         {
-            // Button releases capture before the routed PointerReleased handler runs.
-            // Preserve the pending drop for that normal release; only cancel an interrupted drag.
-            if (!args.GetCurrentPoint(_grid).Properties.IsLeftButtonPressed) return;
-            _suppressClicks.Remove(id);
-            pressedAt = null; dragging = false; _dropPreview.Visibility = Visibility.Collapsed; button.Opacity = 1; dragTransform.X = dragTransform.Y = 0;
+            // Normal Button release can drop capture before PointerReleased.
+            if (pointerId == args.Pointer.PointerId && args.GetCurrentPoint(_grid).Properties.IsLeftButtonPressed) Cancel();
         }), true);
+        (int Column, int Row) DropCell(Windows.Foundation.Point position, WidgetLayout layout)
+        {
+            var old = layout.Expanded.FirstOrDefault(p => p.Id == id);
+            var width = (_grid.ActualWidth + _grid.ColumnSpacing) / WidgetLayoutPolicy.Columns;
+            var height = (_grid.ActualHeight + _grid.RowSpacing) / WidgetLayoutPolicy.Rows;
+            if (width <= 0 || height <= 0) return (-1, -1);
+            return old is null
+                ? ((int)Math.Floor(position.X / width), (int)Math.Floor(position.Y / height))
+                : (old.Column + (int)Math.Round(dragTransform.X / width), old.Row + (int)Math.Round(dragTransform.Y / height));
+        }
         button.AddHandler(PointerMovedEvent, new PointerEventHandler((sender, args) =>
         {
+            if (pointerId != args.Pointer.PointerId || pressedAt is not { } origin) return;
             var point = args.GetCurrentPoint(_grid);
-            if (pressedAt is not { } origin || !point.Properties.IsLeftButtonPressed) return;
-            if (Math.Abs(point.Position.X - origin.X) < DragThresholdDips && Math.Abs(point.Position.Y - origin.Y) < DragThresholdDips) return;
-            if (!dragging) { dragging = true; _suppressClicks.Add(id); _selectedId = id; RefreshSelection(); button.Opacity = 0.65; }
-            dragTransform.X = point.Position.X - origin.X;
-            dragTransform.Y = point.Position.Y - origin.Y;
-            var old = _editor.Settings.Widgets.Layout.Expanded.FirstOrDefault(p => p.Id == id);
+            if (!point.Properties.IsLeftButtonPressed) return;
+            var dx = point.Position.X - origin.X;
+            var dy = point.Position.Y - origin.Y;
+            if (!dragging)
+            {
+                if (Math.Abs(dx) < DragThresholdDips && Math.Abs(dy) < DragThresholdDips) return;
+                dragging = true;
+                _suppressClicks.Add(id);
+                _selectedId = id;
+                RefreshSelection();
+                Canvas.SetZIndex(button, 100);
+                button.Opacity = .78;
+            }
+            motion.Move(dx, dy);
+            var layout = _editor.Settings.Widgets.Layout;
+            var next = DropCell(point.Position, layout);
+            if (ReferenceEquals(layout, previewLayout) && next == cell) return;
+            previewLayout = layout;
+            cell = next;
+            var (column, row) = next;
+            var old = layout.Expanded.FirstOrDefault(p => p.Id == id);
             var size = old ?? WidgetCatalog.DefaultPlacement(id);
-            var cellWidth = (_grid.ActualWidth + _grid.ColumnSpacing) / WidgetLayoutPolicy.Columns;
-            var cellHeight = (_grid.ActualHeight + _grid.RowSpacing) / WidgetLayoutPolicy.Rows;
-            if (cellWidth <= 0 || cellHeight <= 0) return;
-            var column = old is null ? (int)Math.Floor(point.Position.X / cellWidth) : old.Column + (int)Math.Round(dragTransform.X / cellWidth);
-            var row = old is null ? (int)Math.Floor(point.Position.Y / cellHeight) : old.Row + (int)Math.Round(dragTransform.Y / cellHeight);
             var inside = column >= 0 && row >= 0 && column + size.ColumnSpan <= WidgetLayoutPolicy.Columns && row + size.RowSpan <= WidgetLayoutPolicy.Rows;
-            var desired = size with { Column = column, Row = row };
             var valid = inside && (old is null
-                ? WidgetLayoutPolicy.TryAdd(_editor.Settings.Widgets.Layout, id, column, row, out _, exactPosition: true)
-                : WidgetLayoutPolicy.TryMoveOrResize(_editor.Settings.Widgets.Layout, desired, out _));
+                ? WidgetLayoutPolicy.TryAdd(layout, id, column, row, out _, exactPosition: true)
+                : WidgetLayoutPolicy.TryMoveOrResize(layout, size with { Column = column, Row = row }, out _));
             _dropPreview.Visibility = valid ? Visibility.Visible : Visibility.Collapsed;
-            if (valid) { Grid.SetColumn(_dropPreview, column); Grid.SetRow(_dropPreview, row); Grid.SetColumnSpan(_dropPreview, size.ColumnSpan); Grid.SetRowSpan(_dropPreview, size.RowSpan); }
+            if (!valid) return;
+            Grid.SetColumn(_dropPreview, column);
+            Grid.SetRow(_dropPreview, row);
+            Grid.SetColumnSpan(_dropPreview, size.ColumnSpan);
+            Grid.SetRowSpan(_dropPreview, size.RowSpan);
         }), true);
         return button;
     }

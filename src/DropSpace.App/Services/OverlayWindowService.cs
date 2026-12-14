@@ -41,6 +41,7 @@ public sealed class OverlayWindowService : IDisposable
     private long _expiryGeneration;
     private DateTimeOffset? _expiryDeadline;
     private bool _applyingSnapshot;
+    private bool _updatingFiles;
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<OverlayWindowService> _logger;
     private readonly CrashDiagnosticsService _crashDiagnostics;
@@ -634,7 +635,11 @@ public sealed class OverlayWindowService : IDisposable
 
     private void OnSnapshotChanged(object? sender, OverlaySnapshot snapshot)
     {
-        _experience.UpdateFiles(snapshot);
+        // UpdateFiles synchronously raises Changed. Reschedule its deadline
+        // there but project the new file/experience pair only once below.
+        _updatingFiles = true;
+        try { _experience.UpdateFiles(snapshot); }
+        finally { _updatingFiles = false; }
         _logger.LogInformation(
             "Overlay state transition: {State}, temporary item count {TemporaryItemCount}, monitor {MonitorId}, revision {Revision}, cause {Cause}, motion {MotionPreference}.",
             snapshot.State,
@@ -666,7 +671,7 @@ public sealed class OverlayWindowService : IDisposable
         _expiryGeneration = _experience.HideGeneration; _expiryDeadline = snapshot.NextDeadline;
         if (_expiryDeadline is { } deadline)
         { _experienceExpiry.Interval = TimeSpan.FromMilliseconds(Math.Max(1, (deadline - DateTimeOffset.UtcNow).TotalMilliseconds)); _experienceExpiry.Start(); }
-        ApplySnapshot(_viewModel.Snapshot);
+        if (!_updatingFiles) ApplySnapshot(_viewModel.Snapshot);
     }
     private void OnExperienceDeadline(DispatcherQueueTimer sender, object args)
     { if (!_disposed && _expiryDeadline is { } deadline) _experience.OnDeadline(_expiryGeneration, deadline); }
@@ -1076,7 +1081,7 @@ public sealed class OverlayWindowService : IDisposable
                 isActiveWindow,
                 activationEnabled,
                 _viewModel.FileDragWakeMode,
-                _viewModel.GetOverlayPlacement(window.MonitorId));
+                _viewModel.GetOverlayPlacement(window.SurfaceMonitor));
         }
 
         if (_pendingTaskbarQuickPanel is { } pending)
@@ -1354,12 +1359,9 @@ public sealed class OverlayWindowService : IDisposable
     {
         // A late DragLeave from the activation host must not cancel a drop that the
         // visible island already owns after a top-edge handoff.
-        if (_activeDragOwner == DragTargetOwner.ClassicVisualOverlay) return;
-        if (string.Equals(_viewModel.ActiveMonitorId, monitorId, StringComparison.Ordinal))
-        {
-            _viewModel.CancelDrag();
-        }
-
+        if (_activeDragOwner != DragTargetOwner.ActivationHost ||
+            !string.Equals(_viewModel.ActiveMonitorId, monitorId, StringComparison.Ordinal)) return;
+        _viewModel.CancelDrag();
         _activeDragOwner = DragTargetOwner.None;
         CompleteSmartDetectorSession();
         ApplySnapshot(_viewModel.Snapshot);
@@ -1438,12 +1440,11 @@ public sealed class OverlayWindowService : IDisposable
 
     private void OnVisibleDragLeft(string monitorId)
     {
-        if ((_activeDragOwner is DragTargetOwner.VisualOverlay or DragTargetOwner.ClassicVisualOverlay or DragTargetOwner.SmartDetector) &&
-            string.Equals(_viewModel.ActiveMonitorId, monitorId, StringComparison.Ordinal))
-        {
-            _viewModel.CancelDrag();
-        }
-
+        // A late leave from another window must not retire a new owner.
+        // The guarded drop may also have released this gesture already.
+        if (_activeDragOwner is not (DragTargetOwner.VisualOverlay or DragTargetOwner.ClassicVisualOverlay or DragTargetOwner.SmartDetector) ||
+            !string.Equals(_viewModel.ActiveMonitorId, monitorId, StringComparison.Ordinal)) return;
+        _viewModel.CancelDrag();
         _activeDragOwner = DragTargetOwner.None;
         CompleteSmartDetectorSession();
         ApplySnapshot(_viewModel.Snapshot);

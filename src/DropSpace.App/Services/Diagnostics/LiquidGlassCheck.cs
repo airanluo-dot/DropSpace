@@ -117,6 +117,11 @@ internal static class LiquidGlassCheck
                                 JsonSerializer.Serialize(await overlay.DiagnosticActiveWindow.CheckGlassHostMovementAsync(), new JsonSerializerOptions { WriteIndented = true }));
                             break;
                         case "measure": await MeasureRefresh(); break;
+                        case "projection-check":
+                            var projection = await BetaUiDiagnostics.CheckGlassProjectionAsync(overlay.DiagnosticActiveWindow, experience);
+                            await File.WriteAllTextAsync(Path.Combine(output, "projection.json"),
+                                JsonSerializer.Serialize(projection, new JsonSerializerOptions { WriteIndented = true }));
+                            break;
                         case "compare":
                         case "width-compare":
                             await File.WriteAllTextAsync(Path.Combine(output, $"{name}-pixels-{DateTime.UtcNow:yyyyMMdd-HHmmss}.json"),

@@ -397,6 +397,7 @@ public sealed class MusicPage : UserControl
     }
     internal void SetActive(bool active)
     {
+        if (_presentationActive == active) return;
         _presentationActive = active;
         _nowPlaying.SetActive(active && Visibility == Visibility.Visible);
         if (CanRefresh) RequestRefresh(); else CancelRefresh();

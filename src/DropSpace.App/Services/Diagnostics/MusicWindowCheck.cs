@@ -68,7 +68,14 @@ internal static partial class MusicWindowCheck
                 CaptureFiles = false, CaptureImages = false,
                 FileDragWakeMode = FileDragWakeMode.Disabled, OverlayMotion = OverlayMotionPreference.Full,
                 LyricsTranslationTarget = LyricsTranslationTarget.SimplifiedChinese,
-                Lyrics = new() { Enabled = true, SecondaryLyrics = true },
+                // Seed the editor as well as the presentation. A translation toggle
+                // reloads the persisted settings, including delay and preview intent.
+                Lyrics = new()
+                {
+                    Enabled = true, SecondaryLyrics = true,
+                    DelayMilliseconds = focus == "interlude" ? 500 : 0,
+                    ShowMusicWindowNextLyric = focus == "interlude",
+                },
             };
             await services.GetRequiredService<ISettingsService>().SaveAsync(settings);
             services.GetRequiredService<AppLanguageService>().Apply(settings.Language);

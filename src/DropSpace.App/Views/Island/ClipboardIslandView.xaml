@@ -12,6 +12,9 @@
   </Grid>
   <Grid Grid.Row="1">
    <ListView ItemsSource="{Binding Items}" SelectionMode="None" HorizontalContentAlignment="Stretch">
+    <ListView.ItemContainerTransitions>
+     <TransitionCollection><ReorderThemeTransition /><RepositionThemeTransition /></TransitionCollection>
+    </ListView.ItemContainerTransitions>
     <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="AutomationProperties.Name" Value="{Binding Title}"/></Style></ListView.ItemContainerStyle>
     <ListView.ItemTemplate><DataTemplate>
      <Grid ColumnSpacing="8" Padding="0,4" MinHeight="44">

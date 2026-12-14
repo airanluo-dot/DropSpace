@@ -202,6 +202,13 @@ internal static partial class BetaUiDiagnostics
                     if (host is not null) host.Content = null;
                     return Task.CompletedTask;
                 });
+                // Async DI disposal may resume on a worker after the first awaited service.
+                // Match App.ShutdownAsync and release the dispatcher owner before that point.
+                await RetireAsync("music window", () =>
+                {
+                    if (page is not null) services?.GetService<Media.MusicWindowService>()?.Dispose();
+                    return Task.CompletedTask;
+                });
                 await RetireAsync("services", () => services?.DisposeAsync().AsTask() ?? Task.CompletedTask);
                 await RetireAsync("logger", drainLogger);
                 if (receipt.Exceptions.Count != 0 && receipt.Status == "passed") receipt.Status = "failed";
@@ -463,7 +470,7 @@ internal static partial class BetaUiDiagnostics
         Stage(receipt, "batch-collapse");
         Invoke(Toggle());
         await WaitAtStageAsync(receipt, "batch-hidden-selection-retired", () => cards.Where(card => !card.IsBatchHeader).All(card =>
-            list.ContainerFromItem(card) is ListViewItem { Visibility: Visibility.Collapsed }) &&
+            !list.Items.Contains(card) && list.ContainerFromItem(card) is null) &&
             list.SelectedItems.Cast<ItemCardViewModel>().All(card => card.IsBatchMemberVisible), token);
         list.UpdateLayout();
         Require(list.SelectedItems.Count == 1 && ReferenceEquals(list.SelectedItems[0], header),

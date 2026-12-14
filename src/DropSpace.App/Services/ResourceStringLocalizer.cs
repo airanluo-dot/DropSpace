@@ -67,7 +67,9 @@ public sealed class ResourceStringLocalizer : IAppStringLocalizer
         if (_values.TryGetValue((tag, key), out value!)) return true;
         try
         {
-            value = _resourceMap.GetValue(ToResourceMapPath(key), _resourceContexts[tag]).ValueAsString ?? string.Empty;
+            // Optional XAML properties are normally absent. A missing resource must
+            // not throw a COM exception for every row that enters the viewport.
+            value = _resourceMap.TryGetValue(ToResourceMapPath(key), _resourceContexts[tag])?.ValueAsString ?? string.Empty;
             if (string.IsNullOrWhiteSpace(value)) return false;
             _values.TryAdd((tag, key), value);
             return true;

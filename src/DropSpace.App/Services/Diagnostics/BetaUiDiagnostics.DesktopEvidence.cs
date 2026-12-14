@@ -100,14 +100,14 @@ internal static partial class BetaUiDiagnostics
     }
 
     private static BetaUiDesktopSnapshot ObserveDesktopTarget(nint overlay, AutomationPeer? popupPeer,
-        BetaUiDesktopBoundsProbe probe)
+        BetaUiDesktopBoundsProbe probe, BetaUiDesktopBounds? sampleArea = null)
     {
         var virtualScreen = new BetaUiDesktopBounds(GetSystemMetrics(76), GetSystemMetrics(77),
             GetSystemMetrics(78), GetSystemMetrics(79));
         probe.VirtualScreen = virtualScreen;
         DesktopNative.GetWindowThreadProcessId(overlay, out var processId);
         var cloakResult = DesktopNative.DwmGetWindowAttribute(overlay, 14, out var cloaked, sizeof(uint));
-        var bounds = ReadDesktopBounds(overlay, popupPeer, probe);
+        var bounds = sampleArea ?? ReadDesktopBounds(overlay, popupPeer, probe);
         probe.Bounds = bounds;
         ValidateDesktopBounds(bounds, virtualScreen);
         var samples = new List<BetaUiDesktopSample>();

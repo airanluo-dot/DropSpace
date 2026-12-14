@@ -168,6 +168,9 @@ public sealed class ItemCardViewModel : ObservableObject
         }
     }
 
+    // Only the main collection defers native asset work for folded batch rows.
+    internal bool StorageAssetsDeferred { get; set; }
+
     internal bool HasTextPreviewOnly =>
         Item.Text is { InlineText: { } prefix } text && prefix.Length < text.CharacterCount;
 

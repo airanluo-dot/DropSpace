@@ -7,24 +7,119 @@ internal sealed record MusicWindowFrame(Rect Cover, Rect Metadata, Rect Controls
     Rect Translation, Rect Footer, double LyricsOpacity, double ControlsOpacity,
     double TitleSize, double ArtistSize, double CoverRadius, double PlaybackMix, double CoverScale)
 {
-    internal static MusicWindowFrame Interpolate(MusicWindowFrame from, MusicWindowFrame to, double amount)
+    internal const double TransitionSeconds = .48;
+
+    private static double Smooth(double t)
     {
-        static double Mix(double a, double b, double t) => a + (b - a) * t;
-        static Rect RectMix(Rect a, Rect b, double t) => new(Mix(a.X, b.X, t), Mix(a.Y, b.Y, t),
-            Mix(a.Width, b.Width, t), Mix(a.Height, b.Height, t));
-        // Let the artwork clear the reading area before revealing the lyrics;
-        // fade departing lyrics before the cover crosses that area again.
-        var lyricAmount = from.LyricsOpacity < to.LyricsOpacity
-            ? Math.Clamp((amount - .55) / .45, 0, 1)
-            : Math.Clamp(amount / .6, 0, 1);
-        lyricAmount = lyricAmount * lyricAmount * (3 - 2 * lyricAmount);
-        return new(RectMix(from.Cover, to.Cover, amount), RectMix(from.Metadata, to.Metadata, amount),
-            RectMix(from.Controls, to.Controls, amount), RectMix(from.Lyrics, to.Lyrics, amount),
-            RectMix(from.Translation, to.Translation, amount), RectMix(from.Footer, to.Footer, amount),
-            Mix(from.LyricsOpacity, to.LyricsOpacity, lyricAmount), Mix(from.ControlsOpacity, to.ControlsOpacity, amount),
-            Mix(from.TitleSize, to.TitleSize, amount), Mix(from.ArtistSize, to.ArtistSize, amount),
-            Mix(from.CoverRadius, to.CoverRadius, amount), Mix(from.PlaybackMix, to.PlaybackMix, amount),
-            Mix(from.CoverScale, to.CoverScale, amount));
+        t = Math.Clamp(t, 0, 1);
+        return t * t * (3 - 2 * t);
+    }
+
+    private bool IsHeader => Metadata.Left >= Cover.Right && Metadata.Top < Cover.Bottom + 8;
+
+    // Title and artwork cross the same corner in opposite directions.
+    // Move along the bottom edge to the dock, then lift the title alongside
+    // the thumbnail. The return trip first makes room for the growing cover.
+    // Every returned rectangle is a displayed pose, including interruptions.
+    private static (Rect Cover, Rect Title) RouteArtwork(MusicWindowFrame from,
+        MusicWindowFrame to, double t, Rect cover, Rect title, bool retargeted)
+    {
+        if (from.IsHeader == to.IsHeader) return (cover, title);
+        static Rect Lerp(Rect a, Rect b, double u) => new(
+            a.X + (b.X - a.X) * u, a.Y + (b.Y - a.Y) * u,
+            a.Width + (b.Width - a.Width) * u, a.Height + (b.Height - a.Height) * u);
+        var entering = to.IsHeader;
+        var dock = entering ? to : from;
+        var corner = dock.Metadata;
+        corner.Y = dock.Cover.Bottom + 8;
+        if (entering)
+        {
+            var distance = Math.Abs(from.Cover.Width - dock.Cover.Width) + Math.Abs(from.Metadata.X - corner.X);
+            var split = .67 * Math.Sqrt(Math.Min(1, distance / 220));
+            if (t >= split)
+                return (dock.Cover, Lerp(corner, dock.Metadata, Smooth((t - split) / (1 - split))));
+            var u = t / split;
+            var travel = retargeted ? Smooth(u) : 1 - (1 - u) * (1 - u) * (1 + .16 * u);
+            return (Lerp(from.Cover, dock.Cover, travel), Lerp(from.Metadata, corner, travel));
+        }
+
+        var clearance = Math.Clamp((corner.Y - dock.Metadata.Y) / (dock.Cover.Height + 8), 0, 1);
+        var release = .17 * Math.Sqrt(clearance);
+        if (t < release)
+            return (dock.Cover, Lerp(dock.Metadata, corner, Smooth(t / release)));
+        var v = (t - release) / (1 - release);
+        var rest = 1 - v;
+        var expansion = 1 - rest * rest * rest * rest * (1 + 4 * v);
+        return (Lerp(dock.Cover, to.Cover, expansion), Lerp(corner, to.Metadata, expansion));
+    }
+
+    // Reveal the reading column from the top in portrait and from the left
+    // in split view. A passing title must never hide an entire horizontal
+    // strip of lyrics when just its right edge overlaps the column.
+    internal Rect? LyricsClip
+    {
+        get
+        {
+            if (LyricsOpacity <= 0) return null;
+            var title = Metadata;
+            var overlapX = Math.Max(Cover.Right, title.Right) + 7 - Lyrics.X;
+            var overlapY = Math.Max(Cover.Bottom, title.Bottom) + 7 - Lyrics.Y;
+            if (overlapX <= 0 || overlapY <= 0) return null;
+            var horizontal = Math.Max(0, Lyrics.X - Math.Min(Cover.X, title.X));
+            var vertical = Math.Max(0, Lyrics.Y - Math.Min(Cover.Y, title.Y));
+            var turn = (horizontal - vertical) / Math.Max(1, horizontal + vertical);
+            var left = Math.Min(Lyrics.Width, overlapX * Smooth(1 + turn));
+            var top = Math.Min(Lyrics.Height, overlapY * Smooth(1 - turn));
+            return new Rect(left, top, Math.Max(0, Lyrics.Width - left), Math.Max(0, Lyrics.Height - top));
+        }
+    }
+
+    internal static MusicWindowFrame Interpolate(MusicWindowFrame from, MusicWindowFrame to, double t,
+        MusicWindowFrame? previous, double velocityScale)
+    {
+        // A fresh input takes effect on the first frame. During an interruption
+        // the curve starts with the incoming velocity, then decays to rest.
+        var tail = 1 - t;
+        var square = tail * tail;
+        var decay = square * square * tail;
+        var progress = 1 - decay * (1 + (previous is null ? 1.75 : 5) * t);
+        var carry = velocityScale * t * decay;
+        var prior = previous ?? from;
+        double Mix(double a, double b, double old)
+        {
+            // Suppress stale perpendicular motion after an orientation change.
+            // A reversal may coast at most a few DIPs before following the new target.
+            var delta = b - a;
+            var position = a + delta * progress;
+            if (carry == 0 || old == a || delta == 0) return position;
+            var bound = Math.Min(5, Math.Abs(delta) * .04);
+            var tangent = (a - old) * carry;
+            return position + tangent * bound / Math.Sqrt(bound * bound + tangent * tangent);
+        }
+        Rect Place(Rect a, Rect b, Rect old) => new(
+            Mix(a.X, b.X, old.X), Mix(a.Y, b.Y, old.Y),
+            Math.Max(1, Mix(a.Width, b.Width, old.Width)), Math.Max(1, Mix(a.Height, b.Height, old.Height)));
+
+        // Only a fully hidden pane waits for the cover. An interrupted fade
+        // must respond immediately and cannot collapse a still-visible row.
+        var entering = from.LyricsOpacity < to.LyricsOpacity;
+        var lead = entering && from.LyricsOpacity == 0 ? .48 : 0;
+        var fade = Math.Clamp((progress - lead) / (entering ? 1 - lead : .84), 0, 1);
+        var lyricOpacity = from.LyricsOpacity + (to.LyricsOpacity - from.LyricsOpacity) * fade * fade * (3 - 2 * fade);
+        // Lay out newly revealed text at its final line width while it is still
+        // transparent. Never rewrap an outgoing lyric on its way off screen.
+        var lyrics = from.LyricsOpacity == 0 ? to.Lyrics : to.LyricsOpacity == 0 ? from.Lyrics :
+            Place(from.Lyrics, to.Lyrics, prior.Lyrics);
+        var (cover, title) = RouteArtwork(from, to, t, Place(from.Cover, to.Cover, prior.Cover),
+            Place(from.Metadata, to.Metadata, prior.Metadata), previous is not null);
+        return new(cover, title,
+            Place(from.Controls, to.Controls, prior.Controls), lyrics,
+            Place(from.Translation, to.Translation, prior.Translation), Place(from.Footer, to.Footer, prior.Footer),
+            lyricOpacity, Math.Clamp(Mix(from.ControlsOpacity, to.ControlsOpacity, prior.ControlsOpacity), 0, 1),
+            Mix(from.TitleSize, to.TitleSize, prior.TitleSize), Mix(from.ArtistSize, to.ArtistSize, prior.ArtistSize),
+            Mix(from.CoverRadius, to.CoverRadius, prior.CoverRadius),
+            Math.Clamp(Mix(from.PlaybackMix, to.PlaybackMix, prior.PlaybackMix), 0, 1),
+            Mix(from.CoverScale, to.CoverScale, prior.CoverScale));
     }
 }
 
@@ -55,7 +150,7 @@ internal static class MusicWindowLayout
 
         // The three spacer rows share this space 1:1:2. The four control rows keep
         // their native hit targets even when the user flattens the window.
-        var spacerHeight = Math.Clamp((height - 400) * .08, 0, 32);
+        var spacerHeight = Math.Clamp((height - 400) * .08, 12, 32);
         var actionsTop = SeekHeight + PlaybackHeight + VolumeHeight + spacerHeight;
         var actionBottom = actionsTop + ActionSize;
         var controlsHeight = actionBottom + StatusHeight;

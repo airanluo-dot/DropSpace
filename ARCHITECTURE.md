@@ -1,5 +1,12 @@
 # DropSpace Architecture
 
+## Windows presentation in 1.4
+
+[Windows motion and material ownership](docs/dev/windows-motion.md) covers the physical
+Island region, desktop sampling, native composition, interruptible music and list transitions,
+and the manual desktop registration check. The Island and main window share the explicit
+file-drop reader. The repository and staging services retain ownership of admission and storage.
+
 ## v0.3.1 Beta16 whole-track admission
 
 The Core whole-track policy decides Target or Unknown from one prediction of the

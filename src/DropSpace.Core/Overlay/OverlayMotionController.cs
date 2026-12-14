@@ -93,7 +93,6 @@ public sealed class OverlayMotionController
 {
     private const double MinimumStepSeconds = 1d / 1_000d;
     private const double MaximumCatchUpSeconds = 1d / 4d;
-    private const double MaximumStableStepSeconds = 1d / 120d;
     private readonly OverlayMotionProfileSet _profiles;
     private const int ChannelCount = 11;
     private const uint GeometryChannels = (1u << 5) - 1;
@@ -132,6 +131,11 @@ public sealed class OverlayMotionController
     public void SetTarget(OverlayMotionValues target, bool reducedMotion)
     {
         Validate(target);
+        // A settled capsule releases straight into expansion. Give geometry
+        // a small initial velocity proportional to travel, without changing
+        // the first pose. An in-flight reversal keeps its own velocity.
+        var release = !reducedMotion && _moving == 0 && Current == _target &&
+            Current.CompactContent == 1 && target.ExpandedContent == 1;
         _target = target;
         // A target inside the rest tolerance is not animating, but needs
         // one integration visit to snap to the exact target and zero velocity.
@@ -142,6 +146,8 @@ public sealed class OverlayMotionController
             var channel = _channels[index];
             channel.Target = ChannelValue(target, index);
             channel.SetProfile(reducedMotion);
+            if (release && index < 5)
+                channel.Velocity = (channel.Target - channel.Value) * (.2 * channel.Profile.AngularFrequency);
             if (!channel.IsSettled) _moving |= 1u << index;
         }
     }
@@ -166,26 +172,27 @@ public sealed class OverlayMotionController
         if (_pending == 0) return false;
 
         var seconds = Math.Max(requestedSeconds, MinimumStepSeconds);
-        var substepCount = Math.Max(1, (int)Math.Ceiling(seconds / MaximumStableStepSeconds));
-        var substepSeconds = seconds / substepCount;
         var pending = _pending;
-        for (var substep = 0; substep < substepCount && pending != 0; substep++)
+        var moving = 0u;
+        // Consecutive channels share one transfer matrix for this actual frame
+        // interval. No substeps, per-frame allocations or fixed refresh assumption.
+        var previous = default(OverlaySpringProfile);
+        var transfer = default(SpringTransfer);
+        while (pending != 0)
         {
-            // Spring channels are independent. Once snapped they stay at
-            // rest until a retarget or pulse, even during multi-step frames.
-            var moving = 0u;
-            while (pending != 0)
+            var index = BitOperations.TrailingZeroCount(pending);
+            pending &= pending - 1;
+            var channel = _channels[index];
+            if (previous != channel.Profile)
             {
-                var index = BitOperations.TrailingZeroCount(pending);
-                pending &= pending - 1;
-                var channel = _channels[index];
-                channel.Step(substepSeconds);
-                if (!channel.IsSettled) moving |= 1u << index;
+                previous = channel.Profile;
+                transfer = SpringTransfer.For(previous, seconds);
             }
-            pending = moving;
+            channel.Step(transfer);
+            if (!channel.IsSettled) moving |= 1u << index;
         }
 
-        _moving = _pending = pending;
+        _moving = _pending = moving;
         Current = FromChannels(_channels).ProjectToSafeRange();
         return IsAnimating;
     }
@@ -282,6 +289,42 @@ public sealed class OverlayMotionController
         }
     }
 
+    // Closed form of x'' + 2ζωx' + ω²x = 0, where x is the displacement
+    // from the latest target. Position and velocity both survive a reversal.
+    private readonly record struct SpringTransfer(double XX, double XV, double VX, double VV)
+    {
+        public static SpringTransfer For(OverlaySpringProfile profile, double seconds)
+        {
+            if (profile.IsInstant) return default;
+            var omega = profile.AngularFrequency;
+            var decay = omega * profile.DampingRatio;
+            var discriminant = omega * omega - decay * decay;
+            double c, s;
+            if (discriminant > 0)
+            {
+                var frequency = Math.Sqrt(discriminant);
+                var (sin, cos) = Math.SinCos(frequency * seconds);
+                var envelope = Math.Exp(-decay * seconds);
+                c = envelope * cos;
+                s = envelope * sin / frequency;
+            }
+            else if (discriminant < 0)
+            {
+                var frequency = Math.Sqrt(-discriminant);
+                var slow = Math.Exp((-decay + frequency) * seconds);
+                var fast = Math.Exp((-decay - frequency) * seconds);
+                c = (slow + fast) / 2;
+                s = (slow - fast) / (2 * frequency);
+            }
+            else
+            {
+                c = Math.Exp(-decay * seconds);
+                s = c * seconds;
+            }
+            return new(c + decay * s, s, -omega * omega * s, c - decay * s);
+        }
+    }
+
     private sealed class SpringChannel(
         double value,
         OverlayMotionChannel motionChannel,
@@ -304,7 +347,9 @@ public sealed class OverlayMotionController
         public void SetProfile(bool reducedMotion) =>
             _profile = _profiles.GetSpring(_motionChannel, reducedMotion);
 
-        public void Step(double seconds)
+        public OverlaySpringProfile Profile => _profile;
+
+        public void Step(SpringTransfer transfer)
         {
             if (IsSettled)
             {
@@ -313,22 +358,9 @@ public sealed class OverlayMotionController
                 return;
             }
 
-            if (_profile.IsInstant)
-            {
-                Value = Target;
-                Velocity = 0;
-                return;
-            }
-
-            // Semi-implicit Euler is stable for this bounded dt and lets a new target retain the
-            // current velocity, which is what makes a mid-transition reversal visually continuous.
-            var angularFrequency = _profile.AngularFrequency;
-            var dampingRatio = _profile.DampingRatio;
-            var acceleration =
-                angularFrequency * angularFrequency * (Target - Value) -
-                2d * dampingRatio * angularFrequency * Velocity;
-            Velocity += acceleration * seconds;
-            Value += Velocity * seconds;
+            var distance = Value - Target;
+            Value = Target + transfer.XX * distance + transfer.XV * Velocity;
+            Velocity = transfer.VX * distance + transfer.VV * Velocity;
 
             if (!double.IsFinite(Value) || !double.IsFinite(Velocity))
             {

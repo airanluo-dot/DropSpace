@@ -24,6 +24,7 @@ public sealed partial class MainPage
         // Only index declared control labels, never field contents, file paths, device
         // names, account data, module text or clipboard items. No hidden page loads.
         List<SettingHit>? index = null;
+        long searchRevision = 0;
         List<SettingHit> BuildIndex()
         {
             var hits = new List<SettingHit>();
@@ -87,6 +88,7 @@ public sealed partial class MainPage
         SettingsFind.TextChanged += (box, args) =>
         {
             if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
+            ++searchRevision;
             var text = box.Text.Trim();
             if (text.Length == 0) { box.ItemsSource = null; return; }
             index ??= BuildIndex();
@@ -107,6 +109,7 @@ public sealed partial class MainPage
         {
             var hit = args.ChosenSuggestion as SettingHit ?? (box.ItemsSource as SettingHit[])?.FirstOrDefault();
             if (hit is null || hit.Key.Length == 0) return;
+            var revision = ++searchRevision;
             box.Text = string.Empty;
             box.ItemsSource = null;
             if (hit.Key == "Music")
@@ -120,11 +123,14 @@ public sealed partial class MainPage
                 if (_settingsNavigation is not { } navigation || !navigation.MenuItems.Contains(item)) return;
                 navigation.SelectedItem = item;
             }
+            if (revision != searchRevision) return;
+            var navigationRevision = _viewModel.NavigationRevision;
             var ownerGroup = hit.Details ?? hit.Target as Expander;
             if (ownerGroup is { Visibility: Visibility.Visible }) ownerGroup.IsExpanded = true;
             DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
             {
-                if (!IsLoaded || IsModulePageVisible || (hit.Key == "Music" ? !_viewModel.IsMusicVisible :
+                if (revision != searchRevision || !_viewModel.IsNavigationCurrent(navigationRevision) ||
+                    !IsLoaded || IsModulePageVisible || (hit.Key == "Music" ? !_viewModel.IsMusicVisible :
                     !_viewModel.IsSettingsVisible || _selectedSettingsPage != hit.Key)) return;
                 // The old page may still own the measured viewport when SelectionChanged
                 // fires. Resolve the destination against the newly arranged scroll content.

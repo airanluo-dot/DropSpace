@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Media.Animation;
 using DropSpace.Core.SystemActivities;
 using Microsoft.Extensions.Logging;
 
@@ -259,7 +260,7 @@ public sealed partial class MainPage
         version.SetBinding(TextBlock.TextProperty, new Binding { Source = _viewModel, Path = new PropertyPath(nameof(MainViewModel.CurrentVersionDisplayText)) });
         groups["About"].Children.Add(version);
         var instruction = new TextBlock { Text = hint, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center, Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] };
+            HorizontalAlignment = HorizontalAlignment.Center, Style = (Style)Application.Current.Resources["DropSpaceSecondaryTextStyle"] };
         about.Children.Add(instruction);
         var error = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new(20, 0, 20, 0), Visibility = Visibility.Collapsed };
         error.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
@@ -275,10 +276,13 @@ public sealed partial class MainPage
             IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed,
             IsTitleBarAutoPaddingEnabled = false,
         };
+        bool? lastDocked = null;
         void AdaptNavigation()
         {
             if (!navigation.IsLoaded || navigation.ActualWidth <= 0) return;
             var docked = navigation.ActualWidth >= 712;
+            if (lastDocked == docked) return;
+            lastDocked = docked;
             navigation.PaneDisplayMode = docked ? NavigationViewPaneDisplayMode.Left : NavigationViewPaneDisplayMode.Top;
             navigation.IsPaneOpen = docked;
             // The top template resets SplitView to its default width.
@@ -287,7 +291,18 @@ public sealed partial class MainPage
         navigation.Loaded += (_, _) => AdaptNavigation();
         navigation.SizeChanged += (_, _) => AdaptNavigation();
         _settingsNavigation = navigation;
-        var pageHost = new ContentControl { IsTabStop = false, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+        var pageHost = new ContentControl
+        {
+            IsTabStop = false,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Stretch,
+            // Only the selected pane moves. The search field and navigation
+            // stay anchored and WinUI owns cancellation and system motion.
+            ContentTransitions = new TransitionCollection
+            {
+                new ContentThemeTransition { HorizontalOffset = 0, VerticalOffset = 6 },
+            },
+        };
         var body = new Grid(); body.RowDefinitions.Add(new() { Height = GridLength.Auto }); body.RowDefinitions.Add(new());
         body.Children.Add(error); Grid.SetRow(pageHost, 1); body.Children.Add(pageHost); navigation.Content = body;
         var pages = groups.ToDictionary(pair => pair.Key, pair => new ScrollViewer { Content = pair.Value, Padding = new(20, 10, 20, 24), HorizontalContentAlignment = HorizontalAlignment.Stretch, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });

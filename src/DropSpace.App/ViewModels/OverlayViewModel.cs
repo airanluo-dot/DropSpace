@@ -52,11 +52,16 @@ public sealed class OverlayViewModel : ObservableObject, IDisposable, IAsyncDisp
 
     public ObservableCollection<ItemCardViewModel> RecentItems { get; } = [];
 
+    private bool _showReadyPrompt;
     public OverlaySnapshot Snapshot
     {
         get => _snapshot;
         private set
         {
+            // The drag layer stays visible briefly after a drop or cancellation.
+            // Do not replace its outgoing text with the next approach prompt.
+            if (value.State is OverlayState.DragApproaching or OverlayState.DragReady)
+                _showReadyPrompt = value.State == OverlayState.DragReady;
             if (SetProperty(ref _snapshot, value))
             {
                 OnPropertyChanged(nameof(IsDragPromptVisible));
@@ -101,6 +106,9 @@ public sealed class OverlayViewModel : ObservableObject, IDisposable, IAsyncDisp
     public OverlayMonitorPlacement GetOverlayPlacement(string monitorId) =>
         _mainViewModel.GetOverlayPlacement(monitorId, _pendingSettings);
 
+    internal OverlayMonitorPlacement GetOverlayPlacement(MonitorDescriptor monitor) =>
+        _mainViewModel.GetOverlayPlacement(monitor, _pendingSettings);
+
     public bool IsDragPromptVisible => Snapshot.State is OverlayState.DragApproaching or OverlayState.DragReady;
 
     public bool IsCompactVisible => Snapshot.State == OverlayState.Compact;
@@ -123,13 +131,13 @@ public sealed class OverlayViewModel : ObservableObject, IDisposable, IAsyncDisp
         _ => _strings.Format("OverlayItemCount", Snapshot.TemporaryItemCount),
     });
 
-    public string DragTitle => Snapshot.State == OverlayState.DragReady
+    public string DragTitle => _showReadyPrompt
         ? _strings.Get("OverlayDropTitle")
         : FileDragWakeMode == DropSpace.Core.Models.FileDragWakeMode.ClassicTopEdge
             ? _strings.Get("OverlayClassicDragTitle")
             : _strings.Get("OverlaySmartDragTitle");
 
-    public string DragSubtitle => Snapshot.State == OverlayState.DragReady
+    public string DragSubtitle => _showReadyPrompt
         ? _strings.Get("OverlayDropSubtitle")
         : _strings.Get("OverlayDragSubtitle");
 

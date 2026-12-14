@@ -161,6 +161,15 @@ internal static partial class MusicWindowCheck
                 "Observed native render frames retain element identities and do not collapse nontransparent lyrics during rapid toggles",
                 new { observedFrames = frameSamples.Count, frameSamplingError, first = frameSamples.FirstOrDefault(), last = frameSamples.LastOrDefault() });
 
+            var overlaps = enter.Concat(exit).Concat(frameSamples).Where(sample =>
+            {
+                var cover = Rect(sample, "PresentedCover");
+                var title = Rect(sample, "PresentedMetadata");
+                return title[0] < cover[0] + cover[2] && title[1] < cover[1] + cover[3];
+            }).ToArray();
+            Check(overlaps.Length == 0, "The title clears the artwork on entry, exit and each interrupted native frame",
+                new { count = overlaps.Length, first = overlaps.FirstOrDefault() });
+
             music.SetLyricsVisible(true);
             await UntilAsync(() => !window.GetState().TransitionRunning, 2_000);
             window.DiagnosticNotifyInteraction();
