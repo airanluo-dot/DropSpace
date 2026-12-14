@@ -17,6 +17,17 @@ internal static class SymbolProof
         try
         {
             Trace("Building grid");
+            try
+            {
+                var path = (Microsoft.UI.Xaml.Shapes.Path)Microsoft.UI.Xaml.Markup.XamlReader.Load(
+                    $"<Path xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Data='{SymbolPaths.For("tray")}' />");
+                var geometry = path.Data;
+                path.Data = null;
+                geometry.Transform = new ScaleTransform { ScaleX = .5, ScaleY = .5 };
+                var probe = new PathIcon { Data = geometry };
+                Trace("XamlReader: " + geometry.GetType() + " " + probe.Data.Bounds);
+            }
+            catch (Exception ex) { Trace(ex.ToString()); }
             var window = new Window();
             window.AppWindow.Resize(new Windows.Graphics.SizeInt32(930, 740));
             window.Activate();
@@ -44,7 +55,7 @@ internal static class SymbolProof
                 {
                     Trace(keys[i]);
                     var el = new DropSpaceSymbol { SymbolKey = keys[i], IconSize = 36 };
-                    if (el.Data is not GeometryGroup drawing || drawing.Children.Count != 1 || drawing.Children[0] == null)
+                    if (el.Data is null || el.Data.Transform is not ScaleTransform)
                         throw new InvalidOperationException(keys[i]+" is empty");
                     Add(el, i%13*61, i/13*50, 50);
                     Add(new DropSpaceSymbol { SymbolKey = keys[i], IconSize = 16 }, i%13*61+43, i/13*50+14, 20);

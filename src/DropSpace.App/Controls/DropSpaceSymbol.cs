@@ -10,11 +10,9 @@ namespace DropSpace.App.Controls;
 /// <summary>Native, theme-inheriting Windows artwork for the same keys used by the Mac UI.</summary>
 public sealed partial class DropSpaceSymbol : PathIcon
 {
-    // Geometry belongs to its UI thread. Only immutable outlines are shared, never controls,
-    // brushes or size-specific transforms (the taskbar Island can resize every frame).
-    [ThreadStatic] private static Dictionary<string, Geometry>? _outlines;
+    // Each control owns its transform. The taskbar Island can resize one icon every
+    // frame while another instance of the same symbol remains at a fixed size.
     private readonly ScaleTransform _scale = new();
-    private readonly GeometryGroup _drawing = new();
 
     public static readonly DependencyProperty SymbolKeyProperty = DependencyProperty.Register(
         nameof(SymbolKey), typeof(string), typeof(DropSpaceSymbol),
@@ -30,8 +28,6 @@ public sealed partial class DropSpaceSymbol : PathIcon
         AutomationProperties.SetAccessibilityView(this, AccessibilityView.Raw);
         HorizontalAlignment = HorizontalAlignment.Center;
         VerticalAlignment = VerticalAlignment.Center;
-        _drawing.Transform = _scale;
-        Data = _drawing;
         Resize(IconSize);
     }
 
@@ -55,20 +51,17 @@ public sealed partial class DropSpaceSymbol : PathIcon
 
     private void Draw(string? key)
     {
-        _drawing.Children.Clear();
-        if (string.IsNullOrEmpty(key)) return;
-        var cache = _outlines ??= new(StringComparer.Ordinal);
-        if (!cache.TryGetValue(key, out var outline))
+        if (string.IsNullOrEmpty(key))
         {
-            // Parse Path.Data through the native XAML converter. Only the compiled catalog
-            // supplies markup here. Never interpolate a binding or module's key into XAML.
-            var path = (Microsoft.UI.Xaml.Shapes.Path)XamlReader.Load(
-                $"<Path xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Data='{SymbolPaths.For(key)}' />");
-            outline = path.Data ?? throw new InvalidOperationException($"Missing outline for {key}.");
-            path.Data = null;
-            cache.Add(key, outline);
+            Data = null;
+            return;
         }
-        _drawing.Children.Add(outline);
+
+        // WinUI's compact path parser creates a geometry that can be assigned directly
+        // to PathIcon.Data. Scaling the geometry keeps the icon's original 24-unit inset.
+        var outline = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), SymbolPaths.For(key));
+        outline.Transform = _scale;
+        Data = outline;
     }
 
     internal static string ModuleKey(string? icon) => icon switch
