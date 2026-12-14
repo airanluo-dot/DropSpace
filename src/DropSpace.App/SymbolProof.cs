@@ -17,17 +17,6 @@ internal static class SymbolProof
         try
         {
             Trace("Building grid");
-            try
-            {
-                var path = (Microsoft.UI.Xaml.Shapes.Path)Microsoft.UI.Xaml.Markup.XamlReader.Load(
-                    $"<Path xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Data='{SymbolPaths.For("tray")}' />");
-                var geometry = path.Data;
-                path.Data = null;
-                geometry.Transform = new ScaleTransform { ScaleX = .5, ScaleY = .5 };
-                var probe = new PathIcon { Data = geometry };
-                Trace("XamlReader: " + geometry.GetType() + " " + probe.Data.Bounds);
-            }
-            catch (Exception ex) { Trace(ex.ToString()); }
             var window = new Window();
             window.AppWindow.Resize(new Windows.Graphics.SizeInt32(930, 740));
             window.Activate();
@@ -71,25 +60,49 @@ internal static class SymbolProof
                 await Task.Delay(500);
                 grid.UpdateLayout();
                 await SnapshotAsync(grid, Path.Combine(folder,theme+".png"));
-                var dynamicSymbol = new DropSpaceSymbol { SymbolKey = "tray", IconSize = 20 };
-                var item = new NavigationViewItem { Content = "Temporary Space", Icon = dynamicSymbol };
-                var nav = new NavigationView { RequestedTheme=theme, PaneDisplayMode = NavigationViewPaneDisplayMode.Left, IsPaneOpen = true };
-                nav.MenuItems.Add(item);
-                nav.MenuItems.Add(new NavigationViewItem { Content="Clipboard", Icon = new DropSpaceSymbol { SymbolKey="clipboard", IconSize=20 } });
-                var player = new Views.Island.MediaExpandedView();
+                await SnapshotAsync(grid, Path.Combine(folder,theme+"-2x.png"),2);
+                var nav = new NavigationView { RequestedTheme=theme, PaneDisplayMode = NavigationViewPaneDisplayMode.Left,
+                    IsPaneOpen = true, IsSettingsVisible = false,
+                    Background = new SolidColorBrush(theme == ElementTheme.Dark ? Microsoft.UI.Colors.Black : Microsoft.UI.Colors.White) };
+                var names = new[]{"Temporary Space","Clipboard","Pinned","Settings"};
+                var icons = new[]{"tray","clipboard","pin","gearshape"};
+                var items = names.Select((name,i) => {
+                    var item = new NavigationViewItem { Content=name, Icon=new DropSpaceSymbol { SymbolKey=icons[i], IconSize=20 } };
+                    Views.MainPage.RegisterProof(item, icons[i]);
+                    nav.MenuItems.Add(item);
+                    return item;
+                }).ToArray();
+                var model = new SymbolPlaybackModel();
+                var player = new Views.Island.MediaExpandedView { DataContext = model };
                 var box = new StackPanel { Spacing = 12, Margin = new Thickness(20) };
                 box.Children.Add(new AutoSuggestBox { QueryIcon = new DropSpaceSymbol { SymbolKey = "magnifyingglass" } });
-                box.Children.Add(new Button { Content = new DropSpaceSymbol { SymbolKey="pin.fill" } });
-                box.Children.Add(Views.Settings.DownloadActionPanel.Create("Download", "arrow.down.circle"));
+                var pin = new DropSpaceSymbol { SymbolKey="pin.fill" };
+                box.Children.Add(new Button { Content = pin });
+                var download = Views.Settings.DownloadActionPanel.Create("Download", "arrow.down.circle");
+                box.Children.Add(download);
                 box.Children.Add(player);
                 nav.Content = box;
                 window.Content = nav;
                 await Task.Delay(350);
-                nav.SelectedItem = item;
-                dynamicSymbol.SymbolKey = "tray.fill";
-                await Task.Delay(500);
-                await SnapshotAsync(nav, Path.Combine(folder,theme+"-controls.png"));
-                Trace("navigation: "+dynamicSymbol.ActualWidth+" / "+dynamicSymbol.ActualHeight);
+                var playShape = (DropSpaceSymbol)((Button)player.FindName("PlayPause")).Content;
+                for (int i = 0; i < items.Length; i++)
+                {
+                    nav.SelectedItem = items[i];
+                    model.PlaybackSymbol = (i%2 == 0) ? "play.fill" : "pause.fill";
+                    pin.IconSize = 16 + 4*i;
+                    Views.Settings.DownloadActionPanel.SetContent(download, i==0 ? "Download" : "Retry", i==0 ? "arrow.down.circle" : "arrow.clockwise");
+                    await Task.Delay(420);
+                    for (int j=0;j<items.Length;j++)
+                    {
+                        var symbol = (DropSpaceSymbol)items[j].Icon;
+                        if(symbol.SymbolKey != icons[j]+(i==j?".fill":"") || symbol.ActualWidth!=20 || symbol.ActualHeight!=20)
+                           throw new InvalidOperationException($"Selection {i} made icon {j} {symbol.SymbolKey}, width {symbol.ActualWidth}.");
+                    }
+                    if (playShape.SymbolKey != model.PlaybackSymbol || playShape.Data is null) throw new InvalidOperationException("Playback binding missing");
+                    if (pin.ActualWidth != pin.IconSize || Math.Abs(pin.Data.Bounds.Height / pin.IconSize - 21.875/24)>0.02) throw new InvalidOperationException($"Resize: {pin.ActualWidth} bounds {pin.Data.Bounds}");
+                    Trace($"Selected {icons[i]} at 20 DIP, playback {playShape.SymbolKey}, resized {pin.IconSize} DIP");
+                    await SnapshotAsync(nav, Path.Combine(folder,theme+$"-controls{i}.png"));
+                }
             }
             Trace("Completed both themes");
             return 0;
@@ -97,10 +110,10 @@ internal static class SymbolProof
         catch(Exception ex) { Trace(ex.ToString()); return 1; }
     }
 
-    static async Task SnapshotAsync(FrameworkElement root, string file)
+    static async Task SnapshotAsync(FrameworkElement root, string file, int factor=1)
     {
         var image = new RenderTargetBitmap();
-        await image.RenderAsync(root);
+        await image.RenderAsync(root,(int)root.ActualWidth*factor,(int)root.ActualHeight*factor);
         var buffer = await image.GetPixelsAsync();
         var pixels = new byte[buffer.Length];
         using (var reader = DataReader.FromBuffer(buffer)) reader.ReadBytes(pixels);
@@ -115,4 +128,10 @@ internal static class SymbolProof
         pngReader.ReadBytes(png);
         await File.WriteAllBytesAsync(file,png);
     }
+}
+
+public sealed partial class SymbolPlaybackModel : CommunityToolkit.Mvvm.ComponentModel.ObservableObject
+{
+    private string _symbol = "play.fill";
+    public string PlaybackSymbol { get => _symbol; set => SetProperty(ref _symbol, value); }
 }
