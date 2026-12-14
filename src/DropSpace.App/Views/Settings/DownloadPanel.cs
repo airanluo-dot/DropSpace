@@ -365,7 +365,7 @@ public sealed class DownloadPanel : UserControl
         "DownloadResume" => "play",
         "DownloadCancel" => "xmark.circle",
         "DownloadRetry" => "arrow.clockwise",
-        "DownloadRemoveHistory" => "minus.circle",
+        "DownloadRemoveHistory" => "trash",
         "DownloadMoreHistory" => "chevron.down",
         _ => "ellipsis.circle",
     };

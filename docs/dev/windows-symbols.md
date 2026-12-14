@@ -16,6 +16,7 @@ Every new Windows product icon must come from Framework7 Icons or be drawn by ad
 | Clipboard | `clipboard` | `clipboard.fill` |
 | Pinned | `pin` | `pin.fill` |
 | Settings | `gearshape` | `gearshape.fill` |
+| Remove download history | `trash` with the localized label | keep `xmark.circle` for cancelling an active download |
 | Playback action | `play.fill` | `pause.fill` while playing |
 | Clipboard capture action | `play.circle.fill` when paused | `pause.circle.fill` while capturing |
 
