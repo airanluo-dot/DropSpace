@@ -361,11 +361,12 @@ public sealed class DownloadPanel : UserControl
     {
         "DownloadStart" => "arrow.down.circle",
         "DownloadOpenFolder" or "DownloadChoose" => "folder",
-        "DownloadPause" => "pause.fill",
-        "DownloadResume" => "play.fill",
-        "DownloadCancel" => "xmark",
+        "DownloadPause" => "pause",
+        "DownloadResume" => "play",
+        "DownloadCancel" => "xmark.circle",
         "DownloadRetry" => "arrow.clockwise",
-        "DownloadRemoveHistory" => "trash",
+        "DownloadRemoveHistory" => "minus.circle",
+        "DownloadMoreHistory" => "chevron.down",
         _ => "ellipsis.circle",
     };
     private FrameworkElement Row(string key, FrameworkElement control)

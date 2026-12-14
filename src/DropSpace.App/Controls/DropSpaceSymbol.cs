@@ -60,7 +60,12 @@ public sealed partial class DropSpaceSymbol : PathIcon
         var cache = _outlines ??= new(StringComparer.Ordinal);
         if (!cache.TryGetValue(key, out var outline))
         {
-            outline = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), SymbolPaths.For(key));
+            // Parse Path.Data through the native XAML converter. Only the compiled catalog
+            // supplies markup here. Never interpolate a binding or module's key into XAML.
+            var path = (Microsoft.UI.Xaml.Shapes.Path)XamlReader.Load(
+                $"<Path xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Data='{SymbolPaths.For(key)}' />");
+            outline = path.Data ?? throw new InvalidOperationException($"Missing outline for {key}.");
+            path.Data = null;
             cache.Add(key, outline);
         }
         _drawing.Children.Add(outline);

@@ -55,7 +55,7 @@
               HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
         <Button.Content>
           <Grid Width="20" Height="20">
-            <symbols:DropSpaceSymbol SymbolKey="arrow.left.arrow.right" IconSize="20"
+            <symbols:DropSpaceSymbol SymbolKey="arrow.up.arrow.down" IconSize="20"
                       HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
             <InfoBadge x:Name="FileTransfersActivityBadge" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-6,-8,0" Visibility="Collapsed" />
           </Grid>
