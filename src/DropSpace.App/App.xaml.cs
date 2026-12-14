@@ -68,6 +68,11 @@ public partial class App : Application
     {
         try
         {
+            if (Environment.GetEnvironmentVariable("DS_SYMBOL_PROOF") is { } folder && LocalPreview.IsEnabled)
+            {
+                Environment.Exit(await SymbolProof.RunAsync(folder));
+                return;
+            }
             var commandLine = Environment.GetCommandLineArgs();
             if (GetCommandLineArgumentValue(commandLine, "--liquid-glass-check") is { } glassCheckOutput)
             {

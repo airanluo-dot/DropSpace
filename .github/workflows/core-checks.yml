@@ -12,6 +12,7 @@ on:
           - windows
           - website
           - share-worker
+          - symbols
 
 permissions:
   contents: read
@@ -48,3 +49,37 @@ jobs:
         with:
           node-version: 24
       - run: npm test --prefix share-worker
+
+  symbols:
+    if: inputs.platform == 'symbols' && github.ref == 'refs/heads/codex/windows-1.4.0-beta.2-visual'
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: 10.0.401
+      - name: Build isolated Windows symbol proof
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path .local,artifacts/symbols -Force | Out-Null
+          [guid]::NewGuid().ToString('N') | Set-Content .local/preview-id
+          Get-ChildItem C:/Windows/Fonts -Filter 'Seg*icon*' | Select-Object Name
+          dotnet publish src/DropSpace.App/DropSpace.App.csproj -c Debug -r win-x64 --self-contained true -p:Platform=x64 -p:RestoreLockedMode=true -p:DropSpaceDeployment=Portable -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o artifacts/proof
+          if ($LASTEXITCODE -ne 0) { throw "Preview build failed" }
+      - name: Render old and new graphics through WinUI
+        shell: pwsh
+        run: |
+          $env:DS_SYMBOL_PROOF = (Resolve-Path artifacts/symbols).Path
+          $p = Start-Process -FilePath artifacts/proof/DropSpace.exe -PassThru
+          if (!$p.WaitForExit(100000)) { $p.Kill(); throw 'Render timed out' }
+          Get-Content artifacts/symbols/result.txt
+          if ($p.ExitCode -ne 0) { throw "Preview exited with $($p.ExitCode)" }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: symbols-render
+          path: artifacts/symbols/
+          retention-days: 3
