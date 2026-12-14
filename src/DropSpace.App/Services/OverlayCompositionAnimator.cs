@@ -23,7 +23,7 @@ internal sealed class OverlayCompositionAnimator : IDisposable
     private double _contentIncomingOffsetDip;
     private float _hoverOpacity;
     private float _pressScale = 1;
-    private SpringVector3NaturalMotionAnimation? _release;
+    private Vector3KeyFrameAnimation? _release;
     private ScalarKeyFrameAnimation? _hoverFade;
     private bool _disposed;
     private float? _surfaceOpacity, _tintOpacity;
@@ -207,13 +207,7 @@ internal sealed class OverlayCompositionAnimator : IDisposable
         _pressScale = to;
         if (!pressed && !reducedMotion)
         {
-            if (_release is null)
-            {
-                _release = _content.Compositor.CreateSpringVector3Animation();
-                _release.Period = TimeSpan.FromMilliseconds(154);
-                _release.DampingRatio = .82f;
-                _release.FinalValue = Vector3.One;
-            }
+            _release ??= ButtonFeedback.Return(_content.Compositor);
             // The compositor owns the return. A new press takes ownership in
             // the same pointer event, with no completion callback to race it.
             _contentPose.Scale = 1;

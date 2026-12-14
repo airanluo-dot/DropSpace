@@ -85,7 +85,7 @@ public sealed partial class MusicWindow : Window
     private float _lyricRevealInset;
     private readonly LyricsRowCollection<MusicLyricRow> _rows;
     private Microsoft.UI.Composition.CompositionEffectFactory? _lyricBlurFactory;
-    private Microsoft.UI.Composition.SpringVector3NaturalMotionAnimation? _pressMotion, _hoverMotion, _releaseMotion;
+    private Microsoft.UI.Composition.Vector3KeyFrameAnimation? _pressMotion, _hoverMotion, _releaseMotion;
     private readonly LyricsGlowAudioResponse _audioResponse = new();
     private long _audioResponseTick;
     private bool _lyricsIdle, _lyricFocusDirty = true;
@@ -928,19 +928,11 @@ public sealed partial class MusicWindow : Window
         var visual = ElementCompositionPreview.GetElementVisual(button);
         visual.CenterPoint = new Vector3((float)button.ActualWidth / 2, (float)button.ActualHeight / 2, 0);
         if (_media.IsReducedMotion) { visual.StopAnimation("Scale"); visual.Scale = Vector3.One; return; }
-        Microsoft.UI.Composition.SpringVector3NaturalMotionAnimation Create(double period, float damping)
-        {
-            var spring = visual.Compositor.CreateSpringVector3Animation();
-            spring.DampingRatio = damping;
-            spring.Period = TimeSpan.FromMilliseconds(period);
-            spring.FinalValue = new Vector3(scale, scale, 1);
-            return spring;
-        }
         var animation = scale switch
         {
-            < 1 => _pressMotion ??= Create(88, 1),
-            > 1 => _hoverMotion ??= Create(165, .86f),
-            _ => _releaseMotion ??= Create(174, .82f),
+            < 1 => _pressMotion ??= ButtonFeedback.Press(visual.Compositor, scale),
+            > 1 => _hoverMotion ??= ButtonFeedback.Return(visual.Compositor, scale),
+            _ => _releaseMotion ??= ButtonFeedback.Return(visual.Compositor),
         };
         visual.StartAnimation("Scale", animation);
     }

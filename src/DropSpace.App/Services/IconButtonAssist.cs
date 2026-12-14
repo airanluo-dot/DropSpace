@@ -2,6 +2,7 @@ using System.Numerics;
 using DropSpace.App.Controls;
 using DropSpace.App.ViewModels;
 using DropSpace.Core.Models;
+using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Hosting;
@@ -10,6 +11,36 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 
 namespace DropSpace.App.Services;
+
+internal static class ButtonFeedback
+{
+    internal static Vector3KeyFrameAnimation Press(Compositor compositor, float target)
+    {
+        var scale = new Vector3(target, target, 1);
+        var animation = compositor.CreateVector3KeyFrameAnimation();
+        // Short clicks can end before a small-amplitude spring visibly
+        // moves. Take part of the remaining distance on the very first frame.
+        animation.SetVector3Parameter("pressed", scale);
+        animation.InsertExpressionKeyFrame(0, "Lerp(this.StartingValue, pressed, 0.38)");
+        using var ease = compositor.CreateCubicBezierEasingFunction(
+            new Vector2(.2f, .78f), new Vector2(.3f, 1));
+        animation.InsertKeyFrame(1, scale, ease);
+        animation.Duration = TimeSpan.FromMilliseconds(64);
+        return animation;
+    }
+
+    // Start from the compositor's current scale. A small, bounded overshoot
+    // gives way immediately to the next press, exit or cancellation.
+    internal static Vector3KeyFrameAnimation Return(Compositor compositor, float target = 1)
+    {
+        using var ease = compositor.CreateCubicBezierEasingFunction(
+            new Vector2(.18f, .9f), new Vector2(.28f, 1.15f));
+        var animation = compositor.CreateVector3KeyFrameAnimation();
+        animation.InsertKeyFrame(1, new Vector3(target, target, 1), ease);
+        animation.Duration = TimeSpan.FromMilliseconds(164);
+        return animation;
+    }
+}
 
 /// <summary>Accessible names and native pressed-state feedback for icon-only controls.</summary>
 public sealed class IconButtonAssist : DependencyObject
@@ -55,17 +86,10 @@ public sealed class IconButtonAssist : DependencyObject
         }
 
         visual.CenterPoint = new Vector3((float)(icon.ActualWidth / 2), (float)(icon.ActualHeight / 2), 0);
-        if (button.IsPressed)
-        {
-            visual.StopAnimation("Scale");
-            visual.Scale = new Vector3(.93f, .93f, 1);
-            return;
-        }
-        using var release = visual.Compositor.CreateSpringVector3Animation();
-        release.DampingRatio = .8f;
-        release.Period = TimeSpan.FromMilliseconds(150);
-        release.FinalValue = Vector3.One;
-        visual.StartAnimation("Scale", release);
+        using var motion = button.IsPressed
+            ? ButtonFeedback.Press(visual.Compositor, .93f)
+            : ButtonFeedback.Return(visual.Compositor);
+        visual.StartAnimation("Scale", motion);
     }
 
     private static void Update(DependencyObject target)

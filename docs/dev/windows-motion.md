@@ -55,6 +55,10 @@ A flyout or submenu owns the frontmost position until it closes.
 
 ## Content
 
+- An icon press takes a fraction of the remaining scale change on the first
+  frame and eases through the rest. Release, pointer exit, and disable replace
+  the animation at its current value. A short mouse press must visibly register
+  before release. Observing IsPressed or the later page switch is insufficient.
 - Main-window paging, validation and batch actions keep the full accepted query. The
   ListView receives only visible rows. Folded file rows request their storage assets
   when revealed. Search results replace a page with one collection reset. Passive
