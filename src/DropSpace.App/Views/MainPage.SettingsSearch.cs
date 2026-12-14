@@ -41,6 +41,8 @@ public sealed partial class MainPage
                 }
                 if (key == "Updates")
                     hits.Add(new(key, category, _strings.Get("CheckUpdatesButton.Content"), groups[key], null));
+                if (key == "Agents")
+                    hits.Add(new(key, category, _strings.Get("AgentEditAccess"), groups[key], null));
                 if (key is not ("Agents" or "DLC" or "Relay"))
                     Collect(groups[key], key, category, null);
             }

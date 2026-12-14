@@ -1009,8 +1009,8 @@
   <data name="RelayReasonWatcherInterrupted" xml:space="preserve"><value>目录监听已中断，可先暂停再继续以重试。</value></data>
   <data name="RelayReasonEventsOverflow" xml:space="preserve"><value>文件变化过于频繁，可能遗漏部分新文件。</value></data>
   <data name="AgentConnectionsTitle" xml:space="preserve"><value>Agent 连接</value></data>
-  <data name="AgentConnectionsDescription" xml:space="preserve"><value>连接这台电脑上的 Agent，让它访问 DropSpace 资料、功能与设置。</value></data>
-  <data name="AgentAccessDescription" xml:space="preserve"><value>每个绑定均可访问你的工作区。请只向信任的 Agent 提供配对密钥。</value></data>
+  <data name="AgentConnectionsDescription" xml:space="preserve"><value>为每个 Agent 单独设置权限。仅将配对密钥交给信任的 Agent。</value></data>
+  <data name="AgentAccessDescription" xml:space="preserve"><value>勾选后仅允许读取，包括文件内容。已固定项目沿用原来源权限。</value></data>
   <data name="AgentNameLabel" xml:space="preserve"><value>Agent 名称</value></data>
   <data name="AgentNamePlaceholder" xml:space="preserve"><value>例如：我的编程助手</value></data>
   <data name="AgentCreateKey" xml:space="preserve"><value>创建配对密钥</value></data>
@@ -1023,7 +1023,7 @@
   <data name="AgentInactive" xml:space="preserve"><value>未启用 · 没有已授权的 Agent</value></data>
   <data name="AgentInvitationReady" xml:space="preserve"><value>配对密钥已生成，请在 {0} 前复制安装提示词。</value></data>
   <data name="AgentNoBindings" xml:space="preserve"><value>尚无 Agent 绑定。</value></data>
-  <data name="AgentPaired" xml:space="preserve"><value>已配对 · 已授权访问</value></data>
+  <data name="AgentPaired" xml:space="preserve"><value>已配对</value></data>
   <data name="AgentPending" xml:space="preserve"><value>等待配对</value></data>
   <data name="AgentLastActivity" xml:space="preserve"><value>最近活动：{0}</value></data>
   <data name="AgentRevoke" xml:space="preserve"><value>撤销访问</value></data>
@@ -1090,4 +1090,20 @@
   <data name="LyricsSources" xml:space="preserve"><value>歌词来源</value></data>
   <data name="LyricsDisplay" xml:space="preserve"><value>歌词显示与同步</value></data>
   <data name="MusicPreferences" xml:space="preserve"><value>音乐设置</value></data>
+  <data name="AgentReadable" xml:space="preserve"><value>允许查看的数据</value></data>
+  <data name="AgentAllData" xml:space="preserve"><value>全选</value></data>
+  <data name="AgentClipboard" xml:space="preserve"><value>剪贴板历史</value></data>
+  <data name="AgentRecent" xml:space="preserve"><value>文件接力与输出</value></data>
+  <data name="AgentMusic" xml:space="preserve"><value>音乐、歌词与 AI</value></data>
+  <data name="AgentDownloads" xml:space="preserve"><value>下载记录与地址</value></data>
+  <data name="AgentSharing" xml:space="preserve"><value>设备、传输与分享</value></data>
+  <data name="AgentExtensions" xml:space="preserve"><value>DLC 与模块设置</value></data>
+  <data name="AgentSystem" xml:space="preserve"><value>通知、小组件与音量</value></data>
+  <data name="AgentPreferences" xml:space="preserve"><value>应用设置与存储</value></data>
+  <data name="AgentFull" xml:space="preserve"><value>允许完整控制</value></data>
+  <data name="AgentFullHelp" xml:space="preserve"><value>仅在全选后可开启。允许修改数据和设置、执行操作及发送文件。取消任一分类会关闭完整控制。</value></data>
+  <data name="AgentNoAccess" xml:space="preserve"><value>未授权任何数据</value></data>
+  <data name="AgentReadOnly" xml:space="preserve"><value>只读 · {0}</value></data>
+  <data name="AgentEditAccess" xml:space="preserve"><value>管理权限</value></data>
+  <data name="AgentNewName" xml:space="preserve"><value>新连接的 Agent 名称</value></data>
 </root>

@@ -1007,8 +1007,8 @@
   <data name="RelayReasonWatcherInterrupted" xml:space="preserve"><value>フォルダーの監視が中断されました。一時停止してから再開してください。</value></data>
   <data name="RelayReasonEventsOverflow" xml:space="preserve"><value>ファイルの変更が多すぎるため、一部の新しいファイルを取り込めなかった可能性があります。</value></data>
   <data name="AgentConnectionsTitle" xml:space="preserve"><value>エージェント接続</value></data>
-  <data name="AgentConnectionsDescription" xml:space="preserve"><value>このパソコンのエージェントから DropSpace のデータ、機能、設定にアクセスできます。</value></data>
-  <data name="AgentAccessDescription" xml:space="preserve"><value>各接続にはワークスペースへのアクセスが許可されます。信頼できるエージェントだけにペアリングキーを渡してください。</value></data>
+  <data name="AgentConnectionsDescription" xml:space="preserve"><value>Agent ごとに権限を設定します。ペアリングキーは信頼できる Agent にだけ渡してください。</value></data>
+  <data name="AgentAccessDescription" xml:space="preserve"><value>選択したデータはファイルの内容も含めて読み取り専用です。ピン留めした項目には元の権限が適用されます。</value></data>
   <data name="AgentNameLabel" xml:space="preserve"><value>エージェント名</value></data>
   <data name="AgentNamePlaceholder" xml:space="preserve"><value>例：コーディングアシスタント</value></data>
   <data name="AgentCreateKey" xml:space="preserve"><value>ペアリングキーを作成</value></data>
@@ -1021,7 +1021,7 @@
   <data name="AgentInactive" xml:space="preserve"><value>無効 · 許可済みエージェントなし</value></data>
   <data name="AgentInvitationReady" xml:space="preserve"><value>キーを作成しました。{0} までに設定プロンプトをコピーしてください。</value></data>
   <data name="AgentNoBindings" xml:space="preserve"><value>エージェント接続はありません。</value></data>
-  <data name="AgentPaired" xml:space="preserve"><value>ペアリング済み · アクセス許可済み</value></data>
+  <data name="AgentPaired" xml:space="preserve"><value>ペアリング済み</value></data>
   <data name="AgentPending" xml:space="preserve"><value>ペアリング待ち</value></data>
   <data name="AgentLastActivity" xml:space="preserve"><value>最終操作：{0}</value></data>
   <data name="AgentRevoke" xml:space="preserve"><value>アクセスを取り消す</value></data>
@@ -1088,4 +1088,20 @@
   <data name="LyricsSources" xml:space="preserve"><value>歌詞の取得元</value></data>
   <data name="LyricsDisplay" xml:space="preserve"><value>歌詞の表示と同期</value></data>
   <data name="MusicPreferences" xml:space="preserve"><value>音楽設定</value></data>
+  <data name="AgentReadable" xml:space="preserve"><value>読み取りを許可するデータ</value></data>
+  <data name="AgentAllData" xml:space="preserve"><value>すべて選択</value></data>
+  <data name="AgentClipboard" xml:space="preserve"><value>クリップボードの履歴</value></data>
+  <data name="AgentRecent" xml:space="preserve"><value>ファイル連携と出力</value></data>
+  <data name="AgentMusic" xml:space="preserve"><value>音楽・歌詞・AI</value></data>
+  <data name="AgentDownloads" xml:space="preserve"><value>ダウンロード履歴と URL</value></data>
+  <data name="AgentSharing" xml:space="preserve"><value>デバイス・転送・共有</value></data>
+  <data name="AgentExtensions" xml:space="preserve"><value>DLC とモジュール設定</value></data>
+  <data name="AgentSystem" xml:space="preserve"><value>通知・ウィジェット・音量</value></data>
+  <data name="AgentPreferences" xml:space="preserve"><value>アプリ設定とストレージ</value></data>
+  <data name="AgentFull" xml:space="preserve"><value>フルコントロールを許可</value></data>
+  <data name="AgentFullHelp" xml:space="preserve"><value>すべて選択すると有効にできます。データや設定の変更、操作、ファイル送信を許可します。選択を一つでも外すと解除されます。</value></data>
+  <data name="AgentNoAccess" xml:space="preserve"><value>データへのアクセスなし</value></data>
+  <data name="AgentReadOnly" xml:space="preserve"><value>読み取り専用 · {0}</value></data>
+  <data name="AgentEditAccess" xml:space="preserve"><value>権限を管理</value></data>
+  <data name="AgentNewName" xml:space="preserve"><value>新しい Agent の名前</value></data>
 </root>

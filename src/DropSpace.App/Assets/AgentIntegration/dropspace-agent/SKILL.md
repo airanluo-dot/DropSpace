@@ -17,6 +17,14 @@ Verify setup with `-Action Status`. For a setup request, the connection result c
 the task. For `unauthorized` or `revoked`, use a fresh invitation from DropSpace Settings.
 Optional MCP support uses an existing Node.js 18+ installation.
 
+## Permissions
+
+Each binding has its own catalog. A restricted binding can read only the selected
+categories. Pinned items retain their source permissions. A user can change access
+without pairing again. On `access_denied`, refresh the catalog and respect the current
+grant. Only the user can change it in Agent Connections. Full control is separate
+from selecting all categories.
+
 ## Use the app
 
 - Use `-Action Catalog` for current schemas and `-Action Execute` with

@@ -67,7 +67,7 @@ internal static partial class AgentIntegrationCheck
         var failures = new List<string>();
         var editor = services.GetRequiredService<NativeSettingsEditor>();
         var store = services.GetRequiredService<ISettingsService>();
-        var grant = await host.CreateBindingAsync("Native settings navigation HTTP check");
+        var grant = await host.CreateBindingAsync("Native settings navigation HTTP check", AgentAccess.Full);
         try
         {
             using var pair = await http.PostAsJsonAsync(new Uri(host.Endpoint!, "v1/pair"),

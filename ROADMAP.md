@@ -2,7 +2,7 @@
 
 ## Release target: v1.4.0-beta.3
 
-The current Windows Beta target is `v1.4.0-beta.3` (Beta 3). Search settings, open controls from the relevant workspace and use a more compact widget layout. Lyrics matching now handles some album duets with a single player credit. [Beta release notes](.github/release-notes/v1.4.0-beta.3.md)
+The current Windows Beta target is `v1.4.0-beta.3` (Beta 3). Choose read access for each agent, search settings and use adaptive widgets. Existing agent bindings retain full access until you change it. Lyrics matching now handles some album duets with a single player credit. [Beta release notes](.github/release-notes/v1.4.0-beta.3.md)
 
 v1.4.0-beta.2 is the immediate upgrade baseline for this release. Beta 3 keeps schema 7. [Upgrade and rollback guidance](.github/release-notes/v1.4.0-beta.3.md#before-you-upgrade)
 

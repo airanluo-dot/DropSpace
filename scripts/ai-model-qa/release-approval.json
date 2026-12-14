@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "status": "owner-authorized-beta-host-experimental-models",
-  "reason": "Windows 1.4.0 Beta 2 updates the WinUI icon controls and artwork, including the music and download views. The model weights, delivery manifests, language admission, prompts, output handling, sampler, time limits and reviewed runtime match Beta 1. No new inference or translation quality assessment was performed.",
+  "reason": "Windows 1.4.0 Beta 3 adds per-binding read permissions and reorganizes WinUI preferences and widgets. The recording matcher admits tightly corroborated lead-only album duets. The optional model binaries, runtime, translation prompts, language policy, sampler and execution limits match Beta 2. No new model inference or translation quality review was performed.",
   "scope": {
-    "releaseVersion": "v1.4.0-beta.2",
+    "releaseVersion": "v1.4.0-beta.3",
     "shippingModels": [
       {
         "id": "hy-mt2-18-q8-plain-beta",
@@ -305,7 +305,7 @@
         },
         {
           "path": "src/DropSpace.App/Views/MainPage.Settings.cs",
-          "sha256": "2986b8b6fc706f3bd72b26e7d599ed9d5ec7ec6909f12c48aac8e611ba58e608"
+          "sha256": "253e134863d57a2a37391b68ef78883ee7321a2794a5d1e9cf491e5af9880082"
         },
         {
           "path": "src/DropSpace.App/MainWindow.xaml.cs",
@@ -349,7 +349,7 @@
         },
         {
           "path": "scripts/test-ai-release-approval.mjs",
-          "sha256": "2a60562bec93bbf4ef1f3f0a3211ce90f56628d6875474954357ac368340197f"
+          "sha256": "1470da3b8ab78f919bde521e642ee9349669c0dd7e15d85fb3af32858b1c8674"
         },
         {
           "path": "scripts/ai-model-qa/evidence/runtime-37095011004-1/runtime-manifest.json",
@@ -361,7 +361,7 @@
         },
         {
           "path": "src/DropSpace.Core/Lyrics/LyricsMatcher.cs",
-          "sha256": "0aa035b387bd097d7295fe9092c97d9c9a35cc27a88eb21b039892d5259fc6bb"
+          "sha256": "c055cdf740d789a6315f4ba91c7b57efeaae4ca584dc7398fd7ee827e5e8170f"
         },
         {
           "path": "src/DropSpace.Core/Lyrics/LyricsNameAliases.cs",
@@ -373,7 +373,7 @@
         },
         {
           "path": "src/DropSpace.Core/Lyrics/LyricsCandidateSelection.cs",
-          "sha256": "676c0939c7eb8762c9aeab5db021bdfa867bf49ca410641d070bb4cf308354a8"
+          "sha256": "96669a1bb4f1bf15b238edd6658941a958d523f4e55afa3a9f873c00ef9e2b29"
         },
         {
           "path": "src/DropSpace.Core/Lyrics/LyricsCandidateQuality.cs",
@@ -649,7 +649,7 @@
         },
         {
           "path": "src/DropSpace.App/Views/Island/WidgetsExpandedView.xaml.cs",
-          "sha256": "063e00e39658a76cf1e25d2b1111b89a0a8c6b31b2eff698d66fd4436c1b48c6"
+          "sha256": "9476aa04513be63bbf0f8e2a321d57df609ceb669fa03e9994cc18f2d3f7727a"
         },
         {
           "path": "src/DropSpace.Infrastructure/Settings/JsonSettingsService.cs",
@@ -701,15 +701,15 @@
         },
         {
           "path": "src/DropSpace.App/Views/MainPage.xaml",
-          "sha256": "3d0e76f373dbbfdbd9bcd4597481365e544e8165abd1d8f42672b14954eb8fbd"
+          "sha256": "bd089c06f03db4945ec92b281cc2b818c441c40c3e76a4bcc8f485ed198e13dc"
         },
         {
           "path": "src/DropSpace.App/Views/MainPage.xaml.cs",
-          "sha256": "83a249d9f21d35aefe7953bf132bae03cd89557b8334887cbbafc95edc0434a8"
+          "sha256": "d6151995eafe5f90ddde207a80962e6f0e6321eb10ee8dac931eecdf0b704404"
         },
         {
           "path": "src/DropSpace.App/Views/MainPage.Hotkeys.cs",
-          "sha256": "b6c5069314ad98a359edf030bbf0ae8fdde9d4966e4039803b3860f677572de7"
+          "sha256": "2e70f39efdf09843a471ba54aadf50f1162c01e76b5aaa1e202c1840cb7d2098"
         },
         {
           "path": "src/DropSpace.App/Services/GlobalQuickPanelHotkeyService.cs",
@@ -753,7 +753,7 @@
         },
         {
           "path": "src/DropSpace.App/Views/Music/MusicPage.cs",
-          "sha256": "c4cc97b5a87bc152a8f60c1258d1bd00c23997b79e6f83a91b4ddab1cd1d8488"
+          "sha256": "0aec39d88cd81be04a0649807bc8b2f5610e535a1890fe3f46c107ae54365ca7"
         },
         {
           "path": "src/DropSpace.App/Views/Settings/SettingsEditBehavior.cs",
@@ -761,11 +761,11 @@
         },
         {
           "path": "src/DropSpace.App/Views/Settings/SettingsValueSlider.cs",
-          "sha256": "54810aa20b7cf58419c4561d0f0010eb86a6d95c477de662684ea4243f89179e"
+          "sha256": "488d6561b9cc8a15d970ddf958adace6f1525909ffe430eb5d9e55214ae70dca"
         },
         {
           "path": "src/DropSpace.App/Views/Settings/SettingsForm.cs",
-          "sha256": "a53a002015ce2b80e74a7a5e056c6356fc83be9fad7c404307ee8c3e86a080f9"
+          "sha256": "8cffdf0ea00842202f41f961d43602a5a6f75934065577248ba6a8b27533aefd"
         },
         {
           "path": "src/DropSpace.App/Views/Music/LyricsRowCollection.cs",
@@ -773,7 +773,7 @@
         },
         {
           "path": "src/DropSpace.App/Views/Music/AiLyricsSettingsCard.cs",
-          "sha256": "6e0e970cddb6a8bb7c95c4fee9529dc46bbfb2a17c9756335876d940d3ba6d8c"
+          "sha256": "c7c901104c83c114dbfc3776673991590dfe9f607032876a79995e01e2acb7a9"
         },
         {
           "path": "src/DropSpace.App/Views/Island/MediaCompactView.xaml.cs",
@@ -937,43 +937,43 @@
         },
         {
           "path": "src/DropSpace.App/Strings/zh-TW/Resources.resw",
-          "sha256": "046dc8f0b80caa6846d6ff145263e4b98ec85b0754c61eb02bbd5702b1de488b"
+          "sha256": "e26a2a3c493c8e45f0f5a5a1495169724a743e91b1b06b2e257ba93f62207f60"
         },
         {
           "path": "src/DropSpace.App/Strings/ja-JP/Resources.resw",
-          "sha256": "38b30b1a4719427b5b2a83accc29ee982bef16832c14590bc923383e04ff5f72"
+          "sha256": "e6c6f0b47491fb01692a0467e7a19f7e7b8e78fb4a149d6e9fdc431ccd771cf2"
         },
         {
           "path": "src/DropSpace.App/Strings/ko-KR/Resources.resw",
-          "sha256": "613a971ce751376b8adec926656f0edc1f0f5ba24149be42534a1587b2e78d64"
+          "sha256": "3a754cfa7fe664c10d926c48708aee89f7fcd15b4fee7c643d972c632d376075"
         },
         {
           "path": "src/DropSpace.App/Strings/de-DE/Resources.resw",
-          "sha256": "e5514cafa929713227584bd81a736da7b7a79ad7ecd8164b7f2ca9c1557151ee"
+          "sha256": "45786a28cff5c2f3100d4afe98610d5daf437eb9139f5bdec861b40d694b0a76"
         },
         {
           "path": "src/DropSpace.App/Strings/fr-FR/Resources.resw",
-          "sha256": "6401718c941abab92cddcc443e96a8f163f5ad140d338c26e749b80bf92d2a49"
+          "sha256": "3e4eeddd596b8cd9040608a7c1aa12935f3ebdb6baddce37924fcb08540da997"
         },
         {
           "path": "src/DropSpace.App/Strings/es-ES/Resources.resw",
-          "sha256": "ae82ee93ac7bb204fef68293d16f786cfe6ade2dd9d6804e449bb48b5ef68b65"
+          "sha256": "f50f1babd6719b153aa16a8f383ce9f217d4072e6e184c51e4e0e1761c9bb5d7"
         },
         {
           "path": "src/DropSpace.App/Strings/pt-BR/Resources.resw",
-          "sha256": "d9db30cae208bd20ce758e65447de79cafe5f1cca425bb3fece92fe1705b9123"
+          "sha256": "d299d2479507dc562669363fc88b82908434cc84eafdf597e058c7315de68063"
         },
         {
           "path": "src/DropSpace.App/Strings/ru-RU/Resources.resw",
-          "sha256": "99d5e944fbd81ecc2c77d9690d2414dc5c092667621bc65e1fe36321e5a6af23"
+          "sha256": "6a6c083d6c92f1c0f2dbaf3959e2c580723c246d7b0b798e9d9bf89ad80b94d5"
         },
         {
           "path": "src/DropSpace.App/Strings/en-US/Resources.resw",
-          "sha256": "3b2a07cab65a058e66ecad136939c592b8ee55e07d948b3c58173eb217d2b4d8"
+          "sha256": "5deb001d7493e0512d4f3cfde3cc3ad358ca6c86cac1f71be18b2702aac3c1fc"
         },
         {
           "path": "src/DropSpace.App/Strings/zh-CN/Resources.resw",
-          "sha256": "35387033393bd24ff653320fa8e187780c44fdb02e03759da60e7ba930d077ab"
+          "sha256": "f010f5d726bae95f2e13e5be3666a69b47ba4861aba66711b11b14cf590e32e9"
         },
         {
           "path": "src/DropSpace.Infrastructure/Lyrics/LocalInferenceExecutionException.cs",
@@ -1157,7 +1157,7 @@
         },
         {
           "path": "src/DropSpace.App/Views/Settings/DownloadPanel.cs",
-          "sha256": "10e3632b8cd90c063a542b1951498469bfc6867ac57d2803b4bc2a742f957ecb"
+          "sha256": "7a8494e8fffb8643b6ea56f5923938f4c3a42334f179db74c1dfbfe54a1d692c"
         },
         {
           "path": "src/DropSpace.Core/Downloads/DownloadModels.cs",
@@ -1185,7 +1185,7 @@
         },
         {
           "path": "src/DropSpace.Infrastructure/Downloads/DownloadManager.cs",
-          "sha256": "80ffb06652b64ed504cf17d637e01725ccebfd2964be482e6056a013ec82865a"
+          "sha256": "ec388f0002911e3568430dd0e896a3651d1ad95c5c0d43b1e0b5b1176d110e3c"
         },
         {
           "path": "src/DropSpace.Infrastructure/Downloads/DownloadPersistenceQueue.cs",
@@ -1321,7 +1321,51 @@
         },
         {
           "path": "src/DropSpace.App/Services/Agent/DesktopAgentDomain.cs",
-          "sha256": "5999c7805a24c4d834eef4a86bf743dad17e3e095b7720a81b4b411f97a737b1"
+          "sha256": "ab242c20f5d932d68c1b64e5cd7a24961e36aa4d44be66cb658b512e99cb3a5f"
+        },
+        {
+          "path": "src/DropSpace.Core/Agent/AgentAccess.cs",
+          "sha256": "4795bcc94c1c5998f453be65b2b28d4579c676298606d779882b41e043f506f9"
+        },
+        {
+          "path": "src/DropSpace.Core/Agent/AppAgentContracts.cs",
+          "sha256": "a16ae82cf22ccc205081a6648fc7f2251eb04e4b932438d5f8a61e37845475cf"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Agent/AgentAuthorizationStore.cs",
+          "sha256": "cda328bddccc5550135478ec4f04725782982a9ac89f05e0074f78ab1738610e"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Agent/AppAgentHost.cs",
+          "sha256": "b719046edff445c34e887fd30958c479cff11adaf50235d14e149ada37963b3c"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Agent/AppAgentDispatcher.cs",
+          "sha256": "cb16e77ccc5cece79b53dbce6f94ce6a5c49ca257e55bae138b811860edee820"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Agent/ContentAgentDomain.cs",
+          "sha256": "ee950f441148f56a3de4e7d735c9574ad970f56919ec0f162a358b4fbe9843b3"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Settings/AgentAccessPicker.cs",
+          "sha256": "ff6d2a440b7e65aa6ec5b7d04a87927ab4204be9ede52fde7e8023dd444cba6d"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Settings/AgentConnectionsPanel.cs",
+          "sha256": "f93134483debc1272c5ca6a7761ea8a8185613bbd096b016f300b1ace39cc846"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Settings/SettingsLayout.cs",
+          "sha256": "26120e78b70c8404c58bc3b42cbf61fa8492c5514c142fd8afc24f391e988044"
+        },
+        {
+          "path": "src/DropSpace.App/Views/MainPage.SettingsSearch.cs",
+          "sha256": "07b00de1af9e4d368646bf88774818e135665fefc38f70c27d2c62c9f837cb04"
+        },
+        {
+          "path": "src/DropSpace.App/Controls/WidgetFace.cs",
+          "sha256": "118a58ba0a9ea223a8497af10874fcb28d59ff8c12e0aefce1e5def54c2b70f6"
         },
         {
           "path": "src/DropSpace.App/Services/GlobalMusicWindowHotkeyService.cs",
@@ -1396,7 +1440,7 @@
           "sha256": "234d351f36b7049ff1f9778fe538e032cbe0337188fbc5020332de28bec2d698"
         }
       ],
-      "sha256": "8c5f6beec8f8f3cd2200fa96a34d0389488b86f3987e15555dd16029a8867f3a"
+      "sha256": "651ea1d44e2f4a144cdfc78943a7e4fc0fecbfbf95bbb456204ef3e4e5d7a34e"
     },
     "fixtureAdmission": {
       "path": "scripts/plain-hy-production-evidence/source48-admission-v12.json",
@@ -2839,7 +2883,7 @@
     }
   },
   "review": {
-    "path": "scripts/ai-model-qa/evidence/v1.4.0-beta.2-host-review.json",
-    "sha256": "bf80a8080ebaa68d73197507a3b5125b98bba0898a98a138640359e55b457ab3"
+    "path": "scripts/ai-model-qa/evidence/v1.4.0-beta.3-host-review.json",
+    "sha256": "41fb0bcb8cd0cbd5e596bdb7331fd3b46184f9ff11bc5daab68cfdc7426f6f7b"
   }
 }

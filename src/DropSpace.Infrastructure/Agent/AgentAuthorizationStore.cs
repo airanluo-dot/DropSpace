@@ -48,17 +48,21 @@ internal sealed class AgentAuthorizationStore(string directory, TimeProvider clo
                 await using var stream = new FileStream(StorePath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, true);
                 if (stream.Length > MaximumStoreBytes) throw new InvalidDataException("Agent authorization store exceeds its limit.");
                 var document = await JsonSerializer.DeserializeAsync<StoreDocument>(stream, Json, cancellationToken).ConfigureAwait(false);
-                if (document is not { Version: 1, Grants: not null } || document.Grants.Length > MaximumBindings)
+                if (document is not { Version: 1 or 2, Grants: not null } || document.Grants.Length > MaximumBindings)
                     throw new InvalidDataException("Invalid agent authorization store.");
                 var ids = new HashSet<Guid>();
                 foreach (var record in document.Grants)
                 {
                     Validate(record);
+                    if (document.Version == 1 ? record.Access is not null :
+                        record.Access is not { } access || !AgentAccessPolicy.Valid(access))
+                        throw new InvalidDataException("Invalid agent access.");
                     if (!ids.Add(record.Id)) throw new InvalidDataException("Duplicate agent binding.");
                 }
                 foreach (var record in document.Grants)
                     if (!_revokedIds.Contains(record.Id) && (record.BearerHash is not null || record.ExpiresAtUtc > clock.GetUtcNow()))
-                        _grants[record.Id] = new Grant(record);
+                        _grants[record.Id] = new Grant(document.Version == 1
+                            ? record with { Access = AgentAccess.Full } : record);
             }
             _loaded = true;
             Publish();
@@ -71,9 +75,10 @@ internal sealed class AgentAuthorizationStore(string directory, TimeProvider clo
         finally { _gate.Release(); }
     }
 
-    public async Task<(AppAgentBinding Binding, string Key)> CreateAsync(string name, CancellationToken cancellationToken)
+    public async Task<(AppAgentBinding Binding, string Key)> CreateAsync(string name, AgentAccess access, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (access == AgentAccess.None || !AgentAccessPolicy.Valid(access)) throw new ArgumentOutOfRangeException(nameof(access));
         name = name.Trim();
         if (name.Length > 80 || name.Any(char.IsControl)) throw new ArgumentException("Invalid binding name.", nameof(name));
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -85,7 +90,7 @@ internal sealed class AgentAuthorizationStore(string directory, TimeProvider clo
             if (_grants.Count >= MaximumBindings) throw new InvalidOperationException("Agent binding limit reached.");
             var key = Secret();
             var now = clock.GetUtcNow();
-            var record = new GrantRecord(Guid.NewGuid(), name, now, now.AddMinutes(30), null, null, Hash(key), null);
+            var record = new GrantRecord(Guid.NewGuid(), name, now, now.AddMinutes(30), null, null, Hash(key), null, access);
             await SaveAsync(_grants.Values.Select(value => value.Record).Append(record), cancellationToken).ConfigureAwait(false);
             _grants[record.Id] = new Grant(record);
             Publish();
@@ -135,7 +140,30 @@ internal sealed class AgentAuthorizationStore(string directory, TimeProvider clo
                 grant.Record = updated;
                 Publish();
             }
-            return new AuthorizationLease(id, CancellationTokenSource.CreateLinkedTokenSource(grant.Revoked.Token, requestToken));
+            return new AuthorizationLease(id, grant.Record.Access!.Value, grant.Revoked.Token,
+                CancellationTokenSource.CreateLinkedTokenSource(grant.Revoked.Token, requestToken));
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task SetAccessAsync(Guid id, AgentAccess access, CancellationToken cancellationToken)
+    {
+        if (!AgentAccessPolicy.Valid(access)) throw new ArgumentOutOfRangeException(nameof(access));
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ThrowIfFaulted();
+            PruneExpired();
+            if (!_grants.TryGetValue(id, out var grant)) throw new InvalidOperationException("Binding no longer available.");
+            if (grant.Record.Access == access) return;
+            var updated = grant.Record with { Access = access };
+            // Retire leases under the same gate as admission. Keep the credential,
+            // but never let a request authorized by the previous grant return data.
+            Retire(grant.Revoked);
+            _grants[id] = new Grant(grant.Record);
+            await SaveAsync(_grants.Values.Select(value => value.Record.Id == id ? updated : value.Record), cancellationToken).ConfigureAwait(false);
+            _grants[id].Record = updated;
+            Publish();
         }
         finally { _gate.Release(); }
     }
@@ -163,7 +191,7 @@ internal sealed class AgentAuthorizationStore(string directory, TimeProvider clo
 
     private async Task SaveAsync(IEnumerable<GrantRecord> grants, CancellationToken cancellationToken)
     {
-        await WriteAtomicAsync(StorePath, new StoreDocument(1, grants.ToArray()), cancellationToken).ConfigureAwait(false);
+        await WriteAtomicAsync(StorePath, new StoreDocument(2, grants.ToArray()), cancellationToken).ConfigureAwait(false);
         // The new snapshot no longer contains retired grants. Journal compaction is safe
         // only after that durable replace; keeping extra tombstones after failure is safe.
         if (_revokedIds.Count > 0)
@@ -274,7 +302,7 @@ internal sealed class AgentAuthorizationStore(string directory, TimeProvider clo
     private void Publish() => Volatile.Write(ref _snapshot, _grants.Values.Select(value => Project(value.Record)).ToArray());
     private static AppAgentBinding Project(GrantRecord record) => new(record.Id, record.Name,
         record.BearerHash is null ? AppAgentBindingState.Pending : AppAgentBindingState.Paired,
-        record.CreatedAtUtc, record.ExpiresAtUtc, record.PairedAtUtc, record.LastUsedAtUtc);
+        record.CreatedAtUtc, record.ExpiresAtUtc, record.PairedAtUtc, record.LastUsedAtUtc, record.Access!.Value);
     private static string Secret() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     private static bool IsSecret(string value) => value.Length == 43 && value.All(character =>
         char.IsAsciiLetterOrDigit(character) || character is '-' or '_');
@@ -306,7 +334,7 @@ internal sealed class AgentAuthorizationStore(string directory, TimeProvider clo
         finally { _gate.Release(); }
     }
     internal sealed record GrantRecord(Guid Id, string Name, DateTimeOffset CreatedAtUtc, DateTimeOffset? ExpiresAtUtc,
-        DateTimeOffset? PairedAtUtc, DateTimeOffset? LastUsedAtUtc, string? PairingHash, string? BearerHash);
+        DateTimeOffset? PairedAtUtc, DateTimeOffset? LastUsedAtUtc, string? PairingHash, string? BearerHash, AgentAccess? Access = null);
     private sealed record StoreDocument(int Version, GrantRecord[] Grants);
     private sealed record RevocationDocument(int Version, Guid[] Ids);
     private sealed class Grant(GrantRecord record)
@@ -314,10 +342,16 @@ internal sealed class AgentAuthorizationStore(string directory, TimeProvider clo
         public GrantRecord Record { get; set; } = record;
         public CancellationTokenSource Revoked { get; } = new();
     }
-    internal sealed class AuthorizationLease(Guid bindingId, CancellationTokenSource source) : IDisposable
+    internal sealed class AuthorizationLease(Guid bindingId, AgentAccess access, CancellationToken lifetime, CancellationTokenSource source) : IDisposable
     {
         public Guid BindingId { get; } = bindingId;
+        public AgentAccess Access { get; } = access;
         public CancellationToken Token => source.Token;
+        public void CheckCurrent()
+        {
+            lifetime.ThrowIfCancellationRequested();
+            Token.ThrowIfCancellationRequested();
+        }
         public void Dispose() => source.Dispose();
     }
 }

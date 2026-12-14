@@ -1007,8 +1007,8 @@
   <data name="RelayReasonWatcherInterrupted" xml:space="preserve"><value>Наблюдение за папкой прервано. Приостановите и возобновите его для повторной попытки.</value></data>
   <data name="RelayReasonEventsOverflow" xml:space="preserve"><value>Слишком много изменений файлов; некоторые новые файлы могли быть пропущены.</value></data>
   <data name="AgentConnectionsTitle" xml:space="preserve"><value>Подключения агентов</value></data>
-  <data name="AgentConnectionsDescription" xml:space="preserve"><value>Подключайте агентов на этом компьютере к данным, функциям и настройкам DropSpace.</value></data>
-  <data name="AgentAccessDescription" xml:space="preserve"><value>Каждое подключение даёт доступ к рабочему пространству. Передавайте ключ сопряжения только доверенному агенту.</value></data>
+  <data name="AgentConnectionsDescription" xml:space="preserve"><value>Настройте доступ каждого агента. Передавайте ключ только доверенным агентам.</value></data>
+  <data name="AgentAccessDescription" xml:space="preserve"><value>Чтение включает содержимое файлов. У закреплённых элементов сохраняются права источника.</value></data>
   <data name="AgentNameLabel" xml:space="preserve"><value>Имя агента</value></data>
   <data name="AgentNamePlaceholder" xml:space="preserve"><value>Например: помощник по программированию</value></data>
   <data name="AgentCreateKey" xml:space="preserve"><value>Создать ключ сопряжения</value></data>
@@ -1021,7 +1021,7 @@
   <data name="AgentInactive" xml:space="preserve"><value>Неактивно · нет авторизованных агентов</value></data>
   <data name="AgentInvitationReady" xml:space="preserve"><value>Ключ создан. Скопируйте запрос до {0}.</value></data>
   <data name="AgentNoBindings" xml:space="preserve"><value>Нет подключённых агентов.</value></data>
-  <data name="AgentPaired" xml:space="preserve"><value>Сопряжено · доступ разрешён</value></data>
+  <data name="AgentPaired" xml:space="preserve"><value>Сопряжено</value></data>
   <data name="AgentPending" xml:space="preserve"><value>Ожидание сопряжения</value></data>
   <data name="AgentLastActivity" xml:space="preserve"><value>Последняя активность: {0}</value></data>
   <data name="AgentRevoke" xml:space="preserve"><value>Отозвать доступ</value></data>
@@ -1088,4 +1088,20 @@
   <data name="LyricsSources" xml:space="preserve"><value>Источники текстов</value></data>
   <data name="LyricsDisplay" xml:space="preserve"><value>Отображение и синхронизация текста</value></data>
   <data name="MusicPreferences" xml:space="preserve"><value>Настройки музыки</value></data>
+  <data name="AgentReadable" xml:space="preserve"><value>Доступные данные</value></data>
+  <data name="AgentAllData" xml:space="preserve"><value>Выбрать всё</value></data>
+  <data name="AgentClipboard" xml:space="preserve"><value>История буфера обмена</value></data>
+  <data name="AgentRecent" xml:space="preserve"><value>Передача файлов и результаты</value></data>
+  <data name="AgentMusic" xml:space="preserve"><value>Музыка, тексты и ИИ</value></data>
+  <data name="AgentDownloads" xml:space="preserve"><value>Загрузки и адреса</value></data>
+  <data name="AgentSharing" xml:space="preserve"><value>Устройства, передача и обмен</value></data>
+  <data name="AgentExtensions" xml:space="preserve"><value>DLC и настройки модулей</value></data>
+  <data name="AgentSystem" xml:space="preserve"><value>Уведомления, виджеты и громкость</value></data>
+  <data name="AgentPreferences" xml:space="preserve"><value>Настройки и хранилище</value></data>
+  <data name="AgentFull" xml:space="preserve"><value>Разрешить полное управление</value></data>
+  <data name="AgentFullHelp" xml:space="preserve"><value>Требуются все категории. Разрешает менять данные и настройки, выполнять действия и отправлять файлы. Снятие любой отметки отключает полное управление.</value></data>
+  <data name="AgentNoAccess" xml:space="preserve"><value>Нет доступа к данным</value></data>
+  <data name="AgentReadOnly" xml:space="preserve"><value>Только чтение · {0}</value></data>
+  <data name="AgentEditAccess" xml:space="preserve"><value>Управление доступом</value></data>
+  <data name="AgentNewName" xml:space="preserve"><value>Имя нового агента</value></data>
 </root>

@@ -467,6 +467,18 @@ public sealed partial class SqliteItemRepository(
             command.Parameters.AddWithValue("@source", (int)query.Source.Value);
         }
 
+        if (query.AllowedSources is { } permitted)
+        {
+            var parameters = new List<string>(permitted.Count);
+            foreach (var source in permitted)
+            {
+                var parameter = "@allowed" + parameters.Count;
+                parameters.Add(parameter);
+                command.Parameters.AddWithValue(parameter, (int)source);
+            }
+            clauses.Add(parameters.Count == 0 ? "0" : $"i.source IN ({string.Join(",", parameters)})");
+        }
+
         if (query.PinnedOnly)
         {
             clauses.Add("i.is_pinned = 1");

@@ -1007,8 +1007,8 @@ Der Download aktiviert die KI nicht und ändert weder das ausgewählte Modell no
   <data name="RelayReasonWatcherInterrupted" xml:space="preserve"><value>Die Ordnerüberwachung wurde unterbrochen. Pausieren und fortsetzen, um es erneut zu versuchen.</value></data>
   <data name="RelayReasonEventsOverflow" xml:space="preserve"><value>Zu viele Dateiänderungen; einige neue Dateien wurden möglicherweise nicht erfasst.</value></data>
   <data name="AgentConnectionsTitle" xml:space="preserve"><value>Agent-Verbindungen</value></data>
-  <data name="AgentConnectionsDescription" xml:space="preserve"><value>Verbinde Agents auf diesem Computer mit deinen DropSpace-Daten, Funktionen und Einstellungen.</value></data>
-  <data name="AgentAccessDescription" xml:space="preserve"><value>Jede Verbindung erlaubt den Zugriff auf deinen Arbeitsbereich. Gib einen Kopplungsschlüssel nur einem vertrauenswürdigen Agent.</value></data>
+  <data name="AgentConnectionsDescription" xml:space="preserve"><value>Lege den Zugriff für jeden Agenten einzeln fest. Gib den Schlüssel nur an vertrauenswürdige Agenten weiter.</value></data>
+  <data name="AgentAccessDescription" xml:space="preserve"><value>Die Auswahl erlaubt das Lesen einschließlich Dateiinhalten. Für angeheftete Elemente gilt die Berechtigung der Quelle.</value></data>
   <data name="AgentNameLabel" xml:space="preserve"><value>Name des Agents</value></data>
   <data name="AgentNamePlaceholder" xml:space="preserve"><value>Zum Beispiel: mein Programmierassistent</value></data>
   <data name="AgentCreateKey" xml:space="preserve"><value>Kopplungsschlüssel erstellen</value></data>
@@ -1021,7 +1021,7 @@ Der Download aktiviert die KI nicht und ändert weder das ausgewählte Modell no
   <data name="AgentInactive" xml:space="preserve"><value>Inaktiv · keine autorisierten Agents</value></data>
   <data name="AgentInvitationReady" xml:space="preserve"><value>Schlüssel erstellt. Kopiere den Einrichtungsprompt vor {0}.</value></data>
   <data name="AgentNoBindings" xml:space="preserve"><value>Keine Agent-Verbindungen.</value></data>
-  <data name="AgentPaired" xml:space="preserve"><value>Gekoppelt · Zugriff autorisiert</value></data>
+  <data name="AgentPaired" xml:space="preserve"><value>Gekoppelt</value></data>
   <data name="AgentPending" xml:space="preserve"><value>Wartet auf Kopplung</value></data>
   <data name="AgentLastActivity" xml:space="preserve"><value>Letzte Aktivität: {0}</value></data>
   <data name="AgentRevoke" xml:space="preserve"><value>Zugriff widerrufen</value></data>
@@ -1088,4 +1088,20 @@ Der Download aktiviert die KI nicht und ändert weder das ausgewählte Modell no
   <data name="LyricsSources" xml:space="preserve"><value>Liedtextquellen</value></data>
   <data name="LyricsDisplay" xml:space="preserve"><value>Liedtextanzeige und Timing</value></data>
   <data name="MusicPreferences" xml:space="preserve"><value>Musikeinstellungen</value></data>
+  <data name="AgentReadable" xml:space="preserve"><value>Lesbare Daten</value></data>
+  <data name="AgentAllData" xml:space="preserve"><value>Alle auswählen</value></data>
+  <data name="AgentClipboard" xml:space="preserve"><value>Zwischenablageverlauf</value></data>
+  <data name="AgentRecent" xml:space="preserve"><value>Dateiübergabe und Ausgaben</value></data>
+  <data name="AgentMusic" xml:space="preserve"><value>Musik, Liedtexte und KI</value></data>
+  <data name="AgentDownloads" xml:space="preserve"><value>Downloads und URLs</value></data>
+  <data name="AgentSharing" xml:space="preserve"><value>Geräte, Übertragungen und Freigaben</value></data>
+  <data name="AgentExtensions" xml:space="preserve"><value>DLC und Moduleinstellungen</value></data>
+  <data name="AgentSystem" xml:space="preserve"><value>Mitteilungen, Widgets und Lautstärke</value></data>
+  <data name="AgentPreferences" xml:space="preserve"><value>App-Einstellungen und Speicher</value></data>
+  <data name="AgentFull" xml:space="preserve"><value>Vollzugriff erlauben</value></data>
+  <data name="AgentFullHelp" xml:space="preserve"><value>Erfordert alle Kategorien. Erlaubt Änderungen, Aktionen und Dateiversand. Abwählen einer Kategorie beendet den Vollzugriff.</value></data>
+  <data name="AgentNoAccess" xml:space="preserve"><value>Kein Datenzugriff</value></data>
+  <data name="AgentReadOnly" xml:space="preserve"><value>Nur lesen · {0}</value></data>
+  <data name="AgentEditAccess" xml:space="preserve"><value>Zugriff verwalten</value></data>
+  <data name="AgentNewName" xml:space="preserve"><value>Name des neuen Agenten</value></data>
 </root>

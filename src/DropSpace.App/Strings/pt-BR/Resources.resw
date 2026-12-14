@@ -1007,8 +1007,8 @@ O download não ativa a IA nem altera o modelo ou o modo de GPU selecionado.</va
   <data name="RelayReasonWatcherInterrupted" xml:space="preserve"><value>O monitoramento da pasta foi interrompido. Pause e retome para tentar novamente.</value></data>
   <data name="RelayReasonEventsOverflow" xml:space="preserve"><value>Ocorreram muitas alterações; alguns arquivos novos podem não ter sido detectados.</value></data>
   <data name="AgentConnectionsTitle" xml:space="preserve"><value>Conexões de agentes</value></data>
-  <data name="AgentConnectionsDescription" xml:space="preserve"><value>Conecte os agentes deste computador aos dados, recursos e configurações do DropSpace.</value></data>
-  <data name="AgentAccessDescription" xml:space="preserve"><value>Cada vínculo concede acesso ao seu espaço de trabalho. Compartilhe a chave de pareamento apenas com um agente confiável.</value></data>
+  <data name="AgentConnectionsDescription" xml:space="preserve"><value>Defina o acesso de cada agente. Compartilhe a chave apenas com agentes de confiança.</value></data>
+  <data name="AgentAccessDescription" xml:space="preserve"><value>A leitura inclui o conteúdo dos arquivos. Itens fixados mantêm as permissões de origem.</value></data>
   <data name="AgentNameLabel" xml:space="preserve"><value>Nome do agente</value></data>
   <data name="AgentNamePlaceholder" xml:space="preserve"><value>Por exemplo: meu assistente de programação</value></data>
   <data name="AgentCreateKey" xml:space="preserve"><value>Criar chave de pareamento</value></data>
@@ -1021,7 +1021,7 @@ O download não ativa a IA nem altera o modelo ou o modo de GPU selecionado.</va
   <data name="AgentInactive" xml:space="preserve"><value>Inativo · nenhum agente autorizado</value></data>
   <data name="AgentInvitationReady" xml:space="preserve"><value>Chave criada. Copie o prompt antes de {0}.</value></data>
   <data name="AgentNoBindings" xml:space="preserve"><value>Nenhum agente vinculado.</value></data>
-  <data name="AgentPaired" xml:space="preserve"><value>Pareado · acesso autorizado</value></data>
+  <data name="AgentPaired" xml:space="preserve"><value>Emparelhado</value></data>
   <data name="AgentPending" xml:space="preserve"><value>Aguardando pareamento</value></data>
   <data name="AgentLastActivity" xml:space="preserve"><value>Última atividade: {0}</value></data>
   <data name="AgentRevoke" xml:space="preserve"><value>Revogar acesso</value></data>
@@ -1088,4 +1088,20 @@ O download não ativa a IA nem altera o modelo ou o modo de GPU selecionado.</va
   <data name="LyricsSources" xml:space="preserve"><value>Fontes de letras</value></data>
   <data name="LyricsDisplay" xml:space="preserve"><value>Exibição e sincronização de letras</value></data>
   <data name="MusicPreferences" xml:space="preserve"><value>Configurações de música</value></data>
+  <data name="AgentReadable" xml:space="preserve"><value>Dados que o agente pode ler</value></data>
+  <data name="AgentAllData" xml:space="preserve"><value>Selecionar tudo</value></data>
+  <data name="AgentClipboard" xml:space="preserve"><value>Histórico da área de transferência</value></data>
+  <data name="AgentRecent" xml:space="preserve"><value>Repasse de arquivos e saídas</value></data>
+  <data name="AgentMusic" xml:space="preserve"><value>Música, letras e IA</value></data>
+  <data name="AgentDownloads" xml:space="preserve"><value>Downloads e endereços</value></data>
+  <data name="AgentSharing" xml:space="preserve"><value>Dispositivos, transferências e compartilhamento</value></data>
+  <data name="AgentExtensions" xml:space="preserve"><value>DLC e ajustes dos módulos</value></data>
+  <data name="AgentSystem" xml:space="preserve"><value>Notificações, widgets e volume</value></data>
+  <data name="AgentPreferences" xml:space="preserve"><value>Configurações e armazenamento</value></data>
+  <data name="AgentFull" xml:space="preserve"><value>Permitir controle total</value></data>
+  <data name="AgentFullHelp" xml:space="preserve"><value>Exige todas as categorias. Permite alterar dados e ajustes, executar ações e enviar arquivos. Desmarcar uma categoria desativa o controle total.</value></data>
+  <data name="AgentNoAccess" xml:space="preserve"><value>Sem acesso a dados</value></data>
+  <data name="AgentReadOnly" xml:space="preserve"><value>Somente leitura · {0}</value></data>
+  <data name="AgentEditAccess" xml:space="preserve"><value>Gerenciar acesso</value></data>
+  <data name="AgentNewName" xml:space="preserve"><value>Nome do novo agente</value></data>
 </root>

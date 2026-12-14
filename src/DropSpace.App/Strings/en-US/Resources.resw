@@ -1009,8 +1009,8 @@ Downloading does not enable AI or change your selected model or GPU mode.</value
   <data name="RelayReasonWatcherInterrupted" xml:space="preserve"><value>Folder monitoring was interrupted. Pause and resume to retry.</value></data>
   <data name="RelayReasonEventsOverflow" xml:space="preserve"><value>Too many file changes occurred; some new files may have been missed.</value></data>
   <data name="AgentConnectionsTitle" xml:space="preserve"><value>Agent connections</value></data>
-  <data name="AgentConnectionsDescription" xml:space="preserve"><value>Connect agents on this computer to your DropSpace data, features and settings.</value></data>
-  <data name="AgentAccessDescription" xml:space="preserve"><value>Each binding grants access to your workspace. Share a pairing key only with an agent you trust.</value></data>
+  <data name="AgentConnectionsDescription" xml:space="preserve"><value>Set access for each agent. Only share a pairing key with an agent you trust.</value></data>
+  <data name="AgentAccessDescription" xml:space="preserve"><value>Selections allow reading, including file contents. Pinned items keep their source permissions.</value></data>
   <data name="AgentNameLabel" xml:space="preserve"><value>Agent name</value></data>
   <data name="AgentNamePlaceholder" xml:space="preserve"><value>For example, my coding assistant</value></data>
   <data name="AgentCreateKey" xml:space="preserve"><value>Create pairing key</value></data>
@@ -1023,7 +1023,7 @@ Downloading does not enable AI or change your selected model or GPU mode.</value
   <data name="AgentInactive" xml:space="preserve"><value>Inactive · no authorized agents</value></data>
   <data name="AgentInvitationReady" xml:space="preserve"><value>Pairing key ready. Copy the setup prompt before {0}.</value></data>
   <data name="AgentNoBindings" xml:space="preserve"><value>No agent bindings.</value></data>
-  <data name="AgentPaired" xml:space="preserve"><value>Paired · access authorized</value></data>
+  <data name="AgentPaired" xml:space="preserve"><value>Paired</value></data>
   <data name="AgentPending" xml:space="preserve"><value>Waiting for pairing</value></data>
   <data name="AgentLastActivity" xml:space="preserve"><value>Last activity: {0}</value></data>
   <data name="AgentRevoke" xml:space="preserve"><value>Revoke access</value></data>
@@ -1090,4 +1090,20 @@ Downloading does not enable AI or change your selected model or GPU mode.</value
   <data name="LyricsSources" xml:space="preserve"><value>Lyrics sources</value></data>
   <data name="LyricsDisplay" xml:space="preserve"><value>Lyrics display and timing</value></data>
   <data name="MusicPreferences" xml:space="preserve"><value>Music settings</value></data>
+  <data name="AgentReadable" xml:space="preserve"><value>Data the agent can read</value></data>
+  <data name="AgentAllData" xml:space="preserve"><value>Select all</value></data>
+  <data name="AgentClipboard" xml:space="preserve"><value>Clipboard history</value></data>
+  <data name="AgentRecent" xml:space="preserve"><value>File relay and outputs</value></data>
+  <data name="AgentMusic" xml:space="preserve"><value>Music, lyrics and AI</value></data>
+  <data name="AgentDownloads" xml:space="preserve"><value>Downloads and URLs</value></data>
+  <data name="AgentSharing" xml:space="preserve"><value>Devices, transfers and shares</value></data>
+  <data name="AgentExtensions" xml:space="preserve"><value>DLC and module settings</value></data>
+  <data name="AgentSystem" xml:space="preserve"><value>Notifications, widgets and volume</value></data>
+  <data name="AgentPreferences" xml:space="preserve"><value>App settings and storage</value></data>
+  <data name="AgentFull" xml:space="preserve"><value>Allow full control</value></data>
+  <data name="AgentFullHelp" xml:space="preserve"><value>Requires all categories. Allows changes to data and settings, actions and file transfers. Clearing any category turns off full control.</value></data>
+  <data name="AgentNoAccess" xml:space="preserve"><value>No data access</value></data>
+  <data name="AgentReadOnly" xml:space="preserve"><value>Read only · {0}</value></data>
+  <data name="AgentEditAccess" xml:space="preserve"><value>Manage access</value></data>
+  <data name="AgentNewName" xml:space="preserve"><value>New agent name</value></data>
 </root>
