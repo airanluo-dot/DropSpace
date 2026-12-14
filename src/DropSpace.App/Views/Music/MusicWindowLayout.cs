@@ -3,7 +3,7 @@ using Windows.Foundation;
 namespace DropSpace.App.Views.Music;
 
 /// <summary>Presentation geometry only. No media, timers, sessions or settings ownership.</summary>
-internal sealed record MusicWindowFrame(Rect Cover, Rect Metadata, Rect Controls, Rect Lyrics,
+internal readonly record struct MusicWindowFrame(Rect Cover, Rect Metadata, Rect Controls, Rect Lyrics,
     Rect Translation, Rect Footer, double LyricsOpacity, double ControlsOpacity,
     double TitleSize, double ArtistSize, double CoverRadius, double PlaybackMix, double CoverScale)
 {
@@ -21,8 +21,8 @@ internal sealed record MusicWindowFrame(Rect Cover, Rect Metadata, Rect Controls
     // Move along the bottom edge to the dock, then lift the title alongside
     // the thumbnail. The return trip first makes room for the growing cover.
     // Every returned rectangle is a displayed pose, including interruptions.
-    private static (Rect Cover, Rect Title) RouteArtwork(MusicWindowFrame from,
-        MusicWindowFrame to, double t, Rect cover, Rect title, bool retargeted)
+    private static (Rect Cover, Rect Title) RouteArtwork(in MusicWindowFrame from,
+        in MusicWindowFrame to, double t, Rect cover, Rect title, bool retargeted)
     {
         if (from.IsHeader == to.IsHeader) return (cover, title);
         static Rect Lerp(Rect a, Rect b, double u) => new(
@@ -74,7 +74,7 @@ internal sealed record MusicWindowFrame(Rect Cover, Rect Metadata, Rect Controls
         }
     }
 
-    internal static MusicWindowFrame Interpolate(MusicWindowFrame from, MusicWindowFrame to, double t,
+    internal static MusicWindowFrame Interpolate(in MusicWindowFrame from, in MusicWindowFrame to, double t,
         MusicWindowFrame? previous, double velocityScale)
     {
         // A fresh input takes effect on the first frame. During an interruption

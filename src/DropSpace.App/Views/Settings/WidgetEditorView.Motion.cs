@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using DropSpace.Rendering;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI.ViewManagement;
@@ -65,10 +66,10 @@ public sealed partial class WidgetEditorView
             _fromX = Offset.X;
             _fromY = Offset.Y;
             _started = Stopwatch.GetTimestamp();
-            CompositionTarget.Rendering += OnFrame;
+            CompositionFrames.Tick += OnFrame;
         }
 
-        private void OnFrame(object? sender, object args)
+        private void OnFrame()
         {
             if (_started == 0) return;
             var t = Stopwatch.GetElapsedTime(_started).TotalMilliseconds / 168;
@@ -82,7 +83,7 @@ public sealed partial class WidgetEditorView
         private void Stop()
         {
             if (_started == 0) return;
-            CompositionTarget.Rendering -= OnFrame;
+            CompositionFrames.Tick -= OnFrame;
             _started = 0;
         }
 

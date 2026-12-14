@@ -1,5 +1,15 @@
 # Windows motion and material ownership
 
+## Display callbacks
+
+`DropSpace.Rendering.CompositionFrames` shares the XAML rendering event on
+each UI thread. Consumers take no event arguments. The native subscription
+uses the `ICompositionTargetStatics` interface in Microsoft.UI.Xaml.winmd.
+The projected event remains available if direct registration fails.
+Releasing the last listener removes the native callback. A queued callback
+for the old subscription has an empty listener list. Diagnostics that need
+their own independent observation still use the public XAML event.
+
 ## The Island
 
 `IslandExperienceCoordinator` selects the current presentation. `OverlayMotionController`
@@ -58,6 +68,13 @@ A flyout or submenu owns the frontmost position until it closes.
   around the artwork's lower corner. Keep the reading column at its final wrap width
   while revealing it, and apply the moving edge to the existing row masks. Minimize
   and hide stop background rendering and release presentation ownership.
+  Use the displayed row transform for focus and edge masks. The arranged
+  offset can lead the rendered text during inertial scroll or live resize.
+  The cover keeps one rectangle clip bound to its actual visual size.
+  The animated background computes the region that every pose of its opaque
+  mesh covers, retaining a guarded underlay wherever the grid can expose it.
+- Owned dialogs inherit the window's explicit appearance on presentation,
+  after any earlier dialog on that root has closed.
 
 ## Manual checks
 
@@ -83,3 +100,11 @@ then drag a temporary file over the retracting surface and cancel. Check timer
 flyouts for at least a second with the submenu open. A live popup can still be
 behind its owner. Compare the actual window order and pointer target. For timing,
 stop recording and sample active intervals separately from intentional stillness.
+
+For the music window, toggle the portrait cover rapidly and watch the corner
+when it stops. Check both themes, resize through the split view, then minimize
+and restore. The portrait diagnostic checks the title against actual artwork
+bounds during interruptions. Check focus while the lyric list is moving.
+For a background mesh change compare the final BGRA8 output over the same
+blurred texture, with and without the full underlay. Include the last portrait
+preset, whose lower boundary crosses the viewport.

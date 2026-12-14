@@ -113,6 +113,8 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
         private readonly ID3D11SamplerState[] _samplers = new ID3D11SamplerState[2];
         private readonly ID3D11ShaderResourceView[] _resourcePair = new ID3D11ShaderResourceView[2];
         private ID3D11RasterizerState _rasterizerState;
+        private ID3D11RasterizerState _underlayClip;
+        private float _coveredFraction;
 
         public AppleMusicIosRenderer(
             AppleMusicIosBackgroundSettings settings = null,
@@ -165,7 +167,7 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
         private (AppleMusicPinchVertex[] Vertices, ushort[] Indices) CreateMesh(
             bool isVerticalLayout)
         {
-            return AppleMusicIosMesh.Create(
+            var mesh = AppleMusicIosMesh.Create(
                 isVerticalLayout ? PresetIndex : LandscapePresetIndex,
                 isVerticalLayout,
                 isVerticalLayout
@@ -174,6 +176,8 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
                 isVerticalLayout
                     ? _settings.PortraitSubdivisionLevels
                     : _settings.LandscapeSubdivisionLevels);
+            _coveredFraction = AppleMusicIosMesh.CoveredFractionFromTop(mesh.Vertices);
+            return mesh;
         }
 
         // DropSpace supplies its existing process-loopback signal. No audio endpoint,
@@ -715,16 +719,32 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
             if (lyricsModeMix >= 1f)
             {
                 BindPixelShaderResources(lyricsBackdrop);
-                // Keep a treated layer beneath gaps exposed by the moving mesh.
-                DrawFullscreenMaterial(_materialTreatedPixelShader);
+                DrawUnderlay(_materialTreatedPixelShader);
                 DrawPinchMesh(_pinchPixelShader);
                 return;
             }
 
             BindPixelShaderResources(lyricsBackdrop, ordinaryBackdrop);
-            // Composite the fullscreen layer and warped lyric mesh.
-            DrawFullscreenMaterial(_materialCompositePixelShader);
+            DrawUnderlay(_materialCompositePixelShader);
             DrawPinchMesh(_pinchCompositePixelShader);
+        }
+
+        private void DrawUnderlay(ID3D11PixelShader pixelShader)
+        {
+            // FinishMaterial writes alpha 1 and blending is disabled. Only
+            // shade the strip the mesh can expose, with a pixel of guard.
+            if (_coveredFraction >= 1) return;
+            int top = (int)(_coveredFraction * _compositionPresenter.Height) - 1;
+            if (top <= 0)
+            {
+                DrawFullscreenMaterial(pixelShader);
+                return;
+            }
+            _context.RSSetScissorRect(new Vortice.RawRect(
+                0, top, _compositionPresenter.Width, _compositionPresenter.Height));
+            _context.RSSetState(_underlayClip);
+            DrawFullscreenMaterial(pixelShader);
+            _context.RSSetState(_rasterizerState);
         }
 
         private void DrawFullscreenMaterial(ID3D11PixelShader pixelShader)
@@ -831,10 +851,10 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
                     MinLOD = 0f,
                     MaxLOD = float.MaxValue,
                 });
-            _rasterizerState = _device.CreateRasterizerState(
-                new RasterizerDescription(
-                    CullMode.None,
-                    Vortice.Direct3D11.FillMode.Solid));
+            var rasterizer = new RasterizerDescription(CullMode.None, Vortice.Direct3D11.FillMode.Solid);
+            _rasterizerState = _device.CreateRasterizerState(rasterizer);
+            rasterizer.ScissorEnable = true;
+            _underlayClip = _device.CreateRasterizerState(rasterizer);
         }
 
         private void RecreatePinchMeshBuffers()
@@ -1129,6 +1149,8 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI
                 _rotationSurface?.Dispose();
                 _rotationSurface = null;
 
+                _underlayClip?.Dispose();
+                _underlayClip = null;
                 _rasterizerState?.Dispose();
                 _rasterizerState = null;
                 for (var i = 0; i < _samplers.Length; i++)

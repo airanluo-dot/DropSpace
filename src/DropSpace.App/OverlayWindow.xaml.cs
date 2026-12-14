@@ -14,6 +14,7 @@ using DropSpace.Core.Models;
 using DropSpace.Core.Overlay;
 using DropSpace.Core.Preview;
 using DropSpace.Core.Updates;
+using DropSpace.Rendering;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
@@ -860,7 +861,7 @@ public sealed partial class OverlayWindow : Window
         if (reducedMotion && !_hideWhenSettled && !_applyingAnimationFrame)
         {
             if (_displayAnimationFrames) UseTimerAnimationFrames();
-            OnAnimationFrame(null, EventArgs.Empty);
+            OnAnimationFrame();
         }
     }
 
@@ -908,7 +909,7 @@ public sealed partial class OverlayWindow : Window
         Cleanup("motion blur", ResetMotionBlur);
         Cleanup("animation timer", () => _animationTimer?.Stop());
         if (_displayAnimationFrames)
-            Cleanup("display frame observer", () => CompositionTarget.Rendering -= OnDisplayAnimationFrame);
+            Cleanup("display frame observer", () => CompositionFrames.Tick -= OnDisplayAnimationFrame);
         _displayAnimationFrames = false;
         _hasFrameSubscription = false;
         _framePacer.Reset();
@@ -1456,7 +1457,7 @@ public sealed partial class OverlayWindow : Window
         _displayAnimationFrames = true;
         RefreshAnimationRefreshRate();
         _framePacer.Reset();
-        CompositionTarget.Rendering += OnDisplayAnimationFrame;
+        CompositionFrames.Tick += OnDisplayAnimationFrame;
     }
 
     private void UseTimerAnimationFrames()
@@ -1464,7 +1465,7 @@ public sealed partial class OverlayWindow : Window
         ResetMotionBlur();
         if (_displayAnimationFrames)
         {
-            CompositionTarget.Rendering -= OnDisplayAnimationFrame;
+            CompositionFrames.Tick -= OnDisplayAnimationFrame;
             _displayAnimationFrames = false;
             _framePacer.Reset();
         }
@@ -1481,7 +1482,7 @@ public sealed partial class OverlayWindow : Window
         _animationTimer?.Stop();
         if (_displayAnimationFrames)
         {
-            CompositionTarget.Rendering -= OnDisplayAnimationFrame;
+            CompositionFrames.Tick -= OnDisplayAnimationFrame;
             _displayAnimationFrames = false;
         }
         _framePacer.Reset();
@@ -1507,21 +1508,21 @@ public sealed partial class OverlayWindow : Window
 
     private void OnTimerAnimationFrame(DispatcherQueueTimer sender, object args)
     {
-        OnAnimationFrame(sender, args);
+        OnAnimationFrame();
     }
 
-    private void OnDisplayAnimationFrame(object? sender, object args)
+    private void OnDisplayAnimationFrame()
     {
-        if (_displayAnimationFrames) OnAnimationFrame(sender, args);
+        if (_displayAnimationFrames) OnAnimationFrame();
     }
 
     private void AdvanceCapturedFrame()
     {
         if (_displayAnimationFrames && _motion.IsGeometryAnimating)
-            OnAnimationFrame(null, EventArgs.Empty);
+            OnAnimationFrame();
     }
 
-    private void OnAnimationFrame(object? sender, object args)
+    private void OnAnimationFrame()
     {
         if (_closing || !_hasFrameSubscription || _applyingAnimationFrame) return;
         _applyingAnimationFrame = true;

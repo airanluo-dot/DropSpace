@@ -2,7 +2,6 @@ using System.Runtime.InteropServices;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 using Windows.Graphics.Capture;
 using Windows.Graphics.DirectX.Direct3D11;
@@ -52,7 +51,7 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
     private bool _hasRendered;
     private bool _waitingForPanelLayout;
     private bool _hostMovePending;
-    private EventHandler<object>? _hostMoveHandler;
+    private Action? _hostMoveHandler;
     private CaptureInterop.Point _renderedOrigin;
     private double _renderedPanelWidth, _renderedPanelHeight;
     private GlassRefreshMeasurement? _measurement;
@@ -167,14 +166,14 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
         if (_hostMovePending) return;
         _hostMovePending = true;
         _hostMoveHandler ??= CreateHostMoveHandler(_generation);
-        CompositionTarget.Rendering += _hostMoveHandler;
+        CompositionFrames.Tick += _hostMoveHandler;
     }
 
-    private EventHandler<object> CreateHostMoveHandler(int generation) => (_, _) =>
+    private Action CreateHostMoveHandler(int generation) => () =>
     {
         // A callback copied before Stop must not consume a new monitor's move.
         if (generation != _generation || !_hostMovePending) return;
-        CompositionTarget.Rendering -= _hostMoveHandler;
+        CompositionFrames.Tick -= _hostMoveHandler;
         _hostMovePending = false;
         Render();
     };
@@ -380,7 +379,7 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
     {
         if (_hostMovePending)
         {
-            CompositionTarget.Rendering -= _hostMoveHandler;
+            CompositionFrames.Tick -= _hostMoveHandler;
             _hostMovePending = false;
         }
         _hostMoveHandler = null;

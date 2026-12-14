@@ -12,6 +12,7 @@ using DropSpace.Core.Abstractions;
 using DropSpace.Core.Lyrics;
 using DropSpace.Core.Media;
 using DropSpace.Core.Policies;
+using DropSpace.Rendering;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI;
 using Microsoft.UI.Dispatching;
@@ -51,7 +52,8 @@ public sealed partial class MusicWindow : Window
     private readonly Grid _playShapes = new();
     private readonly DropSpaceSymbol _playShape = new() { SymbolKey = "play.fill", IconSize = 40 };
     private readonly DropSpaceSymbol _pauseShape = new() { SymbolKey = "pause.fill", IconSize = 40 };
-    private readonly Border _cover = new() { CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(ColorHelper.FromArgb(24, 255, 255, 255)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    private Microsoft.UI.Composition.RectangleClip _coverClip = null!;
+    private readonly Border _cover = new() { Background = new SolidColorBrush(ColorHelper.FromArgb(24, 255, 255, 255)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly Image _artwork = new() { Stretch = Stretch.UniformToFill };
     private readonly StackPanel _noArtwork = new() { Spacing = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly Viewbox _albumPlaceholder = MusicWindowGlyphs.AlbumPlaceholder();
@@ -230,6 +232,19 @@ public sealed partial class MusicWindow : Window
         _noArtwork.Children.Add(_albumPlaceholder);
         _noArtwork.Children.Add(_noArtworkText); art.Children.Add(_noArtwork); _cover.Child = art;
         _artworkSlot.Children.Add(_cover); _body.Children.Add(_artworkSlot);
+        // The clip stays on the same visual through motion and rest. Follow
+        // the arranged size, including XAML's physical-pixel rounding.
+        var coverVisual = ElementCompositionPreview.GetElementVisual(_cover);
+        _coverClip = coverVisual.Compositor.CreateRectangleClip();
+        using (var size = coverVisual.Compositor.CreateExpressionAnimation())
+        {
+            size.SetReferenceParameter("cover", coverVisual);
+            size.Expression = "cover.Size.X";
+            _coverClip.StartAnimation("Right", size);
+            size.Expression = "cover.Size.Y";
+            _coverClip.StartAnimation("Bottom", size);
+        }
+        coverVisual.Clip = _coverClip;
         var titleRow = new Grid { ColumnSpacing = 8 };
         titleRow.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         titleRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
@@ -409,8 +424,9 @@ public sealed partial class MusicWindow : Window
         // A hidden ScrollViewer can lose the final inertia or release event.
         // Its old gesture must not hold the next page away from the playhead.
         if (!visible) ResetManualScroll();
-        _lastCentered = -1; _lyricsDirty = true;
-        UpdateLayoutGeometry(); RefreshLanguage(); ResetIdleTimer();
+        _lastCentered = -1;
+        if (visible) _lyricsDirty = true;
+        UpdateLayoutGeometry(); RefreshLyricsToggle(); ResetIdleTimer();
         if (visible && CanRender && !_updating)
         {
             // Consume any track, translation or seek changes before the pane
@@ -459,7 +475,7 @@ public sealed partial class MusicWindow : Window
         else if (clip.Rect != bounds) clip.Rect = bounds;
         var next = MusicWindowLayout.Create(width, height, _portrait, _lyricsVisible, _controlsVisible, _media.IsPlaying,
             _error.Visibility == Visibility.Visible);
-        if (Equals(next, _transitionTarget)) return;
+        if (_transitionTarget == next) return;
         if (viewportChanged && !modeChanged && _presented is not null)
         {
             // Within a layout, follow the live drag. An in-flight transition
@@ -488,12 +504,11 @@ public sealed partial class MusicWindow : Window
         {
             _transitionRunning = true;
             // An exiting pane remains alive until its final transparent frame.
-            _lyricsPanel.Visibility = _transitionFrom.LyricsOpacity > 0 || next.LyricsOpacity > 0 ? Visibility.Visible : Visibility.Collapsed;
-            if (!_transitionHooked) { CompositionTarget.Rendering += OnTransitionFrame; _transitionHooked = true; }
+            _lyricsPanel.Visibility = _transitionFrom is { LyricsOpacity: > 0 } || next.LyricsOpacity > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (!_transitionHooked) { CompositionFrames.Tick += AdvanceTransition; _transitionHooked = true; }
         }
         ResetIdleTimer();
     }
-    private void OnTransitionFrame(object? sender, object args) => AdvanceTransition();
     private void AdvanceTransition()
     {
         if (!_transitionRunning || _transitionFrom is null || _transitionTarget is null) return;
@@ -503,10 +518,10 @@ public sealed partial class MusicWindow : Window
         _previousSample = _presented;
         _sampleDuration = Math.Max(1, now - _sampledAt);
         _sampledAt = now;
-        ApplyFrame(MusicWindowFrame.Interpolate(_transitionFrom, _transitionTarget, _transitionProgress,
+        ApplyFrame(MusicWindowFrame.Interpolate(_transitionFrom.Value, _transitionTarget.Value, _transitionProgress,
             _momentumFrom, _momentumScale));
     }
-    private void ApplyFrame(MusicWindowFrame frame)
+    private void ApplyFrame(in MusicWindowFrame frame)
     {
         // A playback transition can change only scale and the play glyph.
         // Keep the exact interpolated geometry, including live resize and
@@ -545,16 +560,18 @@ public sealed partial class MusicWindow : Window
 
         // Slot geometry and playback scale are independent layers of the same timeline.
         _coverScale = frame.CoverScale;
-        if (previous?.CoverScale != frame.CoverScale || previous.Cover.Width != frame.Cover.Width)
+        if (previous?.CoverScale != frame.CoverScale || previous?.Cover.Width != frame.Cover.Width)
         {
             _cover.Width = frame.Cover.Width * frame.CoverScale;
             var width = _cover.Width;
             _noArtworkText.Visibility = width < 140 ? Visibility.Collapsed : Visibility.Visible;
             _albumPlaceholder.Width = _albumPlaceholder.Height = Math.Min(48, width * .42);
         }
-        if (previous?.CoverScale != frame.CoverScale || previous.Cover.Height != frame.Cover.Height)
+        if (previous?.CoverScale != frame.CoverScale || previous?.Cover.Height != frame.Cover.Height)
             _cover.Height = frame.Cover.Height * frame.CoverScale;
-        if (previous?.CoverRadius != frame.CoverRadius) _cover.CornerRadius = new CornerRadius(frame.CoverRadius);
+        if (previous?.CoverRadius != frame.CoverRadius)
+            _coverClip.TopLeftRadius = _coverClip.TopRightRadius = _coverClip.BottomLeftRadius =
+                _coverClip.BottomRightRadius = new Vector2((float)frame.CoverRadius);
         if (previous?.TitleSize != frame.TitleSize) _title.FontSize = frame.TitleSize;
         if (previous?.ArtistSize != frame.ArtistSize) _artist.FontSize = frame.ArtistSize;
         if (previous?.LyricsOpacity != frame.LyricsOpacity) _lyricsPanel.Opacity = frame.LyricsOpacity;
@@ -583,7 +600,7 @@ public sealed partial class MusicWindow : Window
     }
     private void FinishTransition()
     {
-        if (_transitionHooked) { CompositionTarget.Rendering -= OnTransitionFrame; _transitionHooked = false; }
+        if (_transitionHooked) { CompositionFrames.Tick -= AdvanceTransition; _transitionHooked = false; }
         if (_transitionTarget is { } target) ApplyFrame(target);
         _lyricsPanel.Visibility = _lyricsVisible ? Visibility.Visible : Visibility.Collapsed;
         if (CanRender)
@@ -870,13 +887,19 @@ public sealed partial class MusicWindow : Window
         AutomationProperties.SetName(_translation, _strings.Get("MusicWindowTranslation"));
         ToolTipService.SetToolTip(_translation, _strings.Get("MusicWindowTranslation"));
         _translation.IsChecked = _media.Settings.Lyrics.SecondaryLyrics;
-        var lyricsLabel = _strings.Get(_lyricsVisible ? "MusicWindowHideLyrics" : "MusicWindowShowLyrics");
-        AutomationProperties.SetName(_lyricsToggle, lyricsLabel); ToolTipService.SetToolTip(_lyricsToggle, lyricsLabel);
+        RefreshLyricsToggle();
         AutomationProperties.SetName(_previous, _strings.Get("MediaPrevious.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"));
         AutomationProperties.SetName(_next, _strings.Get("MediaNext.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"));
         AutomationProperties.SetName(_seek, _strings.Get("MediaSeek.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"));
         AutomationProperties.SetName(_volumeSlider, _strings.Get("MusicWindowSystemVolume"));
         _volumeDirty = true;
+    }
+
+    private void RefreshLyricsToggle()
+    {
+        var label = _strings.Get(_lyricsVisible ? "MusicWindowHideLyrics" : "MusicWindowShowLyrics");
+        AutomationProperties.SetName(_lyricsToggle, label);
+        ToolTipService.SetToolTip(_lyricsToggle, label);
     }
 
     private void AddButtonMotion(ButtonBase button)
@@ -1023,22 +1046,30 @@ public sealed partial class MusicWindow : Window
         if (!_lyricsScroll.IsLoaded || _lyricsScroll.ViewportHeight <= 0) return;
         const double margin = 80;
         var height = _lyricsScroll.ViewportHeight;
+        // ActualOffset is the arranged slot, which can differ from the
+        // displayed row during resize or inertia. Keep the real transform.
         double Top(int index) => _rows[index].TransformToVisual(_lyricsScroll).TransformPoint(new Point()).Y;
 
-        // The vertical StackPanel keeps native row bounds ordered even when a
-        // translation wraps or the interlude is inserted. Locate the first
-        // overlapping bottom without estimating row heights or rounding scroll.
+        // Most frames keep the same first row. Check its predecessor and
+        // try that row first. Long jumps still use a binary search.
         var first = 0;
         var past = _rows.Count;
+        if (_firstFocusedLyric > 0 && _firstFocusedLyric <= past)
+        {
+            var preceding = _firstFocusedLyric - 1;
+            if (Top(preceding) + _rows[preceding].ActualHeight <= -margin) first = _firstFocusedLyric;
+        }
+        var firstTop = 0d;
         while (first < past)
         {
-            var middle = first + (past - first) / 2;
-            if (Top(middle) + _rows[middle].ActualHeight <= -margin) first = middle + 1;
-            else past = middle;
+            var middle = first == _firstFocusedLyric ? first : first + (past - first) / 2;
+            var y = Top(middle);
+            if (y + _rows[middle].ActualHeight <= -margin) first = middle + 1;
+            else { past = middle; firstTop = y; }
         }
         for (past = first; past < _rows.Count; past++)
         {
-            var top = Top(past);
+            var top = past == first ? firstTop : Top(past);
             if (top >= height + margin) break;
             _rows[past].Focus(_activeLyric < 0 || _interludeIndex >= 0 ? 1 : Math.Abs(past - _activeLyric), _lyricsIdle,
                 top, height, _media.IsReducedMotion, _lyricRevealInset);
@@ -1056,7 +1087,7 @@ public sealed partial class MusicWindow : Window
     {
         var index = _activeLyric;
         var prepareHidden = _transitionRunning && _transitionFrom?.LyricsOpacity == 0 &&
-            _presented is { LyricsOpacity: 0 } && _presented.Lyrics == _transitionTarget?.Lyrics;
+            _presented is { LyricsOpacity: 0 } hidden && hidden.Lyrics == _transitionTarget?.Lyrics;
         if (!CanRender || !_lyricsVisible || (_transitionRunning && !prepareHidden) || _manualScrollPending ||
             _manualScrollPointers.Count > 0 || index < 0 || index >= _rows.Count || index == _lastCentered || !_lyricsScroll.IsLoaded) return;
         try
@@ -1223,6 +1254,7 @@ public sealed partial class MusicWindow : Window
         AppWindow.Changed -= OnAppWindowChanged; _background.Faulted -= OnBackgroundFaulted;
         _stop.Cancel(); _background.Dispose(); _artwork.Source = null; _backgroundArtwork = null;
         _lyricsRows.Children.Clear();
+        _coverClip.Dispose();
         _lyricBlurFactory?.Dispose(); _lyricBlurFactory = null;
         _pressMotion?.Dispose(); _hoverMotion?.Dispose(); _releaseMotion?.Dispose();
     }
