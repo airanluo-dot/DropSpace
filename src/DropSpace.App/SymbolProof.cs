@@ -20,11 +20,11 @@ internal static class SymbolProof
             var window = new Window();
             window.AppWindow.Resize(new Windows.Graphics.SizeInt32(930, 740));
             window.Activate();
-            var keys = new string[] { "arrow.clockwise", "arrow.down.circle", "arrow.left.arrow.right", "arrow.up.forward.square", "arrow.up.left.and.arrow.down.right", "backward.end.fill", "battery.75percent", "bell", "calendar", "calendar.day.timeline.left", "chevron.backward", "chevron.down", "chevron.up", "clipboard", "clipboard.badged", "clipboard.fill", "clock", "cpu", "curlybraces", "desktopcomputer", "disc.grooves", "doc", "doc.on.clipboard", "doc.on.doc", "doc.zipper", "ellipsis.circle", "eraser", "eye", "folder", "forward.end.fill", "gearshape", "gearshape.fill", "globe", "internaldrive", "link", "lock.shield", "magnifyingglass", "minus.magnifyingglass", "moon", "music.note", "network", "number", "opticaldisc.fill", "paintpalette", "paperplane", "pause.circle.fill", "pause.fill", "photo", "photo.on.rectangle", "pin", "pin.fill", "play.circle.fill", "play.fill", "plus.forwardslash.minus", "plus.magnifyingglass", "power", "puzzlepiece.extension", "qrcode", "quote.bubble", "speaker.fill", "speaker.slash.fill", "speaker.wave.3.fill", "square.and.pencil", "stopwatch", "text.alignleft", "timer", "translate", "trash", "tray", "tray.and.arrow.down", "tray.fill", "xmark" };
+            var keys = new string[] { "arrow.clockwise", "arrow.down.circle", "arrow.up.arrow.down", "arrow.up.forward.square", "arrow.up.left.and.arrow.down.right", "backward.end.fill", "battery.75percent", "bell.fill", "calendar", "calendar.day.timeline.left", "chevron.backward", "chevron.down", "chevron.up", "clipboard", "clipboard.badged", "clipboard.fill", "clock", "cpu", "curlybraces", "desktopcomputer", "disc.grooves", "doc", "doc.on.clipboard", "doc.on.doc", "doc.zipper", "ellipsis.circle", "eraser", "eye", "folder", "forward.end.fill", "gearshape", "gearshape.fill", "globe", "internaldrive", "link", "lock.shield", "magnifyingglass", "minus.circle", "minus.magnifyingglass", "moon", "music.note", "network", "number", "opticaldisc.fill", "paintpalette", "paperplane", "pause", "pause.circle.fill", "pause.fill", "photo", "photo.on.rectangle", "pin", "pin.fill", "play", "play.circle.fill", "play.fill", "plus.forwardslash.minus", "plus.magnifyingglass", "power", "puzzlepiece.extension", "qrcode", "quote.bubble", "speaker.fill", "speaker.slash.fill", "speaker.wave.2.fill", "speaker.wave.3.fill", "square.and.pencil", "stopwatch", "text.alignleft", "timer", "translate", "tray", "tray.and.arrow.down", "tray.fill", "xmark", "xmark.circle" };
             var old = new string[] { "\uE8B7", "\uE77F", "\uE718", "\uE8D6", "\uE713", "\uE8AB",
                     "\uE896", "\uE72C", "\uE74D", "\uE892", "\uE768", "\uE893", "\uE711", "\uE721", "\uE74F", "\uE9D9", "\uE8A5", "\uE916" };
-            var fresh = new string[] { "tray", "clipboard", "pin", "music.note", "gearshape", "arrow.left.arrow.right",
-                    "arrow.down.circle", "arrow.clockwise", "trash", "backward.end.fill", "play.fill", "forward.end.fill",
+            var fresh = new string[] { "tray", "clipboard", "pin", "music.note", "gearshape", "arrow.up.arrow.down",
+                    "arrow.down.circle", "arrow.clockwise", "minus.circle", "backward.end.fill", "play.fill", "forward.end.fill",
                     "xmark", "magnifyingglass", "speaker.slash.fill", "cpu", "text.alignleft", "timer" };
             foreach (var theme in new[]{ ElementTheme.Light, ElementTheme.Dark })
             {
@@ -46,8 +46,8 @@ internal static class SymbolProof
                     var el = new DropSpaceSymbol { SymbolKey = keys[i], IconSize = 36 };
                     if (el.Data is not GeometryGroup drawing || drawing.Children.Count != 1 || drawing.Children[0] == null)
                         throw new InvalidOperationException(keys[i]+" is empty");
-                    Add(el, i%12*64, i/12*50, 50);
-                    Add(new DropSpaceSymbol { SymbolKey = keys[i], IconSize = 16 }, i%12*64+43, i/12*50+14, 20);
+                    Add(el, i%13*61, i/13*50, 50);
+                    Add(new DropSpaceSymbol { SymbolKey = keys[i], IconSize = 16 }, i%13*61+43, i/13*50+14, 20);
                 }
                 for (int i=0; i<old.Length; i++)
                 {
