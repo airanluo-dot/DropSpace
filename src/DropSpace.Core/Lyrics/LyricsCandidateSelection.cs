@@ -93,7 +93,9 @@ public static class LyricsCandidateRules
     public static int RecordingEvidence(LyricsQuery query, LyricsMatchInfo? match)
     {
         if (match is null) return 0;
-        var artist = query.ArtistCandidates.Count > 0 && !string.IsNullOrWhiteSpace(match.Artist);
+        // A catalogue-only guest cannot count as complete performer evidence.
+        var artist = query.ArtistCandidates.Count > 0 && !string.IsNullOrWhiteSpace(match.Artist) &&
+            !LyricsMatcher.IsLeadOnlyDuet(query, match);
         var album = SameReleaseTitle(query.Album, match.Album);
         var duration = query.Duration > TimeSpan.Zero && match.DurationSeconds > 0 &&
             Math.Abs(query.Duration.TotalSeconds - match.DurationSeconds) <= 2;

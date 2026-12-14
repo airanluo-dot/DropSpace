@@ -90,6 +90,7 @@ public sealed class WidgetViewModel : ObservableObject, IAsyncDisposable
             return $"{(int)elapsed.TotalMinutes:00}:{elapsed.Seconds:00}";
         }
     }
+    public bool StopwatchRunning => _stopwatch.IsRunning;
     public string StopwatchActionLabel => _strings.Get(_stopwatch.IsRunning ? "StopwatchPause" : "StopwatchStart");
     public string ClipboardPauseLabel => _strings.Get(_main.IsClipboardPaused ? "ClipboardIslandResume" : "ClipboardIslandPause");
     public bool ClipboardPaused => _main.IsClipboardPaused;
@@ -116,7 +117,10 @@ public sealed class WidgetViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(ClipboardPauseLabel));
         _visibility.Writer.TryWrite(Enabled && _visibleOwners.Count > 0);
     }
-    private void OnDataChanged(object? sender, WidgetDataSnapshot snapshot) => _dispatcher.TryEnqueue(() => { if (!_disposed) { Snapshot = snapshot; OnPropertyChanged(nameof(StopwatchText)); } });
+    // The view reads elapsed time together with each sample. Stopwatch commands
+    // still notify immediately, independently of the one-second sample clock.
+    private void OnDataChanged(object? sender, WidgetDataSnapshot snapshot) =>
+        _dispatcher.TryEnqueue(() => { if (!_disposed) Snapshot = snapshot; });
     public async ValueTask DisposeAsync()
     {
         if (_disposed) return;

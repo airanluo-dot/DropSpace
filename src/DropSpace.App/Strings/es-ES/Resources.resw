@@ -96,7 +96,7 @@
   <data name="PageDescriptionPinned" xml:space="preserve"><value>La limpieza automática no elimina los elementos fijados.</value></data>
   <data name="PageDescriptionSettings" xml:space="preserve"><value>Almacenamiento local, privacidad, apariencia y comportamiento de las ventanas.</value></data>
   <data name="PageDescriptionSpace" xml:space="preserve"><value>Arrastre archivos y carpetas aquí cuando aún no tengan un hogar permanente.</value></data>
-  <data name="PageTitleClipboard" xml:space="preserve"><value>portapapeles</value></data>
+  <data name="PageTitleClipboard" xml:space="preserve"><value>Portapapeles</value></data>
   <data name="PageTitlePinned" xml:space="preserve"><value>Fijado</value></data>
   <data name="PageTitleSettings" xml:space="preserve"><value>Configuración</value></data>
   <data name="PageTitleSpace" xml:space="preserve"><value>Espacio temporal</value></data>
@@ -170,7 +170,7 @@
   <data name="OverlayDropTargetSubtitle.Text" xml:space="preserve"><value>Liberar para agregar a Espacio temporal</value></data>
   <data name="NavSpace.Content" xml:space="preserve"><value>Espacio temporal</value></data>
   <data name="NavSpace.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Espacio temporal</value></data>
-  <data name="NavClipboard.Content" xml:space="preserve"><value>portapapeles</value></data>
+  <data name="NavClipboard.Content" xml:space="preserve"><value>Portapapeles</value></data>
   <data name="NavClipboard.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Historial del portapapeles</value></data>
   <data name="NavPinned.Content" xml:space="preserve"><value>Fijado</value></data>
   <data name="NavPinned.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Artículos fijados</value></data>
@@ -230,7 +230,7 @@
   <data name="StartWithWindowsDescription.Text" xml:space="preserve"><value>Elija esto durante la primera configuración o en Configuración. Utiliza la entrada de inicio del usuario actual sin privilegios de administrador.</value></data>
   <data name="StartWithWindowsToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Iniciar con Windows</value></data>
   <data name="LanguageTitle.Text" xml:space="preserve"><value>Idioma de visualización</value></data>
-  <data name="LanguageDescription.Text" xml:space="preserve"><value>Cambia el idioma de la interfaz de la aplicación. El idioma de traducción de las letras se puede configurar por separado.</value></data>
+  <data name="LanguageDescription.Text" xml:space="preserve"><value>Elige el idioma de traducción de las letras por separado en Música.</value></data>
   <data name="LanguageCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Idioma de visualización</value></data>
   <data name="LanguageSystem.Content" xml:space="preserve"><value>Valor predeterminado del sistema</value></data>
   <data name="LanguageEnglish.Content" xml:space="preserve"><value>English</value></data>
@@ -502,9 +502,9 @@ No se abrirá ningún contenido automáticamente.</value></data>
   <data name="MusicProgress" xml:space="preserve"><value>Mostrar progreso</value></data>
   <data name="MusicApplications" xml:space="preserve"><value>Aplicaciones multimedia</value></data>
   <data name="WidgetRow" xml:space="preserve"><value>Fila</value></data>
-  <data name="LyricsMode" xml:space="preserve"><value>Modo</value></data>
+  <data name="LyricsMode" xml:space="preserve"><value>Modo de letras</value></data>
   <data name="WidgetsCompactHelp" xml:space="preserve"><value>Los widgets compactos son para una vista de widget abierta explícitamente. Nunca mantienen visible una isla inactiva.</value></data>
-  <data name="NavMusic.Content" xml:space="preserve"><value>musica</value></data>
+  <data name="NavMusic.Content" xml:space="preserve"><value>Música</value></data>
   <data name="MusicLyricsSection" xml:space="preserve"><value>Letras</value></data>
   <data name="LyricsWords" xml:space="preserve"><value>Resaltado sincronizado con palabras</value></data>
   <data name="WidgetAdd" xml:space="preserve"><value>Añadir</value></data>
@@ -529,7 +529,7 @@ No se abrirá ningún contenido automáticamente.</value></data>
   <data name="SettingsPageUpdates" xml:space="preserve"><value>Actualizaciones</value></data>
   <data name="SettingsPageSystemActivities" xml:space="preserve"><value>Actividades del sistema</value></data>
   <data name="WidgetColumn" xml:space="preserve"><value>Columna</value></data>
-  <data name="PageTitleMusic" xml:space="preserve"><value>musica</value></data>
+  <data name="PageTitleMusic" xml:space="preserve"><value>Música</value></data>
   <data name="ChooseFolder" xml:space="preserve"><value>Elige carpeta</value></data>
   <data name="MusicDynamicWidth" xml:space="preserve"><value>Ancho de letra dinámico</value></data>
   <data name="ActivitiesVolume" xml:space="preserve"><value>Mostrar cambios de volumen</value></data>
@@ -576,7 +576,7 @@ No se abrirá ningún contenido automáticamente.</value></data>
   <data name="SettingsPageDevices" xml:space="preserve"><value>Dispositivos / Compartir</value></data>
   <data name="ShowDeviceSharingSettingsPage" xml:space="preserve"><value>Mostrar «Dispositivos y uso compartido» en Configuración</value></data>
   <data name="ShowFileRelaySettingsPage" xml:space="preserve"><value>Mostrar «Recepción de archivos nuevos» en Configuración</value></data>
-  <data name="WidgetsEditorHelp" xml:space="preserve"><value>Arrastre a una ranura resaltada; Los widgets del mismo tamaño se pueden intercambiar. Seleccione un widget y use flechas para empujarlo, o edite la posición y el tamaño y luego aplique el diseño. Deshacer restaura su último cambio.</value></data>
+  <data name="WidgetsEditorHelp" xml:space="preserve"><value>Haz clic en un widget de abajo para añadirlo. Selecciónalo para cambiar su tamaño, arrastrarlo o moverlo con las flechas.</value></data>
   <data name="WidgetsExpandedMode" xml:space="preserve"><value>Ampliado · 4 filas × 8 columnas</value></data>
   <data name="LyricsSecondary" xml:space="preserve"><value>Mostrar letras secundarias</value></data>
   <data name="WidgetSettingsName" xml:space="preserve"><value>Acceso directo a configuración</value></data>
@@ -919,7 +919,7 @@ La descarga no activa la IA ni cambia el modelo seleccionado o el modo de GPU.</
   <data name="IslandGlassInkReversed" xml:space="preserve"><value>Cristal entintado (invertido verticalmente)</value></data>
   <data name="IslandShowLogoWhenIdle" xml:space="preserve"><value>Mostrar logotipo cuando esté inactivo</value></data>
   <data name="LyricsCacheDisabled" xml:space="preserve"><value>0 GB (deshabilitado)</value></data>
-  <data name="LyricsTranslationTargetTitle" xml:space="preserve"><value>Idioma de destino de las letras</value></data>
+  <data name="LyricsTranslationTargetTitle" xml:space="preserve"><value>Idioma de traducción de las letras</value></data>
   <data name="ModuleEnabled" xml:space="preserve"><value>Activado</value></data>
   <data name="ModuleDisabled" xml:space="preserve"><value>Desactivado</value></data>
   <data name="ModuleEnable" xml:space="preserve"><value>Activar</value></data>
@@ -1077,4 +1077,15 @@ La descarga no activa la IA ni cambia el modelo seleccionado o el modo de GPU.</
   <data name="AboutReleaseHistoryHint" xml:space="preserve"><value>Haz clic en el logotipo para ver las novedades</value></data>
   <data name="ReleaseHistoryTitle" xml:space="preserve"><value>Novedades</value></data>
   <data name="ReleaseHistoryLoadMore" xml:space="preserve"><value>Haz clic para cargar más</value></data>
+  <data name="FindSetting" xml:space="preserve"><value>Buscar ajustes</value></data>
+  <data name="SettingsNavigation" xml:space="preserve"><value>Páginas de ajustes visibles</value></data>
+  <data name="IslandVisibility" xml:space="preserve"><value>Visibilidad</value></data>
+  <data name="IslandSizing" xml:space="preserve"><value>Tamaño y movimiento</value></data>
+  <data name="GlassControls" xml:space="preserve"><value>Ajustar Liquid Glass</value></data>
+  <data name="DragControls" xml:space="preserve"><value>Arrastrar y soltar archivos</value></data>
+  <data name="ImageLimits" xml:space="preserve"><value>Límites de imágenes</value></data>
+  <data name="FileLimits" xml:space="preserve"><value>Límites de archivos</value></data>
+  <data name="LyricsSources" xml:space="preserve"><value>Fuentes de letras</value></data>
+  <data name="LyricsDisplay" xml:space="preserve"><value>Visualización y sincronización de letras</value></data>
+  <data name="MusicPreferences" xml:space="preserve"><value>Ajustes de música</value></data>
 </root>

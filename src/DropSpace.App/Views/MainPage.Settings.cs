@@ -1,4 +1,6 @@
 using DropSpace.Core.Models;
+using DropSpace.App.Controls;
+using Microsoft.UI.Xaml.Automation;
 using DropSpace.App.Services;
 using DropSpace.App.ViewModels;
 using DropSpace.App.Views.Settings;
@@ -20,6 +22,7 @@ public sealed partial class MainPage
     private FeatureModuleInventoryView? _moduleInventory;
     private string _selectedSettingsPage = "General";
     private NavigationView? _settingsNavigation;
+    private ComboBox? _materialChoice;
     private readonly List<NavigationViewItem> _settingsPageOrder = [];
     // During a hidden-to-hidden transition both items remain in the menu until selection moves.
     private readonly HashSet<NavigationViewItem> _explicitSettingsItems = [];
@@ -70,82 +73,68 @@ public sealed partial class MainPage
 
     private void BuildSettingsPages(NativeSettingsEditor editor, Services.Dlc.DlcManagerService dlc, NeteaseEnhancementViewModel enhancement)
     {
-        var groups = new Dictionary<string, StackPanel>();
-        foreach (var key in new[] { "General", "Island", "Shortcuts", "Relay", "Agents", "Widgets", "DLC", "Downloads", "SystemActivities", "Devices", "Updates", "About" })
-            groups[key] = new() { Spacing = 18, MaxWidth = 780, HorizontalAlignment = HorizontalAlignment.Left };
-        var sections = LegacySettingsSections.Children.OfType<StackPanel>().ToArray();
-        LegacySettingsSections.Children.Clear();
-        foreach (var section in sections)
+        var categories = new (string Key, string Label, string Icon)[]
         {
-            var heading = section.Children.OfType<TextBlock>().FirstOrDefault();
-            var uid = heading is null ? string.Empty : XamlResourceOverride.GetUid(heading);
-            if (uid == "AppearanceSection")
-            {
-                var rows = section.Children.ToArray(); section.Children.Clear();
-                foreach (var row in rows)
-                {
-                    if (ReferenceEquals(row, heading)) continue;
-                    var general = ReferenceEquals(row, QuickActionsSettingsPanel) || ContainsElement(row, StartWithWindowsToggle) ||
-                        ContainsElement(row, LanguageCombo) || ContainsElement(row, ThemeCombo) || ContainsElement(row, CloseBehaviorCombo);
-                    groups[general ? "General" : "Island"].Children.Add(row);
-                    if (ContainsElement(row, ThemeCombo))
-                    {
-                        var pageVisibility = new SettingsForm(editor, _strings);
-                        pageVisibility.AddToggle("ShowFileRelaySettingsPage", s => s.ShowFileRelaySettingsPage,
-                            (s, show) => s with { ShowFileRelaySettingsPage = show },
-                            isEnabled: s => !s.RecentFiles.HasEnabledDirectories());
-                        pageVisibility.AddToggle("ShowDeviceSharingSettingsPage", s => s.ShowDeviceSharingSettingsPage,
-                            (s, show) => s with { ShowDeviceSharingSettingsPage = show },
-                            isEnabled: s => !s.HasEnabledSharing());
-                        groups["General"].Children.Add(pageVisibility);
-                    }
-                }
-            }
-            else groups[uid == "DevicesSharingSection" ? "Devices" : uid == "UpdatesSection" ? "Updates" : "General"].Children.Add(section);
+            ("General", "SettingsPageGeneral", "gearshape"),
+            ("Clipboard", "PageTitleClipboard", "clipboard"),
+            ("Island", "SettingsPageIsland", "disc.grooves"),
+            ("Widgets", "SettingsPageWidgets", "calendar.day.timeline.left"),
+            ("Actions", "QuickActionsSection", "square.and.pencil"),
+            ("Shortcuts", "SettingsPageShortcuts", "curlybraces"),
+            ("SystemActivities", "SettingsPageSystemActivities", "bell.fill"),
+            ("Downloads", "SettingsPageDownloads", "arrow.down.circle"),
+            ("DLC", "SettingsPageDlc", "puzzlepiece.extension"),
+            ("Relay", "RelayTitle", "tray.and.arrow.down"),
+            ("Devices", "SettingsPageDevices", "network"),
+            ("Agents", "AgentConnectionsTitle", "link"),
+            ("Updates", "SettingsPageUpdates", "arrow.clockwise"),
+            ("About", "SettingsPageAbout", "ellipsis.circle"),
+        };
+        var groups = categories.ToDictionary(c => c.Key, _ => new StackPanel { Spacing = 12, MaxWidth = 780 });
+        SettingsSources.Children.Clear();
+        AutomationProperties.SetName(SmartDragExclusionsText, _strings.Get("SmartDragExclusionsTitle.Text"));
+        void Section(string page, string heading, StackPanel rows)
+        {
+            groups[page].Children.Add(SettingsLayout.Heading(_strings.Get(heading)));
+            groups[page].Children.Add(SettingsLayout.Card(rows));
         }
+        foreach (var panel in new[] { WindowRows, ClipboardRows, ImageRows, FileRows, FileLimitRows,
+            RetentionRows, DeviceRows, MotionRows, PlacementRows, DragRows, UpdateRows })
+        {
+            panel.Spacing = 0;
+            foreach (var row in panel.Children.OfType<Grid>()) SettingsLayout.Row(row);
+        }
+        Section("General", "AppearanceSection.Text", WindowRows);
+        var pageVisibility = new SettingsForm(editor, _strings);
+        pageVisibility.AddHeading("SettingsNavigation");
+        pageVisibility.AddToggle("ShowFileRelaySettingsPage", s => s.ShowFileRelaySettingsPage,
+            (s, show) => s with { ShowFileRelaySettingsPage = show },
+            isEnabled: s => !s.RecentFiles.HasEnabledDirectories());
+        pageVisibility.AddToggle("ShowDeviceSharingSettingsPage", s => s.ShowDeviceSharingSettingsPage,
+            (s, show) => s with { ShowDeviceSharingSettingsPage = show },
+            isEnabled: s => !s.HasEnabledSharing());
+        groups["General"].Children.Add(pageVisibility);
+        DataRows.Padding = new(0, 10, 0, 10);
+        DataRows.Spacing = 10;
+        Section("General", "LocalDataSection.Text", DataRows);
+        Section("Clipboard", "ClipboardPrivacySection.Text", ClipboardRows);
+        groups["Clipboard"].Children.Add(SettingsLayout.Details(_strings.Get("ImageLimits"), ImageRows));
+        groups["Clipboard"].Children.Add(SettingsLayout.Card(FileRows));
+        groups["Clipboard"].Children.Add(SettingsLayout.Details(_strings.Get("FileLimits"), FileLimitRows));
+        groups["Clipboard"].Children.Add(PrivacyNotes);
+        Section("Clipboard", "RetentionSection.Text", RetentionRows);
+        Section("Devices", "DevicesSharingSection.Text", DeviceRows);
+        groups["Updates"].Children.Add(SettingsLayout.Heading(_strings.Get("UpdatesSection.Text")));
+        var updateStatus = UpdateRows.Children[0];
+        UpdateRows.Children.RemoveAt(0);
+        groups["Updates"].Children.Add(updateStatus);
+        groups["Updates"].Children.Add(SettingsLayout.Card(UpdateRows));
+        groups["Actions"].Children.Add(QuickActionsSettingsPanel);
         BuildKeyboardShortcutsPage(groups["Shortcuts"]);
         groups["Relay"].Children.Add(new FileRelayPanel(editor, _strings, _windowHandle));
         groups["Agents"].Children.Add(new AgentConnectionsPanel(editor.Agents.Value, editor.AgentSkill, _strings, _viewModel.CopyAgentInvitationAsync));
         var island = new SettingsForm(editor, _strings);
-        island.AddChoice("IslandMaterialStyle", new[]
-        {
-            (IslandMaterialStyle.Acrylic, _strings.Get("IslandMaterialAcrylic")),
-            (IslandMaterialStyle.LiquidGlass, _strings.Get("IslandMaterialLiquidGlass")),
-        }, s => s.IslandAppearance.MaterialStyle,
-            (s, v) => s with { IslandAppearance = s.IslandAppearance with { MaterialStyle = v } });
-        var glassSettings = new SettingsForm(editor, _strings);
-        glassSettings.AddSlider("IslandGlassBlur", 0, 30, 1, s => s.IslandAppearance.LiquidGlassBlur,
-            (s, v) => s with { IslandAppearance = s.IslandAppearance with { LiquidGlassBlur = v } }, v => v.ToString("0", _strings.Culture));
-        glassSettings.AddSlider("IslandGlassRefraction", 0, 400, 10, s => s.IslandAppearance.LiquidGlassRefraction,
-            (s, v) => s with { IslandAppearance = s.IslandAppearance with { LiquidGlassRefraction = v } }, v => v.ToString("0", _strings.Culture) + "%");
-        glassSettings.AddSlider("IslandGlassRefractionWidth", 25, 150, 5, s => s.IslandAppearance.LiquidGlassRefractionWidth / 2,
-            (s, v) => s with { IslandAppearance = s.IslandAppearance with { LiquidGlassRefractionWidth = v * 2 } }, v => v.ToString("0", _strings.Culture) + "%");
-        glassSettings.AddSlider("IslandGlassDispersion", 0, 100, 5, s => s.IslandAppearance.LiquidGlassDispersion,
-            (s, v) => s with { IslandAppearance = s.IslandAppearance with { LiquidGlassDispersion = v } }, v => v.ToString("0", _strings.Culture));
-        glassSettings.AddSlider("IslandGlassDarkOverlay", 0, 200, 10, s => s.IslandAppearance.LiquidGlassDarkOverlay,
-            (s, v) => s with { IslandAppearance = s.IslandAppearance with { LiquidGlassDarkOverlay = v } }, v => v.ToString("0", _strings.Culture) + "%");
-        glassSettings.AddChoice("IslandGlassRefreshRate", new[]
-        {
-            (IslandGlassRefreshRate.Standard, _strings.Get("IslandGlassRefreshStandard")),
-            (IslandGlassRefreshRate.High, _strings.Get("IslandGlassRefreshHigh")),
-            (IslandGlassRefreshRate.VeryHigh, _strings.Get("IslandGlassRefreshVeryHigh")),
-            (IslandGlassRefreshRate.Ultra, _strings.Get("IslandGlassRefreshUltra")),
-        }, s => s.IslandAppearance.LiquidGlassRefreshRate,
-            (s, v) => s with { IslandAppearance = s.IslandAppearance with { LiquidGlassRefreshRate = v } });
-        island.AddConditionalContent(glassSettings, s => s.IslandAppearance.MaterialStyle == IslandMaterialStyle.LiquidGlass);
-        island.AddChoice<string>("IslandAppearance", s => s.IslandAppearance.MaterialStyle == IslandMaterialStyle.LiquidGlass
-            ? new[] { ("Ink", _strings.Get("IslandGlassBlackGradient")),
-                ("InkReversed", _strings.Get("IslandGlassInkReversed")), ("Clear", _strings.Get("IslandAppearanceClearGlass")) }
-            : new[]
-        {
-            ("System", _strings.Get("IslandAppearanceFollow")),
-            ("Light", _strings.Get("IslandAppearanceLight")),
-            ("Dark", _strings.Get("IslandAppearanceDark")),
-        }, s => s.IslandAppearance.MaterialStyle == IslandMaterialStyle.LiquidGlass
-            ? s.IslandAppearance.GlassTint.ToString() : s.IslandAppearance.Theme.ToString(),
-            (s, v) => s.IslandAppearance.MaterialStyle == IslandMaterialStyle.LiquidGlass
-                ? s with { IslandAppearance = s.IslandAppearance with { GlassTint = Enum.Parse<IslandGlassTint>(v) } }
-                : s with { IslandAppearance = s.IslandAppearance with { Theme = Enum.Parse<ThemePreference>(v) } });
+        island.AddHeading("IslandVisibility");
         island.AddChoice("IslandContentPriority", new[]
         {
             (IslandContentPriority.Music, _strings.Get("IslandContentPriorityMusic")),
@@ -170,17 +159,65 @@ public sealed partial class MainPage
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(forceFullscreen, fullscreenDescription);
         island.Rows.Children.Add(new TextBlock
         {
-            Text = fullscreenDescription, TextWrapping = TextWrapping.Wrap, Margin = new(14, 0, 14, 8),
+            Text = fullscreenDescription, TextWrapping = TextWrapping.Wrap, Margin = new(0, 0, 0, 8), FontSize = 12,
+            Style = (Style)Application.Current.Resources["DropSpaceSecondaryTextStyle"],
         });
         island.AddSlider("IslandHideDelay", 0, 10, 1, s => s.IslandAppearance.HideDelayMilliseconds / 1000d,
             (s, v) => s with { IslandAppearance = s.IslandAppearance with { HideDelayMilliseconds = (int)v * 1000 } },
             v => _strings.Format("IslandDelaySeconds", v.ToString("0", _strings.Culture)));
+        island.AddHeading("IslandSizing");
         island.AddSlider("IslandCompactScale", 0.5, 2, 0.1, s => s.IslandAppearance.CompactScale,
             (s, v) => s with { IslandAppearance = s.IslandAppearance with { CompactScale = v } }, v => v.ToString("0.0#", _strings.Culture) + "×");
         island.AddSlider("IslandExpandedScale", 0.5, 2, 0.1, s => s.IslandAppearance.ExpandedScale,
             (s, v) => s with { IslandAppearance = s.IslandAppearance with { ExpandedScale = v } }, v => v.ToString("0.0#", _strings.Culture) + "×");
         island.AddToggle("IslandRightHoldMove", s => s.IslandAppearance.RightClickHoldToMove, (s,v) => s with { IslandAppearance = s.IslandAppearance with { RightClickHoldToMove = v } });
-        groups["Island"].Children.Insert(0, island);
+        island.Rows.Children.Add(MotionRows);
+        groups["Island"].Children.Add(island);
+        var material = new SettingsForm(editor, _strings);
+        _materialChoice = material.AddChoice("IslandMaterialStyle", new[]
+        {
+            (IslandMaterialStyle.Acrylic, _strings.Get("IslandMaterialAcrylic")),
+            (IslandMaterialStyle.LiquidGlass, _strings.Get("IslandMaterialLiquidGlass")),
+        }, s => s.IslandAppearance.MaterialStyle,
+            (s, v) => s with { IslandAppearance = s.IslandAppearance with { MaterialStyle = v } });
+        var glassSettings = new SettingsForm(editor, _strings);
+        glassSettings.AddSlider("IslandGlassBlur", 0, 30, 1, s => s.IslandAppearance.LiquidGlassBlur,
+            (s, v) => s with { IslandAppearance = s.IslandAppearance with { LiquidGlassBlur = v } }, v => v.ToString("0", _strings.Culture));
+        glassSettings.AddSlider("IslandGlassRefraction", 0, 400, 10, s => s.IslandAppearance.LiquidGlassRefraction,
+            (s, v) => s with { IslandAppearance = s.IslandAppearance with { LiquidGlassRefraction = v } }, v => v.ToString("0", _strings.Culture) + "%");
+        glassSettings.AddSlider("IslandGlassRefractionWidth", 25, 150, 5, s => s.IslandAppearance.LiquidGlassRefractionWidth / 2,
+            (s, v) => s with { IslandAppearance = s.IslandAppearance with { LiquidGlassRefractionWidth = v * 2 } }, v => v.ToString("0", _strings.Culture) + "%");
+        glassSettings.AddSlider("IslandGlassDispersion", 0, 100, 5, s => s.IslandAppearance.LiquidGlassDispersion,
+            (s, v) => s with { IslandAppearance = s.IslandAppearance with { LiquidGlassDispersion = v } }, v => v.ToString("0", _strings.Culture));
+        glassSettings.AddSlider("IslandGlassDarkOverlay", 0, 200, 10, s => s.IslandAppearance.LiquidGlassDarkOverlay,
+            (s, v) => s with { IslandAppearance = s.IslandAppearance with { LiquidGlassDarkOverlay = v } }, v => v.ToString("0", _strings.Culture) + "%");
+        glassSettings.AddChoice("IslandGlassRefreshRate", new[]
+        {
+            (IslandGlassRefreshRate.Standard, _strings.Get("IslandGlassRefreshStandard")),
+            (IslandGlassRefreshRate.High, _strings.Get("IslandGlassRefreshHigh")),
+            (IslandGlassRefreshRate.VeryHigh, _strings.Get("IslandGlassRefreshVeryHigh")),
+            (IslandGlassRefreshRate.Ultra, _strings.Get("IslandGlassRefreshUltra")),
+        }, s => s.IslandAppearance.LiquidGlassRefreshRate,
+            (s, v) => s with { IslandAppearance = s.IslandAppearance with { LiquidGlassRefreshRate = v } });
+        material.AddChoice<string>("IslandAppearance", s => s.IslandAppearance.MaterialStyle == IslandMaterialStyle.LiquidGlass
+            ? new[] { ("Ink", _strings.Get("IslandGlassBlackGradient")),
+                ("InkReversed", _strings.Get("IslandGlassInkReversed")), ("Clear", _strings.Get("IslandAppearanceClearGlass")) }
+            : new[]
+        {
+            ("System", _strings.Get("IslandAppearanceFollow")),
+            ("Light", _strings.Get("IslandAppearanceLight")),
+            ("Dark", _strings.Get("IslandAppearanceDark")),
+        }, s => s.IslandAppearance.MaterialStyle == IslandMaterialStyle.LiquidGlass
+            ? s.IslandAppearance.GlassTint.ToString() : s.IslandAppearance.Theme.ToString(),
+            (s, v) => s.IslandAppearance.MaterialStyle == IslandMaterialStyle.LiquidGlass
+                ? s with { IslandAppearance = s.IslandAppearance with { GlassTint = Enum.Parse<IslandGlassTint>(v) } }
+                : s with { IslandAppearance = s.IslandAppearance with { Theme = Enum.Parse<ThemePreference>(v) } });
+        material.AddConditionalContent(SettingsLayout.Details(_strings.Get("GlassControls"), glassSettings),
+            s => s.IslandAppearance.MaterialStyle == IslandMaterialStyle.LiquidGlass);
+        groups["Island"].Children.Add(material);
+        PlacementRows.Spacing = 8;
+        groups["Island"].Children.Add(PlacementRows);
+        groups["Island"].Children.Add(SettingsLayout.Details(_strings.Get("DragControls"), DragRows));
         groups["Widgets"].Children.Add(new WidgetEditorView(editor, _strings));
         _dlcSettingsPage = new DlcPage(dlc, _strings, editor, enhancement, _modules.RefreshCatalogAsync);
         _downloadSettingsPanel = new DownloadPanel(editor, _strings, _windowHandle);
@@ -224,28 +261,47 @@ public sealed partial class MainPage
         var instruction = new TextBlock { Text = hint, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center, Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] };
         about.Children.Add(instruction);
-        var error = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new(24, 0, 24, 0) };
+        var error = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new(20, 0, 20, 0), Visibility = Visibility.Collapsed };
+        error.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
+            error.Visibility = string.IsNullOrWhiteSpace(error.Text) ? Visibility.Collapsed : Visibility.Visible);
+        AutomationProperties.SetLiveSetting(error, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         error.SetBinding(TextBlock.TextProperty, new Binding { Source = editor, Path = new PropertyPath(nameof(NativeSettingsEditor.Error)) });
-        var navigation = new NavigationView { PaneDisplayMode = NavigationViewPaneDisplayMode.Top, IsSettingsVisible = false, IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed };
+        var navigation = new NavigationView
+        {
+            // Resolve the docked layout after the inner NavigationView has its own
+            // template, including when the language switch recreates a visible page.
+            PaneDisplayMode = NavigationViewPaneDisplayMode.Top, IsPaneOpen = false,
+            IsPaneToggleButtonVisible = false, IsSettingsVisible = false,
+            IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed,
+            IsTitleBarAutoPaddingEnabled = false,
+        };
+        void AdaptNavigation()
+        {
+            if (!navigation.IsLoaded || navigation.ActualWidth <= 0) return;
+            var docked = navigation.ActualWidth >= 712;
+            navigation.PaneDisplayMode = docked ? NavigationViewPaneDisplayMode.Left : NavigationViewPaneDisplayMode.Top;
+            navigation.IsPaneOpen = docked;
+            // The top template resets SplitView to its default width.
+            navigation.OpenPaneLength = docked ? 194 : 320;
+        }
+        navigation.Loaded += (_, _) => AdaptNavigation();
+        navigation.SizeChanged += (_, _) => AdaptNavigation();
         _settingsNavigation = navigation;
-        var pageHost = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+        var pageHost = new ContentControl { IsTabStop = false, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
         var body = new Grid(); body.RowDefinitions.Add(new() { Height = GridLength.Auto }); body.RowDefinitions.Add(new());
         body.Children.Add(error); Grid.SetRow(pageHost, 1); body.Children.Add(pageHost); navigation.Content = body;
-        var pages = groups.ToDictionary(pair => pair.Key, pair => new ScrollViewer { Content = pair.Value, Padding = new(24), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        var pages = groups.ToDictionary(pair => pair.Key, pair => new ScrollViewer { Content = pair.Value, Padding = new(20, 10, 20, 24), HorizontalContentAlignment = HorizontalAlignment.Stretch, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         pages["About"].VerticalContentAlignment = VerticalAlignment.Center;
         foreach (var page in pages.Values) SettingsEditBehavior.Attach(page, this);
-        foreach (var (key, page) in pages) page.SizeChanged += (_, _) => groups[key].Width = Math.Clamp(page.ActualWidth - 48, 0, 780);
-        foreach (var key in groups.Keys)
+        foreach (var (key, label, icon) in categories)
         {
             if (key == "SystemActivities" && !SystemActivityPolicy.IsAvailable) continue;
-            var resourceKey = key switch
-            {
-                "General" => "SettingsPageGeneral", "Island" => "SettingsPageIsland", "Shortcuts" => "SettingsPageShortcuts",
-                "Relay" => "RelayTitle", "Agents" => "AgentConnectionsTitle", "Widgets" => "SettingsPageWidgets", "DLC" => "SettingsPageDlc", "Downloads" => "SettingsPageDownloads", "SystemActivities" => "SettingsPageSystemActivities",
-                "Devices" => "SettingsPageDevices", "Updates" => "SettingsPageUpdates", _ => "SettingsPageAbout",
-            };
-            _settingsPageOrder.Add(new NavigationViewItem { Content = _strings.Get(resourceKey), Tag = key });
+            var name = _strings.Get(label);
+            var item = new NavigationViewItem { Content = name, Tag = key, Icon = new DropSpaceSymbol { SymbolKey = icon, IconSize = 18 } };
+            ToolTipService.SetToolTip(item, name);
+            _settingsPageOrder.Add(item);
         }
+        ConfigureSettingsSearch(groups, pages);
         SyncSettingsNavigation(editor.Settings);
         navigation.SelectionChanged += (sender, args) =>
         {
@@ -327,12 +383,5 @@ public sealed partial class MainPage
         _dlcSettingsPage?.SetActive(active && _selectedSettingsPage == "DLC");
         _moduleInventory?.SetActive(active && _selectedSettingsPage == "DLC");
         _downloadSettingsPanel?.SetActive(active && _selectedSettingsPage == "Downloads");
-    }
-    private static bool ContainsElement(DependencyObject root, DependencyObject target)
-    {
-        if (ReferenceEquals(root, target)) return true;
-        for (var i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root); i++)
-            if (ContainsElement(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i), target)) return true;
-        return false;
     }
 }

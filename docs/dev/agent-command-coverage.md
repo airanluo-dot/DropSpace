@@ -84,7 +84,7 @@ Parameters marked `!` are required. Parameters use JSON types; descriptions iden
 | `windows.hide` | `` | true | Hide the main window using its existing tray behavior. |
 | `windows.navigate` | `section!:string` | true | Show the main app at Space, Clipboard, Pinned, Music or Settings. |
 | `windows.exit` | `` | true | Request normal application shutdown. The connection can close as shutdown completes. |
-| `settings.open` | `page!:string` | true | Open a native settings page: General, Island, Shortcuts, Relay, Widgets, DLC, Downloads, SystemActivities, Devices, Updates or About. |
+| `settings.open` | `page!:string` | true | Open a native settings page: General, Clipboard, Actions, Island, Shortcuts, Relay, Widgets, DLC, Downloads, SystemActivities, Devices, Updates or About. |
 | `settings.get` | `` | false | Read app preferences and writable top-level fields. Agent credentials, bindings and account session secrets are never included. Relay directories use recent commands. |
 | `settings.patch` | `patch!:object` | true | Merge camelCase preferences through the existing settings coordinator. Unknown/internal fields fail. No credentials or authorization settings. Native privacy prompts are retained; missing AI resources open DLC and apply no part of the patch. |
 | `island.state` | `` | false | Read the shared island state, retrieval query, filter and selected content identity without activating it. |

@@ -30,32 +30,38 @@ public sealed partial class WidgetEditorView : UserControl
     private readonly HashSet<NativeWidgetId> _suppressClicks = [];
     private WidgetLayout? _undoLayout;
     private readonly Button _undo = new();
-    private readonly Border _dropPreview = new() { IsHitTestVisible = false, BorderThickness = new(2), CornerRadius = new(8), Visibility = Visibility.Collapsed };
+    private readonly Border _dropPreview = new() { IsHitTestVisible = false, BorderThickness = new(2), CornerRadius = WidgetFace.Radius, Visibility = Visibility.Collapsed };
     private readonly StackPanel _expanded = new() { Spacing = 12 };
     private readonly Button _remove;
-    private readonly TextBlock _selected = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _selected;
     private readonly TextBlock _error = new() { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
     private bool _errorAnnouncementPending;
     private bool _errorOwnerUnloaded;
     private NativeWidgetId? _selectedId;
+    private NativeWidgetId? _sizeOwner;
     private readonly Dictionary<NativeWidgetId, Button> _placedButtons = [];
     public WidgetEditorView(NativeSettingsEditor editor, IAppStringLocalizer strings)
     {
         _editor = editor; _strings = strings;
         AutomationProperties.SetLiveSetting(_error, AutomationLiveSetting.Polite);
         _error.Loaded += (_, _) => AnnounceErrorIfReady();
-        var body = new StackPanel { Spacing = 14 }; Content = body;
+        var body = new StackPanel { Spacing = 10 }; Content = body;
         var enabled = new SettingsForm(editor, strings);
         enabled.AddToggle("WidgetsEnabled", s => s.Widgets.Enabled, (s,v) => s with { Widgets = s.Widgets with { Enabled = v } }); body.Children.Add(enabled);
-        body.Children.Add(new TextBlock { Text = strings.Get("WidgetsExpandedMode"), FontSize = 18 });
+        _selected = SettingsLayout.Heading(strings.Get("WidgetsExpandedMode"));
+        _selected.VerticalAlignment = VerticalAlignment.Center;
+        _selected.Margin = new(0);
+        AutomationProperties.SetLiveSetting(_selected, AutomationLiveSetting.Polite);
+        body.Children.Add(new TextBlock { Text = strings.Get("WidgetsEditorHelp"), TextWrapping = TextWrapping.Wrap,
+            Style = ThemeStyle("DropSpaceSecondaryTextStyle") });
         for (var i = 0; i < WidgetLayoutPolicy.Columns; i++) _library.ColumnDefinitions.Add(new());
         _grid.SizeChanged += (_, _) => UpdateGridSizes();
         body.Children.Add(_expanded);
         for (var i = 0; i < WidgetLayoutPolicy.Columns; i++) _grid.ColumnDefinitions.Add(new());
         for (var i = 0; i < WidgetLayoutPolicy.Rows; i++) _grid.RowDefinitions.Add(new());
         _expanded.Children.Add(_error);
-        _expanded.Children.Add(_grid); _expanded.Children.Add(_selected);
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var actions = new DownloadActionPanel { MinHeight = 44 };
+        actions.Children.Add(_selected);
         _remove = new Button { Content = strings.Get("WidgetRemove") };
         _remove.Click += OnRemove;
         // Drag-back is the primary removal gesture; retain an accessible alternate action.
@@ -74,7 +80,8 @@ public sealed partial class WidgetEditorView : UserControl
             finally { --_layoutEdits; RefreshUndoEnabled(); }
         };
         actions.Children.Add(_undo);
-        _expanded.Children.Add(new TextBlock { Text = strings.Get("WidgetLibrary"), FontSize = 18 }); _expanded.Children.Add(_library);
+        _expanded.Children.Add(_grid);
+        _expanded.Children.Add(SettingsLayout.Heading(strings.Get("WidgetLibrary"))); _expanded.Children.Add(_library);
         var reset = new Button { Content = strings.Get("WidgetsReset") }; reset.Click += async (_, _) =>
         {
             BeginLayoutIntent();
@@ -129,15 +136,19 @@ public sealed partial class WidgetEditorView : UserControl
             // Accessibility feedback must not replace the original error.
         }
     }
+    private WidgetPlacement[]? _renderedLayout;
     private void Rebuild()
     {
+        var placements = _editor.Settings.Widgets.Layout.Expanded;
+        if (_renderedLayout is not null && placements.SequenceEqual(_renderedLayout)) return;
+        _renderedLayout = placements.ToArray();
         _library.Children.Clear(); _library.RowDefinitions.Clear();
         if (_grid.Children.Count == 0)
         {
             for (var row = 0; row < WidgetLayoutPolicy.Rows; row++)
             for (var column = 0; column < WidgetLayoutPolicy.Columns; column++)
             {
-                var cell = new Border { BorderThickness = new(1), Style = ThemeStyle("DropSpaceWidgetEditorCellStyle"), CornerRadius = new(8) };
+                var cell = new Border { BorderThickness = new(1), Style = ThemeStyle("DropSpaceWidgetEditorCellStyle"), CornerRadius = WidgetFace.Radius };
                 Grid.SetColumn(cell, column); Grid.SetRow(cell, row); _grid.Children.Add(cell);
             }
         }
@@ -147,13 +158,21 @@ public sealed partial class WidgetEditorView : UserControl
             Canvas.SetZIndex(_dropPreview, 99);
             _grid.Children.Add(_dropPreview);
         }
-        var placements = _editor.Settings.Widgets.Layout.Expanded;
+        // Occupied cells must not bleed through translucent multi-cell buttons.
+        foreach (var cell in _grid.Children.OfType<Border>())
+        {
+            if (cell == _dropPreview) continue;
+            var x = Grid.GetColumn(cell);
+            var y = Grid.GetRow(cell);
+            cell.Visibility = placements.Any(p => x >= p.Column && x < p.Column + p.ColumnSpan &&
+                y >= p.Row && y < p.Row + p.RowSpan) ? Visibility.Collapsed : Visibility.Visible;
+        }
         foreach (var id in _placedButtons.Keys.Where(id => !placements.Any(item => item.Id == id)).ToArray())
         {
             _grid.Children.Remove(_placedButtons[id]);
             _placedButtons.Remove(id);
         }
-        foreach (var placement in _editor.Settings.Widgets.Layout.Expanded)
+        foreach (var placement in placements)
         {
             // Retain the focused/captured control while moving it. Replacing the
             // grid can move focus and scroll the settings page unexpectedly.
@@ -192,7 +211,7 @@ public sealed partial class WidgetEditorView : UserControl
         var available = Enum.GetValues<NativeWidgetId>().Where(id => !placements.Any(item => item.Id == id)).ToArray();
         var cells = new HashSet<(int Column, int Row)>();
         var previews = new List<(NativeWidgetId Id, WidgetPlacement Placement)>();
-        var rows = WidgetLayoutPolicy.Rows;
+        var rows = 1;
         foreach (var id in available)
         {
             var size = WidgetCatalog.DefaultPlacement(id);
@@ -215,7 +234,8 @@ public sealed partial class WidgetEditorView : UserControl
             _library.RowDefinitions.Add(new());
             for (var column = 0; column < WidgetLayoutPolicy.Columns; column++)
             {
-                var cell = new Border { BorderThickness = new(1), Style = ThemeStyle("DropSpaceWidgetEditorCellStyle"), CornerRadius = new(8), IsHitTestVisible = false };
+                if (cells.Contains((column, row))) continue;
+                var cell = new Border { BorderThickness = new(1), Style = ThemeStyle("DropSpaceWidgetEditorCellStyle"), CornerRadius = WidgetFace.Radius, IsHitTestVisible = false };
                 Grid.SetColumn(cell,column); Grid.SetRow(cell,row); _library.Children.Add(cell);
             }
         }
@@ -233,12 +253,18 @@ public sealed partial class WidgetEditorView : UserControl
     }
     private Button CreateDragButton(NativeWidgetId id, string label)
     {
-        var content = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
-        var icon = new DropSpaceSymbol { SymbolKey = NativeWidgetIcons.SymbolKey(id) };
-        content.Children.Add(icon);
-        content.Children.Add(new TextBlock { Text = label, FontSize = 12, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center });
+        var caption = id switch
+        {
+            NativeWidgetId.Settings => _strings.Get("PageTitleSettings"),
+            NativeWidgetId.ClipboardPause => _strings.Get("PageTitleClipboard"),
+            NativeWidgetId.PinnedItems => _strings.Get("PageTitlePinned"),
+            _ => label,
+        };
+        var content = new WidgetFace(new TextBlock { Text = caption, FontSize = 12 }, captionBelow: true);
+        content.SetPrimary(new DropSpaceSymbol { SymbolKey = NativeWidgetIcons.SymbolKey(id), IconSize = 19,
+            HorizontalAlignment = HorizontalAlignment.Center });
         var dragTransform = new TranslateTransform();
-        var button = new Button { Content = content, MinWidth = 0, MinHeight = 0, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(4), ManipulationMode = ManipulationModes.None, RenderTransform = dragTransform };
+        var button = new Button { Content = content, CornerRadius = WidgetFace.Radius, VerticalContentAlignment = VerticalAlignment.Stretch, MinWidth = 0, MinHeight = 0, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(4), ManipulationMode = ManipulationModes.None, RenderTransform = dragTransform };
         ToolTipService.SetToolTip(button, label);
         AutomationProperties.SetName(button, label);
         Windows.Foundation.Point? pressedAt = null;
@@ -322,28 +348,43 @@ public sealed partial class WidgetEditorView : UserControl
             button.BorderThickness = new Thickness(selected ? 3 : 1);
             button.Style = ThemeStyle(selected ? "DropSpaceWidgetEditorSelectedButtonStyle" : "DropSpaceWidgetEditorButtonStyle");
             AutomationProperties.SetItemStatus(button, selected ? _strings.Get("WidgetSelected") : string.Empty);
-            if (button.Content is StackPanel content && content.Children.LastOrDefault() is TextBlock label)
-                label.FontWeight = selected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+            if (button.Content is WidgetFace face)
+                face.Caption.FontWeight = selected ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
         }
         var placement = _editor.Settings.Widgets.Layout.Expanded.FirstOrDefault(item => item.Id == _selectedId);
-        _remove.IsEnabled = placement is not null;
-        _selected.Text = placement is null ? string.Empty : WidgetName(placement.Id);
-        _selected.Visibility = placement is null ? Visibility.Collapsed : Visibility.Visible;
-        _sizes.Children.Clear();
-        if (placement is null) return;
-        foreach (var size in WidgetCatalog.Sizes(placement.Id))
+        _remove.Visibility = placement is null ? Visibility.Collapsed : Visibility.Visible;
+        _selected.Text = placement is null ? _strings.Get("WidgetsExpandedMode") : WidgetName(placement.Id);
+        if (_sizeOwner != placement?.Id)
         {
-            var selected = size.Columns == placement.ColumnSpan && size.Rows == placement.RowSpan;
-            var shape = new Border { Width = size.Columns * 16, Height = size.Rows * 16, CornerRadius = new(4), Style = ThemeStyle(selected ? "DropSpaceWidgetEditorSelectedSizeStyle" : "DropSpaceWidgetEditorSizeStyle"), BorderThickness = new(1) };
-            var choose = new Button { Content = shape, Padding = new(6), MinWidth = 0, BorderThickness = new(selected ? 2 : 1) };
-            var label = _strings.Get("WidgetSize") + $" {size.Columns} × {size.Rows}";
-            AutomationProperties.SetName(choose,label); ToolTipService.SetToolTip(choose,label);
-            choose.Click += async (_, _) =>
+            _sizes.Children.Clear();
+            _sizeOwner = placement?.Id;
+            if (placement is { Id: var id })
             {
-                var current = _editor.Settings.Widgets.Layout.Expanded.FirstOrDefault(p => p.Id == placement.Id);
-                if (current is not null) await ResizeAsync(current, size);
-            };
-            _sizes.Children.Add(choose);
+                foreach (var size in WidgetCatalog.Sizes(id))
+                {
+                    var shape = new Border { Width = size.Columns * 12, Height = size.Rows * 12,
+                        CornerRadius = new(3), BorderThickness = new(1) };
+                    var choose = new Button { Content = shape, Tag = size, Width = 40, Height = 40, Padding = new(5) };
+                    var label = _strings.Get("WidgetSize") + $" {size.Columns} × {size.Rows}";
+                    AutomationProperties.SetName(choose, label);
+                    ToolTipService.SetToolTip(choose, label);
+                    choose.Click += async (_, _) =>
+                    {
+                        var current = _editor.Settings.Widgets.Layout.Expanded.FirstOrDefault(p => p.Id == id);
+                        if (current is not null) await ResizeAsync(current, size);
+                    };
+                    _sizes.Children.Add(choose);
+                }
+            }
+        }
+        // Reuse the current buttons on resize so the keyboard focus stays put.
+        foreach (var choose in _sizes.Children.OfType<Button>())
+        {
+            var size = (WidgetSize)choose.Tag;
+            var active = placement?.ColumnSpan == size.Columns && placement.RowSpan == size.Rows;
+            ((Border)choose.Content).Style = ThemeStyle(active ? "DropSpaceWidgetEditorSelectedSizeStyle" : "DropSpaceWidgetEditorSizeStyle");
+            choose.BorderThickness = new(active ? 2 : 1);
+            AutomationProperties.SetItemStatus(choose, active ? _strings.Get("WidgetSelected") : string.Empty);
         }
         _sizes.Visibility = _sizes.Children.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
     }

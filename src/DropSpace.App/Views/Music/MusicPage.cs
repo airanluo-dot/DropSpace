@@ -34,7 +34,38 @@ public sealed class MusicPage : UserControl
     private CancellationTokenSource? _pageStop;
     private long _pageGeneration;
     private Task _restartWait = Task.CompletedTask;
-    private readonly StackPanel _body = new() { Spacing = 16, MaxWidth = 780, HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly StackPanel _body = new() { Spacing = 16, MaxWidth = 780, HorizontalAlignment = HorizontalAlignment.Center };
+    internal StackPanel Preferences { get; } = new() { Spacing = 12 };
+    private readonly ComboBox _lyricsMode;
+    internal FrameworkElement ResolvePreference(FrameworkElement target)
+    {
+        var id = AutomationProperties.GetAutomationId(target);
+        var local = _editor.Settings.Lyrics.Mode == LyricsMode.LocalLrc;
+        return (local && id is "LyricsProvider" or "LyricsBackupProvider" or "LyricsSearchRemainingProviders") ||
+            (!local && id == "LyricsFolder") ? _lyricsMode : target;
+    }
+
+    internal ScrollViewer Scroller => (ScrollViewer)Content;
+    private readonly Border _lyricsCard;
+    private readonly List<(string Title, FrameworkElement Target)> _preferenceGroups = [];
+    internal void ShowPreferences() => SettingsLayout.Reveal(Scroller, _preferenceGroups[0].Target);
+
+    internal void OpenPreferencesMenu(Button anchor)
+    {
+        var menu = new MenuFlyout();
+        foreach (var (title, target) in _preferenceGroups)
+        {
+            var entry = new MenuFlyoutItem { Text = title };
+            entry.Click += (_, _) =>
+            {
+                if (target is Expander expander) expander.IsExpanded = true;
+                UpdateLayout();
+                SettingsLayout.Reveal(Scroller, target);
+            };
+            menu.Items.Add(entry);
+        }
+        menu.ShowAt(anchor, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight });
+    }
     private readonly StackPanel _applications = new() { Spacing = 8 };
     private readonly TextBlock _folder = new() { TextWrapping = TextWrapping.Wrap };
     private readonly StackPanel _lyricsRows = new() { Spacing = 8 };
@@ -110,13 +141,14 @@ public sealed class MusicPage : UserControl
         AutomationProperties.SetName(openWindow, strings.Get("MusicWindowOpen"));
         AutomationProperties.SetAutomationId(openWindow, "MusicWindowOpen");
         openWindow.Click += (_, _) => openMusicWindow?.Invoke();
-        var actionButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        var actionButtons = new DownloadActionPanel { VerticalAlignment = VerticalAlignment.Center };
         actionButtons.Children.Add(openWindow); actionButtons.Children.Add(_refreshMusic);
         Grid.SetColumn(actionButtons, 1); musicActions.Children.Add(actionButtons);
+        SettingsLayout.Row(musicActions);
         var playback = new StackPanel();
         playback.Children.Add(musicActions);
         // The main page owns its centered empty state; the shared island player stays unchanged.
-        var playbackSurface = new Grid { MinHeight = 280 };
+        var playbackSurface = new Grid();
         playbackSurface.Children.Add(_nowPlaying); playbackSurface.Children.Add(_emptyPlayback);
         playback.Children.Add(playbackSurface);
         _body.Children.Add(CreateCard(playback, new Thickness(0)));
@@ -146,20 +178,45 @@ public sealed class MusicPage : UserControl
         });
         lyricsPanel.Children.Add(_lyricsStatus);
         lyricsPanel.Children.Add(_lyricsScroll);
-        _body.Children.Add(CreateCard(lyricsPanel, new Thickness(16)));
-        _body.Children.Add(new AiLyricsSettingsCard(editor, experience.AiLyrics, strings, dlc, openDlc));
-        var form = new SettingsForm(editor, strings); _body.Children.Add(form);
+        _lyricsCard = CreateCard(lyricsPanel, new Thickness(16));
+        _body.Children.Add(_lyricsCard);
+        _body.Children.Add(Preferences);
+        var form = new SettingsForm(editor, strings);
+        Preferences.Children.Add(form);
         form.AddHeading("MusicPlaybackSection");
-        form.AddToggle("MusicEnabled", s => s.IslandActivity.EnableMediaActivity, (s,v) => s with { IslandActivity = s.IslandActivity with { EnableMediaActivity = v } });
+        var playbackToggle = form.AddToggle("MusicEnabled", s => s.IslandActivity.EnableMediaActivity, (s,v) => s with { IslandActivity = s.IslandActivity with { EnableMediaActivity = v } });
         form.AddToggle("MusicArtwork", s => s.IslandActivity.ShowArtwork, (s,v) => s with { IslandActivity = s.IslandActivity with { ShowArtwork = v } });
         form.AddToggle("MusicSpectrum", s => s.IslandActivity.ShowSpectrum, (s,v) => s with { IslandActivity = s.IslandActivity with { ShowSpectrum = v } });
         var spectrumColor = form.AddToggle("MusicArtworkSpectrumColor", s => s.IslandActivity.UseArtworkSpectrumColor,
-            (s, enabled) => s with { IslandActivity = s.IslandActivity with { UseArtworkSpectrumColor = enabled } });
+            (s, enabled) => s with { IslandActivity = s.IslandActivity with { UseArtworkSpectrumColor = enabled } },
+            isEnabled: s => s.IslandActivity.ShowSpectrum);
         spectrumColor.OnContent = spectrumColor.OffContent = string.Empty;
         form.AddToggle("MusicDynamicWidth", s => s.IslandActivity.CompactDynamicWidth, (s,v) => s with { IslandActivity = s.IslandActivity with { CompactDynamicWidth = v } });
         form.AddToggle("MusicProgress", s => s.IslandActivity.ShowProgress, (s,v) => s with { IslandActivity = s.IslandActivity with { ShowProgress = v } });
-        form.AddHeading("MusicLyricsSection");
-        form.AddToggle("LyricsEnabled", s => s.Lyrics.Enabled, (s,v) => s with { Lyrics = s.Lyrics with { Enabled = v } });
+        form.AddHeading("LyricsSources");
+        var lyricsToggle = form.AddToggle("LyricsEnabled", s => s.Lyrics.Enabled, (s,v) => s with { Lyrics = s.Lyrics with { Enabled = v } });
+        _lyricsMode = form.AddChoice("LyricsMode", new[] { (LyricsMode.Online, strings.Get("LyricsOnline")), (LyricsMode.LocalLrc, strings.Get("LyricsLocal")) }, s => s.Lyrics.Mode, (s,v) => s with { Lyrics = s.Lyrics with { Mode = v } });
+        var online = new SettingsForm(editor, strings);
+        var onlineProviders = Enum.GetValues<LyricsProviderKind>().Where(value => value != LyricsProviderKind.LocalLrc).ToArray();
+        online.AddChoice("LyricsProvider", onlineProviders.Select(value => (value, strings.Get("LyricsProvider" + value))),
+            s => s.Lyrics.Provider,
+            (s,v) => s with { Lyrics = s.Lyrics with { Provider = v, BackupProvider = s.Lyrics.BackupProvider == v ? null : s.Lyrics.BackupProvider } });
+        online.AddChoice<ProviderChoice>("LyricsBackupProvider", settings =>
+            new[] { (new ProviderChoice(null), strings.Get("LyricsBackupProviderNone")) }
+                .Concat(onlineProviders.Where(value => value != settings.Lyrics.Provider)
+                    .Select(value => (new ProviderChoice(value), strings.Get("LyricsProvider" + value)))),
+            s => new ProviderChoice(s.Lyrics.BackupProvider),
+            (s,v) => s with { Lyrics = s.Lyrics with { BackupProvider = v.Value == s.Lyrics.Provider ? null : v.Value } });
+        online.AddToggle("LyricsSearchRemainingProviders", s => s.Lyrics.SearchRemainingProviders,
+            (s,v) => s with { Lyrics = s.Lyrics with { SearchRemainingProviders = v } });
+        online.Rows.Children.Add(new QqMusicLoginCard(experience, strings));
+        form.AddConditionalContent(online, s => s.Lyrics.Mode == LyricsMode.Online);
+        var local = new SettingsForm(editor, strings);
+        var folderButton = new Button { Content = strings.Get("ChooseFolder") };
+        folderButton.Click += async (_, _) => await editor.PickLyricsFolderAsync(windowHandle);
+        local.AddRow("LyricsFolder", folderButton); local.Rows.Children.Add(_folder);
+        form.AddConditionalContent(local, s => s.Lyrics.Mode == LyricsMode.LocalLrc);
+        form.AddHeading("LyricsDisplay");
         var languageTarget = form.AddChoice("LyricsTranslationTargetTitle", new[]
         {
             (LyricsTranslationTarget.SimplifiedChinese, AppLanguageCatalog.All.Single(language => language.Preference == AppLanguagePreference.SimplifiedChinese).NativeName),
@@ -172,19 +229,6 @@ public sealed class MusicPage : UserControl
             (s, enabled) => s with { IslandAppearance = s.IslandAppearance with { ShowVerticalTaskbarLyrics = enabled } });
         form.AddToggle("MusicWindowNextLyricSetting", s => s.Lyrics.ShowMusicWindowNextLyric,
             (s, enabled) => s with { Lyrics = s.Lyrics with { ShowMusicWindowNextLyric = enabled } });
-        form.AddChoice("LyricsMode", new[] { (LyricsMode.Online, strings.Get("LyricsOnline")), (LyricsMode.LocalLrc, strings.Get("LyricsLocal")) }, s => s.Lyrics.Mode, (s,v) => s with { Lyrics = s.Lyrics with { Mode = v } });
-        var onlineProviders = Enum.GetValues<LyricsProviderKind>().Where(value => value != LyricsProviderKind.LocalLrc).ToArray();
-        form.AddChoice("LyricsProvider", onlineProviders.Select(value => (value, strings.Get("LyricsProvider" + value))),
-            s => s.Lyrics.Provider,
-            (s,v) => s with { Lyrics = s.Lyrics with { Provider = v, BackupProvider = s.Lyrics.BackupProvider == v ? null : s.Lyrics.BackupProvider } });
-        var backupChoices = new[] { (new ProviderChoice(null), strings.Get("LyricsBackupProviderNone")) }
-            .Concat(onlineProviders.Select(value => (new ProviderChoice(value), strings.Get("LyricsProvider" + value))));
-        form.AddChoice("LyricsBackupProvider", backupChoices,
-            s => new ProviderChoice(s.Lyrics.BackupProvider),
-            (s,v) => s with { Lyrics = s.Lyrics with { BackupProvider = v.Value == s.Lyrics.Provider ? null : v.Value } });
-        form.AddToggle("LyricsSearchRemainingProviders", s => s.Lyrics.SearchRemainingProviders,
-            (s,v) => s with { Lyrics = s.Lyrics with { SearchRemainingProviders = v } });
-        form.Rows.Children.Add(new QqMusicLoginCard(experience, strings));
         form.AddToggle("LyricsShowAiLabel", s => s.Lyrics.ShowAiLyricsLabel, (s,v) => s with { Lyrics = s.Lyrics with { ShowAiLyricsLabel = v } });
         form.AddToggle("LyricsSecondary", s => s.Lyrics.SecondaryLyrics, (s,v) => s with { Lyrics = s.Lyrics with { SecondaryLyrics = v } });
         form.Rows.Children.Add(new LyricsFontSizeControl(editor, strings));
@@ -201,13 +245,14 @@ public sealed class MusicPage : UserControl
             (s,v) => s with { Lyrics = s.Lyrics with { CacheMaximumBytes = (long)v * 1_000_000_000 } },
             v => v == 0 ? strings.Get("LyricsCacheDisabled") : v.ToString("0.#########", strings.Culture) + " GB",
             footer: CreateLyricsCacheActions());
-        var folderButton = new Button { Content = strings.Get("ChooseFolder") };
-        folderButton.Click += async (_, _) => await editor.PickLyricsFolderAsync(windowHandle);
-        form.AddRow("LyricsFolder", folderButton); form.Rows.Children.Add(_folder);
-        form.AddHeading("MusicApplications");
-        form.AddToggle("MusicAllApplications", s => !s.IslandActivity.UseMediaSourceAllowList && s.IslandActivity.AllowedMediaSourceAppIds.Length == 0,
+        var ai = new AiLyricsSettingsCard(editor, experience.AiLyrics, strings, dlc, openDlc);
+        Preferences.Children.Add(ai);
+        var applications = new SettingsForm(editor, strings);
+        Preferences.Children.Add(applications);
+        applications.AddHeading("MusicApplications");
+        var sourceToggle = applications.AddToggle("MusicAllApplications", s => !s.IslandActivity.UseMediaSourceAllowList && s.IslandActivity.AllowedMediaSourceAppIds.Length == 0,
             (s,v) => s with { IslandActivity = s.IslandActivity with { UseMediaSourceAllowList = !v, AllowedMediaSourceAppIds = v ? [] : sessions.AvailableSources.ToArray() } });
-        form.Rows.Children.Add(_applications);
+        applications.Rows.Children.Add(_applications);
         var enhancementEntry = new Button
         {
             Content = new TextBlock { Text = strings.Get("DlcManage"), TextWrapping = TextWrapping.Wrap },
@@ -216,8 +261,16 @@ public sealed class MusicPage : UserControl
         AutomationProperties.SetAutomationId(enhancementEntry, "NeteaseEnhancementOpenDlc");
         AutomationProperties.SetName(enhancementEntry, strings.Get("NeteaseEnhancementTitle") + " · " + strings.Get("DlcManage"));
         enhancementEntry.Click += (_, _) => openDlc();
-        form.AddRow("NeteaseEnhancementTitle", enhancementEntry, "NeteaseEnhancementEntryDescription");
-        var scroll = new ScrollViewer { Content = _body, Padding = new(24), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        applications.AddRow("NeteaseEnhancementTitle", enhancementEntry, "NeteaseEnhancementEntryDescription");
+        _preferenceGroups.AddRange([
+            (strings.Get("MusicPlaybackSection"), playbackToggle),
+            (strings.Get("LyricsSources"), lyricsToggle),
+            (strings.Get("LyricsDisplay"), languageTarget),
+            (strings.Get("LyricsGlowTitle"), ai.GlowControl),
+            (strings.Get("AiLyricsTitle"), ai.Options),
+            (strings.Get("MusicApplications"), sourceToggle),
+        ]);
+        var scroll = new ScrollViewer { Content = _body, Padding = new(24, 0, 24, 24), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         scroll.SizeChanged += (_, _) => _body.Width = Math.Clamp(scroll.ActualWidth - 48, 0, 780);
         IsTabStop = true;
         SettingsEditBehavior.Attach(scroll, this);
@@ -361,6 +414,7 @@ public sealed class MusicPage : UserControl
     {
         _folder.Text = _editor.Settings.Lyrics.LocalLrcDirectory;
         var hasTrack = !string.IsNullOrWhiteSpace(_media.Title);
+        _lyricsCard.Visibility = hasTrack ? Visibility.Visible : Visibility.Collapsed;
         _nowPlaying.Visibility = hasTrack ? Visibility.Visible : Visibility.Collapsed;
         _emptyPlayback.Visibility = hasTrack ? Visibility.Collapsed : Visibility.Visible;
         _emptyPlayback.Text = _strings.Get("MediaNoSession.Text");

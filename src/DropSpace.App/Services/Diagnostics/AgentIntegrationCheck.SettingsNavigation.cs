@@ -38,7 +38,7 @@ internal static partial class AgentIntegrationCheck
             var ids = Elements(scroll).Where(e => e.Visibility == Visibility.Visible && e.IsLoaded && e.ActualHeight > 0)
                 .Select(e => string.IsNullOrEmpty(e.Name) ? AutomationProperties.GetAutomationId(e) : e.Name).ToHashSet();
             content = ids.Contains("RelayChooseDirectory") ? "Relay" : ids.Contains("DeviceHandoffToggle") ? "Devices" :
-                ids.Contains("PauseToggle") ? "General" : ids.Contains("AboutReleaseHistory") ? "About" : null;
+                ids.Contains("LanguageCombo") ? "General" : ids.Contains("AboutReleaseHistory") ? "About" : null;
         }
         return new(main.CurrentSection, (navigation.SelectedItem as NavigationViewItem)?.Tag as string, content,
             navigation.MenuItems.OfType<NavigationViewItem>().Select(i => (string)i.Tag).ToArray());

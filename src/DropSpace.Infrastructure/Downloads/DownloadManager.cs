@@ -51,7 +51,9 @@ public sealed class DownloadManager : IAsyncDisposable
     private static bool IsHistory(DownloadTaskState state) =>
         state is DownloadTaskState.Completed or DownloadTaskState.Cancelled;
 
-    public IReadOnlyList<DownloadTaskSnapshot> GetVisibleTasks(int historyLimit)
+    public IReadOnlyList<DownloadTaskSnapshot> GetVisibleTasks(int historyLimit) => GetVisibleTasks(historyLimit, out _);
+
+    public IReadOnlyList<DownloadTaskSnapshot> GetVisibleTasks(int historyLimit, out bool hasMoreHistory)
     {
         lock (_sync)
         {
@@ -71,6 +73,7 @@ public sealed class DownloadManager : IAsyncDisposable
                 }
                 result.Add(item);
             }
+            hasMoreHistory = result.Count < _order.Count;
             return result;
         }
     }

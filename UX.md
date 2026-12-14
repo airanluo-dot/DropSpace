@@ -240,6 +240,16 @@ Settings keeps the precise X/Y editor and adds **Adjust Island Position…** for
 
 ## Settings
 
+On Windows 1.4 Beta 3, General groups language, appearance, window behavior, optional
+pages and storage. Clipboard owns recording, limits and retention. The settings search
+uses local control labels. Enter selects the first match, opens its group and moves to
+the setting. If an option depends on a different mode, expose its controlling choice
+without switching modes. The search shortcut in Settings stays on that page.
+
+Space and Pinned link to Quick Actions, Clipboard links to recording preferences,
+and Music offers a menu of sections in the current page. Keep the existing shortcuts,
+optional page visibility, native actions and save behavior.
+
 - Uses standard Windows settings rows with label, short description, and control.
 - Dangerous clear actions live in Privacy, separated from ordinary toggles.
 - “Exclude apps” (V1.1) includes the copy: “Best effort. Some clipboard changes cannot be attributed to an app.”

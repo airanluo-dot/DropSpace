@@ -230,7 +230,7 @@
   <data name="StartWithWindowsDescription.Text" xml:space="preserve"><value>在首次設定或“設定”中選擇此項。使用當前使用者啟動條目，無需管理員許可權。</value></data>
   <data name="StartWithWindowsToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>隨 Windows 啟動</value></data>
   <data name="LanguageTitle.Text" xml:space="preserve"><value>顯示語言</value></data>
-  <data name="LanguageDescription.Text" xml:space="preserve"><value>更改應用程式介面語言。歌詞翻譯語言可在音樂設定中單獨指定。</value></data>
+  <data name="LanguageDescription.Text" xml:space="preserve"><value>歌詞翻譯語言可在音樂設定中另外選擇。</value></data>
   <data name="LanguageCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>顯示語言</value></data>
   <data name="LanguageSystem.Content" xml:space="preserve"><value>系統預設</value></data>
   <data name="LanguageEnglish.Content" xml:space="preserve"><value>English</value></data>
@@ -502,7 +502,7 @@
   <data name="MusicProgress" xml:space="preserve"><value>顯示進度</value></data>
   <data name="MusicApplications" xml:space="preserve"><value>媒體應用</value></data>
   <data name="WidgetRow" xml:space="preserve"><value>列</value></data>
-  <data name="LyricsMode" xml:space="preserve"><value>模式</value></data>
+  <data name="LyricsMode" xml:space="preserve"><value>歌詞取得方式</value></data>
   <data name="WidgetsCompactHelp" xml:space="preserve"><value>收合小工具適用於顯式開啟的小工具檢視。他們從不讓閒置的島嶼可見。</value></data>
   <data name="NavMusic.Content" xml:space="preserve"><value>音樂</value></data>
   <data name="MusicLyricsSection" xml:space="preserve"><value>歌詞</value></data>
@@ -576,7 +576,7 @@
   <data name="SettingsPageDevices" xml:space="preserve"><value>裝置／共用</value></data>
   <data name="ShowDeviceSharingSettingsPage" xml:space="preserve"><value>顯示「裝置與共用」設定頁面</value></data>
   <data name="ShowFileRelaySettingsPage" xml:space="preserve"><value>顯示「新檔案接力」設定頁面</value></data>
-  <data name="WidgetsEditorHelp" xml:space="preserve"><value>拖曳到突出顯示的插槽；相同大小的小工具可以交換。選擇一個小工具並使用箭頭輕移它，或編輯位置和大小，然後套用佈局。復原可還原您上次的變更。</value></data>
+  <data name="WidgetsEditorHelp" xml:space="preserve"><value>按一下下方的小工具即可加入。選取後可拖曳或用方向鍵移動，也能調整大小。</value></data>
   <data name="WidgetsExpandedMode" xml:space="preserve"><value>展開·4行×8列</value></data>
   <data name="LyricsSecondary" xml:space="preserve"><value>顯示第二行歌詞</value></data>
   <data name="WidgetSettingsName" xml:space="preserve"><value>設定捷徑</value></data>
@@ -919,7 +919,7 @@
   <data name="IslandGlassInkReversed" xml:space="preserve"><value>墨染玻璃（上下翻轉）</value></data>
   <data name="IslandShowLogoWhenIdle" xml:space="preserve"><value>閒置時顯示標誌</value></data>
   <data name="LyricsCacheDisabled" xml:space="preserve"><value>0 GB（已停用）</value></data>
-  <data name="LyricsTranslationTargetTitle" xml:space="preserve"><value>歌詞語言目標</value></data>
+  <data name="LyricsTranslationTargetTitle" xml:space="preserve"><value>歌詞翻譯語言</value></data>
   <data name="ModuleEnabled" xml:space="preserve"><value>已啟用</value></data>
   <data name="ModuleDisabled" xml:space="preserve"><value>已停用</value></data>
   <data name="ModuleEnable" xml:space="preserve"><value>啟用</value></data>
@@ -1077,4 +1077,15 @@
   <data name="AboutReleaseHistoryHint" xml:space="preserve"><value>點選 Logo 查看最新更新內容</value></data>
   <data name="ReleaseHistoryTitle" xml:space="preserve"><value>更新內容</value></data>
   <data name="ReleaseHistoryLoadMore" xml:space="preserve"><value>點選以繼續載入</value></data>
+  <data name="FindSetting" xml:space="preserve"><value>搜尋設定</value></data>
+  <data name="SettingsNavigation" xml:space="preserve"><value>設定頁面顯示</value></data>
+  <data name="IslandVisibility" xml:space="preserve"><value>顯示與隱藏</value></data>
+  <data name="IslandSizing" xml:space="preserve"><value>大小與動態效果</value></data>
+  <data name="GlassControls" xml:space="preserve"><value>調整液態玻璃</value></data>
+  <data name="DragControls" xml:space="preserve"><value>檔案拖放</value></data>
+  <data name="ImageLimits" xml:space="preserve"><value>圖片限制</value></data>
+  <data name="FileLimits" xml:space="preserve"><value>檔案限制</value></data>
+  <data name="LyricsSources" xml:space="preserve"><value>歌詞來源</value></data>
+  <data name="LyricsDisplay" xml:space="preserve"><value>歌詞顯示與同步</value></data>
+  <data name="MusicPreferences" xml:space="preserve"><value>音樂設定</value></data>
 </root>

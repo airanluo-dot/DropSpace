@@ -16,19 +16,31 @@ public sealed class SettingsForm : UserControl
     private readonly IAppStringLocalizer _strings;
     private readonly List<Action> _refresh = [];
     private bool _syncing;
-    public StackPanel Rows { get; } = new() { Spacing = 10 };
+    private readonly StackPanel _sections = new() { Spacing = 10 };
+    public StackPanel Rows { get; private set; } = new();
     public SettingsForm(NativeSettingsEditor editor, IAppStringLocalizer strings)
     {
-        _editor = editor; _strings = strings; Content = Rows;
+        _editor = editor; _strings = strings; Content = _sections;
         Loaded += (_, _) => { _editor.PropertyChanged += OnChanged; Refresh(); };
         Unloaded += async (_, _) => { _editor.PropertyChanged -= OnChanged; await _editor.FlushEditsAsync(); };
     }
-    public void AddHeading(string key) => Rows.Children.Add(new TextBlock { Text = _strings.Get(key), FontSize = 20, TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new(0, 12, 0, 4) });
+    public void AddHeading(string key)
+    {
+        _sections.Children.Add(SettingsLayout.Heading(_strings.Get(key)));
+        Rows = new();
+    }
+
+    private void AddSetting(FrameworkElement row)
+    {
+        if (Rows.Children.Count == 0) _sections.Children.Add(SettingsLayout.Card(Rows));
+        Rows.Children.Add(row);
+    }
+
     public void AddConditionalContent(FrameworkElement content, Func<AppSettings, bool> visible)
     {
-        Rows.Children.Add(content);
+        _sections.Children.Add(content);
+        Rows = new();
         _refresh.Add(() => content.Visibility = visible(_editor.Settings) ? Visibility.Visible : Visibility.Collapsed);
-        Refresh();
     }
     public ToggleSwitch AddToggle(string key, Func<AppSettings, bool> read, Func<AppSettings, bool, AppSettings> write, Func<bool, Task<bool>>? beforeChange = null, Func<AppSettings, bool>? isEnabled = null)
     {
@@ -37,7 +49,7 @@ public sealed class SettingsForm : UserControl
         {
             toggle.IsOn = read(_editor.Settings);
             toggle.IsEnabled = isEnabled?.Invoke(_editor.Settings) ?? true;
-        }); Refresh();
+        });
         var revision = 0L;
         toggle.Toggled += async (_, _) =>
         {
@@ -52,23 +64,29 @@ public sealed class SettingsForm : UserControl
         return toggle;
     }
     public ComboBox AddChoice<T>(string key, IEnumerable<(T Value, string Label)> choices, Func<AppSettings, T> read, Func<AppSettings, T, AppSettings> write)
-        => AddChoice(key, _ => choices, read, write);
+    {
+        var options = choices.ToArray();
+        return AddChoice(key, _ => options, read, write);
+    }
 
     public ComboBox AddChoice<T>(string key, Func<AppSettings, IEnumerable<(T Value, string Label)>> choices, Func<AppSettings, T> read, Func<AppSettings, T, AppSettings> write)
     {
-        var combo = new ComboBox { MinWidth = 150 };
+        var combo = new ComboBox();
+        (T Value, string Label)[]? previous = null;
         AddRow(key, combo);
         _refresh.Add(() =>
         {
-            var options = choices(_editor.Settings).ToArray();
-            var current = combo.Items.OfType<ComboBoxItem>().Select(item => ((T)item.Tag, (string)item.Content)).ToArray();
-            if (!current.SequenceEqual(options))
+            var source = choices(_editor.Settings);
+            var options = source as (T Value, string Label)[] ?? source.ToArray();
+            if (previous is null || !ReferenceEquals(previous, options) && !previous.SequenceEqual(options))
             {
+                previous = options;
                 combo.Items.Clear();
                 foreach (var (value, label) in options) combo.Items.Add(new ComboBoxItem { Content = label, Tag = value });
             }
-            combo.SelectedItem = combo.Items.OfType<ComboBoxItem>().FirstOrDefault(item => EqualityComparer<T>.Default.Equals((T)item.Tag, read(_editor.Settings)));
-        }); Refresh();
+            var selected = read(_editor.Settings);
+            combo.SelectedIndex = Array.FindIndex(options, item => EqualityComparer<T>.Default.Equals(item.Value, selected));
+        });
         combo.SelectionChanged += async (_, _) => { if (!_syncing && combo.SelectedItem is ComboBoxItem item) { var value = (T)item.Tag; await _editor.UpdateAsync(settings => write(settings, value)); } };
         return combo;
     }
@@ -76,7 +94,7 @@ public sealed class SettingsForm : UserControl
     {
         var number = new NumberBox { Minimum = minimum, Maximum = maximum, SmallChange = step, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, Width = 150 };
         AddRow(key, number);
-        _refresh.Add(() => number.Value = read(_editor.Settings)); Refresh();
+        _refresh.Add(() => number.Value = read(_editor.Settings));
         number.ValueChanged += async (_, args) => { if (!_syncing && double.IsFinite(args.NewValue)) { var value = args.NewValue; await _editor.UpdateAsync(settings => write(settings, value)); } };
         return number;
     }
@@ -87,7 +105,7 @@ public sealed class SettingsForm : UserControl
             LargeChange = step, HorizontalAlignment = HorizontalAlignment.Stretch };
         var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
         var panel = new Grid { ColumnSpacing = 12, HorizontalAlignment = HorizontalAlignment.Stretch };
-        panel.ColumnDefinitions.Add(new()); panel.ColumnDefinitions.Add(new() { Width = new GridLength(160) });
+        panel.ColumnDefinitions.Add(new()); panel.ColumnDefinitions.Add(new() { Width = new GridLength(120) });
         panel.Children.Add(slider); Grid.SetColumn(label, 1); panel.Children.Add(label);
         AutomationProperties.SetName(slider, _strings.Get(key)); AutomationProperties.SetAutomationId(slider, key);
         // Give the full available row to precision-sensitive ranges. A fixed
@@ -97,8 +115,8 @@ public sealed class SettingsForm : UserControl
         body.Children.Add(new TextBlock { Text = _strings.Get(key), TextWrapping = TextWrapping.Wrap });
         body.Children.Add(panel);
         if (footer is not null) body.Children.Add(footer);
-        Rows.Children.Add(new Border { CornerRadius = new(8), Padding = new(14, 10, 14, 10),
-            Style = (Style)Application.Current.Resources["DropSpaceCardStyle"], Child = body });
+        body.Padding = new(0, 10, 0, 10);
+        AddSetting(body);
         uint? pointer = null;
         _refresh.Add(() =>
         {
@@ -106,7 +124,6 @@ public sealed class SettingsForm : UserControl
             var value = read(_editor.Settings); slider.Value = value; label.Text = format(value);
             ToolTipService.SetToolTip(label, label.Text); AutomationProperties.SetHelpText(slider, label.Text);
         });
-        Refresh();
         slider.ValueChanged += (_, args) =>
         {
             if (_syncing || !double.IsFinite(args.NewValue)) return;
@@ -136,7 +153,7 @@ public sealed class SettingsForm : UserControl
     {
         control.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetName(control, _strings.Get(key)); AutomationProperties.SetAutomationId(control, key);
-        var grid = new Grid { ColumnSpacing = 20, Padding = new(14, 10, 14, 10) };
+        var grid = new Grid();
         grid.ColumnDefinitions.Add(new()); grid.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         var text = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(new TextBlock { Text = _strings.Get(key), TextWrapping = TextWrapping.Wrap });
@@ -144,7 +161,7 @@ public sealed class SettingsForm : UserControl
             text.Children.Add(new TextBlock { Text = _strings.Get(descriptionKey), TextWrapping = TextWrapping.Wrap, Opacity = 0.72, FontSize = 12 });
         grid.Children.Add(text);
         Grid.SetColumn(control, 1); grid.Children.Add(control);
-        Rows.Children.Add(new Border { CornerRadius = new(8), Style = (Style)Application.Current.Resources["DropSpaceCardStyle"], Child = grid });
+        AddSetting(SettingsLayout.Row(grid));
     }
     private void OnChanged(object? sender, PropertyChangedEventArgs args) { if (args.PropertyName == nameof(NativeSettingsEditor.Settings)) Refresh(); }
     private void Refresh() { _syncing = true; try { foreach (var refresh in _refresh) refresh(); } finally { _syncing = false; } }

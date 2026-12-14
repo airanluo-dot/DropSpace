@@ -230,7 +230,7 @@
   <data name="StartWithWindowsDescription.Text" xml:space="preserve"><value>Выберите это во время первой настройки или в настройках. Использует запись запуска текущего пользователя без прав администратора.</value></data>
   <data name="StartWithWindowsToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Запуск вместе с Windows</value></data>
   <data name="LanguageTitle.Text" xml:space="preserve"><value>Язык интерфейса</value></data>
-  <data name="LanguageDescription.Text" xml:space="preserve"><value>Меняет язык интерфейса приложения. Язык перевода текстов песен можно настроить отдельно.</value></data>
+  <data name="LanguageDescription.Text" xml:space="preserve"><value>Язык перевода текста песен выбирается отдельно в разделе «Музыка».</value></data>
   <data name="LanguageCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Язык интерфейса</value></data>
   <data name="LanguageSystem.Content" xml:space="preserve"><value>Следовать языку системы</value></data>
   <data name="LanguageEnglish.Content" xml:space="preserve"><value>English</value></data>
@@ -502,7 +502,7 @@
   <data name="MusicProgress" xml:space="preserve"><value>Показать прогресс</value></data>
   <data name="MusicApplications" xml:space="preserve"><value>Медиа-приложения</value></data>
   <data name="WidgetRow" xml:space="preserve"><value>Строка</value></data>
-  <data name="LyricsMode" xml:space="preserve"><value>Режим</value></data>
+  <data name="LyricsMode" xml:space="preserve"><value>Способ получения текста</value></data>
   <data name="WidgetsCompactHelp" xml:space="preserve"><value>Компактные виджеты используются только в открытом вами представлении виджетов. Они не удерживают неактивный остров на экране.</value></data>
   <data name="NavMusic.Content" xml:space="preserve"><value>Музыка</value></data>
   <data name="MusicLyricsSection" xml:space="preserve"><value>Тексты песен</value></data>
@@ -576,7 +576,7 @@
   <data name="SettingsPageDevices" xml:space="preserve"><value>Устройства / Совместное использование</value></data>
   <data name="ShowDeviceSharingSettingsPage" xml:space="preserve"><value>Показывать страницу «Устройства и обмен» в настройках</value></data>
   <data name="ShowFileRelaySettingsPage" xml:space="preserve"><value>Показывать страницу «Приём новых файлов» в настройках</value></data>
-  <data name="WidgetsEditorHelp" xml:space="preserve"><value>Перетащите в выделенный слот; Виджеты одинакового размера могут меняться местами. Выберите виджет и перемещайте его с помощью стрелок или отредактируйте положение и размер, а затем примените макет. Отменить восстанавливает ваше последнее изменение.</value></data>
+  <data name="WidgetsEditorHelp" xml:space="preserve"><value>Нажмите на виджет ниже, чтобы добавить его. Выберите виджет, чтобы изменить размер или переместить его мышью либо клавишами со стрелками.</value></data>
   <data name="WidgetsExpandedMode" xml:space="preserve"><value>Развернуто · 4 строки × 8 столбцов</value></data>
   <data name="LyricsSecondary" xml:space="preserve"><value>Показать второстепенные тексты песен</value></data>
   <data name="WidgetSettingsName" xml:space="preserve"><value>Ярлык настроек</value></data>
@@ -919,7 +919,7 @@
   <data name="IslandGlassInkReversed" xml:space="preserve"><value>Чернильное стекло (отражение по вертикали)</value></data>
   <data name="IslandShowLogoWhenIdle" xml:space="preserve"><value>Показывать логотип во время простоя</value></data>
   <data name="LyricsCacheDisabled" xml:space="preserve"><value>0 ГБ (отключено)</value></data>
-  <data name="LyricsTranslationTargetTitle" xml:space="preserve"><value>Целевой язык текста песни</value></data>
+  <data name="LyricsTranslationTargetTitle" xml:space="preserve"><value>Язык перевода текста песни</value></data>
   <data name="ModuleEnabled" xml:space="preserve"><value>Включён</value></data>
   <data name="ModuleDisabled" xml:space="preserve"><value>Отключён</value></data>
   <data name="ModuleEnable" xml:space="preserve"><value>Включить</value></data>
@@ -1077,4 +1077,15 @@
   <data name="AboutReleaseHistoryHint" xml:space="preserve"><value>Нажмите на логотип, чтобы узнать, что нового</value></data>
   <data name="ReleaseHistoryTitle" xml:space="preserve"><value>Что нового</value></data>
   <data name="ReleaseHistoryLoadMore" xml:space="preserve"><value>Нажмите, чтобы загрузить ещё</value></data>
+  <data name="FindSetting" xml:space="preserve"><value>Поиск настроек</value></data>
+  <data name="SettingsNavigation" xml:space="preserve"><value>Видимые страницы настроек</value></data>
+  <data name="IslandVisibility" xml:space="preserve"><value>Видимость</value></data>
+  <data name="IslandSizing" xml:space="preserve"><value>Размер и анимация</value></data>
+  <data name="GlassControls" xml:space="preserve"><value>Настроить Liquid Glass</value></data>
+  <data name="DragControls" xml:space="preserve"><value>Перетаскивание файлов</value></data>
+  <data name="ImageLimits" xml:space="preserve"><value>Ограничения изображений</value></data>
+  <data name="FileLimits" xml:space="preserve"><value>Ограничения файлов</value></data>
+  <data name="LyricsSources" xml:space="preserve"><value>Источники текстов</value></data>
+  <data name="LyricsDisplay" xml:space="preserve"><value>Отображение и синхронизация текста</value></data>
+  <data name="MusicPreferences" xml:space="preserve"><value>Настройки музыки</value></data>
 </root>

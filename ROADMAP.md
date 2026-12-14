@@ -1,10 +1,10 @@
 # DropSpace Roadmap
 
-## Release target: v1.4.0-beta.2
+## Release target: v1.4.0-beta.3
 
-The current Beta target is `v1.4.0-beta.2` (Beta 2). Temporary Space now uses a tray to distinguish it from folders. The main window, Island and music player share the same playback and pin symbols. [Beta release notes](.github/release-notes/v1.4.0-beta.2.md)
+The current Windows Beta target is `v1.4.0-beta.3` (Beta 3). Search settings, open controls from the relevant workspace and use a more compact widget layout. Lyrics matching now handles some album duets with a single player credit. [Beta release notes](.github/release-notes/v1.4.0-beta.3.md)
 
-v1.4.0-beta.1 is the immediate upgrade baseline for this release. Beta 2 keeps schema 7. [Upgrade and rollback guidance](.github/release-notes/v1.4.0-beta.2.md#before-you-upgrade)
+v1.4.0-beta.2 is the immediate upgrade baseline for this release. Beta 3 keeps schema 7. [Upgrade and rollback guidance](.github/release-notes/v1.4.0-beta.3.md#before-you-upgrade)
 
 ## Previous release v1.3.0
 
@@ -165,7 +165,7 @@ have actual desktop playback, pause/resume, switching and lyrics evidence.
 
 ## Current implementation snapshot
 
-v1.4.0-beta.2 is the current Beta target. Schema 7 adds indexes for the existing search, file references and batch operations. The Windows host keeps the current module interface, optional runtime packages and visual settings.
+v1.4.0-beta.3 is the current Beta target. Schema 7 adds indexes for the existing search, file references and batch operations. The Windows host keeps the current module interface, optional runtime packages and visual settings.
 
 v1.3.0 is the current Windows Stable release.
 

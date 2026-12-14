@@ -230,7 +230,7 @@
   <data name="StartWithWindowsDescription.Text" xml:space="preserve"><value>最初のセットアップ時または設定でこれを選択します。管理者権限なしで現在のユーザーの起動エントリを使用します。</value></data>
   <data name="StartWithWindowsToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Windows と同時に起動</value></data>
   <data name="LanguageTitle.Text" xml:space="preserve"><value>表示言語</value></data>
-  <data name="LanguageDescription.Text" xml:space="preserve"><value>アプリの表示言語を変更します。歌詞の翻訳先言語は別に設定できます。</value></data>
+  <data name="LanguageDescription.Text" xml:space="preserve"><value>歌詞の翻訳先は「音楽」で別に設定できます。</value></data>
   <data name="LanguageCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>表示言語</value></data>
   <data name="LanguageSystem.Content" xml:space="preserve"><value>システムに従う</value></data>
   <data name="LanguageEnglish.Content" xml:space="preserve"><value>English</value></data>
@@ -502,7 +502,7 @@
   <data name="MusicProgress" xml:space="preserve"><value>進行状況を表示する</value></data>
   <data name="MusicApplications" xml:space="preserve"><value>メディアアプリケーション</value></data>
   <data name="WidgetRow" xml:space="preserve"><value>行</value></data>
-  <data name="LyricsMode" xml:space="preserve"><value>モード</value></data>
+  <data name="LyricsMode" xml:space="preserve"><value>歌詞の取得方法</value></data>
   <data name="WidgetsCompactHelp" xml:space="preserve"><value>コンパクトなウィジェットは、自分でウィジェット表示を開いたときに使います。これを有効にしても、使用していないアイランドが表示されたままにはなりません。</value></data>
   <data name="NavMusic.Content" xml:space="preserve"><value>音楽</value></data>
   <data name="MusicLyricsSection" xml:space="preserve"><value>歌詞</value></data>
@@ -576,7 +576,7 @@
   <data name="SettingsPageDevices" xml:space="preserve"><value>デバイス / 共有</value></data>
   <data name="ShowDeviceSharingSettingsPage" xml:space="preserve"><value>設定に「デバイスと共有」を表示</value></data>
   <data name="ShowFileRelaySettingsPage" xml:space="preserve"><value>設定に「新しいファイルの取り込み」を表示</value></data>
-  <data name="WidgetsEditorHelp" xml:space="preserve"><value>ハイライト表示されたスロットにドラッグします。同じサイズのウィジェットは交換できます。ウィジェットを選択し、矢印を使用して微調整するか、位置とサイズを編集してレイアウトを適用します。元に戻すと、最後の変更が復元されます。</value></data>
+  <data name="WidgetsEditorHelp" xml:space="preserve"><value>下のウィジェットをクリックして追加します。選択するとサイズを変更したり、ドラッグや矢印キーで移動したりできます。</value></data>
   <data name="WidgetsExpandedMode" xml:space="preserve"><value>展開時・4行×8列</value></data>
   <data name="LyricsSecondary" xml:space="preserve"><value>二次歌詞を表示する</value></data>
   <data name="WidgetSettingsName" xml:space="preserve"><value>設定のショートカット</value></data>
@@ -919,7 +919,7 @@
   <data name="IslandGlassInkReversed" xml:space="preserve"><value>墨染めガラス（上下反転）</value></data>
   <data name="IslandShowLogoWhenIdle" xml:space="preserve"><value>アイドル時にロゴを表示する</value></data>
   <data name="LyricsCacheDisabled" xml:space="preserve"><value>0 GB (無効)</value></data>
-  <data name="LyricsTranslationTargetTitle" xml:space="preserve"><value>歌詞の対象言語</value></data>
+  <data name="LyricsTranslationTargetTitle" xml:space="preserve"><value>歌詞の翻訳先言語</value></data>
   <data name="ModuleEnabled" xml:space="preserve"><value>有効</value></data>
   <data name="ModuleDisabled" xml:space="preserve"><value>無効</value></data>
   <data name="ModuleEnable" xml:space="preserve"><value>有効にする</value></data>
@@ -1077,4 +1077,15 @@
   <data name="AboutReleaseHistoryHint" xml:space="preserve"><value>ロゴをクリックして更新内容を確認</value></data>
   <data name="ReleaseHistoryTitle" xml:space="preserve"><value>更新内容</value></data>
   <data name="ReleaseHistoryLoadMore" xml:space="preserve"><value>クリックしてさらに読み込む</value></data>
+  <data name="FindSetting" xml:space="preserve"><value>設定を検索</value></data>
+  <data name="SettingsNavigation" xml:space="preserve"><value>表示する設定ページ</value></data>
+  <data name="IslandVisibility" xml:space="preserve"><value>表示と非表示</value></data>
+  <data name="IslandSizing" xml:space="preserve"><value>サイズと動き</value></data>
+  <data name="GlassControls" xml:space="preserve"><value>Liquid Glass を調整</value></data>
+  <data name="DragControls" xml:space="preserve"><value>ファイルのドラッグ＆ドロップ</value></data>
+  <data name="ImageLimits" xml:space="preserve"><value>画像の制限</value></data>
+  <data name="FileLimits" xml:space="preserve"><value>ファイルの制限</value></data>
+  <data name="LyricsSources" xml:space="preserve"><value>歌詞の取得元</value></data>
+  <data name="LyricsDisplay" xml:space="preserve"><value>歌詞の表示と同期</value></data>
+  <data name="MusicPreferences" xml:space="preserve"><value>音楽設定</value></data>
 </root>

@@ -87,7 +87,7 @@
         <RowDefinition Height="*" />
       </Grid.RowDefinitions>
 
-      <Grid x:Name="ResponsiveHeader" Padding="{StaticResource DropSpaceHeaderPadding}" ColumnSpacing="20" RowSpacing="12">
+      <Grid x:Name="ResponsiveHeader" Padding="{StaticResource DropSpaceHeaderPadding}" ColumnSpacing="16" RowSpacing="6">
         <VisualStateManager.VisualStateGroups>
           <VisualStateGroup x:Name="HeaderWidthStates">
             <VisualState x:Name="NarrowHeader">
@@ -101,22 +101,22 @@
                 <Setter Target="SearchBox.(Grid.ColumnSpan)" Value="2" />
                 <Setter Target="SearchBox.HorizontalAlignment" Value="Stretch" />
                 <Setter Target="SearchColumn.Width" Value="0" />
-                <Setter Target="AddButton.(Grid.Row)" Value="1" />
-                <Setter Target="AddButton.(Grid.Column)" Value="2" />
+                <Setter Target="HeaderActions.(Grid.Row)" Value="1" />
+                <Setter Target="HeaderActions.(Grid.Column)" Value="2" />
               </VisualState.Setters>
             </VisualState>
             <VisualState x:Name="WideHeader">
               <VisualState.StateTriggers>
-                <AdaptiveTrigger MinWindowWidth="860" />
+                <AdaptiveTrigger MinWindowWidth="900" />
               </VisualState.StateTriggers>
               <VisualState.Setters>
                 <Setter Target="HeaderText.(Grid.ColumnSpan)" Value="1" />
                 <Setter Target="SearchBox.(Grid.Row)" Value="0" />
                 <Setter Target="SearchBox.(Grid.Column)" Value="1" />
                 <Setter Target="SearchBox.(Grid.ColumnSpan)" Value="1" />
-                <Setter Target="SearchColumn.Width" Value="320" />
-                <Setter Target="AddButton.(Grid.Row)" Value="0" />
-                <Setter Target="AddButton.(Grid.Column)" Value="2" />
+                <Setter Target="SearchColumn.Width" Value="280" />
+                <Setter Target="HeaderActions.(Grid.Row)" Value="0" />
+                <Setter Target="HeaderActions.(Grid.Column)" Value="2" />
               </VisualState.Setters>
             </VisualState>
           </VisualStateGroup>
@@ -127,14 +127,15 @@
         </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*" />
-          <ColumnDefinition x:Name="SearchColumn" Width="320" />
+          <ColumnDefinition x:Name="SearchColumn" Width="280" />
           <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
         <StackPanel x:Name="HeaderText" MinWidth="0" Spacing="3">
-          <StackPanel Orientation="Horizontal" Spacing="10">
-            <TextBlock Text="{Binding PageTitle}" Style="{StaticResource TitleTextBlockStyle}" />
-            <TextBlock VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding ItemCountText}" Visibility="{Binding IsCollectionVisible, Converter={StaticResource BoolToVisibilityConverter}}" />
-          </StackPanel>
+          <Grid ColumnSpacing="10" HorizontalAlignment="Left">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock Text="{Binding PageTitle}" TextWrapping="Wrap" Style="{StaticResource TitleTextBlockStyle}" />
+            <TextBlock Grid.Column="1" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding ItemCountText}" Visibility="{Binding IsCollectionVisible, Converter={StaticResource BoolToVisibilityConverter}}" />
+          </Grid>
           <TextBlock x:Name="HeaderDescription" MaxWidth="520" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding PageDescription}" TextWrapping="WrapWholeWords" />
           <TextBlock
             x:Name="ClipboardStatusText"
@@ -158,35 +159,59 @@
           </AutoSuggestBox.QueryIcon>
         </AutoSuggestBox>
 
-        <DropDownButton
-          x:Name="AddButton"
- services:XamlResourceOverride.Uid="AddButton"
-          Grid.Column="2"
-          VerticalAlignment="Top"
-          >
-          <DropDownButton.Flyout>
-            <MenuFlyout>
-              <MenuFlyoutItem services:XamlResourceOverride.Uid="AddFilesMenuItem" Click="OnAddFilesClicked">
-                <MenuFlyoutItem.Icon>
-                  <symbols:DropSpaceSymbol SymbolKey="doc" />
-                </MenuFlyoutItem.Icon>
-              </MenuFlyoutItem>
-              <MenuFlyoutItem services:XamlResourceOverride.Uid="AddFolderMenuItem" Click="OnAddFolderClicked">
-                <MenuFlyoutItem.Icon>
-                  <symbols:DropSpaceSymbol SymbolKey="folder" />
-                </MenuFlyoutItem.Icon>
-              </MenuFlyoutItem>
-              <MenuFlyoutItem services:XamlResourceOverride.Uid="AddTextUrlMenuItem" Click="OnAddTextUrlClicked">
-                <MenuFlyoutItem.Icon>
-                  <symbols:DropSpaceSymbol SymbolKey="square.and.pencil" />
-                </MenuFlyoutItem.Icon>
-              </MenuFlyoutItem>
-            </MenuFlyout>
-          </DropDownButton.Flyout>
-        </DropDownButton>
+        <Grid x:Name="SettingsHeader" Grid.ColumnSpan="3" ColumnSpacing="16" Visibility="Collapsed">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*" MaxWidth="340"/></Grid.ColumnDefinitions>
+          <TextBlock Text="{Binding PageTitle}" TextWrapping="Wrap" Style="{StaticResource TitleTextBlockStyle}" />
+          <AutoSuggestBox x:Name="SettingsFind" Grid.Column="1" MaxWidth="340" HorizontalAlignment="Stretch"
+                          VerticalAlignment="Center" MaxSuggestionListHeight="340">
+            <AutoSuggestBox.QueryIcon><symbols:DropSpaceSymbol SymbolKey="magnifyingglass" /></AutoSuggestBox.QueryIcon>
+            <AutoSuggestBox.ItemTemplate>
+              <DataTemplate>
+                <Grid Padding="0,6" ColumnSpacing="12">
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <symbols:DropSpaceSymbol SymbolKey="{Binding Symbol}" IconSize="17" VerticalAlignment="Center"/>
+                  <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Label}" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding Category}" Visibility="{Binding ContextVisibility}" TextWrapping="Wrap"
+                               Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                  </StackPanel>
+                </Grid>
+              </DataTemplate>
+            </AutoSuggestBox.ItemTemplate>
+          </AutoSuggestBox>
+        </Grid>
+        <StackPanel x:Name="HeaderActions" Orientation="Horizontal" Grid.Column="2" Spacing="8" VerticalAlignment="Top">
+          <DropDownButton
+            x:Name="AddButton"
+            services:XamlResourceOverride.Uid="AddButton"
+            VerticalAlignment="Top">
+            <DropDownButton.Flyout>
+              <MenuFlyout>
+                <MenuFlyoutItem services:XamlResourceOverride.Uid="AddFilesMenuItem" Click="OnAddFilesClicked">
+                  <MenuFlyoutItem.Icon>
+                    <symbols:DropSpaceSymbol SymbolKey="doc" />
+                  </MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
+                <MenuFlyoutItem services:XamlResourceOverride.Uid="AddFolderMenuItem" Click="OnAddFolderClicked">
+                  <MenuFlyoutItem.Icon>
+                    <symbols:DropSpaceSymbol SymbolKey="folder" />
+                  </MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
+                <MenuFlyoutItem services:XamlResourceOverride.Uid="AddTextUrlMenuItem" Click="OnAddTextUrlClicked">
+                  <MenuFlyoutItem.Icon>
+                    <symbols:DropSpaceSymbol SymbolKey="square.and.pencil" />
+                  </MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
+              </MenuFlyout>
+            </DropDownButton.Flyout>
+          </DropDownButton>
+          <Button x:Name="SectionPreferences" Click="OnSectionPreferences" Style="{StaticResource DropSpaceIconButtonStyle}">
+            <symbols:DropSpaceSymbol SymbolKey="gearshape" IconSize="18"/>
+          </Button>
+        </StackPanel>
       </Grid>
 
-      <StackPanel Grid.Row="1" Margin="{StaticResource DropSpaceStatusMargin}" Spacing="6">
+      <StackPanel Grid.Row="1" Margin="28,0,28,0">
         <InfoBar
           IsOpen="{Binding HasSettingsRecoveryMessage, Mode=OneWay}"
           Message="{Binding SettingsRecoveryMessage}"
@@ -425,21 +450,68 @@
       </Grid>
 
       <ContentControl x:Name="MusicContent" Grid.Row="2" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Visibility="{Binding IsMusicVisible, Converter={StaticResource BoolToVisibilityConverter}}"/>
-      <ScrollViewer
-        x:Name="LegacySettingsSource"
-        Grid.Row="2"
-        Padding="{StaticResource DropSpaceSettingsPadding}"
-        Visibility="Collapsed">
-        <StackPanel x:Name="LegacySettingsSections" MaxWidth="780" HorizontalAlignment="Left" Spacing="28">
-          <StackPanel Spacing="12">
-            <TextBlock services:XamlResourceOverride.Uid="ClipboardPrivacySection" Style="{StaticResource DropSpaceSectionTitleStyle}" />
+      <!-- The page composer takes ownership once, preserving x:Name, bindings and event handlers. -->
+      <StackPanel x:Name="SettingsSources" Visibility="Collapsed">
+          <StackPanel x:Name="QuickActionsSettingsPanel" Spacing="10" />
+          <StackPanel x:Name="WindowRows" Spacing="4">
+            <Grid ColumnSpacing="20">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="240" />
+              </Grid.ColumnDefinitions>
+              <StackPanel>
+                <TextBlock services:XamlResourceOverride.Uid="LanguageTitle" TextWrapping="Wrap" />
+                <TextBlock services:XamlResourceOverride.Uid="LanguageDescription" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+              </StackPanel>
+              <ComboBox x:Name="LanguageCombo" services:XamlResourceOverride.Uid="LanguageCombo" Grid.Column="1" HorizontalAlignment="Stretch" SelectionChanged="OnLanguageChanged">
+
+              </ComboBox>
+            </Grid>
+            <Grid ColumnSpacing="20">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="200" />
+              </Grid.ColumnDefinitions>
+              <TextBlock TextWrapping="Wrap" services:XamlResourceOverride.Uid="ThemeTitle" VerticalAlignment="Center" />
+              <ComboBox x:Name="ThemeCombo" Grid.Column="1" HorizontalAlignment="Stretch" SelectionChanged="OnThemeChanged">
+                <ComboBoxItem services:XamlResourceOverride.Uid="ThemeSystem" Tag="System" />
+                <ComboBoxItem services:XamlResourceOverride.Uid="ThemeLight" Tag="Light" />
+                <ComboBoxItem services:XamlResourceOverride.Uid="ThemeDark" Tag="Dark" />
+              </ComboBox>
+            </Grid>
             <Grid ColumnSpacing="24">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
               <StackPanel>
-                <TextBlock services:XamlResourceOverride.Uid="PauseRecordingTitle" FontWeight="SemiBold" />
+                <TextBlock TextWrapping="Wrap" services:XamlResourceOverride.Uid="StartWithWindowsTitle" />
+              </StackPanel>
+              <ToggleSwitch x:Name="StartWithWindowsToggle" services:XamlResourceOverride.Uid="StartWithWindowsToggle" Grid.Column="1" Toggled="OnStartWithWindowsToggled" />
+            </Grid>
+            <Grid ColumnSpacing="20">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="200" />
+              </Grid.ColumnDefinitions>
+              <StackPanel>
+                <TextBlock TextWrapping="Wrap" services:XamlResourceOverride.Uid="CloseBehaviorTitle" />
+                <TextBlock TextWrapping="Wrap" services:XamlResourceOverride.Uid="CloseBehaviorDescription" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+              </StackPanel>
+              <ComboBox x:Name="CloseBehaviorCombo" Grid.Column="1" HorizontalAlignment="Stretch" SelectionChanged="OnCloseBehaviorChanged">
+                <ComboBoxItem services:XamlResourceOverride.Uid="CloseBehaviorHideToTray" Tag="HideToTray" />
+                <ComboBoxItem services:XamlResourceOverride.Uid="CloseBehaviorExit" Tag="Exit" />
+              </ComboBox>
+            </Grid>
+          </StackPanel>
+          <StackPanel x:Name="ClipboardRows" Spacing="4">
+            <Grid ColumnSpacing="24">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+              </Grid.ColumnDefinitions>
+              <StackPanel>
+                <TextBlock TextWrapping="Wrap" services:XamlResourceOverride.Uid="PauseRecordingTitle" FontWeight="SemiBold" />
                 <TextBlock services:XamlResourceOverride.Uid="PauseRecordingDescription" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
               </StackPanel>
               <ToggleSwitch x:Name="PauseToggle" services:XamlResourceOverride.Uid="PauseToggle" Grid.Column="1" Toggled="OnPauseToggled" />
@@ -450,11 +522,13 @@
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
               <StackPanel>
-                <TextBlock services:XamlResourceOverride.Uid="CaptureImagesTitle" FontWeight="SemiBold" />
+                <TextBlock TextWrapping="Wrap" services:XamlResourceOverride.Uid="CaptureImagesTitle" FontWeight="SemiBold" />
                 <TextBlock services:XamlResourceOverride.Uid="CaptureImagesDescription" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
               </StackPanel>
               <ToggleSwitch x:Name="CaptureImagesToggle" services:XamlResourceOverride.Uid="CaptureImagesToggle" Grid.Column="1" Toggled="OnCaptureImagesToggled" />
             </Grid>
+          </StackPanel>
+          <StackPanel x:Name="ImageRows" Spacing="4">
             <Grid ColumnSpacing="20">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -471,13 +545,15 @@
               <TextBlock services:XamlResourceOverride.Uid="MaxImageMegapixelsLabel" VerticalAlignment="Center" TextWrapping="Wrap" />
               <settings:SettingsValueSlider x:Name="MaxImageMegapixelsNumber" Grid.Column="1" Minimum="1" Maximum="200" ValueChanged="OnClipboardLimitsChanged" />
             </Grid>
+          </StackPanel>
+          <StackPanel x:Name="FileRows" Spacing="4">
             <Grid ColumnSpacing="24">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
               <StackPanel>
-                <TextBlock services:XamlResourceOverride.Uid="CaptureFilesTitle" FontWeight="SemiBold" />
+                <TextBlock TextWrapping="Wrap" services:XamlResourceOverride.Uid="CaptureFilesTitle" FontWeight="SemiBold" />
                 <TextBlock services:XamlResourceOverride.Uid="CaptureFilesDescription" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
               </StackPanel>
               <ToggleSwitch x:Name="CaptureFilesToggle" services:XamlResourceOverride.Uid="CaptureFilesToggle" Grid.Column="1" Toggled="OnCaptureFilesToggled" />
@@ -488,17 +564,19 @@
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
               <StackPanel>
-                <TextBlock services:XamlResourceOverride.Uid="CaptureFoldersTitle" FontWeight="SemiBold" />
+                <TextBlock TextWrapping="Wrap" services:XamlResourceOverride.Uid="CaptureFoldersTitle" FontWeight="SemiBold" />
                 <TextBlock services:XamlResourceOverride.Uid="CaptureFoldersDescription" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
               </StackPanel>
               <ToggleSwitch x:Name="CaptureFoldersToggle" services:XamlResourceOverride.Uid="CaptureFoldersToggle" Grid.Column="1" Toggled="OnCaptureFoldersToggled" />
             </Grid>
+          </StackPanel>
+          <StackPanel x:Name="FileLimitRows" Spacing="4">
             <Grid ColumnSpacing="20">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="260" />
               </Grid.ColumnDefinitions>
-              <TextBlock services:XamlResourceOverride.Uid="MaxClipboardFileItemsLabel" VerticalAlignment="Center" />
+              <TextBlock TextWrapping="Wrap" services:XamlResourceOverride.Uid="MaxClipboardFileItemsLabel" VerticalAlignment="Center" />
               <settings:SettingsValueSlider x:Name="MaxClipboardFileItemsNumber" Grid.Column="1" Minimum="1" Maximum="1000" ValueChanged="OnClipboardLimitsChanged" />
             </Grid>
             <Grid ColumnSpacing="20">
@@ -520,22 +598,51 @@
               </StackPanel>
               <settings:SettingsValueSlider x:Name="MaxClipboardFileTotalMegabytesNumber" Nonlinear="True" Grid.Column="1" Minimum="1" Maximum="4194304" ValueChanged="OnClipboardLimitsChanged" />
             </Grid>
+          </StackPanel>
+          <StackPanel x:Name="PrivacyNotes" Spacing="4">
             <InfoBar
  services:XamlResourceOverride.Uid="ClipboardPrivacyWarning"
               IsClosable="False"
               IsOpen="True"
               Severity="Warning" />
           </StackPanel>
-
-          <StackPanel Spacing="12">
-            <TextBlock services:XamlResourceOverride.Uid="DevicesSharingSection" Style="{StaticResource DropSpaceSectionTitleStyle}" />
+          <StackPanel x:Name="RetentionRows" Spacing="4">
+            <Grid ColumnSpacing="20">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="160" />
+              </Grid.ColumnDefinitions>
+              <TextBlock TextWrapping="Wrap" services:XamlResourceOverride.Uid="RetentionDaysLabel" VerticalAlignment="Center" />
+              <NumberBox x:Name="RetentionDaysNumber" Grid.Column="1" Minimum="1" Maximum="3650" SpinButtonPlacementMode="Compact" ValueChanged="OnRetentionChanged" />
+            </Grid>
+            <Grid ColumnSpacing="20">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="160" />
+              </Grid.ColumnDefinitions>
+              <TextBlock TextWrapping="Wrap" services:XamlResourceOverride.Uid="RetentionCountLabel" VerticalAlignment="Center" />
+              <NumberBox x:Name="RetentionCountNumber" Grid.Column="1" Minimum="10" Maximum="100000" SpinButtonPlacementMode="Compact" ValueChanged="OnRetentionChanged" />
+            </Grid>
+          </StackPanel>
+          <StackPanel x:Name="DataRows" Spacing="4">
+            <TextBlock TextWrapping="Wrap" services:XamlResourceOverride.Uid="StorageLocationTitle" FontWeight="SemiBold" />
+            <TextBox IsReadOnly="True" Text="{Binding StoragePath}" TextWrapping="Wrap" />
+            <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding StorageSummaryText}" />
+            <settings:DownloadActionPanel>
+              <Button services:XamlResourceOverride.Uid="ClearLastHourButton" Click="OnClearLastHourClicked" />
+              <Button services:XamlResourceOverride.Uid="ClearTodayButton" Click="OnClearTodayClicked" />
+              <Button services:XamlResourceOverride.Uid="ClearAllButton" Click="OnClearAllClicked" />
+            </settings:DownloadActionPanel>
+            <TextBlock services:XamlResourceOverride.Uid="ClearHistoryDescription" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+          </StackPanel>
+          <StackPanel x:Name="DeviceRows" Spacing="4">
             <Grid ColumnSpacing="24">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
               <StackPanel>
-                <TextBlock services:XamlResourceOverride.Uid="DeviceHandoffTitle" FontWeight="SemiBold" />
+                <TextBlock TextWrapping="Wrap" services:XamlResourceOverride.Uid="DeviceHandoffTitle" FontWeight="SemiBold" />
                 <TextBlock services:XamlResourceOverride.Uid="DeviceHandoffDescription" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
               </StackPanel>
               <ToggleSwitch x:Name="DeviceHandoffToggle" services:XamlResourceOverride.Uid="DeviceHandoffToggle" Grid.Column="1" Toggled="OnDeviceHandoffToggled" />
@@ -546,7 +653,7 @@
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
               <StackPanel>
-                <TextBlock services:XamlResourceOverride.Uid="CrossDeviceClipboardTitle" FontWeight="SemiBold" />
+                <TextBlock TextWrapping="Wrap" services:XamlResourceOverride.Uid="CrossDeviceClipboardTitle" FontWeight="SemiBold" />
                 <TextBlock services:XamlResourceOverride.Uid="CrossDeviceClipboardDescription" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
               </StackPanel>
               <ToggleSwitch x:Name="CrossDeviceClipboardToggle" services:XamlResourceOverride.Uid="CrossDeviceClipboardToggle" Grid.Column="1" Toggled="OnCrossDeviceClipboardToggled" />
@@ -557,7 +664,7 @@
                 <ColumnDefinition Width="220" />
               </Grid.ColumnDefinitions>
               <StackPanel>
-                <TextBlock services:XamlResourceOverride.Uid="DefaultClipboardSyncModeTitle" FontWeight="SemiBold" />
+                <TextBlock TextWrapping="Wrap" services:XamlResourceOverride.Uid="DefaultClipboardSyncModeTitle" FontWeight="SemiBold" />
                 <TextBlock services:XamlResourceOverride.Uid="DefaultClipboardSyncModeDescription" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
               </StackPanel>
               <ComboBox x:Name="DefaultClipboardSyncModeCombo" Grid.Column="1" SelectionChanged="OnDefaultClipboardSyncModeChanged">
@@ -573,7 +680,7 @@
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
               <StackPanel>
-                <TextBlock services:XamlResourceOverride.Uid="NearbySharingTitle" FontWeight="SemiBold" />
+                <TextBlock TextWrapping="Wrap" services:XamlResourceOverride.Uid="NearbySharingTitle" FontWeight="SemiBold" />
                 <TextBlock services:XamlResourceOverride.Uid="NearbySharingDescription" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
               </StackPanel>
               <ToggleSwitch x:Name="NearbySharingToggle" services:XamlResourceOverride.Uid="NearbySharingToggle" Grid.Column="1" Toggled="OnNearbySharingToggled" />
@@ -587,117 +694,36 @@
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
               <StackPanel>
-                <TextBlock services:XamlResourceOverride.Uid="InternetSharingTitle" FontWeight="SemiBold" />
+                <TextBlock TextWrapping="Wrap" services:XamlResourceOverride.Uid="InternetSharingTitle" FontWeight="SemiBold" />
                 <TextBlock services:XamlResourceOverride.Uid="InternetSharingDescription" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
               </StackPanel>
               <ToggleSwitch x:Name="InternetSharingToggle" services:XamlResourceOverride.Uid="InternetSharingToggle" Grid.Column="1" Toggled="OnInternetSharingToggled" />
             </Grid>
             <TextBlock x:Name="DeviceStatusText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-            <StackPanel Orientation="Horizontal" Spacing="8">
+            <settings:DownloadActionPanel>
               <Button x:Name="RefreshDevicesButton" services:XamlResourceOverride.Uid="RefreshDevicesButton" Click="OnRefreshDevicesClicked" />
               <Button x:Name="PairDeviceButton" services:XamlResourceOverride.Uid="PairDeviceButton" Click="OnPairDeviceClicked" />
-            </StackPanel>
+            </settings:DownloadActionPanel>
             <ListView x:Name="DiscoveredDevicesList" MaxHeight="180" SelectionMode="Single">
               <ListView.ItemTemplate>
                 <DataTemplate>
                   <StackPanel Orientation="Horizontal" Spacing="8">
                     <symbols:DropSpaceSymbol SymbolKey="desktopcomputer" />
-                    <TextBlock Text="{Binding DisplayName}" />
-                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding Platform}" />
+                    <TextBlock TextWrapping="Wrap" Text="{Binding DisplayName}" />
+                    <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding Platform}" />
                   </StackPanel>
                 </DataTemplate>
               </ListView.ItemTemplate>
             </ListView>
           </StackPanel>
-
-          <StackPanel Spacing="12">
-            <TextBlock services:XamlResourceOverride.Uid="RetentionSection" Style="{StaticResource DropSpaceSectionTitleStyle}" />
-            <Grid ColumnSpacing="20">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="160" />
-              </Grid.ColumnDefinitions>
-              <TextBlock services:XamlResourceOverride.Uid="RetentionDaysLabel" VerticalAlignment="Center" />
-              <NumberBox x:Name="RetentionDaysNumber" Grid.Column="1" Minimum="1" Maximum="3650" SpinButtonPlacementMode="Compact" ValueChanged="OnRetentionChanged" />
-            </Grid>
-            <Grid ColumnSpacing="20">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="160" />
-              </Grid.ColumnDefinitions>
-              <TextBlock services:XamlResourceOverride.Uid="RetentionCountLabel" VerticalAlignment="Center" />
-              <NumberBox x:Name="RetentionCountNumber" Grid.Column="1" Minimum="10" Maximum="100000" SpinButtonPlacementMode="Compact" ValueChanged="OnRetentionChanged" />
-            </Grid>
-          </StackPanel>
-
-          <StackPanel Spacing="12">
-            <TextBlock services:XamlResourceOverride.Uid="AppearanceSection" Style="{StaticResource DropSpaceSectionTitleStyle}" />
-            <StackPanel x:Name="QuickActionsSettingsPanel" Spacing="10" />
-            <Grid ColumnSpacing="20">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="240" />
-              </Grid.ColumnDefinitions>
-              <StackPanel Spacing="3">
-                <TextBlock services:XamlResourceOverride.Uid="FileDragWakeModeTitle" />
-                <TextBlock
- services:XamlResourceOverride.Uid="FileDragWakeModeDescription"
-                  Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                  TextWrapping="Wrap" />
-              </StackPanel>
-              <ComboBox
-                x:Name="FileDragWakeModeCombo"
-                Grid.Column="1"
-                HorizontalAlignment="Stretch"
-                SelectionChanged="OnFileDragWakeModeChanged">
-                <ComboBoxItem services:XamlResourceOverride.Uid="FileDragWakeModeSmart" Tag="SmartExperimental" />
-                <ComboBoxItem services:XamlResourceOverride.Uid="FileDragWakeModeClassic" Tag="ClassicTopEdge" />
-                <ComboBoxItem services:XamlResourceOverride.Uid="FileDragWakeModeDisabled" Tag="Disabled" />
-              </ComboBox>
-            </Grid>
-            <Button services:XamlResourceOverride.Uid="CopyDragCompatibilityReportButton" HorizontalAlignment="Left" Click="OnCopyDragCompatibilityReportClicked" />
-            <Grid ColumnSpacing="24">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-              </Grid.ColumnDefinitions>
-              <StackPanel>
-                <TextBlock services:XamlResourceOverride.Uid="StartWithWindowsTitle" />
-              </StackPanel>
-              <ToggleSwitch x:Name="StartWithWindowsToggle" services:XamlResourceOverride.Uid="StartWithWindowsToggle" Grid.Column="1" Toggled="OnStartWithWindowsToggled" />
-            </Grid>
-            <Grid ColumnSpacing="20">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="240" />
-              </Grid.ColumnDefinitions>
-              <StackPanel>
-                <TextBlock services:XamlResourceOverride.Uid="LanguageTitle" TextWrapping="Wrap" />
-                <TextBlock services:XamlResourceOverride.Uid="LanguageDescription" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-              </StackPanel>
-              <ComboBox x:Name="LanguageCombo" services:XamlResourceOverride.Uid="LanguageCombo" Grid.Column="1" HorizontalAlignment="Stretch" SelectionChanged="OnLanguageChanged">
-
-              </ComboBox>
-            </Grid>
-            <Grid ColumnSpacing="20">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="200" />
-              </Grid.ColumnDefinitions>
-              <TextBlock services:XamlResourceOverride.Uid="ThemeTitle" VerticalAlignment="Center" />
-              <ComboBox x:Name="ThemeCombo" Grid.Column="1" HorizontalAlignment="Stretch" SelectionChanged="OnThemeChanged">
-                <ComboBoxItem services:XamlResourceOverride.Uid="ThemeSystem" Tag="System" />
-                <ComboBoxItem services:XamlResourceOverride.Uid="ThemeLight" Tag="Light" />
-                <ComboBoxItem services:XamlResourceOverride.Uid="ThemeDark" Tag="Dark" />
-              </ComboBox>
-            </Grid>
+          <StackPanel x:Name="MotionRows" Spacing="4">
             <Grid ColumnSpacing="20">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="200" />
               </Grid.ColumnDefinitions>
               <StackPanel>
-                <TextBlock services:XamlResourceOverride.Uid="MotionTitle" />
+                <TextBlock TextWrapping="Wrap" services:XamlResourceOverride.Uid="MotionTitle" />
                 <TextBlock services:XamlResourceOverride.Uid="MotionDescription" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
               </StackPanel>
               <ComboBox x:Name="OverlayMotionCombo" Grid.Column="1" HorizontalAlignment="Stretch" SelectionChanged="OnOverlayMotionChanged">
@@ -706,13 +732,15 @@
                 <ComboBoxItem services:XamlResourceOverride.Uid="MotionReduced" Tag="Reduced" />
               </ComboBox>
             </Grid>
+          </StackPanel>
+          <StackPanel x:Name="PlacementRows" Spacing="4">
             <Grid ColumnSpacing="20">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="200" />
               </Grid.ColumnDefinitions>
               <StackPanel>
-                <TextBlock services:XamlResourceOverride.Uid="MonitorTitle" />
+                <TextBlock TextWrapping="Wrap" services:XamlResourceOverride.Uid="MonitorTitle" />
                 <TextBlock services:XamlResourceOverride.Uid="MonitorDescription" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
               </StackPanel>
               <ComboBox x:Name="OverlayMonitorCombo" Grid.Column="1" HorizontalAlignment="Stretch" SelectionChanged="OnOverlayMonitorChanged">
@@ -722,7 +750,7 @@
             </Grid>
             <Border Padding="14" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="{StaticResource DropSpaceCardRadius}">
               <StackPanel Spacing="10">
-                <TextBlock services:XamlResourceOverride.Uid="IslandPlacementTitle" FontWeight="SemiBold" />
+                <TextBlock TextWrapping="Wrap" services:XamlResourceOverride.Uid="IslandPlacementTitle" FontWeight="SemiBold" />
                 <Grid ColumnSpacing="20">
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -764,44 +792,88 @@
                     <NumberBox x:Name="OverlayPlacementXNumber" services:XamlResourceOverride.Uid="IslandPlacementX" Header="X" SmallChange="1" SpinButtonPlacementMode="Compact" KeyDown="OnPlacementNumberKeyDown" />
                     <NumberBox x:Name="OverlayPlacementYNumber" services:XamlResourceOverride.Uid="IslandPlacementY" Grid.Column="1" Header="Y" SmallChange="1" SpinButtonPlacementMode="Compact" KeyDown="OnPlacementNumberKeyDown" />
                   </Grid>
-                  <StackPanel Orientation="Horizontal" Spacing="8">
+                  <settings:DownloadActionPanel>
                     <Button x:Name="AdjustIslandPlacementButton" services:XamlResourceOverride.Uid="AdjustIslandPlacementButton" Click="OnAdjustIslandPlacementClicked" />
                     <Button x:Name="ApplyIslandPlacementButton" services:XamlResourceOverride.Uid="ApplyIslandPlacementButton" Click="OnApplyIslandPlacementClicked" />
                     <Button services:XamlResourceOverride.Uid="ResetIslandPlacementButton" Click="OnResetIslandPlacementClicked" />
-                  </StackPanel>
+                  </settings:DownloadActionPanel>
                 </StackPanel>
               </StackPanel>
             </Border>
+          </StackPanel>
+          <StackPanel x:Name="DragRows" Spacing="4">
+            <Grid ColumnSpacing="20">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="240" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Spacing="3">
+                <TextBlock TextWrapping="Wrap" services:XamlResourceOverride.Uid="FileDragWakeModeTitle" />
+                <TextBlock
+ services:XamlResourceOverride.Uid="FileDragWakeModeDescription"
+                  Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                  TextWrapping="Wrap" />
+              </StackPanel>
+              <ComboBox
+                x:Name="FileDragWakeModeCombo"
+                Grid.Column="1"
+                HorizontalAlignment="Stretch"
+                SelectionChanged="OnFileDragWakeModeChanged">
+                <ComboBoxItem services:XamlResourceOverride.Uid="FileDragWakeModeSmart" Tag="SmartExperimental" />
+                <ComboBoxItem services:XamlResourceOverride.Uid="FileDragWakeModeClassic" Tag="ClassicTopEdge" />
+                <ComboBoxItem services:XamlResourceOverride.Uid="FileDragWakeModeDisabled" Tag="Disabled" />
+              </ComboBox>
+            </Grid>
             <StackPanel Spacing="4">
-              <TextBlock services:XamlResourceOverride.Uid="SmartDragExclusionsTitle" />
+              <TextBlock TextWrapping="Wrap" services:XamlResourceOverride.Uid="SmartDragExclusionsTitle" />
               <TextBlock services:XamlResourceOverride.Uid="SmartDragExclusionsDescription" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
               <TextBox x:Name="SmartDragExclusionsText" TextChanged="OnSmartDragExclusionsTextChanged" />
             </StackPanel>
+            <Button services:XamlResourceOverride.Uid="CopyDragCompatibilityReportButton" HorizontalAlignment="Left" Click="OnCopyDragCompatibilityReportClicked" />
+          </StackPanel>
+          <StackPanel x:Name="UpdateRows" Spacing="4">
+            <Border
+              Padding="16"
+              Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+              BorderThickness="1"
+              CornerRadius="{StaticResource DropSpaceCardRadius}">
+              <StackPanel Spacing="8">
+                <TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Text="{Binding CurrentVersionDisplayText}" />
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding DeploymentModeText}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding UpdateStatusText}" TextWrapping="Wrap" />
+                <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding UpdateProgressText}" />
+                <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Text="{Binding LastUpdateCheckDisplayText}" />
+                <settings:DownloadActionPanel>
+                  <Button services:XamlResourceOverride.Uid="CheckUpdatesButton" IsEnabled="{Binding CanCheckForUpdates}" Click="OnCheckForUpdatesClicked" />
+                  <Button services:XamlResourceOverride.Uid="DownloadUpdateButton" Visibility="{Binding CanDownloadUpdate, Converter={StaticResource BoolToVisibilityConverter}}" Click="OnDownloadUpdateClicked" />
+                  <Button services:XamlResourceOverride.Uid="InstallUpdateButton" Visibility="{Binding CanInstallUpdate, Converter={StaticResource BoolToVisibilityConverter}}" Click="OnInstallUpdateClicked" />
+                  <Button services:XamlResourceOverride.Uid="OpenUpdateLocationButton" Visibility="{Binding CanOpenUpdateLocation, Converter={StaticResource BoolToVisibilityConverter}}" Click="OnOpenUpdateLocationClicked" />
+                  <Button services:XamlResourceOverride.Uid="ViewReleaseNotesButton" Visibility="{Binding CanViewReleaseNotes, Converter={StaticResource BoolToVisibilityConverter}}" Click="OnViewReleaseNotesClicked" />
+                </settings:DownloadActionPanel>
+              </StackPanel>
+            </Border>
             <Grid ColumnSpacing="20">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="200" />
               </Grid.ColumnDefinitions>
               <StackPanel>
-                <TextBlock services:XamlResourceOverride.Uid="CloseBehaviorTitle" />
-                <TextBlock services:XamlResourceOverride.Uid="CloseBehaviorDescription" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <TextBlock TextWrapping="Wrap" services:XamlResourceOverride.Uid="UpdateChannelTitle" />
+                <TextBlock services:XamlResourceOverride.Uid="UpdateChannelDescription" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
               </StackPanel>
-              <ComboBox x:Name="CloseBehaviorCombo" Grid.Column="1" HorizontalAlignment="Stretch" SelectionChanged="OnCloseBehaviorChanged">
-                <ComboBoxItem services:XamlResourceOverride.Uid="CloseBehaviorHideToTray" Tag="HideToTray" />
-                <ComboBoxItem services:XamlResourceOverride.Uid="CloseBehaviorExit" Tag="Exit" />
+              <ComboBox x:Name="UpdateChannelCombo" Grid.Column="1" HorizontalAlignment="Stretch" SelectionChanged="OnUpdateChannelChanged">
+                <ComboBoxItem services:XamlResourceOverride.Uid="UpdateChannelStable" Tag="Stable" />
+                <ComboBoxItem services:XamlResourceOverride.Uid="UpdateChannelBeta" Tag="Beta" />
               </ComboBox>
             </Grid>
-          </StackPanel>
-
-          <StackPanel Spacing="12">
-            <TextBlock services:XamlResourceOverride.Uid="UpdatesSection" Style="{StaticResource DropSpaceSectionTitleStyle}" />
             <Grid ColumnSpacing="24">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
               <StackPanel>
-                <TextBlock services:XamlResourceOverride.Uid="AutoCheckUpdatesTitle" />
+                <TextBlock TextWrapping="Wrap" services:XamlResourceOverride.Uid="AutoCheckUpdatesTitle" />
               </StackPanel>
               <ToggleSwitch x:Name="AutoCheckUpdatesToggle" Grid.Column="1" Toggled="OnAutoCheckUpdatesToggled" />
             </Grid>
@@ -811,7 +883,7 @@
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
               <StackPanel>
-                <TextBlock services:XamlResourceOverride.Uid="AutoDownloadUpdatesTitle" />
+                <TextBlock TextWrapping="Wrap" services:XamlResourceOverride.Uid="AutoDownloadUpdatesTitle" />
               </StackPanel>
               <ToggleSwitch x:Name="AutoDownloadUpdatesToggle" Grid.Column="1" Toggled="OnAutoDownloadUpdatesToggled" />
             </Grid>
@@ -821,7 +893,7 @@
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
               <StackPanel>
-                <TextBlock services:XamlResourceOverride.Uid="AutoInstallUpdatesTitle" />
+                <TextBlock TextWrapping="Wrap" services:XamlResourceOverride.Uid="AutoInstallUpdatesTitle" />
               </StackPanel>
               <ToggleSwitch
                 x:Name="AutoInstallUpdatesToggle"
@@ -829,57 +901,8 @@
                 IsEnabled="{Binding CanAutoInstallUpdates}"
                 Toggled="OnAutoInstallUpdatesToggled" />
             </Grid>
-            <Grid ColumnSpacing="20">
-              <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="200" />
-              </Grid.ColumnDefinitions>
-              <StackPanel>
-                <TextBlock services:XamlResourceOverride.Uid="UpdateChannelTitle" />
-                <TextBlock services:XamlResourceOverride.Uid="UpdateChannelDescription" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-              </StackPanel>
-              <ComboBox x:Name="UpdateChannelCombo" Grid.Column="1" HorizontalAlignment="Stretch" SelectionChanged="OnUpdateChannelChanged">
-                <ComboBoxItem services:XamlResourceOverride.Uid="UpdateChannelStable" Tag="Stable" />
-                <ComboBoxItem services:XamlResourceOverride.Uid="UpdateChannelBeta" Tag="Beta" />
-              </ComboBox>
-            </Grid>
-            <Border
-              Padding="16"
-              Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-              BorderThickness="1"
-              CornerRadius="{StaticResource DropSpaceCardRadius}">
-              <StackPanel Spacing="8">
-                <TextBlock FontWeight="SemiBold" Text="{Binding CurrentVersionDisplayText}" />
-                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding DeploymentModeText}" TextWrapping="Wrap" />
-                <TextBlock Text="{Binding UpdateStatusText}" TextWrapping="Wrap" />
-                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding UpdateProgressText}" />
-                <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}" Text="{Binding LastUpdateCheckDisplayText}" />
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                  <Button services:XamlResourceOverride.Uid="CheckUpdatesButton" IsEnabled="{Binding CanCheckForUpdates}" Click="OnCheckForUpdatesClicked" />
-                  <Button services:XamlResourceOverride.Uid="DownloadUpdateButton" Visibility="{Binding CanDownloadUpdate, Converter={StaticResource BoolToVisibilityConverter}}" Click="OnDownloadUpdateClicked" />
-                  <Button services:XamlResourceOverride.Uid="InstallUpdateButton" Visibility="{Binding CanInstallUpdate, Converter={StaticResource BoolToVisibilityConverter}}" Click="OnInstallUpdateClicked" />
-                  <Button services:XamlResourceOverride.Uid="OpenUpdateLocationButton" Visibility="{Binding CanOpenUpdateLocation, Converter={StaticResource BoolToVisibilityConverter}}" Click="OnOpenUpdateLocationClicked" />
-                  <Button services:XamlResourceOverride.Uid="ViewReleaseNotesButton" Visibility="{Binding CanViewReleaseNotes, Converter={StaticResource BoolToVisibilityConverter}}" Click="OnViewReleaseNotesClicked" />
-                </StackPanel>
-              </StackPanel>
-            </Border>
           </StackPanel>
-
-          <StackPanel Spacing="12">
-            <TextBlock services:XamlResourceOverride.Uid="LocalDataSection" Style="{StaticResource DropSpaceSectionTitleStyle}" />
-            <TextBlock services:XamlResourceOverride.Uid="StorageLocationTitle" FontWeight="SemiBold" />
-            <TextBox IsReadOnly="True" Text="{Binding StoragePath}" TextWrapping="Wrap" />
-            <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding StorageSummaryText}" />
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <Button services:XamlResourceOverride.Uid="ClearLastHourButton" Click="OnClearLastHourClicked" />
-              <Button services:XamlResourceOverride.Uid="ClearTodayButton" Click="OnClearTodayClicked" />
-              <Button services:XamlResourceOverride.Uid="ClearAllButton" Click="OnClearAllClicked" />
-            </StackPanel>
-            <TextBlock services:XamlResourceOverride.Uid="ClearHistoryDescription" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-          </StackPanel>
-        </StackPanel>
-      </ScrollViewer>
+      </StackPanel>
       <ContentControl x:Name="SettingsPages" Grid.Row="2" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Visibility="{Binding IsSettingsVisible, Converter={StaticResource BoolToVisibilityConverter}}"/>
     </Grid>
     <ContentControl x:Name="ModuleContent" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Visibility="Collapsed"/>

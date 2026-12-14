@@ -130,6 +130,20 @@ Use platform tokens where available.
 - Quick Panel window content: 12 px only if the window chrome supports it naturally.
 - Do not nest several rounded containers without a hierarchy reason.
 
+### Widget and settings layout on Windows
+
+Use `WidgetFace.Radius` (12 DIP) on the outside of editor cells, drag previews,
+action buttons and data tiles. A multi-cell item owns one uninterrupted surface.
+Measure its primary content first. Keep a complete caption when it fits, use the
+widget symbol for a long data label, and retain names and actions for assistive
+technology. Restrict downscaling to readings and artwork inside the fixed grid.
+Preserve the full labels in the editor selection, automation names and tooltips.
+
+Use `SettingsLayout` for section headings, related rows, cards and disclosures.
+Allow explanatory text to wrap. Let the actual pane width determine whether a
+control belongs beside its label or below it. Keep slider rails stable as values
+change. Use native WinUI focus, menu, navigation and contrast behavior.
+
 ## Materials
 
 ### Mica

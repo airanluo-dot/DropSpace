@@ -26,7 +26,7 @@ public sealed class AgentConnectionsPanel : StackPanel
     public AgentConnectionsPanel(IAppAgentHost host, AgentSkillPackageService skill, IAppStringLocalizer strings, Func<string, Task> copyInvitation)
     {
         _host = host; _skill = skill; _strings = strings; Spacing = 16;
-        Children.Add(new TextBlock { Text = strings.Get("AgentConnectionsTitle"), FontSize = 22 });
+        Children.Add(SettingsLayout.Heading(strings.Get("AgentConnectionsTitle")));
         Children.Add(new TextBlock { Text = strings.Get("AgentConnectionsDescription"), TextWrapping = TextWrapping.Wrap });
         Children.Add(_status);
         Children.Add(new TextBlock { Text = strings.Get("AgentAccessDescription"), TextWrapping = TextWrapping.Wrap, Opacity = .75 });
@@ -36,7 +36,7 @@ public sealed class AgentConnectionsPanel : StackPanel
         AutomationProperties.SetAutomationId(_create, "AgentCreateBinding");
         AutomationProperties.SetAutomationId(_copy, "AgentCopyInstallPrompt");
         Children.Add(_name);
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var buttons = new DownloadActionPanel();
         buttons.Children.Add(_create); buttons.Children.Add(_copy); Children.Add(buttons);
         Children.Add(_invitationStatus); Children.Add(_notice); Children.Add(_bindings);
         Children.Add(new TextBlock { Text = strings.Get("AgentRevocationDescription"), TextWrapping = TextWrapping.Wrap, Opacity = .75 });

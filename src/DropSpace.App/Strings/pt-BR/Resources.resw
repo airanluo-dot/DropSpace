@@ -230,7 +230,7 @@
   <data name="StartWithWindowsDescription.Text" xml:space="preserve"><value>Escolha isto durante a primeira configuração ou em Configurações. Usa a entrada de inicialização do usuário atual sem privilégios de administrador.</value></data>
   <data name="StartWithWindowsToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Iniciar com o Windows</value></data>
   <data name="LanguageTitle.Text" xml:space="preserve"><value>Idioma de exibição</value></data>
-  <data name="LanguageDescription.Text" xml:space="preserve"><value>Altera o idioma da interface do aplicativo. O idioma de tradução das letras pode ser definido separadamente.</value></data>
+  <data name="LanguageDescription.Text" xml:space="preserve"><value>Escolha o idioma de tradução das letras separadamente em Música.</value></data>
   <data name="LanguageCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Idioma de exibição</value></data>
   <data name="LanguageSystem.Content" xml:space="preserve"><value>Seguir o sistema</value></data>
   <data name="LanguageEnglish.Content" xml:space="preserve"><value>English</value></data>
@@ -502,7 +502,7 @@ Nenhum conteúdo será aberto automaticamente.</value></data>
   <data name="MusicProgress" xml:space="preserve"><value>Mostrar progresso</value></data>
   <data name="MusicApplications" xml:space="preserve"><value>Aplicativos de mídia</value></data>
   <data name="WidgetRow" xml:space="preserve"><value>Linha</value></data>
-  <data name="LyricsMode" xml:space="preserve"><value>Modo</value></data>
+  <data name="LyricsMode" xml:space="preserve"><value>Modo das letras</value></data>
   <data name="WidgetsCompactHelp" xml:space="preserve"><value>Widgets compactos são para uma visualização de widget aberta explicitamente. Eles nunca mantêm uma ilha ociosa visível.</value></data>
   <data name="NavMusic.Content" xml:space="preserve"><value>Música</value></data>
   <data name="MusicLyricsSection" xml:space="preserve"><value>Letras</value></data>
@@ -576,7 +576,7 @@ Nenhum conteúdo será aberto automaticamente.</value></data>
   <data name="SettingsPageDevices" xml:space="preserve"><value>Dispositivos/Compartilhamento</value></data>
   <data name="ShowDeviceSharingSettingsPage" xml:space="preserve"><value>Mostrar “Dispositivos e compartilhamento” nas configurações</value></data>
   <data name="ShowFileRelaySettingsPage" xml:space="preserve"><value>Mostrar “Recebimento de novos arquivos” nas configurações</value></data>
-  <data name="WidgetsEditorHelp" xml:space="preserve"><value>Arraste para um slot destacado; widgets do mesmo tamanho podem ser trocados. Selecione um widget e use as setas para movê-lo ou edite a posição e o tamanho e depois Aplicar layout. Desfazer restaura sua última alteração.</value></data>
+  <data name="WidgetsEditorHelp" xml:space="preserve"><value>Clique em um widget abaixo para adicioná-lo. Selecione-o para redimensionar, arrastar ou mover com as setas.</value></data>
   <data name="WidgetsExpandedMode" xml:space="preserve"><value>Expandido · 4 linhas × 8 colunas</value></data>
   <data name="LyricsSecondary" xml:space="preserve"><value>Mostrar letras secundárias</value></data>
   <data name="WidgetSettingsName" xml:space="preserve"><value>Atalho de configurações</value></data>
@@ -919,7 +919,7 @@ O download não ativa a IA nem altera o modelo ou o modo de GPU selecionado.</va
   <data name="IslandGlassInkReversed" xml:space="preserve"><value>Vidro tingido de tinta (invertido verticalmente)</value></data>
   <data name="IslandShowLogoWhenIdle" xml:space="preserve"><value>Mostrar logotipo quando ocioso</value></data>
   <data name="LyricsCacheDisabled" xml:space="preserve"><value>0 GB (desativado)</value></data>
-  <data name="LyricsTranslationTargetTitle" xml:space="preserve"><value>Idioma de destino das letras</value></data>
+  <data name="LyricsTranslationTargetTitle" xml:space="preserve"><value>Idioma de tradução das letras</value></data>
   <data name="ModuleEnabled" xml:space="preserve"><value>Ativado</value></data>
   <data name="ModuleDisabled" xml:space="preserve"><value>Desativado</value></data>
   <data name="ModuleEnable" xml:space="preserve"><value>Ativar</value></data>
@@ -1077,4 +1077,15 @@ O download não ativa a IA nem altera o modelo ou o modo de GPU selecionado.</va
   <data name="AboutReleaseHistoryHint" xml:space="preserve"><value>Clique no logotipo para ver as novidades</value></data>
   <data name="ReleaseHistoryTitle" xml:space="preserve"><value>Novidades</value></data>
   <data name="ReleaseHistoryLoadMore" xml:space="preserve"><value>Clique para carregar mais</value></data>
+  <data name="FindSetting" xml:space="preserve"><value>Pesquisar configurações</value></data>
+  <data name="SettingsNavigation" xml:space="preserve"><value>Páginas de configurações visíveis</value></data>
+  <data name="IslandVisibility" xml:space="preserve"><value>Visibilidade</value></data>
+  <data name="IslandSizing" xml:space="preserve"><value>Tamanho e movimento</value></data>
+  <data name="GlassControls" xml:space="preserve"><value>Ajustar Liquid Glass</value></data>
+  <data name="DragControls" xml:space="preserve"><value>Arrastar e soltar arquivos</value></data>
+  <data name="ImageLimits" xml:space="preserve"><value>Limites de imagens</value></data>
+  <data name="FileLimits" xml:space="preserve"><value>Limites de arquivos</value></data>
+  <data name="LyricsSources" xml:space="preserve"><value>Fontes de letras</value></data>
+  <data name="LyricsDisplay" xml:space="preserve"><value>Exibição e sincronização de letras</value></data>
+  <data name="MusicPreferences" xml:space="preserve"><value>Configurações de música</value></data>
 </root>
