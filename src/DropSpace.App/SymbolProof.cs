@@ -23,8 +23,12 @@ internal static class SymbolProof
             var old = new string[] { "\uE8B7", "\uE77F", "\uE718", "\uE8D6", "\uE713", "\uE8AB",
                     "\uE896", "\uE72C", "\uE74D", "\uE892", "\uE768", "\uE893", "\uE711", "\uE721", "\uE74F", "\uE9D9", "\uE8A5", "\uE916" };
             var fresh = new string[] { "tray", "clipboard", "pin", "music.note", "gearshape", "arrow.up.arrow.down",
-                    "arrow.down.circle", "arrow.clockwise", "minus.circle", "backward.end.fill", "play.fill", "forward.end.fill",
+                    "arrow.down.circle", "arrow.clockwise", "trash", "backward.end.fill", "play.fill", "forward.end.fill",
                     "xmark", "magnifyingglass", "speaker.slash.fill", "cpu", "text.alignleft", "timer" };
+            var action = typeof(Views.Settings.DownloadPanel).GetMethod("ActionSymbol", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+            string Action(string key) => (string)action.Invoke(null, new object[] { key })!;
+            if (Action("DownloadRemoveHistory") != fresh[8] || Action("DownloadCancel") != "xmark.circle")
+                throw new InvalidOperationException("Download history symbol does not match.");
             foreach (var theme in new[]{ ElementTheme.Light, ElementTheme.Dark })
             {
                 var grid = new Grid { Width = 800, Height = 600, RequestedTheme = theme,
@@ -55,6 +59,22 @@ internal static class SymbolProof
                 await Task.Delay(500);
                 grid.UpdateLayout();
                 await SnapshotAsync(grid, Path.Combine(folder,theme+"-native.png"));
+                var panel = new Grid { Width=340, Height=74, RequestedTheme=theme, Background=grid.Background };
+                var row = new StackPanel { Orientation=Orientation.Horizontal, Spacing=12, VerticalAlignment=VerticalAlignment.Center, HorizontalAlignment=HorizontalAlignment.Center };
+                var cancel = Views.Settings.DownloadActionPanel.Create("Cancel", Action("DownloadCancel"));
+                var completed = Views.Settings.DownloadActionPanel.Create("Cancel", Action("DownloadCancel"), "Remove history");
+                row.Children.Add(cancel);
+                row.Children.Add(completed);
+                panel.Children.Add(row);
+                window.Content = panel;
+                await Task.Delay(250);
+                Views.Settings.DownloadActionPanel.SetContent(completed,"Remove history",Action("DownloadRemoveHistory"));
+                await Task.Delay(400);
+                var replacement = (DropSpaceSymbol)((Grid)completed.Content).Children[0];
+                if (replacement.SymbolKey!="trash" || replacement.ActualWidth!=16 || replacement.Data==null)
+                    throw new InvalidOperationException("Missing 16 DIP replacement");
+                Trace(theme+" 16 DIP cancel to history passed");
+                await SnapshotAsync(panel,Path.Combine(folder,theme+"-action.png"));
             }
             Trace("Completed both themes");
             return 0;
