@@ -230,7 +230,7 @@
   <data name="StartWithWindowsDescription.Text" xml:space="preserve"><value>Wählen Sie dies bei der Ersteinrichtung oder in den Einstellungen. Verwendet den Starteintrag des aktuellen Benutzers ohne Administratorrechte.</value></data>
   <data name="StartWithWindowsToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Mit Windows starten</value></data>
   <data name="LanguageTitle.Text" xml:space="preserve"><value>Anzeigesprache</value></data>
-  <data name="LanguageDescription.Text" xml:space="preserve"><value>Ändert die Sprache der App-Oberfläche. Die Sprache für Liedtextübersetzungen kann separat eingestellt werden.</value></data>
+  <data name="LanguageDescription.Text" xml:space="preserve"><value>Die Übersetzungssprache für Liedtexte lässt sich unter „Musik“ separat wählen.</value></data>
   <data name="LanguageCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Anzeigesprache</value></data>
   <data name="LanguageSystem.Content" xml:space="preserve"><value>Systemstandard</value></data>
   <data name="LanguageEnglish.Content" xml:space="preserve"><value>English</value></data>
@@ -502,7 +502,7 @@ Es wird nichts automatisch geöffnet.</value></data>
   <data name="MusicProgress" xml:space="preserve"><value>Fortschritt anzeigen</value></data>
   <data name="MusicApplications" xml:space="preserve"><value>Medienanwendungen</value></data>
   <data name="WidgetRow" xml:space="preserve"><value>Reihe</value></data>
-  <data name="LyricsMode" xml:space="preserve"><value>Modus</value></data>
+  <data name="LyricsMode" xml:space="preserve"><value>Liedtextmodus</value></data>
   <data name="WidgetsCompactHelp" xml:space="preserve"><value>Kompakte Widgets sind für eine explizit geöffnete Widget-Ansicht vorgesehen. Sie sorgen nie dafür, dass eine leere Insel sichtbar bleibt.</value></data>
   <data name="NavMusic.Content" xml:space="preserve"><value>Musik</value></data>
   <data name="MusicLyricsSection" xml:space="preserve"><value>Songtexte</value></data>
@@ -576,7 +576,7 @@ Es wird nichts automatisch geöffnet.</value></data>
   <data name="SettingsPageDevices" xml:space="preserve"><value>Geräte / Teilen</value></data>
   <data name="ShowDeviceSharingSettingsPage" xml:space="preserve"><value>„Geräte und Freigabe“ in den Einstellungen anzeigen</value></data>
   <data name="ShowFileRelaySettingsPage" xml:space="preserve"><value>„Neue Dateien übernehmen“ in den Einstellungen anzeigen</value></data>
-  <data name="WidgetsEditorHelp" xml:space="preserve"><value>Ziehen Sie es in einen hervorgehobenen Steckplatz. Widgets gleicher Größe können ausgetauscht werden. Wählen Sie ein Widget aus und verwenden Sie die Pfeile, um es zu verschieben, oder bearbeiten Sie Position und Größe und wenden Sie dann das Layout an. Mit „Rückgängig“ wird Ihre letzte Änderung wiederhergestellt.</value></data>
+  <data name="WidgetsEditorHelp" xml:space="preserve"><value>Klicke unten auf ein Widget, um es hinzuzufügen. Wähle es aus, um die Größe zu ändern oder es per Maus oder Pfeiltasten zu verschieben.</value></data>
   <data name="WidgetsExpandedMode" xml:space="preserve"><value>Erweitert · 4 Zeilen × 8 Spalten</value></data>
   <data name="LyricsSecondary" xml:space="preserve"><value>Sekundäre Liedtexte anzeigen</value></data>
   <data name="WidgetSettingsName" xml:space="preserve"><value>Verknüpfung zu Einstellungen</value></data>
@@ -919,7 +919,7 @@ Der Download aktiviert die KI nicht und ändert weder das ausgewählte Modell no
   <data name="IslandGlassInkReversed" xml:space="preserve"><value>Tintenglas (vertikal gespiegelt)</value></data>
   <data name="IslandShowLogoWhenIdle" xml:space="preserve"><value>Logo im Leerlauf anzeigen</value></data>
   <data name="LyricsCacheDisabled" xml:space="preserve"><value>0 GB (deaktiviert)</value></data>
-  <data name="LyricsTranslationTargetTitle" xml:space="preserve"><value>Zielsprache für Liedtexte</value></data>
+  <data name="LyricsTranslationTargetTitle" xml:space="preserve"><value>Übersetzungssprache für Liedtexte</value></data>
   <data name="ModuleEnabled" xml:space="preserve"><value>Aktiviert</value></data>
   <data name="ModuleDisabled" xml:space="preserve"><value>Deaktiviert</value></data>
   <data name="ModuleEnable" xml:space="preserve"><value>Aktivieren</value></data>
@@ -1007,8 +1007,8 @@ Der Download aktiviert die KI nicht und ändert weder das ausgewählte Modell no
   <data name="RelayReasonWatcherInterrupted" xml:space="preserve"><value>Die Ordnerüberwachung wurde unterbrochen. Pausieren und fortsetzen, um es erneut zu versuchen.</value></data>
   <data name="RelayReasonEventsOverflow" xml:space="preserve"><value>Zu viele Dateiänderungen; einige neue Dateien wurden möglicherweise nicht erfasst.</value></data>
   <data name="AgentConnectionsTitle" xml:space="preserve"><value>Agent-Verbindungen</value></data>
-  <data name="AgentConnectionsDescription" xml:space="preserve"><value>Verbinde Agents auf diesem Computer mit deinen DropSpace-Daten, Funktionen und Einstellungen.</value></data>
-  <data name="AgentAccessDescription" xml:space="preserve"><value>Jede Verbindung erlaubt den Zugriff auf deinen Arbeitsbereich. Gib einen Kopplungsschlüssel nur einem vertrauenswürdigen Agent.</value></data>
+  <data name="AgentConnectionsDescription" xml:space="preserve"><value>Lege den Zugriff für jeden Agenten einzeln fest. Gib den Schlüssel nur an vertrauenswürdige Agenten weiter.</value></data>
+  <data name="AgentAccessDescription" xml:space="preserve"><value>Die Auswahl erlaubt das Lesen einschließlich Dateiinhalten. Für angeheftete Elemente gilt die Berechtigung der Quelle.</value></data>
   <data name="AgentNameLabel" xml:space="preserve"><value>Name des Agents</value></data>
   <data name="AgentNamePlaceholder" xml:space="preserve"><value>Zum Beispiel: mein Programmierassistent</value></data>
   <data name="AgentCreateKey" xml:space="preserve"><value>Kopplungsschlüssel erstellen</value></data>
@@ -1021,7 +1021,7 @@ Der Download aktiviert die KI nicht und ändert weder das ausgewählte Modell no
   <data name="AgentInactive" xml:space="preserve"><value>Inaktiv · keine autorisierten Agents</value></data>
   <data name="AgentInvitationReady" xml:space="preserve"><value>Schlüssel erstellt. Kopiere den Einrichtungsprompt vor {0}.</value></data>
   <data name="AgentNoBindings" xml:space="preserve"><value>Keine Agent-Verbindungen.</value></data>
-  <data name="AgentPaired" xml:space="preserve"><value>Gekoppelt · Zugriff autorisiert</value></data>
+  <data name="AgentPaired" xml:space="preserve"><value>Gekoppelt</value></data>
   <data name="AgentPending" xml:space="preserve"><value>Wartet auf Kopplung</value></data>
   <data name="AgentLastActivity" xml:space="preserve"><value>Letzte Aktivität: {0}</value></data>
   <data name="AgentRevoke" xml:space="preserve"><value>Zugriff widerrufen</value></data>
@@ -1077,4 +1077,31 @@ Der Download aktiviert die KI nicht und ändert weder das ausgewählte Modell no
   <data name="AboutReleaseHistoryHint" xml:space="preserve"><value>Auf das Logo klicken, um die Neuerungen zu sehen</value></data>
   <data name="ReleaseHistoryTitle" xml:space="preserve"><value>Was ist neu?</value></data>
   <data name="ReleaseHistoryLoadMore" xml:space="preserve"><value>Weitere Versionen laden</value></data>
+  <data name="FindSetting" xml:space="preserve"><value>Einstellungen suchen</value></data>
+  <data name="SettingsNavigation" xml:space="preserve"><value>Sichtbare Einstellungsseiten</value></data>
+  <data name="IslandVisibility" xml:space="preserve"><value>Sichtbarkeit</value></data>
+  <data name="IslandSizing" xml:space="preserve"><value>Größe und Bewegung</value></data>
+  <data name="GlassControls" xml:space="preserve"><value>Liquid Glass anpassen</value></data>
+  <data name="DragControls" xml:space="preserve"><value>Dateien ziehen und ablegen</value></data>
+  <data name="ImageLimits" xml:space="preserve"><value>Bildgrenzen</value></data>
+  <data name="FileLimits" xml:space="preserve"><value>Dateigrenzen</value></data>
+  <data name="LyricsSources" xml:space="preserve"><value>Liedtextquellen</value></data>
+  <data name="LyricsDisplay" xml:space="preserve"><value>Liedtextanzeige und Timing</value></data>
+  <data name="MusicPreferences" xml:space="preserve"><value>Musikeinstellungen</value></data>
+  <data name="AgentReadable" xml:space="preserve"><value>Lesbare Daten</value></data>
+  <data name="AgentAllData" xml:space="preserve"><value>Alle auswählen</value></data>
+  <data name="AgentClipboard" xml:space="preserve"><value>Zwischenablageverlauf</value></data>
+  <data name="AgentRecent" xml:space="preserve"><value>Dateiübergabe und Ausgaben</value></data>
+  <data name="AgentMusic" xml:space="preserve"><value>Musik, Liedtexte und KI</value></data>
+  <data name="AgentDownloads" xml:space="preserve"><value>Downloads und URLs</value></data>
+  <data name="AgentSharing" xml:space="preserve"><value>Geräte, Übertragungen und Freigaben</value></data>
+  <data name="AgentExtensions" xml:space="preserve"><value>DLC und Moduleinstellungen</value></data>
+  <data name="AgentSystem" xml:space="preserve"><value>Mitteilungen, Widgets und Lautstärke</value></data>
+  <data name="AgentPreferences" xml:space="preserve"><value>App-Einstellungen und Speicher</value></data>
+  <data name="AgentFull" xml:space="preserve"><value>Vollzugriff erlauben</value></data>
+  <data name="AgentFullHelp" xml:space="preserve"><value>Erfordert alle Kategorien. Erlaubt Änderungen, Aktionen und Dateiversand. Abwählen einer Kategorie beendet den Vollzugriff.</value></data>
+  <data name="AgentNoAccess" xml:space="preserve"><value>Kein Datenzugriff</value></data>
+  <data name="AgentReadOnly" xml:space="preserve"><value>Nur lesen · {0}</value></data>
+  <data name="AgentEditAccess" xml:space="preserve"><value>Zugriff verwalten</value></data>
+  <data name="AgentNewName" xml:space="preserve"><value>Name des neuen Agenten</value></data>
 </root>

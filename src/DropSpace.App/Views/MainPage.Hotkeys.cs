@@ -18,7 +18,13 @@ public sealed partial class MainPage
 
     private void BuildKeyboardShortcutsPage(StackPanel page)
     {
-        void Heading(string key) => page.Children.Add(new TextBlock { Text = _strings.Get(key), FontSize = 20 });
+        StackPanel rows = new();
+        void Heading(string key)
+        {
+            page.Children.Add(Settings.SettingsLayout.Heading(_strings.Get(key)));
+            rows = new();
+            page.Children.Add(Settings.SettingsLayout.Card(rows));
+        }
         void Row(string id, string label, string? fixedGesture = null)
         {
             var row = new Grid { ColumnSpacing = 16 };
@@ -35,15 +41,15 @@ public sealed partial class MainPage
                 _shortcutButtons.Add(id, button); control = button;
             }
             else control = new TextBlock { Text = fixedGesture, VerticalAlignment = VerticalAlignment.Center };
-            Grid.SetColumn(control, 1); row.Children.Add(control); page.Children.Add(row);
+            Grid.SetColumn(control, 1); row.Children.Add(control); rows.Children.Add(Settings.SettingsLayout.Row(row));
         }
         Heading("ShortcutGlobal");
         Row("QuickPanel", "ShortcutOpenIsland");
         _hotkeyStatus = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        page.Children.Add(_hotkeyStatus);
+        rows.Children.Add(_hotkeyStatus);
         Row("MusicWindow", "ShortcutOpenMusicWindow");
         _musicHotkeyStatus = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        page.Children.Add(_musicHotkeyStatus);
+        rows.Children.Add(_musicHotkeyStatus);
         Heading("ShortcutMainWindow");
         foreach (var id in KeyboardShortcutPolicy.Defaults.Keys) Row(id, "Shortcut" + id);
         Heading("ShortcutContext");

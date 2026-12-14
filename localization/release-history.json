@@ -1,5 +1,27 @@
 [
   {
+    "tag": "v1.4.0-beta.3",
+    "date": "2026-12-14",
+    "en": [
+      "Choose what each agent can read and grant full control separately.",
+      "Search settings and jump straight to a control.",
+      "Widgets share rounded corners and adapt their labels to the space available.",
+      "Lyrics can now match album duets when the player lists only the lead singer."
+    ],
+    "zh-CN": [
+      "可为每个 Agent 单独勾选允许查看的数据。",
+      "新增设置搜索，可直接定位选项。",
+      "小组件圆角更统一，文字随可用空间调整。",
+      "播放器只显示主唱时，也能匹配部分合唱歌词。"
+    ],
+    "zh-TW": [
+      "可分別勾選每個 Agent 能查看的資料。",
+      "新增設定搜尋，可直接前往選項。",
+      "小工具圓角更一致，文字會依可用空間調整。",
+      "播放器只顯示主唱時，也能找到部分合唱歌曲的歌詞。"
+    ]
+  },
+  {
     "tag": "v1.4.0-beta.2",
     "date": "2026-12-14",
     "en": [

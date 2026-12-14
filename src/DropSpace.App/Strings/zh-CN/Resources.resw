@@ -206,7 +206,7 @@
   <data name="CaptureImagesTitle.Text" xml:space="preserve"><value>记录图片</value></data>
   <data name="CaptureImagesDescription.Text" xml:space="preserve"><value>大小和像素上限可在下方调整；超限图片会被跳过。</value></data>
   <data name="CaptureImagesToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>记录剪贴板图片</value></data>
-  <data name="MaxImageMegabytesLabel.Text" xml:space="preserve"><value>单张图片最大大小（MiB）</value></data>
+  <data name="MaxImageMegabytesLabel.Text" xml:space="preserve"><value>单张图片大小上限（MiB）</value></data>
   <data name="MaxImageMegapixelsLabel.Text" xml:space="preserve"><value>单张图片最大像素（百万）</value></data>
   <data name="CaptureFilesTitle.Text" xml:space="preserve"><value>记录文件与文件夹</value></data>
   <data name="CaptureFilesDescription.Text" xml:space="preserve"><value>资源管理器的复制操作会作为剪贴板引用记录，不会移动或复制原始文件。</value></data>
@@ -232,7 +232,7 @@
   <data name="StartWithWindowsDescription.Text" xml:space="preserve"><value>可在首次设置或此处开启，使用当前用户启动项，无需管理员权限。</value></data>
   <data name="StartWithWindowsToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>开机自启动</value></data>
   <data name="LanguageTitle.Text" xml:space="preserve"><value>显示语言</value></data>
-  <data name="LanguageDescription.Text" xml:space="preserve"><value>更改应用界面语言。歌词翻译语言可在音乐设置中单独指定。</value></data>
+  <data name="LanguageDescription.Text" xml:space="preserve"><value>歌词翻译语言可在音乐设置中单独选择。</value></data>
   <data name="LanguageCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>显示语言</value></data>
   <data name="LanguageSystem.Content" xml:space="preserve"><value>跟随系统</value></data>
   <data name="LanguageEnglish.Content" xml:space="preserve"><value>English</value></data>
@@ -504,7 +504,7 @@
   <data name="MusicProgress" xml:space="preserve"><value>显示进度</value></data>
   <data name="MusicApplications" xml:space="preserve"><value>媒体应用</value></data>
   <data name="WidgetRow" xml:space="preserve"><value>行</value></data>
-  <data name="LyricsMode" xml:space="preserve"><value>模式</value></data>
+  <data name="LyricsMode" xml:space="preserve"><value>歌词获取方式</value></data>
   <data name="WidgetsCompactHelp" xml:space="preserve"><value>紧凑小组件用于主动打开的小组件视图，不会让空闲灵动岛常驻。</value></data>
   <data name="NavMusic.Content" xml:space="preserve"><value>音乐</value></data>
   <data name="MusicLyricsSection" xml:space="preserve"><value>歌词</value></data>
@@ -570,7 +570,7 @@
   <data name="LyricsProviderQqMusic" xml:space="preserve"><value>QQ 音乐</value></data>
   <data name="LyricsFolder" xml:space="preserve"><value>本地歌词文件夹</value></data>
   <data name="LyricsCompact" xml:space="preserve"><value>在紧凑灵动岛显示歌词</value></data>
-  <data name="MusicWindowNextLyricSetting" xml:space="preserve"><value>音乐视窗独立显示下一句歌词</value></data>
+  <data name="MusicWindowNextLyricSetting" xml:space="preserve"><value>在音乐视窗中预览下一句歌词</value></data>
   <data name="PageDescriptionMusic" xml:space="preserve"><value>正在播放、歌词与音乐灵动岛。</value></data>
   <data name="SettingsPageWidgets" xml:space="preserve"><value>小组件</value></data>
   <data name="IslandCompactScale" xml:space="preserve"><value>紧凑界面缩放</value></data>
@@ -578,7 +578,7 @@
   <data name="SettingsPageDevices" xml:space="preserve"><value>设备与共享</value></data>
   <data name="ShowDeviceSharingSettingsPage" xml:space="preserve"><value>显示「设备与分享」设置页</value></data>
   <data name="ShowFileRelaySettingsPage" xml:space="preserve"><value>显示「新文件接力」设置页</value></data>
-  <data name="WidgetsEditorHelp" xml:space="preserve"><value>拖动组件到亮框落点；同尺寸组件可交换。也可选中后用方向按钮微调，修改位置和尺寸后点“应用位置与尺寸”。不满意可撤销上一步。</value></data>
+  <data name="WidgetsEditorHelp" xml:space="preserve"><value>从下方组件库单击添加。选中后可拖动、用方向键移动或调整大小。</value></data>
   <data name="WidgetsExpandedMode" xml:space="preserve"><value>展开 · 4 行 × 8 列</value></data>
   <data name="LyricsSecondary" xml:space="preserve"><value>显示附加歌词</value></data>
   <data name="WidgetSettingsName" xml:space="preserve"><value>设置快捷方式</value></data>
@@ -921,7 +921,7 @@
   <data name="IslandGlassInkReversed" xml:space="preserve"><value>墨染玻璃（上下反转）</value></data>
   <data name="IslandShowLogoWhenIdle" xml:space="preserve"><value>空闲时显示 Logo</value></data>
   <data name="LyricsCacheDisabled" xml:space="preserve"><value>0 GB（已关闭）</value></data>
-  <data name="LyricsTranslationTargetTitle" xml:space="preserve"><value>歌词语言目标</value></data>
+  <data name="LyricsTranslationTargetTitle" xml:space="preserve"><value>歌词翻译语言</value></data>
   <data name="ModuleEnabled" xml:space="preserve"><value>已启用</value></data>
   <data name="ModuleDisabled" xml:space="preserve"><value>已停用</value></data>
   <data name="ModuleEnable" xml:space="preserve"><value>启用</value></data>
@@ -1009,8 +1009,8 @@
   <data name="RelayReasonWatcherInterrupted" xml:space="preserve"><value>目录监听已中断，可先暂停再继续以重试。</value></data>
   <data name="RelayReasonEventsOverflow" xml:space="preserve"><value>文件变化过于频繁，可能遗漏部分新文件。</value></data>
   <data name="AgentConnectionsTitle" xml:space="preserve"><value>Agent 连接</value></data>
-  <data name="AgentConnectionsDescription" xml:space="preserve"><value>连接这台电脑上的 Agent，让它访问 DropSpace 资料、功能与设置。</value></data>
-  <data name="AgentAccessDescription" xml:space="preserve"><value>每个绑定均可访问你的工作区。请只向信任的 Agent 提供配对密钥。</value></data>
+  <data name="AgentConnectionsDescription" xml:space="preserve"><value>为每个 Agent 单独设置权限。仅将配对密钥交给信任的 Agent。</value></data>
+  <data name="AgentAccessDescription" xml:space="preserve"><value>勾选后仅允许读取，包括文件内容。已固定项目沿用原来源权限。</value></data>
   <data name="AgentNameLabel" xml:space="preserve"><value>Agent 名称</value></data>
   <data name="AgentNamePlaceholder" xml:space="preserve"><value>例如：我的编程助手</value></data>
   <data name="AgentCreateKey" xml:space="preserve"><value>创建配对密钥</value></data>
@@ -1023,7 +1023,7 @@
   <data name="AgentInactive" xml:space="preserve"><value>未启用 · 没有已授权的 Agent</value></data>
   <data name="AgentInvitationReady" xml:space="preserve"><value>配对密钥已生成，请在 {0} 前复制安装提示词。</value></data>
   <data name="AgentNoBindings" xml:space="preserve"><value>尚无 Agent 绑定。</value></data>
-  <data name="AgentPaired" xml:space="preserve"><value>已配对 · 已授权访问</value></data>
+  <data name="AgentPaired" xml:space="preserve"><value>已配对</value></data>
   <data name="AgentPending" xml:space="preserve"><value>等待配对</value></data>
   <data name="AgentLastActivity" xml:space="preserve"><value>最近活动：{0}</value></data>
   <data name="AgentRevoke" xml:space="preserve"><value>撤销访问</value></data>
@@ -1079,4 +1079,31 @@
   <data name="AboutReleaseHistoryHint" xml:space="preserve"><value>点击Logo查看最新更新内容</value></data>
   <data name="ReleaseHistoryTitle" xml:space="preserve"><value>更新内容</value></data>
   <data name="ReleaseHistoryLoadMore" xml:space="preserve"><value>点击以继续加载</value></data>
+  <data name="FindSetting" xml:space="preserve"><value>搜索设置</value></data>
+  <data name="SettingsNavigation" xml:space="preserve"><value>设置页显示</value></data>
+  <data name="IslandVisibility" xml:space="preserve"><value>显示与隐藏</value></data>
+  <data name="IslandSizing" xml:space="preserve"><value>大小与动效</value></data>
+  <data name="GlassControls" xml:space="preserve"><value>调整液态玻璃</value></data>
+  <data name="DragControls" xml:space="preserve"><value>文件拖放</value></data>
+  <data name="ImageLimits" xml:space="preserve"><value>图片限制</value></data>
+  <data name="FileLimits" xml:space="preserve"><value>文件限制</value></data>
+  <data name="LyricsSources" xml:space="preserve"><value>歌词来源</value></data>
+  <data name="LyricsDisplay" xml:space="preserve"><value>歌词显示与同步</value></data>
+  <data name="MusicPreferences" xml:space="preserve"><value>音乐设置</value></data>
+  <data name="AgentReadable" xml:space="preserve"><value>允许查看的数据</value></data>
+  <data name="AgentAllData" xml:space="preserve"><value>全选</value></data>
+  <data name="AgentClipboard" xml:space="preserve"><value>剪贴板历史</value></data>
+  <data name="AgentRecent" xml:space="preserve"><value>文件接力与输出</value></data>
+  <data name="AgentMusic" xml:space="preserve"><value>音乐、歌词与 AI</value></data>
+  <data name="AgentDownloads" xml:space="preserve"><value>下载记录与地址</value></data>
+  <data name="AgentSharing" xml:space="preserve"><value>设备、传输与分享</value></data>
+  <data name="AgentExtensions" xml:space="preserve"><value>DLC 与模块设置</value></data>
+  <data name="AgentSystem" xml:space="preserve"><value>通知、小组件与音量</value></data>
+  <data name="AgentPreferences" xml:space="preserve"><value>应用设置与存储</value></data>
+  <data name="AgentFull" xml:space="preserve"><value>允许完整控制</value></data>
+  <data name="AgentFullHelp" xml:space="preserve"><value>仅在全选后可开启。允许修改数据和设置、执行操作及发送文件。取消任一分类会关闭完整控制。</value></data>
+  <data name="AgentNoAccess" xml:space="preserve"><value>未授权任何数据</value></data>
+  <data name="AgentReadOnly" xml:space="preserve"><value>只读 · {0}</value></data>
+  <data name="AgentEditAccess" xml:space="preserve"><value>管理权限</value></data>
+  <data name="AgentNewName" xml:space="preserve"><value>新连接的 Agent 名称</value></data>
 </root>

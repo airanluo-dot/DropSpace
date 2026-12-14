@@ -12,6 +12,7 @@ public sealed class SettingsValueSlider : UserControl
     private readonly TextBlock _readout = new() { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
     private bool _syncing;
     private uint? _pointer;
+    internal void FocusSlider() => _slider.Focus(FocusState.Keyboard);
     public bool IsInteracting => _pointer is not null;
     public event EventHandler<double>? ValueChanged;
     public event EventHandler? InteractionCompleted;

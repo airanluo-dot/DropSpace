@@ -385,7 +385,7 @@
     ],
     "PageTitleClipboard": [
       "285d69f0c5d1a00bb2eccde0cb4c93367b3e94955acff9fabd895f81a0c45c59",
-      "60eafcb6acd4ddeee6760e1e430653452b25d8e95d5e3a6384bc5bad65df45da"
+      "a12466a198c6dd88401ce10aeef9ffe0e8e5f81157807527493e906b9aed7208"
     ],
     "PageTitlePinned": [
       "f20c879465551f0d1457a13d4390d0f1ece456b115d75463169c5d55341b9b1e",
@@ -681,7 +681,7 @@
     ],
     "NavClipboard.Content": [
       "285d69f0c5d1a00bb2eccde0cb4c93367b3e94955acff9fabd895f81a0c45c59",
-      "60eafcb6acd4ddeee6760e1e430653452b25d8e95d5e3a6384bc5bad65df45da"
+      "a12466a198c6dd88401ce10aeef9ffe0e8e5f81157807527493e906b9aed7208"
     ],
     "NavClipboard.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name": [
       "7ca62c6a455141fd4c5d00923ec4f50accb279ffaf3c6f3ade2395eea16e8edf",
@@ -920,8 +920,8 @@
       "ab18eee8c90fc651e371dbc807c1a0bd89d55c5f145ef126a86e485aa632a690"
     ],
     "LanguageDescription.Text": [
-      "2deea3a84ff37c912c8bad542ac05085e31308b2ae692c57d63bb9bc644dedd3",
-      "8fcfdd20bf7eb7d2181586419a23c89c8cbd3ed91bd7bafbb495a88044e4471f"
+      "b86f7713d061e7ac58b24534fbd33a94dd7f8c3f249d037d9b5c2451801401a5",
+      "3b39c4c6c7eb6b7b805b37e8890daecfca48f235eb3f4f1b892065e331d5869e"
     ],
     "LanguageCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name": [
       "11a045e402c3075300872244d81b30ab2c60da8d3f4c535bdc57d8226c6e77bb",
@@ -1844,8 +1844,8 @@
       "56cb74625225adb98573d8bde867390c04efef0aae4ae09a27f1269552fdac95"
     ],
     "LyricsMode": [
-      "5e23ec6a300dc60a79641769017e16e9bf042cbd8fd0a54586a048ab9da972ff",
-      "6efe5e3c0bcceb1e977aab9e0172ca2746007d96ee377147672e9b453dc94249"
+      "31eb2ca67d25baa08041c4113852977b936b21f730867ad7eca63b688028e3e8",
+      "3cabfcdbe808481b6742fd023b8c37fc25fddcb2ca2a5289805ec2bf0bf8334e"
     ],
     "WidgetsCompactHelp": [
       "d597b36ae61f97271a910664653f67d90426f4d3bc15bfa3babf65c01d7445b6",
@@ -1853,7 +1853,7 @@
     ],
     "NavMusic.Content": [
       "6eb00b4b2614a144d41ccdf709017a675953fae2df6cfd6b397bd9e4d8708461",
-      "e04dc6405154e1be4887eb34e8aa6237661a15a975e2c13a5e78e056d161099f"
+      "0e0cc1a93fe567a4935c582cb5bb54c2ee942dff9e635e861f3339b636f83087"
     ],
     "MusicLyricsSection": [
       "e73a4aa7e5e3aadf76ec1581fe2134aa68326dd5307a8af915341fa50e834611",
@@ -1953,7 +1953,7 @@
     ],
     "PageTitleMusic": [
       "6eb00b4b2614a144d41ccdf709017a675953fae2df6cfd6b397bd9e4d8708461",
-      "e04dc6405154e1be4887eb34e8aa6237661a15a975e2c13a5e78e056d161099f"
+      "0e0cc1a93fe567a4935c582cb5bb54c2ee942dff9e635e861f3339b636f83087"
     ],
     "ChooseFolder": [
       "3db741003e46eee46c1a028dae8a3b4307b4ce87291281820f26606336b89bfd",
@@ -2116,8 +2116,8 @@
       "e1aa383ec9c439a0f003853d156ffda2fa5846595d46dba580d9a75911266721"
     ],
     "WidgetsEditorHelp": [
-      "7ead774c04e591029d127880bfcb4a1b300f77b7f3b85f737a4676277ff02581",
-      "0e95d1dd458ba71a0401c81604d7f4184be6eeb496ba6e8cefe4743a505a7746"
+      "2cc600e5693a5bcb086ffa7f55a7cfc999a65bb5d73dc1439b3ad24428a4d096",
+      "fbca795d66b524e0f0c3efad70e77e95eebfc13a2060a55ea3f35a3d27a0b0e0"
     ],
     "WidgetsExpandedMode": [
       "ee74cd55f8fadf9e57e4c34f4c3ded3dbdfca220a4dda137185ea2967f8f3df1",
@@ -3396,8 +3396,8 @@
       "0ead2cdf8df9eb08bf6e82f9c3737c383ddbe80633c763b4d8e03474f3710f2f"
     ],
     "LyricsTranslationTargetTitle": [
-      "1c5099c78145a0f9343e9013ca52f95f9b8023fd7c5fad1ca262dfcc96a7ec75",
-      "b0d74422bfddf3fa7a1661094844d273874d38fb961e15012c582843f1557a04"
+      "eb42da3f0ec66b93f23f62c96f7c5e67f40bc1bb2336e0a9bd7f8e6f0de04b37",
+      "241beef5f82939db9a12dd4c9dee876abddcc21fba23916b26ceebbfccb60abd"
     ],
     "Installer.LangOptions.LanguageName": [
       "ba118bf7fc9c1aedc1edb28a0aa86e0b43b681f222af6616e13c43be87815b06",
@@ -3948,12 +3948,12 @@
       "78920ca24667c8cf8b8ae5c128c5ff127619071ea39ff03853d2bd3cc05d9607"
     ],
     "AgentConnectionsDescription": [
-      "d5a903686d30c7028beba6c9348589e44ddf8777839cc95d70a55c67246eb467",
-      "17046b49ee1d27fb23ab26bcf6c43bbec105742afd92dfd9a6484cf4ed2c0026"
+      "f902f6a5e110834ded51d592052ed4959b7aa81f01fbe5cb74987cec304f0969",
+      "fad3bd6cc1000370f4ab69126f8fa9bf53ece596090847a48a81e1bac76b8ff5"
     ],
     "AgentAccessDescription": [
-      "ff6b5a1a95d64f3fc97d4534317d4144c69113a9c2aefa682c8bed33deb20048",
-      "c3e14305e8ce65d62d1e2c470f895e99700eabe5f699fd389fe86394d9ece7e8"
+      "42817a65955952d6ddedf0c847fc2dfe6105ee25b891b9b2714cb60169f405f1",
+      "e5aba3b69e00a04e620e779b0424bdc647033867fb81c5b84a4b6b42b8360207"
     ],
     "AgentNameLabel": [
       "1cfb21871a035769dbfdfd53e759e840c44ef8723bcb71e4d721fecfb20de3de",
@@ -4004,8 +4004,8 @@
       "958d45149f66009cb2900970697c5801a599e4ce84f1badbb0712e5d6ecb8168"
     ],
     "AgentPaired": [
-      "a3f0a14235a830604a8ae983ee3c81b100a2c12c2962851af40b1c328c26d313",
-      "a6a120d2f83680b4778a0e60a4069107f8920b9daebe8f0fd4ed9f9b0c501e61"
+      "651db8587b40535e99027e6819a0e3ffdfee3205199eb6475607c22307fc1e56",
+      "f81cb860530b8d8c0de9290e743177ead52f1890bbafb68fe82502a8d96cdcb1"
     ],
     "AgentPending": [
       "9193a6bd2430c6df82cef64f7e0ed1cef44be8cf9ad41cc3cffc76616f9e8f2a",
@@ -4282,19 +4282,124 @@
     "DownloadConnectionsAutomaticHint": [
       "efa836bd4cfcb985c032ec93974ad1cf8a1531ad02b2b931eb6f35ba22576599",
       "8d0d6fe2388e0d96bec936701d60b08066aa0b99b92abc590e2720b78a831c88"
+    ],
+    "FindSetting": [
+      "255b076dd82855431a4ce9a722d77d41f47755ab11be14fc686fd71415cdeef0",
+      "47466d38beb4e9e168ddae5a93f39ea15cd236ed55fb25e4f3398aa023909247"
+    ],
+    "SettingsNavigation": [
+      "367e5898b40e27f305bbed1d98be580ec436054c5a61b5114d3b302212f0d680",
+      "65fc8cdebceebae2d98b4b4bfe2ad2353d26a4b3866609726bc1a55dcc3df4f8"
+    ],
+    "IslandVisibility": [
+      "7448611d5f93aa8acac6a06d76c00b3f23d985bd7fbedbc771409a85ad4a23c5",
+      "60db4134994c8720d05df5e81be0e96db6870281a3a8bfae428e921f4f9a53dd"
+    ],
+    "IslandSizing": [
+      "d2f35f80517064c3893a67abb3cd61dfa9360cf827a036d430c3b1ba819e4dd7",
+      "cb3dbd3d767915826aad2207415f10ad12c435f70b8ad678285edd71ae73df27"
+    ],
+    "GlassControls": [
+      "6fb2fc09948cb3789a6d7151cb77b4f0862f48c2531c59ddcb2ee6f4ab620d58",
+      "6794f29cd0b2e30020e63e1c3542b050ff085f14a4e57106df228336f0ce5f81"
+    ],
+    "DragControls": [
+      "8deed13ad6df981187a55a1689ec2d054860276a6fe2b6a30b5677038e710ffa",
+      "a91ae8d18ea63643a407b0e03da4d04019bf457fc275d87c42ead8c5b774a3ad"
+    ],
+    "ImageLimits": [
+      "5ea0fc794d55871ec8248fc409aebd236e7e0b6eb8c4b5fddbef3b197f397cd5",
+      "be474b20476e01e6bfa06761a2b7786367101de0c2c9a02fe0f25445e98faa91"
+    ],
+    "FileLimits": [
+      "6cf20dab38bc66922629496c7a650d1f2436e4f1fc71502ee7f939c1dd44b7f2",
+      "989695737054b3cea7f65729678d693273e20ef0c67db68829e551b234b7e9a1"
+    ],
+    "LyricsSources": [
+      "0b1d2cec38f7132f4a18b16e7a6720d07007743bc337346866700ef8a3db98b7",
+      "057614a0516dc548d1990fadfcd2542d1211b716a841ba4e88c96499d552ff3b"
+    ],
+    "LyricsDisplay": [
+      "d78e6beabfef98eb2748b5ea37765848d603581e055198901617a4d0441f2b52",
+      "13d362d63959e6e9f65fc465fb4ad6be1c18435682fc72169c260aeb8336760b"
+    ],
+    "MusicPreferences": [
+      "a78de6004218799631713d55ad444355752c637f5d4f8eecb617fa1de0175632",
+      "213b5b852e369de42959a014ab2297d34a87913a9133d92a0b1c55cb9bdb41ee"
+    ],
+    "AgentReadable": [
+      "487eb3958a09d252701940bbec95c12dcc32e0a5a213b5dced1ae64668efd011",
+      "8bf660ab12e8c2810bddb31df4b944f8025c320d085a2c8eced41012e18c1489"
+    ],
+    "AgentAllData": [
+      "1fc9a387654d410febd202b81bddbe62d38368260b69b9f73ee6630164536bdf",
+      "f691776fbc8ed6694b5548cb9dd67ab573cba54d50b96d5f417156f0e5f328c6"
+    ],
+    "AgentClipboard": [
+      "7ca62c6a455141fd4c5d00923ec4f50accb279ffaf3c6f3ade2395eea16e8edf",
+      "dea1d40956c177d58835cb942a20dd641649e203cbddc222bab8f3f67ae13600"
+    ],
+    "AgentRecent": [
+      "b7f3d68e576624c05419378c4e9c948b93766d495f6ca140572ea56b5b905e16",
+      "d3d2304023f84a7a06f375fc534d934191611fa6bec9f421477ab44de786ac1c"
+    ],
+    "AgentMusic": [
+      "1a05765b988c9e6b6e15c65506b8c5ad238461ec4693b523c05f4dba783df2a1",
+      "c3ea2e1339697153497e87f52f7c8aff03913b8410f412cc746f463652264820"
+    ],
+    "AgentDownloads": [
+      "de17d198fd8f74eef02627a2e7996738469b343edce365911c110b30e7bceab6",
+      "67c89c7a63a4d720b7631af7b3ee3cb0c85c96100585c8f001eea264ca987c7d"
+    ],
+    "AgentSharing": [
+      "c51c875b028d07a06bb6611a844433393dfe32389ccdba4d23777a8fb4888add",
+      "9f85daf92df7154e77916b6fff9513daf3c629bdd37df0e3015f9a3d3f686c57"
+    ],
+    "AgentExtensions": [
+      "205addb3e53d02b5f769b407252ff8f54b577183e92f0ba7668b42c152721186",
+      "e7481e8c4c8f05ad56bb2965c5fe7c185d99f64957250b6d67e008068f796f68"
+    ],
+    "AgentSystem": [
+      "8cf5a2aa766d574a7c435059f63414f115283e08616f5cf26537f2d9259448cb",
+      "bd0690cfb1e8b1a1d393b91b4aaf92f69038f3fdc4d06e900c002b3de7a1c842"
+    ],
+    "AgentPreferences": [
+      "c9c499d7633f65137322cec26298a527f4671bb6888188a35821828eefa372bd",
+      "be2416c3a55bf49161b25ca94b11d6e50dd31a5a982e57078fd25836524e543e"
+    ],
+    "AgentFull": [
+      "54d1831da29b90f2b40f7daa8f6628de98efb4092cab8c0a0fb655496741503f",
+      "c703c27e14efa23c6036b9423cc1735ed163053af079e81ca2459c0951a6fd83"
+    ],
+    "AgentFullHelp": [
+      "ddcc0879706cfc3ceec9f5ce1b564e0709a82904c1753e4e1a903bed2ce71ec5",
+      "b04840decdf49edc9c1663480d38a257e0ffde9b3daae12bb337f9f5cf25ad39"
+    ],
+    "AgentNoAccess": [
+      "153e17410ce1190c168bc19605bcd791432bdb834ede2c4a7b17afad67cf44e6",
+      "2fe9549754ce794352375a68e78e4abe9fe9318300548076ceb90f8234e24c6c"
+    ],
+    "AgentReadOnly": [
+      "2bb3963b1c9890874e648ab6f1cf97598b4607b3fd898a74fb2f605d254e3dab",
+      "78420499b60ce67d15de924a176a45e1e7a1f73c7d41b1fdee44065a7ac58038"
+    ],
+    "AgentEditAccess": [
+      "a90527b63530c6123075393625b3c2f7b11096a4a82864106f5395de6e185653",
+      "a6bfabf6f31e03edae20d0d9d8b9d8f636298f186a5f1faf0406a397546de571"
+    ],
+    "AgentNewName": [
+      "6b985e0b2269102386e191c250567bd9df61b02ec906b2b2d4d081871bd13162",
+      "a3d856f213c5229cccd49e4165e05d57f798e55cc55772b765d815361a065bea"
     ]
   },
-  "reviewedBy": "Codex Windows global automatic and manual download limits, saving status",
-  "reviewedAt": "2026-12-12T04:40:13.526Z",
+  "reviewedBy": "Codex: per-agent data categories, read-only mode and control warnings",
+  "reviewedAt": "2026-12-14T11:21:16.120Z",
   "initialReviewMethod": "app_resources: initial machine-assisted UI translations with regional/context/high-risk review; authored installer custom UI; no automatic semantic certification",
   "latestReviewScope": {
     "ids": [
-      "DownloadConnectionsAutomatic",
-      "DownloadConnectionsAutomaticHint",
-      "DownloadConnectionsHint",
-      "DownloadStateFinalizing"
+      "AgentNewName"
     ],
-    "reviewedBy": "Codex Windows global automatic and manual download limits, saving status",
-    "reviewedAt": "2026-12-12T04:40:13.526Z"
+    "reviewedBy": "Codex: per-agent data categories, read-only mode and control warnings",
+    "reviewedAt": "2026-12-14T11:21:16.120Z"
   }
 }

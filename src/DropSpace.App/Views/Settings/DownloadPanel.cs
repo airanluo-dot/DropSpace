@@ -24,6 +24,7 @@ public sealed class DownloadPanel : UserControl
     private readonly ListView _tasks;
     private readonly ObservableCollection<TaskRow> _rows = [];
     private readonly Dictionary<Guid, TaskRow> _rowsById = [];
+    private readonly Button _moreHistory;
     private int _historyLimit = 50;
     private readonly ToggleSwitch _automaticConnections = new() { MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
     private readonly Grid _manualConnections;
@@ -90,7 +91,9 @@ public sealed class DownloadPanel : UserControl
         buttons.Children.Add(Button("DownloadOpenFolder", () => { editor.OpenDownloadFolder(_directory.Text); return Task.CompletedTask; }));
         form.Children.Add(buttons); form.Children.Add(_error); form.Children.Add(_tasks);
         _tasks.ItemsSource = _rows;
-        form.Children.Add(Button("DownloadMoreHistory", () => { _historyLimit += 50; Render(); return Task.CompletedTask; }));
+        _moreHistory = Button("DownloadMoreHistory", () => { _historyLimit += 50; Render(); return Task.CompletedTask; });
+        _moreHistory.Visibility = Visibility.Collapsed;
+        form.Children.Add(_moreHistory);
         body.Children.Add(Card(form));
         var settings = new StackPanel { Spacing = 12 };
         settings.Children.Add(Heading("DownloadSettings"));
@@ -273,7 +276,9 @@ public sealed class DownloadPanel : UserControl
     private void Render()
     {
         if (!CanRefresh) return;
-        var tasks = _editor.Downloads.GetVisibleTasks(_historyLimit);
+        var tasks = _editor.Downloads.GetVisibleTasks(_historyLimit, out var hasMore);
+        _moreHistory.Visibility = hasMore ? Visibility.Visible : Visibility.Collapsed;
+        _tasks.Visibility = tasks.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         var first = 0;
         while (first < tasks.Count && first < _rows.Count && _rows[first].Snapshot.Id == tasks[first].Id)
         {

@@ -2,6 +2,20 @@
 
 This is an implementation inventory, not a claim that every command has been executed against external services. The runtime command catalog is authoritative for the exact available names, schemas and mutation flags. This local delivery does not publish packages or update public feeds.
 
+## Per-binding access in Windows 1.4 Beta 3
+
+The table describes the full catalog. `AgentAccessPolicy` filters discovery and dispatch.
+Restricted bindings can read only explicitly classified commands. Content projections
+check the stored source, including pinned lookups, text and byte ranges, previews and
+action availability. Source filters apply before query pagination. An ungranted source
+returns 403, and a hidden item ID has the same response as a missing item. Permission
+edits retire the old request lifetime without replacing the saved client credential.
+A client may re-read the catalog after `access_denied`. Only the native app edits grants.
+
+The v2 store requires an explicit valid mask. A v1 store preserves existing full grants.
+The old client protocol stays at v1. See [privacy](../../PRIVACY.md#windows-agent-connections)
+for categories and shared-data rules.
+
 ## Existing UI to command mapping
 
 | Existing surface | Commands / implementation owner | Boundary |
@@ -84,7 +98,7 @@ Parameters marked `!` are required. Parameters use JSON types; descriptions iden
 | `windows.hide` | `` | true | Hide the main window using its existing tray behavior. |
 | `windows.navigate` | `section!:string` | true | Show the main app at Space, Clipboard, Pinned, Music or Settings. |
 | `windows.exit` | `` | true | Request normal application shutdown. The connection can close as shutdown completes. |
-| `settings.open` | `page!:string` | true | Open a native settings page: General, Island, Shortcuts, Relay, Widgets, DLC, Downloads, SystemActivities, Devices, Updates or About. |
+| `settings.open` | `page!:string` | true | Open a native settings page: General, Clipboard, Actions, Island, Shortcuts, Relay, Widgets, DLC, Downloads, SystemActivities, Devices, Updates or About. |
 | `settings.get` | `` | false | Read app preferences and writable top-level fields. Agent credentials, bindings and account session secrets are never included. Relay directories use recent commands. |
 | `settings.patch` | `patch!:object` | true | Merge camelCase preferences through the existing settings coordinator. Unknown/internal fields fail. No credentials or authorization settings. Native privacy prompts are retained; missing AI resources open DLC and apply no part of the patch. |
 | `island.state` | `` | false | Read the shared island state, retrieval query, filter and selected content identity without activating it. |

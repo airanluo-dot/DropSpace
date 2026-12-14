@@ -20,7 +20,7 @@ public sealed class FileRelayPanel : StackPanel
     public FileRelayPanel(NativeSettingsEditor editor, IAppStringLocalizer strings, nint owner)
     {
         _editor = editor; _strings = strings; _owner = owner; Spacing = 16;
-        Children.Add(new TextBlock { Text = strings.Get("RelayTitle"), FontSize = 22 });
+        Children.Add(SettingsLayout.Heading(strings.Get("RelayTitle")));
         Children.Add(new TextBlock { Text = strings.Get("RelayDescription"), TextWrapping = TextWrapping.Wrap, MaxWidth = 680 });
         var choose = new Button { Content = strings.Get("RelayChooseDirectory") };
         AutomationProperties.SetAutomationId(choose, "RelayChooseDirectory");

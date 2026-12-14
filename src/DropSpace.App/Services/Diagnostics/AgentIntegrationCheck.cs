@@ -79,7 +79,7 @@ internal static partial class AgentIntegrationCheck
                 return 0;
             }
             Check(host.Endpoint is null && host.Bindings.Count == 0, "Fresh profile has no listener and no agent bindings");
-            var invitation = await host.CreateBindingAsync("本地验证助手");
+            var invitation = await host.CreateBindingAsync("本地验证助手", AgentAccess.Full);
             var prompt = await bundle.CreateInstallPromptAsync(invitation, host.DiscoveryFilePath);
             Check(prompt.StartsWith("Read ", StringComparison.Ordinal) && prompt.Contains(invitation.PairingKey, StringComparison.Ordinal) && prompt.Contains("SKILL.md", StringComparison.Ordinal), "Setup prompt remains English in the Chinese App and includes the one-time invitation and bundled skill");
             var files = Directory.GetFiles(bundle.SkillDirectory, "*", SearchOption.AllDirectories);
@@ -137,7 +137,7 @@ internal static partial class AgentIntegrationCheck
             var reconnect = await ClientAsync("Status");
             Check(reconnect.ExitCode == 0 && reconnect.Json.GetProperty("connected").GetBoolean(), "Same saved client credential survives host restart and endpoint rediscovery");
             // Keep one independent grant alive so a revoked request reaches the host and is rejected.
-            var other = await host.CreateBindingAsync("独立撤销验证");
+            var other = await host.CreateBindingAsync("独立撤销验证", AgentAccess.Full);
             using var pairResponse = await http.PostAsJsonAsync(new Uri(host.Endpoint!, "v1/pair"), new { bindingId = other.BindingId, pairingKey = other.PairingKey });
             pairResponse.EnsureSuccessStatusCode();
             var token = (await pairResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("bearerToken").GetString()!;

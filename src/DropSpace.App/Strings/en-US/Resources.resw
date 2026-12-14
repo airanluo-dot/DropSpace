@@ -232,7 +232,7 @@
   <data name="StartWithWindowsDescription.Text" xml:space="preserve"><value>Choose this during first setup or in Settings. Uses the current-user startup entry without administrator privileges.</value></data>
   <data name="StartWithWindowsToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Start with Windows</value></data>
   <data name="LanguageTitle.Text" xml:space="preserve"><value>Display language</value></data>
-  <data name="LanguageDescription.Text" xml:space="preserve"><value>Changes the app interface language. Lyric translation language can be set separately.</value></data>
+  <data name="LanguageDescription.Text" xml:space="preserve"><value>Choose the lyrics translation language separately in Music.</value></data>
   <data name="LanguageCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Display language</value></data>
   <data name="LanguageSystem.Content" xml:space="preserve"><value>System default</value></data>
   <data name="LanguageEnglish.Content" xml:space="preserve"><value>English</value></data>
@@ -504,7 +504,7 @@ Nothing will be opened automatically.</value></data>
   <data name="MusicProgress" xml:space="preserve"><value>Show progress</value></data>
   <data name="MusicApplications" xml:space="preserve"><value>Media applications</value></data>
   <data name="WidgetRow" xml:space="preserve"><value>Row</value></data>
-  <data name="LyricsMode" xml:space="preserve"><value>Mode</value></data>
+  <data name="LyricsMode" xml:space="preserve"><value>Lyrics mode</value></data>
   <data name="WidgetsCompactHelp" xml:space="preserve"><value>Compact widgets are for an explicitly opened widget view. They never keep an idle island visible.</value></data>
   <data name="NavMusic.Content" xml:space="preserve"><value>Music</value></data>
   <data name="MusicLyricsSection" xml:space="preserve"><value>Lyrics</value></data>
@@ -578,7 +578,7 @@ Nothing will be opened automatically.</value></data>
   <data name="SettingsPageDevices" xml:space="preserve"><value>Devices / Sharing</value></data>
   <data name="ShowDeviceSharingSettingsPage" xml:space="preserve"><value>Show Devices &amp; Sharing in Settings</value></data>
   <data name="ShowFileRelaySettingsPage" xml:space="preserve"><value>Show New File Relay in Settings</value></data>
-  <data name="WidgetsEditorHelp" xml:space="preserve"><value>Drag to a highlighted slot; same-size widgets can swap. Select a widget and use arrows to nudge it, or edit position and size then Apply layout. Undo restores your last change.</value></data>
+  <data name="WidgetsEditorHelp" xml:space="preserve"><value>Click a widget below to add it. Select a widget to resize it, drag it or move it with the arrow keys.</value></data>
   <data name="WidgetsExpandedMode" xml:space="preserve"><value>Expanded · 4 rows × 8 columns</value></data>
   <data name="LyricsSecondary" xml:space="preserve"><value>Show secondary lyrics</value></data>
   <data name="WidgetSettingsName" xml:space="preserve"><value>Settings shortcut</value></data>
@@ -921,7 +921,7 @@ Downloading does not enable AI or change your selected model or GPU mode.</value
   <data name="IslandGlassInkReversed" xml:space="preserve"><value>Ink glass (vertically flipped)</value></data>
   <data name="IslandShowLogoWhenIdle" xml:space="preserve"><value>Show logo when idle</value></data>
   <data name="LyricsCacheDisabled" xml:space="preserve"><value>0 GB (disabled)</value></data>
-  <data name="LyricsTranslationTargetTitle" xml:space="preserve"><value>Lyrics target language</value></data>
+  <data name="LyricsTranslationTargetTitle" xml:space="preserve"><value>Lyrics translation language</value></data>
   <data name="ModuleEnabled" xml:space="preserve"><value>Enabled</value></data>
   <data name="ModuleDisabled" xml:space="preserve"><value>Disabled</value></data>
   <data name="ModuleEnable" xml:space="preserve"><value>Enable</value></data>
@@ -1009,8 +1009,8 @@ Downloading does not enable AI or change your selected model or GPU mode.</value
   <data name="RelayReasonWatcherInterrupted" xml:space="preserve"><value>Folder monitoring was interrupted. Pause and resume to retry.</value></data>
   <data name="RelayReasonEventsOverflow" xml:space="preserve"><value>Too many file changes occurred; some new files may have been missed.</value></data>
   <data name="AgentConnectionsTitle" xml:space="preserve"><value>Agent connections</value></data>
-  <data name="AgentConnectionsDescription" xml:space="preserve"><value>Connect agents on this computer to your DropSpace data, features and settings.</value></data>
-  <data name="AgentAccessDescription" xml:space="preserve"><value>Each binding grants access to your workspace. Share a pairing key only with an agent you trust.</value></data>
+  <data name="AgentConnectionsDescription" xml:space="preserve"><value>Set access for each agent. Only share a pairing key with an agent you trust.</value></data>
+  <data name="AgentAccessDescription" xml:space="preserve"><value>Selections allow reading, including file contents. Pinned items keep their source permissions.</value></data>
   <data name="AgentNameLabel" xml:space="preserve"><value>Agent name</value></data>
   <data name="AgentNamePlaceholder" xml:space="preserve"><value>For example, my coding assistant</value></data>
   <data name="AgentCreateKey" xml:space="preserve"><value>Create pairing key</value></data>
@@ -1023,7 +1023,7 @@ Downloading does not enable AI or change your selected model or GPU mode.</value
   <data name="AgentInactive" xml:space="preserve"><value>Inactive · no authorized agents</value></data>
   <data name="AgentInvitationReady" xml:space="preserve"><value>Pairing key ready. Copy the setup prompt before {0}.</value></data>
   <data name="AgentNoBindings" xml:space="preserve"><value>No agent bindings.</value></data>
-  <data name="AgentPaired" xml:space="preserve"><value>Paired · access authorized</value></data>
+  <data name="AgentPaired" xml:space="preserve"><value>Paired</value></data>
   <data name="AgentPending" xml:space="preserve"><value>Waiting for pairing</value></data>
   <data name="AgentLastActivity" xml:space="preserve"><value>Last activity: {0}</value></data>
   <data name="AgentRevoke" xml:space="preserve"><value>Revoke access</value></data>
@@ -1079,4 +1079,31 @@ Downloading does not enable AI or change your selected model or GPU mode.</value
   <data name="AboutReleaseHistoryHint" xml:space="preserve"><value>Click the logo to see what’s new</value></data>
   <data name="ReleaseHistoryTitle" xml:space="preserve"><value>What’s new</value></data>
   <data name="ReleaseHistoryLoadMore" xml:space="preserve"><value>Click to load more</value></data>
+  <data name="FindSetting" xml:space="preserve"><value>Search settings</value></data>
+  <data name="SettingsNavigation" xml:space="preserve"><value>Visible settings pages</value></data>
+  <data name="IslandVisibility" xml:space="preserve"><value>Visibility</value></data>
+  <data name="IslandSizing" xml:space="preserve"><value>Size and motion</value></data>
+  <data name="GlassControls" xml:space="preserve"><value>Adjust Liquid Glass</value></data>
+  <data name="DragControls" xml:space="preserve"><value>File drag and drop</value></data>
+  <data name="ImageLimits" xml:space="preserve"><value>Image limits</value></data>
+  <data name="FileLimits" xml:space="preserve"><value>File limits</value></data>
+  <data name="LyricsSources" xml:space="preserve"><value>Lyrics sources</value></data>
+  <data name="LyricsDisplay" xml:space="preserve"><value>Lyrics display and timing</value></data>
+  <data name="MusicPreferences" xml:space="preserve"><value>Music settings</value></data>
+  <data name="AgentReadable" xml:space="preserve"><value>Data the agent can read</value></data>
+  <data name="AgentAllData" xml:space="preserve"><value>Select all</value></data>
+  <data name="AgentClipboard" xml:space="preserve"><value>Clipboard history</value></data>
+  <data name="AgentRecent" xml:space="preserve"><value>File relay and outputs</value></data>
+  <data name="AgentMusic" xml:space="preserve"><value>Music, lyrics and AI</value></data>
+  <data name="AgentDownloads" xml:space="preserve"><value>Downloads and URLs</value></data>
+  <data name="AgentSharing" xml:space="preserve"><value>Devices, transfers and shares</value></data>
+  <data name="AgentExtensions" xml:space="preserve"><value>DLC and module settings</value></data>
+  <data name="AgentSystem" xml:space="preserve"><value>Notifications, widgets and volume</value></data>
+  <data name="AgentPreferences" xml:space="preserve"><value>App settings and storage</value></data>
+  <data name="AgentFull" xml:space="preserve"><value>Allow full control</value></data>
+  <data name="AgentFullHelp" xml:space="preserve"><value>Requires all categories. Allows changes to data and settings, actions and file transfers. Clearing any category turns off full control.</value></data>
+  <data name="AgentNoAccess" xml:space="preserve"><value>No data access</value></data>
+  <data name="AgentReadOnly" xml:space="preserve"><value>Read only · {0}</value></data>
+  <data name="AgentEditAccess" xml:space="preserve"><value>Manage access</value></data>
+  <data name="AgentNewName" xml:space="preserve"><value>New agent name</value></data>
 </root>

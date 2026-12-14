@@ -61,17 +61,31 @@ public sealed class AppAgentHost : IAppAgentHost
         finally { _lifecycle.Release(); }
     }
 
-    public async Task<AppAgentPairingInvitation> CreateBindingAsync(string name, CancellationToken cancellationToken = default)
+    public async Task<AppAgentPairingInvitation> CreateBindingAsync(string name, AgentAccess access, CancellationToken cancellationToken = default)
     {
         await _lifecycle.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             await _authorization.LoadAsync(cancellationToken).ConfigureAwait(false);
-            var created = await _authorization.CreateAsync(name, cancellationToken).ConfigureAwait(false);
+            var created = await _authorization.CreateAsync(name, access, cancellationToken).ConfigureAwait(false);
             await StartCoreAsync(cancellationToken).ConfigureAwait(false);
             RaiseChanged();
             return new(created.Binding.Id, Endpoint!, created.Key, created.Binding.ExpiresAtUtc!.Value);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        { ErrorCode = "authorization_store_unavailable"; RaiseChanged(); throw; }
+        finally { _lifecycle.Release(); }
+    }
+
+    public async Task SetAccessAsync(Guid bindingId, AgentAccess access, CancellationToken cancellationToken = default)
+    {
+        await _lifecycle.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            await _authorization.SetAccessAsync(bindingId, access, cancellationToken).ConfigureAwait(false);
+            RaiseChanged();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
         { ErrorCode = "authorization_store_unavailable"; RaiseChanged(); throw; }
@@ -188,7 +202,13 @@ public sealed class AppAgentHost : IAppAgentHost
             authorization = await _authorization.AuthorizeAsync(value[7..], deadline.Token).ConfigureAwait(false);
             if (authorization is null) { await ErrorAsync(context, 401, "unauthorized").ConfigureAwait(false); return; }
             if (context.Request.Method == "GET" && path == "/v1/catalog")
-            { await JsonAsync(context, new { protocolVersion = ProtocolVersion, commands = _dispatcher.Catalog }, authorization.Token).ConfigureAwait(false); return; }
+            {
+                var access = authorization.Access;
+                var commands = _dispatcher.Catalog.Where(command => access.Allows(command)).ToArray();
+                authorization.CheckCurrent();
+                await JsonAsync(context, new { protocolVersion = ProtocolVersion, commands, access = access.ToString() }, authorization.Token).ConfigureAwait(false);
+                return;
+            }
             if (context.Request.Method != "POST" || path != "/v1/execute")
             { await ErrorAsync(context, 404, "not_found").ConfigureAwait(false); return; }
             using var request = await ReadBodyAsync(context, authorization.Token).ConfigureAwait(false);
@@ -197,10 +217,10 @@ public sealed class AppAgentHost : IAppAgentHost
                 request.RootElement.GetProperty("arguments").ValueKind != JsonValueKind.Object)
                 throw new AppAgentCommandException("invalid_request", "Command and object arguments are required.");
             var command = request.RootElement.GetProperty("command").GetString()!;
-            if (command.Length > 120 || !_dispatcher.Catalog.Any(entry => string.Equals(entry.Name, command, StringComparison.Ordinal)))
+            if (command.Length > 120)
             { await ErrorAsync(context, 400, "unknown_command").ConfigureAwait(false); return; }
-            authorization.Token.ThrowIfCancellationRequested();
-            var operation = _dispatcher.ExecuteAsync(command, request.RootElement.GetProperty("arguments").Clone(), authorization.Token);
+            authorization.CheckCurrent();
+            var operation = _dispatcher.ExecuteAsync(command, request.RootElement.GetProperty("arguments").Clone(), authorization.Access, authorization.Token);
             JsonElement result;
             try { result = await operation.WaitAsync(authorization.Token).ConfigureAwait(false); }
             catch (OperationCanceledException) when (!operation.IsCompleted)
@@ -218,11 +238,11 @@ public sealed class AppAgentHost : IAppAgentHost
                 }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                 throw;
             }
-            authorization.Token.ThrowIfCancellationRequested();
+            authorization.CheckCurrent();
             await JsonAsync(context, new { result }, authorization.Token).ConfigureAwait(false);
         }
         catch (AppAgentCommandException error)
-        { await ErrorAsync(context, 400, error.Code).ConfigureAwait(false); }
+        { await ErrorAsync(context, error.Code == "access_denied" ? 403 : 400, error.Code).ConfigureAwait(false); }
         catch (ResponseLimitException)
         { await ErrorAsync(context, 413, "response_too_large").ConfigureAwait(false); }
         catch (BadHttpRequestException error)

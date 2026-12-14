@@ -1,5 +1,14 @@
 # DropSpace Feature Catalogue
 
+## Windows 1.4 Beta 3 album duet matching
+
+When a player reports one track artist, a catalogue duet may qualify if that artist
+comes first, the normalized title and nonempty album agree, and the durations differ
+by at most one second. Explicit guest credits, version conflicts, and missing or
+reversed performers remain subject to the full-credit rules. This fallback earns
+no full artist evidence. Competing guests require comparison before selection.
+The rule does not change provider budgets, model behavior or local LRC files.
+
 ## 1.1 Beta3 lyric discovery and selection
 
 - Explicit English/Chinese artist and song-name mappings improve catalog discovery while

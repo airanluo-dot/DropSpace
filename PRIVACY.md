@@ -371,3 +371,28 @@ read; existing notification history is not replayed. Source names, titles and bo
 are length-bounded, transient in memory, and never written to logs or sent online.
 Disabling cancels and drains the listener. Unpackaged or permission-denied hosts
 report unavailable/denied instead of fabricating notification activity.
+
+## Windows Agent connections
+
+In Settings → Agent connections, select data separately for each local pairing. New
+pairings require at least one selection. Previously issued keys and paired agents
+keep their existing full access. Use Manage access to narrow it. Empty selections
+on an existing binding suspend its data access. Revocation removes the credential.
+
+- Temporary Space, clipboard history, and recent files and outputs are independent.
+  Each includes the contents of its files and text. Pinning leaves the source intact.
+  Retaining a recent file in Temporary Space moves it to that category.
+- Music includes lyrics, AI status and player account status. Downloads include URLs
+  and local paths. Devices and sharing include peers and transfer history. Share
+  descriptors and links also require all three content sources.
+- DLC and modules include module settings. System access includes notifications,
+  widget data and volume. App settings include storage location and updates.
+  Fields from other categories require those categories too.
+- All categories together allow reading combined state. Full control is a separate
+  option for changes, file transfers and other app actions. Clearing any category
+  disables it. Existing confirmation prompts still apply.
+
+Access controls apply to the DropSpace interface. They cannot restrict what a
+separate local application can already read through Windows, recall data sent
+earlier or undo completed changes. Ongoing interface requests are cancelled on
+permission changes. Independently started background tasks may continue.

@@ -230,7 +230,7 @@
   <data name="StartWithWindowsDescription.Text" xml:space="preserve"><value>처음 설정하는 동안 또는 설정에서 이를 선택하세요. 관리자 권한 없이 현재 사용자 시작 항목을 사용합니다.</value></data>
   <data name="StartWithWindowsToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Windows 시작 시 실행</value></data>
   <data name="LanguageTitle.Text" xml:space="preserve"><value>표시 언어</value></data>
-  <data name="LanguageDescription.Text" xml:space="preserve"><value>앱 인터페이스 언어를 변경합니다. 가사 번역 언어는 별도로 설정할 수 있습니다.</value></data>
+  <data name="LanguageDescription.Text" xml:space="preserve"><value>음악에서 가사 번역 언어를 별도로 선택할 수 있습니다.</value></data>
   <data name="LanguageCombo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>표시 언어</value></data>
   <data name="LanguageSystem.Content" xml:space="preserve"><value>시스템 언어 따르기</value></data>
   <data name="LanguageEnglish.Content" xml:space="preserve"><value>English</value></data>
@@ -502,7 +502,7 @@
   <data name="MusicProgress" xml:space="preserve"><value>진행 상황 표시</value></data>
   <data name="MusicApplications" xml:space="preserve"><value>미디어 애플리케이션</value></data>
   <data name="WidgetRow" xml:space="preserve"><value>행</value></data>
-  <data name="LyricsMode" xml:space="preserve"><value>모드</value></data>
+  <data name="LyricsMode" xml:space="preserve"><value>가사 가져오기 방식</value></data>
   <data name="WidgetsCompactHelp" xml:space="preserve"><value>축소 위젯은 사용자가 위젯 화면을 직접 열었을 때 사용됩니다. 위젯을 켜도 사용 중이 아닌 아일랜드를 계속 표시하지 않습니다.</value></data>
   <data name="NavMusic.Content" xml:space="preserve"><value>음악</value></data>
   <data name="MusicLyricsSection" xml:space="preserve"><value>가사</value></data>
@@ -576,7 +576,7 @@
   <data name="SettingsPageDevices" xml:space="preserve"><value>장치/공유</value></data>
   <data name="ShowDeviceSharingSettingsPage" xml:space="preserve"><value>설정에 ‘장치 및 공유’ 표시</value></data>
   <data name="ShowFileRelaySettingsPage" xml:space="preserve"><value>설정에 ‘새 파일 수신’ 표시</value></data>
-  <data name="WidgetsEditorHelp" xml:space="preserve"><value>강조 표시된 슬롯으로 드래그하세요. 동일한 크기의 위젯은 교체될 수 있습니다. 위젯을 선택하고 화살표를 사용하여 조금씩 움직이거나 위치와 크기를 편집한 다음 레이아웃을 적용하세요. 실행 취소는 마지막 변경 사항을 복원합니다.</value></data>
+  <data name="WidgetsEditorHelp" xml:space="preserve"><value>아래 위젯을 클릭하여 추가하세요. 선택한 위젯은 크기를 조정하거나 드래그 또는 방향키로 이동할 수 있습니다.</value></data>
   <data name="WidgetsExpandedMode" xml:space="preserve"><value>확장됨 · 4행 × 8열</value></data>
   <data name="LyricsSecondary" xml:space="preserve"><value>보조 가사 표시</value></data>
   <data name="WidgetSettingsName" xml:space="preserve"><value>설정 바로가기</value></data>
@@ -919,7 +919,7 @@
   <data name="IslandGlassInkReversed" xml:space="preserve"><value>먹빛 유리 (상하 반전)</value></data>
   <data name="IslandShowLogoWhenIdle" xml:space="preserve"><value>유휴 상태일 때 로고 표시</value></data>
   <data name="LyricsCacheDisabled" xml:space="preserve"><value>0GB(비활성화됨)</value></data>
-  <data name="LyricsTranslationTargetTitle" xml:space="preserve"><value>가사 대상 언어</value></data>
+  <data name="LyricsTranslationTargetTitle" xml:space="preserve"><value>가사 번역 언어</value></data>
   <data name="ModuleEnabled" xml:space="preserve"><value>활성화됨</value></data>
   <data name="ModuleDisabled" xml:space="preserve"><value>비활성화됨</value></data>
   <data name="ModuleEnable" xml:space="preserve"><value>활성화</value></data>
@@ -1007,8 +1007,8 @@
   <data name="RelayReasonWatcherInterrupted" xml:space="preserve"><value>폴더 모니터링이 중단되었습니다. 일시 중지한 뒤 다시 시작하세요.</value></data>
   <data name="RelayReasonEventsOverflow" xml:space="preserve"><value>파일 변경이 너무 많아 일부 새 파일이 누락되었을 수 있습니다.</value></data>
   <data name="AgentConnectionsTitle" xml:space="preserve"><value>에이전트 연결</value></data>
-  <data name="AgentConnectionsDescription" xml:space="preserve"><value>이 컴퓨터의 에이전트가 DropSpace 자료, 기능 및 설정에 접근하도록 연결합니다.</value></data>
-  <data name="AgentAccessDescription" xml:space="preserve"><value>각 연결에는 작업 공간 접근 권한이 부여됩니다. 신뢰하는 에이전트에만 페어링 키를 제공하세요.</value></data>
+  <data name="AgentConnectionsDescription" xml:space="preserve"><value>에이전트별로 권한을 설정하세요. 페어링 키는 신뢰하는 에이전트에게만 공유하세요.</value></data>
+  <data name="AgentAccessDescription" xml:space="preserve"><value>선택한 데이터는 파일 내용까지 읽을 수 있습니다. 고정 항목은 원본 권한을 따릅니다.</value></data>
   <data name="AgentNameLabel" xml:space="preserve"><value>에이전트 이름</value></data>
   <data name="AgentNamePlaceholder" xml:space="preserve"><value>예: 내 코딩 도우미</value></data>
   <data name="AgentCreateKey" xml:space="preserve"><value>페어링 키 만들기</value></data>
@@ -1021,7 +1021,7 @@
   <data name="AgentInactive" xml:space="preserve"><value>비활성 · 승인된 에이전트 없음</value></data>
   <data name="AgentInvitationReady" xml:space="preserve"><value>키를 만들었습니다. {0} 전까지 설치 프롬프트를 복사하세요.</value></data>
   <data name="AgentNoBindings" xml:space="preserve"><value>연결된 에이전트가 없습니다.</value></data>
-  <data name="AgentPaired" xml:space="preserve"><value>페어링됨 · 접근 승인됨</value></data>
+  <data name="AgentPaired" xml:space="preserve"><value>페어링됨</value></data>
   <data name="AgentPending" xml:space="preserve"><value>페어링 대기 중</value></data>
   <data name="AgentLastActivity" xml:space="preserve"><value>최근 활동: {0}</value></data>
   <data name="AgentRevoke" xml:space="preserve"><value>접근 권한 취소</value></data>
@@ -1077,4 +1077,31 @@
   <data name="AboutReleaseHistoryHint" xml:space="preserve"><value>로고를 클릭하여 업데이트 내용 보기</value></data>
   <data name="ReleaseHistoryTitle" xml:space="preserve"><value>업데이트 내용</value></data>
   <data name="ReleaseHistoryLoadMore" xml:space="preserve"><value>클릭하여 더 보기</value></data>
+  <data name="FindSetting" xml:space="preserve"><value>설정 검색</value></data>
+  <data name="SettingsNavigation" xml:space="preserve"><value>표시할 설정 페이지</value></data>
+  <data name="IslandVisibility" xml:space="preserve"><value>표시 및 숨기기</value></data>
+  <data name="IslandSizing" xml:space="preserve"><value>크기 및 동작</value></data>
+  <data name="GlassControls" xml:space="preserve"><value>Liquid Glass 조절</value></data>
+  <data name="DragControls" xml:space="preserve"><value>파일 끌어서 놓기</value></data>
+  <data name="ImageLimits" xml:space="preserve"><value>이미지 제한</value></data>
+  <data name="FileLimits" xml:space="preserve"><value>파일 제한</value></data>
+  <data name="LyricsSources" xml:space="preserve"><value>가사 출처</value></data>
+  <data name="LyricsDisplay" xml:space="preserve"><value>가사 표시 및 동기화</value></data>
+  <data name="MusicPreferences" xml:space="preserve"><value>음악 설정</value></data>
+  <data name="AgentReadable" xml:space="preserve"><value>읽기를 허용할 데이터</value></data>
+  <data name="AgentAllData" xml:space="preserve"><value>모두 선택</value></data>
+  <data name="AgentClipboard" xml:space="preserve"><value>클립보드 기록</value></data>
+  <data name="AgentRecent" xml:space="preserve"><value>파일 연계 및 출력</value></data>
+  <data name="AgentMusic" xml:space="preserve"><value>음악, 가사 및 AI</value></data>
+  <data name="AgentDownloads" xml:space="preserve"><value>다운로드 및 주소</value></data>
+  <data name="AgentSharing" xml:space="preserve"><value>기기, 전송 및 공유</value></data>
+  <data name="AgentExtensions" xml:space="preserve"><value>DLC 및 모듈 설정</value></data>
+  <data name="AgentSystem" xml:space="preserve"><value>알림, 위젯 및 음량</value></data>
+  <data name="AgentPreferences" xml:space="preserve"><value>앱 설정 및 저장소</value></data>
+  <data name="AgentFull" xml:space="preserve"><value>전체 제어 허용</value></data>
+  <data name="AgentFullHelp" xml:space="preserve"><value>모든 항목을 선택해야 합니다. 데이터와 설정 변경, 작업 실행 및 파일 전송을 허용합니다. 하나라도 해제하면 전체 제어가 꺼집니다.</value></data>
+  <data name="AgentNoAccess" xml:space="preserve"><value>데이터 접근 권한 없음</value></data>
+  <data name="AgentReadOnly" xml:space="preserve"><value>읽기 전용 · {0}</value></data>
+  <data name="AgentEditAccess" xml:space="preserve"><value>권한 관리</value></data>
+  <data name="AgentNewName" xml:space="preserve"><value>새 에이전트 이름</value></data>
 </root>

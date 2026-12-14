@@ -36,6 +36,8 @@ public sealed class AiLyricsSettingsCard : UserControl
     private readonly Button _resume;
     private readonly Button _retryGpu;
     private readonly LyricsGlowModeControl _glow;
+    internal FrameworkElement GlowControl => (FrameworkElement)_glow.Content;
+    internal Expander Options { get; }
     private CancellationTokenSource? _lifetime;
     private Task _operationTask = Task.CompletedTask;
     private Task _glowTask = Task.CompletedTask;
@@ -51,26 +53,33 @@ public sealed class AiLyricsSettingsCard : UserControl
     {
         _editor = editor; _service = service; _strings = strings; _dlc = dlc; _openDlc = openDlc;
         var body = new StackPanel { Spacing = 12 };
-        body.Children.Add(new TextBlock { Text = strings.Get("AiLyricsTitle"), FontSize = 18, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
-        _enabled.Header = strings.Get("AiLyricsEnabled");
+        void Option(string key, Control control)
+        {
+            var row = new Grid();
+            row.ColumnDefinitions.Add(new());
+            row.ColumnDefinitions.Add(new() { Width = control is ToggleSwitch ? GridLength.Auto : new GridLength(210) });
+            row.Children.Add(new TextBlock { Text = strings.Get(key), VerticalAlignment = VerticalAlignment.Center });
+            Grid.SetColumn(control, 1);
+            row.Children.Add(control);
+            body.Children.Add(SettingsLayout.Row(row));
+        }
         AutomationProperties.SetName(_enabled, strings.Get("AiLyricsEnabled"));
         AutomationProperties.SetAutomationId(_enabled, "AiLyricsEnabled");
         _enabled.Toggled += OnEnabled;
-        body.Children.Add(_enabled);
-        _gpuAcceleration.Header = strings.Get("AiLyricsGpuAcceleration");
+        Option("AiLyricsEnabled", _enabled);
         AutomationProperties.SetName(_gpuAcceleration, strings.Get("AiLyricsGpuAcceleration"));
         AutomationProperties.SetAutomationId(_gpuAcceleration, "AiLyricsGpuAcceleration");
         AutomationProperties.SetHelpText(_gpuAcceleration, strings.Get("AiLyricsGpuAccelerationHelp"));
         _gpuAcceleration.Toggled += OnGpuAcceleration;
-        body.Children.Add(_gpuAcceleration);
-        _gpuBackend.Header = strings.Get("AiLyricsGpuBackend");
+        Option("AiLyricsGpuAcceleration", _gpuAcceleration);
+        AutomationProperties.SetName(_gpuBackend, strings.Get("AiLyricsGpuBackend"));
         _gpuBackend.Items.Add(new ComboBoxItem { Content = strings.Get("AiLyricsGpuAutomatic"), Tag = LyricsGpuBackend.Automatic });
         _gpuBackend.Items.Add(new ComboBoxItem { Content = "Vulkan", Tag = LyricsGpuBackend.Vulkan });
         _gpuBackend.Items.Add(new ComboBoxItem { Content = "CUDA", Tag = LyricsGpuBackend.Cuda,
             IsEnabled = CudaAvailable });
         _gpuBackend.SelectionChanged += OnGpuBackend;
         AutomationProperties.SetAutomationId(_gpuBackend, "AiLyricsGpuBackend");
-        body.Children.Add(_gpuBackend);
+        Option("AiLyricsGpuBackend", _gpuBackend);
         body.Children.Add(_backendStatus);
         AutomationProperties.SetLiveSetting(_backendStatus, AutomationLiveSetting.Polite);
         body.Children.Add(new TextBlock { Text = strings.Get("AiLyricsModel"), FontWeight = FontWeights.SemiBold });
@@ -99,19 +108,20 @@ public sealed class AiLyricsSettingsCard : UserControl
         actions.Children.Add(_download); actions.Children.Add(_resume);
         actions.Children.Add(_retryGpu);
         body.Children.Add(actions);
-        body.Children.Add(new TextBlock { Text = strings.Get("LyricsGlowTitle"), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 8, 0, 0) });
+        var section = new StackPanel { Spacing = 10 };
+        section.Children.Add(SettingsLayout.Heading(strings.Get("LyricsGlowTitle")));
         _glow = new LyricsGlowModeControl(strings);
         _glow.ModeChanged += OnGlowChanged;
-        body.Children.Add(_glow);
+        section.Children.Add(_glow);
         var glowAppearance = new SettingsForm(editor, strings);
         var simplifiedGlow = glowAppearance.AddToggle("LyricsSimplifiedGlow", settings => settings.Lyrics.SimplifiedGlow,
             (settings, value) => settings with { Lyrics = settings.Lyrics with { SimplifiedGlow = value } });
         AutomationProperties.SetAutomationId(simplifiedGlow, "LyricsSimplifiedGlow");
         AutomationProperties.SetHelpText(simplifiedGlow, strings.Get("LyricsSimplifiedGlowHelp"));
-        body.Children.Add(glowAppearance);
-        Content = new Border { Padding = new Thickness(16), CornerRadius = new CornerRadius(8),
-            Style = (Style)Application.Current.Resources["DropSpaceCardStyle"],
-            BorderThickness = new Thickness(1), Child = body };
+        section.Children.Add(glowAppearance);
+        Options = SettingsLayout.Details(strings.Get("AiLyricsTitle"), body);
+        section.Children.Add(Options);
+        Content = section;
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         Refresh();

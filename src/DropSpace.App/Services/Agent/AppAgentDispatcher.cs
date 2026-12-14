@@ -7,7 +7,7 @@ using Microsoft.UI.Dispatching;
 namespace DropSpace.App.Services.Agent;
 
 public sealed record AppAgentCommandBinding(AppAgentCommand Descriptor,
-    Func<JsonElement, CancellationToken, Task<JsonElement>> Handler);
+    Func<JsonElement, CancellationToken, AgentAccess, Task<JsonElement>> Handler);
 
 public interface IAppAgentDomain
 {
@@ -28,16 +28,17 @@ public sealed class AppAgentDispatcher : IAppAgentDispatcher
 
     public IReadOnlyList<AppAgentCommand> Catalog { get; }
 
-    public Task<JsonElement> ExecuteAsync(string command, JsonElement arguments, CancellationToken cancellationToken = default)
+    public Task<JsonElement> ExecuteAsync(string command, JsonElement arguments, AgentAccess access, CancellationToken cancellationToken = default)
     {
         if (!_commands.TryGetValue(command, out var binding)) throw new AppAgentCommandException("unknown_command", "Unknown command.");
+        if (!access.Allows(binding.Descriptor)) throw new AppAgentCommandException("access_denied", "Access is not granted.");
         Validate(arguments, binding.Descriptor.Parameters);
         cancellationToken.ThrowIfCancellationRequested();
-        if (_dispatcher.HasThreadAccess) return binding.Handler(arguments, cancellationToken);
+        if (_dispatcher.HasThreadAccess) return binding.Handler(arguments, cancellationToken, access);
         var completion = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!_dispatcher.TryEnqueue(async () =>
         {
-            try { cancellationToken.ThrowIfCancellationRequested(); completion.TrySetResult(await binding.Handler(arguments, cancellationToken)); }
+            try { cancellationToken.ThrowIfCancellationRequested(); completion.TrySetResult(await binding.Handler(arguments, cancellationToken, access)); }
             catch (OperationCanceledException) { completion.TrySetCanceled(cancellationToken); }
             catch (Exception error) { completion.TrySetException(error); }
         })) completion.TrySetException(new AppAgentCommandException("app_unavailable", "The application is closing."));
@@ -73,7 +74,11 @@ public abstract class AppAgentDomain : IAppAgentDomain
 
     // Parameter notation: name!:type is required; name:type is optional. Types are JSON-schema types.
     protected void Add(string name, string description, bool mutates, string parameters,
-        Func<JsonElement, CancellationToken, Task<JsonElement>> handler)
+        Func<JsonElement, CancellationToken, Task<JsonElement>> handler) =>
+        Add(name, description, mutates, parameters, (args, token, _) => handler(args, token));
+
+    protected void Add(string name, string description, bool mutates, string parameters,
+        Func<JsonElement, CancellationToken, AgentAccess, Task<JsonElement>> handler)
     {
         var properties = new JsonObject(); var required = new JsonArray();
         foreach (var entry in parameters.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))

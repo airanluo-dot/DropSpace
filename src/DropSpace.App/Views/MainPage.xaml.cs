@@ -126,7 +126,6 @@ public sealed partial class MainPage : Page
         foreach (var language in AppLanguageCatalog.All)
             LanguageCombo.Items.Add(new ComboBoxItem { Content = language.NativeName, Tag = language.Preference.ToString() });
         Language = _strings.Culture.Name;
-        LanguageCombo.MinWidth = 240;
         ApplySettingsAutomationNames();
         foreach (var slider in new[] { MaxImageMegabytesNumber, MaxImageMegapixelsNumber,
             MaxClipboardFileMegabytesNumber, MaxClipboardFileTotalMegabytesNumber, MaxClipboardFileItemsNumber })
@@ -1942,6 +1941,11 @@ public sealed partial class MainPage : Page
     private async void OnSearchAccelerator(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
         args.Handled = true;
+        if (!IsModulePageVisible && _viewModel.IsSettingsVisible)
+        {
+            SettingsFind.Focus(FocusState.Keyboard);
+            return;
+        }
         var ownerToken = _dialogLifetime.Token;
         NavigationOwnership? ownership = new NavigationOwnership(
             Volatile.Read(ref _navigationRevision), _viewModel.NavigationRevision);
@@ -2026,18 +2030,12 @@ public sealed partial class MainPage : Page
         foreach (var profile in Enum.GetValues<QuickActionProfile>())
         {
             var group = new StackPanel { Spacing = 6 };
-            group.Children.Add(new TextBlock
-            {
-                Text = GetQuickActionProfileLabel(profile),
-                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            });
-
             var automaticToggle = new ToggleSwitch
             {
                 Header = _strings.Get("QuickActionAutomatic"),
                 Tag = profile,
             };
-            AutomationProperties.SetName(automaticToggle, _strings.Get("QuickActionAutomatic"));
+            AutomationProperties.SetName(automaticToggle, GetQuickActionProfileLabel(profile) + " · " + _strings.Get("QuickActionAutomatic"));
             automaticToggle.Toggled += OnQuickActionAutomaticToggled;
             group.Children.Add(automaticToggle);
 
@@ -2072,6 +2070,20 @@ public sealed partial class MainPage : Page
                 slots[index] = slot;
             }
 
+            slotsGrid.SizeChanged += (_, e) =>
+            {
+                var stacked = e.NewSize.Width < 500;
+                if (stacked == (slotsGrid.RowDefinitions.Count > 0)) return;
+                slotsGrid.RowDefinitions.Clear();
+                slotsGrid.RowSpacing = 6;
+                for (var i = 0; i < slots.Length; i++)
+                {
+                    if (stacked) slotsGrid.RowDefinitions.Add(new() { Height = GridLength.Auto });
+                    Grid.SetColumn(slots[i], stacked ? 0 : i);
+                    Grid.SetColumnSpan(slots[i], stacked ? slots.Length : 1);
+                    Grid.SetRow(slots[i], stacked ? i : 0);
+                }
+            };
             group.Children.Add(slotsGrid);
             var resetButton = new Button
             {
@@ -2081,7 +2093,7 @@ public sealed partial class MainPage : Page
             };
             resetButton.Click += OnResetQuickActionsClicked;
             group.Children.Add(resetButton);
-            QuickActionsSettingsPanel.Children.Add(group);
+            QuickActionsSettingsPanel.Children.Add(Settings.SettingsLayout.Details(GetQuickActionProfileLabel(profile), group));
             _quickActionControls[profile] = new QuickActionSettingsControls(automaticToggle, slots);
         }
 
@@ -2346,7 +2358,22 @@ public sealed partial class MainPage : Page
     {
         UpdatePresentationActivity();
         var section = _viewModel.CurrentSection;
-        HeaderDescription.HorizontalAlignment = section is "Settings" or "Music" ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+        var settings = section == "Settings";
+        HeaderDescription.Visibility = settings || section == "Music" ? Visibility.Collapsed : Visibility.Visible;
+        HeaderActions.Visibility = settings ? Visibility.Collapsed : Visibility.Visible;
+        HeaderText.Visibility = settings ? Visibility.Collapsed : Visibility.Visible;
+        SettingsHeader.Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
+        if (!settings)
+        {
+            var hint = _strings.Get(section switch
+            {
+                "Clipboard" => "ClipboardPrivacySection.Text",
+                "Music" => "MusicPreferences",
+                _ => "QuickActionsSection",
+            });
+            AutomationProperties.SetName(SectionPreferences, hint);
+            ToolTipService.SetToolTip(SectionPreferences, hint);
+        }
         AddButton.Visibility = section == "Space" ? Visibility.Visible : Visibility.Collapsed;
         SearchBox.Visibility = section is "Settings" or "Music" ? Visibility.Collapsed : Visibility.Visible;
         ClipboardStatusText.Visibility = section == "Clipboard" ? Visibility.Visible : Visibility.Collapsed;

@@ -178,6 +178,9 @@ public sealed record ItemQuery(
     int Limit = 250,
     int Offset = 0)
 {
+    // An additional source restriction applies before ranking and pagination.
+    public IReadOnlyList<ItemSource>? AllowedSources { get; init; }
+
     // Search still uses the complete index. Card lists can omit the duplicate
     // search string for text payloads. File cards must remain equal to their
     // subsequent availability read. Only summaries should limit the inline

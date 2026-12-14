@@ -28,13 +28,47 @@ public sealed class DesktopAgentDomain : AppAgentDomain
         IslandExperienceCoordinator island, IslandRetrievalViewModel retrieval, WidgetViewModel widgets,
         NativeSettingsEditor editor, DlcManagerService dlc, IAppStringLocalizer strings, SystemActivityViewModel activities)
     {
-        Add("app.state","Read the current app version, main section, status and undo availability without showing windows.",false,"",(a,t)=>Value(new { main.CurrentVersionText,main.CurrentSection,main.StatusMessage,main.HasUndo,desktop.IsAvailable }));
+        Add("app.state","Read the current app version, main section, status and undo availability without showing windows.",false,"",(a,t,access)=>access.HasFlag(AgentAccess.AllData)
+            ? Value(new { main.CurrentVersionText,main.CurrentSection,main.StatusMessage,main.HasUndo,desktop.IsAvailable })
+            : Value(new { main.CurrentVersionText,main.CurrentSection,desktop.IsAvailable }));
         Add("windows.show","Explicitly show the existing main window.",true,"",(a,t)=>{desktop.Show();return Value(new { status="requested" });});
         Add("windows.hide","Hide the main window using its existing tray behavior.",true,"",(a,t)=>{desktop.Hide();return Value(new { status="requested" });});
         Add("windows.navigate","Show the main app at Space, Clipboard, Pinned, Music or Settings.",true,"section!:string",async(a,t)=>{var section=String(a,"section",max:40);if(section is not ("Space" or "Clipboard" or "Pinned" or "Music" or "Settings"))throw Invalid("Unknown main section.");desktop.Show();await main.NavigateAsync(section,t);return Done();});
         Add("windows.exit","Request normal application shutdown. The connection can close as shutdown completes.",true,"",(a,t)=>{desktop.RequestExit();return Value(new { status="requested" });});
-        Add("settings.open","Open a native settings page: General, Island, Shortcuts, Relay, Widgets, DLC, Downloads, SystemActivities, Devices, Updates or About.",true,"page!:string",async(a,t)=>{var page=String(a,"page",max:40);if(page is not ("General" or "Island" or "Shortcuts" or "Relay" or "Widgets" or "DLC" or "Downloads" or "SystemActivities" or "Devices" or "Updates" or "About"))throw Invalid("Unknown or local-only settings page.");await desktop.OpenSettingsAsync(page);return Done();});
-        Add("settings.get","Read app preferences and writable top-level fields. Agent credentials, bindings and account session secrets are never included. Relay directories use recent commands.",false,"",(a,t)=>Value(new { settings=main.Settings, writableFields=WritableSettings.OrderBy(x=>x).ToArray() }));
+        Add("settings.open","Open a native settings page: General, Clipboard, Actions, Island, Shortcuts, Relay, Widgets, DLC, Downloads, SystemActivities, Devices, Updates or About.",true,"page!:string",async(a,t)=>{var page=String(a,"page",max:40);if(page is not ("General" or "Clipboard" or "Actions" or "Island" or "Shortcuts" or "Relay" or "Widgets" or "DLC" or "Downloads" or "SystemActivities" or "Devices" or "Updates" or "About"))throw Invalid("Unknown or local-only settings page.");await desktop.OpenSettingsAsync(page);return Done();});
+        Add("settings.get","Read app preferences and writable top-level fields. Agent credentials, bindings and account session secrets are never included. Relay directories use recent commands.",false,"",(a,t,access)=>
+        {
+            if (access.HasFlag(AgentAccess.AllData))
+                return Value(new { settings=main.Settings, writableFields=access == AgentAccess.Full
+                    ? WritableSettings.OrderBy(x=>x).ToArray() : Array.Empty<string>() });
+            // Cross-domain preferences can contain local directories, media sources and peer IDs.
+            // A restricted caller receives only explicitly selected fields, including on future upgrades.
+            var settings = JsonSerializer.SerializeToNode(main.Settings, JsonOptions)!.AsObject();
+            foreach (var key in settings.Select(field => field.Key).ToArray())
+            {
+                var required = key switch
+                {
+                    "theme" or "language" or "closeBehavior" or "startWithWindows" or "launchPage" or
+                    "keyboardShortcuts" or "quickPanelHotkey" or "musicWindowHotkey" or "quickActionPreferences" or
+                    "autoCheckForUpdates" or "autoInstallUpdates" or "autoDownloadUpdates" or "updateChannel" or
+                    "overlayMotion" or "overlayMonitor" or "islandAppearance" or "islandContentPriority" or
+                    "retentionDays" or "retentionItemCount" or "fileDragWakeMode" => AgentAccess.Preferences,
+                    "islandActivity" or "lyrics" or "lyricsTranslationTarget" => AgentAccess.Music,
+                    "clipboardPaused" or "captureImages" or "captureFiles" or "captureFolders" or "maxImageBytes" or
+                    "maxImagePixels" or "maxClipboardFileBytes" or "maxClipboardFileTotalBytes" or
+                    "maxClipboardFileItems" or "maxTextCharacters" => AgentAccess.Clipboard,
+                    "recentFiles" => AgentAccess.Recent,
+                    "widgets" or "systemActivities" => AgentAccess.System,
+                    "defaultDownloadDirectory" or "automaticDownloadConnections" or "maxDownloadConnections" or
+                    "maxConcurrentDownloads" or "downloadSpeedLimitBytesPerSecond" => AgentAccess.Downloads,
+                    "enableDeviceHandoff" or "enableCrossDeviceClipboard" or "enableNearbySharing" or
+                    "enableInternetSharing" or "defaultClipboardSyncMode" or "clipboardPeerModes" => AgentAccess.Sharing,
+                    _ => AgentAccess.Full,
+                };
+                if (!access.HasFlag(required)) settings.Remove(key);
+            }
+            return Value(new { settings, writableFields = Array.Empty<string>() });
+        });
         Add("settings.patch","Merge camelCase preferences through the existing settings coordinator. Unknown/internal fields fail. No credentials or authorization settings. Native privacy prompts are retained; missing AI resources open DLC and apply no part of the patch.",true,"patch!:object",async(a,t)=>
         {
             await _settingsSave.WaitAsync(t);

@@ -337,6 +337,17 @@ export const sourcePaths = Object.freeze([
   'src/DropSpace.App/Services/Media/MusicWindowService.cs',
   'src/DropSpace.App/Services/Agent/MediaAgentDomain.cs',
   'src/DropSpace.App/Services/Agent/DesktopAgentDomain.cs',
+  'src/DropSpace.Core/Agent/AgentAccess.cs',
+  'src/DropSpace.Core/Agent/AppAgentContracts.cs',
+  'src/DropSpace.Infrastructure/Agent/AgentAuthorizationStore.cs',
+  'src/DropSpace.Infrastructure/Agent/AppAgentHost.cs',
+  'src/DropSpace.App/Services/Agent/AppAgentDispatcher.cs',
+  'src/DropSpace.App/Services/Agent/ContentAgentDomain.cs',
+  'src/DropSpace.App/Views/Settings/AgentAccessPicker.cs',
+  'src/DropSpace.App/Views/Settings/AgentConnectionsPanel.cs',
+  'src/DropSpace.App/Views/Settings/SettingsLayout.cs',
+  'src/DropSpace.App/Views/MainPage.SettingsSearch.cs',
+  'src/DropSpace.App/Controls/WidgetFace.cs',
   'src/DropSpace.App/Services/GlobalMusicWindowHotkeyService.cs',
   'src/DropSpace.App/Services/Volume/WindowsVolumeActivityService.cs',
   'src/DropSpace.App/Views/Music/MusicWindow.cs',
@@ -363,7 +374,7 @@ export const experimentalBetaVersion = 'v0.3.2-beta.7';
 export const stableHostExperimentalModelsStatus = 'owner-authorized-stable-host-experimental-models';
 export const stableHostExperimentalModelsVersion = 'v1.2.2';
 export const betaHostExperimentalModelsStatus = 'owner-authorized-beta-host-experimental-models';
-export const betaHostExperimentalModelsVersion = 'v1.4.0-beta.2';
+export const betaHostExperimentalModelsVersion = 'v1.4.0-beta.3';
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const hashPattern = /^[a-f0-9]{64}$/;
 const rootDirectory = fileURLToPath(new URL('../', import.meta.url));

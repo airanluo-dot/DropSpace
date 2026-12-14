@@ -6,6 +6,8 @@ namespace DropSpace.Core.Lyrics;
 public static partial class LyricsMatcher
 {
     public const string Version = "recording-identity-v7-corroborated-catalogue";
+    // Exact title, release and timing only. Do not award the four full-credit points.
+    private const double LeadOnlyDuetScore = 6 + 1 + 2;
     private const int MaximumMetadataCharacters = 2_048;
     // These Unicode regex tokens recognize publisher suffixes, not UI strings.
     private static readonly Regex PlayerSuffix = new(@"\s*[-|–]\s*(?:Apple Music|QQ\u97f3\u4e50|\u7f51\u6613\u4e91\u97f3\u4e50|\u9177\u72d7\u97f3\u4e50|Spotify|YouTube)\s*$", RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(100));
@@ -363,7 +365,13 @@ public static partial class LyricsMatcher
             artistScore = 1;
         var artistKnown = requested.Count > 0 && !string.IsNullOrWhiteSpace(artist);
         var artistMatches = artistKnown && artistScore == 1;
-        if (artistKnown && !artistMatches) return 0;
+        if (artistKnown && !artistMatches)
+        {
+            // Some players publish only the lead performer of an album duet. This
+            // is directional: never discard a requested guest or infer an alias.
+            return artistScore == 0.5 && titleScore == 1 && IsLeadOnlyDuet(query, title, artist, album, durationSeconds)
+                ? LeadOnlyDuetScore : 0;
+        }
         var albumScore = Similarity(query.Album, album);
         // A pinned translated name expands the catalogue lookup only for this artist.
         // It cannot erase recording/language labels or compensate for uncertain credits/time.
@@ -404,6 +412,18 @@ public static partial class LyricsMatcher
         }
         return titleScore * 6 + artistScore * 4 + albumScore
             + (durationMatches ? 2 : 0);
+    }
+
+    private static bool IsLeadOnlyDuet(LyricsQuery query, string title, string artist, string album, double seconds)
+    {
+        if (query.Duration <= TimeSpan.Zero || !double.IsFinite(seconds) || seconds <= 0 ||
+            Math.Abs(query.Duration.TotalSeconds - seconds) > 1 || query.ArtistCandidates.Count != 1 ||
+            string.IsNullOrWhiteSpace(query.Artist) || PublisherMetadataSeparator.IsMatch(Limit(query.Artist)) ||
+            HasFeaturedArtistCredit(query.Title) ||
+            HasFeaturedArtistCredit(title) || Normalize(query.Title) is not { Length: > 0 } name ||
+            name != Normalize(title) || Normalize(query.Album) is not { Length: > 0 } release ||
+            release != Normalize(album) || HasVersionConflict(title, query.Title)) return false;
+        return ArtistCredits(query.Artist) is [var lead] && ArtistCredits(artist) is [var first, _] && lead == first;
     }
 
     private static double ArtistSimilarity(IReadOnlyList<string> requested, string candidate)
@@ -629,12 +649,17 @@ public static partial class LyricsMatcher
         return !string.Equals(query.Title, title, StringComparison.OrdinalIgnoreCase) && AdjacentTitleTransposition(query.Title, title);
     }
 
+    internal static bool IsLeadOnlyDuet(LyricsQuery query, LyricsMatchInfo match) =>
+        match.Score == LeadOnlyDuetScore && IsLeadOnlyDuet(query, match.Title, match.Artist, match.Album, match.DurationSeconds);
+
     public static bool NeedsRecordingComparison(LyricsQuery query, LyricsMatchInfo match) =>
-        query.ArtistCandidates.Count == 0 || query.Duration <= TimeSpan.Zero || IsSpellingMatch(query, match) ||
+        IsLeadOnlyDuet(query, match) || query.ArtistCandidates.Count == 0 || query.Duration <= TimeSpan.Zero || IsSpellingMatch(query, match) ||
         Edition(query.Title, contentRating: true).Length == 0 && Edition(match.Title, contentRating: true).Length > 0;
 
     public static bool ConflictingCandidates(LyricsQuery query, LyricsMatchInfo first, LyricsMatchInfo other)
     {
+        if (IsLeadOnlyDuet(query, first) && IsLeadOnlyDuet(query, other) &&
+            !AreArtistCreditsCompatible(first.Artist, other.Artist)) return true;
         if (query.ArtistCandidates.Count == 0 && first.Artist.Length > 0 && other.Artist.Length > 0 &&
             !first.ArtistAliases.Prepend(first.Artist).Any(left =>
                 other.ArtistAliases.Prepend(other.Artist).Any(right => AreArtistCreditsCompatible(left, right)))) return true;
