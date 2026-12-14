@@ -126,18 +126,19 @@ public sealed class ItemCardViewModel : ObservableObject
         }
     }
 
-    public string Glyph => Item.Kind switch
+    public string SymbolKey => Item.Kind switch
     {
-        ItemKind.File => "\uE8A5",
-        ItemKind.Folder => "\uE8B7",
-        ItemKind.Text => "\uE8A5",
-        ItemKind.Image => "\uEB9F",
-        ItemKind.Url => "\uE71B",
-        ItemKind.Color => "\uE790",
-        ItemKind.Code => "\uE943",
-        _ => "\uE9CE",
+        ItemKind.File => "doc",
+        ItemKind.Folder => "folder",
+        ItemKind.Text => "text.alignleft",
+        ItemKind.Image => "photo",
+        ItemKind.Url => "link",
+        ItemKind.Color => "paintpalette",
+        ItemKind.Code => "curlybraces",
+        _ => "doc",
     };
 
+    public string PinSymbol => IsPinned ? "pin.fill" : "pin";
     public bool IsPinned => Item.IsPinned;
 
     public bool IsPinActionEnabled
@@ -149,6 +150,7 @@ public sealed class ItemCardViewModel : ObservableObject
     internal void RefreshPinState()
     {
         OnPropertyChanged(nameof(IsPinned));
+        OnPropertyChanged(nameof(PinSymbol));
         OnPropertyChanged(nameof(PinActionLabel));
     }
 

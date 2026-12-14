@@ -6,6 +6,7 @@
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
   xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
   xmlns:controls="using:Microsoft.UI.Xaml.Controls"
+  xmlns:symbols="using:DropSpace.App.Controls"
   xmlns:services="using:DropSpace.App.Services"
   xmlns:island="using:DropSpace.App.Views.Island"
 
@@ -78,7 +79,7 @@
           <island:MediaCompactView x:Name="MusicCompact" Visibility="Collapsed" />
           <StackPanel x:Name="SideDetails" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center">
             <Image x:Name="SideLogo" Stretch="Uniform"/>
-            <FontIcon x:Name="SideGlyph" HorizontalAlignment="Center"/>
+            <symbols:DropSpaceSymbol x:Name="SideGlyph" HorizontalAlignment="Center"/>
             <TextBlock x:Name="SideTitle" FontWeight="SemiBold" HorizontalAlignment="Center" TextAlignment="Center" Foreground="{ThemeResource DropSpaceOverlayForegroundPrimaryBrush}"/>
             <TextBlock x:Name="SideDetail" HorizontalAlignment="Center" TextAlignment="Center" Foreground="{ThemeResource DropSpaceOverlayForegroundSecondaryBrush}"/>
             <ProgressBar x:Name="SideMeter" Maximum="100"/>
@@ -86,7 +87,7 @@
           <Grid x:Name="HorizontalDetails">
           <Grid x:Name="ActivityCompact" Visibility="Collapsed" ColumnSpacing="12" VerticalAlignment="Center">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <FontIcon x:Name="ActivityGlyph" Glyph="{Binding Glyph}" FontSize="24" VerticalAlignment="Center"/>
+            <symbols:DropSpaceSymbol x:Name="ActivityGlyph" SymbolKey="{Binding SymbolKey}" IconSize="24" VerticalAlignment="Center"/>
             <Grid x:Name="ActivityLines" Grid.Column="1">
               <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
               <Grid.ColumnDefinitions><ColumnDefinition x:Name="ActivityTitleColumn" Width="*"/><ColumnDefinition x:Name="ActivityDetailColumn" Width="0"/></Grid.ColumnDefinitions>
@@ -101,7 +102,7 @@
             <TextBlock x:Name="FileCompactTitle" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" TextAlignment="Center" FontWeight="SemiBold"
                 Foreground="{ThemeResource DropSpaceOverlayForegroundPrimaryBrush}"
                 Text="{Binding CompactFileTitle}" TextTrimming="CharacterEllipsis"/>
-            <FontIcon x:Name="FileChevron" Grid.Column="2" VerticalAlignment="Center" Foreground="{ThemeResource DropSpaceOverlayForegroundSecondaryBrush}" Glyph="&#xE70D;" FontSize="16"/>
+            <symbols:DropSpaceSymbol x:Name="FileChevron" Grid.Column="2" VerticalAlignment="Center" Foreground="{ThemeResource DropSpaceOverlayForegroundSecondaryBrush}" SymbolKey="chevron.down" IconSize="16"/>
           </Grid>
           <Grid x:Name="IdleContent" HorizontalAlignment="Center" VerticalAlignment="Center">
             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -191,9 +192,9 @@
                         Source="{Binding Thumbnail}"
                         Stretch="UniformToFill"
                         Visibility="{Binding Thumbnail, Converter={StaticResource NullToVisibilityConverter}}" />
-                      <FontIcon
+                      <symbols:DropSpaceSymbol
                         Foreground="{ThemeResource DropSpaceOverlayForegroundPrimaryBrush}"
-                        Glyph="{Binding Glyph}"
+                        IconSize="20" SymbolKey="{Binding SymbolKey}"
                         Visibility="{Binding Thumbnail, Converter={StaticResource InverseNullToVisibilityConverter}}" />
                     </Grid>
                   </Border>
@@ -236,7 +237,7 @@
                       Click="OnOpenItemClicked"
                       Foreground="{ThemeResource DropSpaceOverlayForegroundPrimaryBrush}"
                       Tag="{Binding}">
-                      <FontIcon Style="{StaticResource DropSpaceActionIconStyle}" Glyph="&#xE8A7;" />
+                      <symbols:DropSpaceSymbol SymbolKey="arrow.up.forward.square" />
                     </Button>
                     <Button
  services:XamlResourceOverride.Uid="OverlayPinItemButton"
@@ -244,7 +245,7 @@
                       Click="OnPinItemClicked"
                       Foreground="{ThemeResource DropSpaceOverlayForegroundPrimaryBrush}"
                       Tag="{Binding}">
-                      <FontIcon Style="{StaticResource DropSpaceActionIconStyle}" Glyph="&#xE718;" />
+                      <symbols:DropSpaceSymbol SymbolKey="{Binding PinSymbol}" />
                     </Button>
                     <Button
  services:XamlResourceOverride.Uid="OverlayRemoveItemButton"
@@ -252,7 +253,7 @@
                       Click="OnRemoveItemClicked"
                       Foreground="{ThemeResource DropSpaceOverlayForegroundPrimaryBrush}"
                       Tag="{Binding}">
-                      <FontIcon Style="{StaticResource DropSpaceActionIconStyle}" Glyph="&#xE711;" />
+                      <symbols:DropSpaceSymbol SymbolKey="xmark" />
                     </Button>
                   </StackPanel>
                 </Grid>
@@ -271,8 +272,8 @@
         </Grid>
 
         <StackPanel x:Name="ExpandedToolbar" Orientation="Horizontal" Spacing="8" Margin="0,6,24,6" HorizontalAlignment="Right" VerticalAlignment="Center">
-          <Button x:Name="RetrievalOpenButton" services:XamlResourceOverride.Uid="RetrievalOpen" AutomationProperties.AutomationId="IslandSearch" Style="{StaticResource DropSpaceIconButtonStyle}" Width="36" Height="36" Click="OnRetrievalOpen"><FontIcon Style="{StaticResource DropSpaceActionIconStyle}" Glyph="&#xE721;"/></Button>
-          <Button x:Name="OtherPageCollapse" services:XamlResourceOverride.Uid="OverlayCollapseButton" AutomationProperties.AutomationId="IslandCollapse" Style="{StaticResource DropSpaceIconButtonStyle}" Width="36" Height="36" Click="OnCollapseClicked"><FontIcon Style="{StaticResource DropSpaceActionIconStyle}" Glyph="&#xE70E;"/></Button>
+          <Button x:Name="RetrievalOpenButton" services:XamlResourceOverride.Uid="RetrievalOpen" AutomationProperties.AutomationId="IslandSearch" Style="{StaticResource DropSpaceIconButtonStyle}" Width="36" Height="36" Click="OnRetrievalOpen"><symbols:DropSpaceSymbol SymbolKey="magnifyingglass"/></Button>
+          <Button x:Name="OtherPageCollapse" services:XamlResourceOverride.Uid="OverlayCollapseButton" AutomationProperties.AutomationId="IslandCollapse" Style="{StaticResource DropSpaceIconButtonStyle}" Width="36" Height="36" Click="OnCollapseClicked"><symbols:DropSpaceSymbol SymbolKey="chevron.up"/></Button>
         </StackPanel>
         <island:ReleaseHistoryView x:Name="HistoryView" Grid.RowSpan="2" Visibility="Collapsed" CloseRequested="OnCollapseClicked"/>
         <island:QuickRetrievalView x:Name="RetrievalView" Grid.RowSpan="2" Visibility="Collapsed" BackRequested="OnRetrievalBack" ItemTaken="OnRetrievalTaken" PreviewChanged="OnRetrievalPreviewChanged"/>
@@ -291,7 +292,7 @@
           CornerRadius="22"
           Visibility="{Binding IsExpandedDropTargetActive, Converter={StaticResource BoolToVisibilityConverter}}">
           <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="5">
-            <FontIcon FontSize="24" Foreground="{ThemeResource DropSpaceOverlayForegroundPrimaryBrush}" Glyph="&#xECC8;" />
+            <symbols:DropSpaceSymbol IconSize="24" Foreground="{ThemeResource DropSpaceOverlayForegroundPrimaryBrush}" SymbolKey="tray.and.arrow.down" />
             <TextBlock x:Name="DropTargetTitleText" services:XamlResourceOverride.Uid="OverlayDropTargetTitle" FontSize="17" FontWeight="SemiBold" Foreground="{ThemeResource DropSpaceOverlayForegroundPrimaryBrush}" />
             <TextBlock services:XamlResourceOverride.Uid="OverlayDropTargetSubtitle" FontSize="12" Foreground="{ThemeResource DropSpaceOverlayForegroundSecondaryBrush}" />
           </StackPanel>

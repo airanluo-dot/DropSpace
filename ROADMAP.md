@@ -1,10 +1,10 @@
 # DropSpace Roadmap
 
-## Release target: v1.4.0-beta.1
+## Release target: v1.4.0-beta.2
 
-The current Beta target is `v1.4.0-beta.1` (Beta 1). Since Windows 1.3 Beta5, search and batch imports do less work, long text loads on demand in the main window and the Island, and music playback avoids redundant drawing. The release also addresses stale previews, pin changes across windows, and interrupted downloads. Automatic mode shares up to 256 connections across files, models, updates and components. Ordinary downloads can hand off slow segments and write directly to one temporary file.
+The current Beta target is `v1.4.0-beta.2` (Beta 2). Temporary Space now uses a tray to distinguish it from folders. The main window, Island and music player share the same playback and pin symbols. [Beta release notes](.github/release-notes/v1.4.0-beta.2.md)
 
-v1.3.0 is the immediate upgrade baseline for this release. The database upgrade creates a backup before rebuilding indexes. [Release notes](.github/release-notes/v1.4.0-beta.1.md) · [Performance and compatibility checks](docs/dev/performance-1.4-beta-1.md)
+v1.4.0-beta.1 is the immediate upgrade baseline for this release. Beta 2 keeps schema 7. [Upgrade and rollback guidance](.github/release-notes/v1.4.0-beta.2.md#before-you-upgrade)
 
 ## Previous release v1.3.0
 
@@ -165,7 +165,7 @@ have actual desktop playback, pause/resume, switching and lyrics evidence.
 
 ## Current implementation snapshot
 
-v1.4.0-beta.1 is the current Beta target. Schema 7 adds indexes for the existing search, file references and batch operations. The Windows host keeps the current module interface, optional runtime packages and visual settings.
+v1.4.0-beta.2 is the current Beta target. Schema 7 adds indexes for the existing search, file references and batch operations. The Windows host keeps the current module interface, optional runtime packages and visual settings.
 
 v1.3.0 is the current Windows Stable release.
 

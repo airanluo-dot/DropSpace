@@ -1,3 +1,4 @@
+using DropSpace.App.Controls;
 using System.Diagnostics;
 using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
@@ -117,6 +118,10 @@ public sealed partial class MainPage : Page
             throw new InvalidOperationException("Main-page XAML initialization failed.", exception);
         }
 
+        TrackNavigationSymbol(SpaceNavigationItem, "tray", "tray.fill");
+        TrackNavigationSymbol(ClipboardNavigationItem, "clipboard", "clipboard.fill");
+        TrackNavigationSymbol(PinnedNavigationItem, "pin", "pin.fill");
+        TrackNavigationSymbol(SettingsNavigationItem, "gearshape", "gearshape.fill");
         LanguageCombo.Items.Add(new ComboBoxItem { Content = _strings.Get("LanguageSystem.Content"), Tag = AppLanguagePreference.System.ToString() });
         foreach (var language in AppLanguageCatalog.All)
             LanguageCombo.Items.Add(new ComboBoxItem { Content = language.NativeName, Tag = language.Preference.ToString() });
@@ -301,6 +306,14 @@ public sealed partial class MainPage : Page
         {
             _logger.LogWarning(exception, "Incremental item projection failed; the current page remains usable.");
         }
+    }
+
+    private static void TrackNavigationSymbol(NavigationViewItem item, string normal, string selected)
+    {
+        var icon = (DropSpaceSymbol)item.Icon;
+        icon.SymbolKey = item.IsSelected ? selected : normal;
+        item.RegisterPropertyChangedCallback(NavigationViewItemBase.IsSelectedProperty, (sender, _) =>
+            icon.SymbolKey = ((NavigationViewItem)sender).IsSelected ? selected : normal);
     }
 
     private async void OnNavigationSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
@@ -2338,14 +2351,17 @@ public sealed partial class MainPage : Page
         switch (section)
         {
             case "Clipboard":
+                EmptySymbol.SymbolKey = "clipboard";
                 EmptyTitle.Text = _strings.Get("EmptyClipboardTitle");
                 EmptyDescription.Text = _strings.Get("EmptyClipboardDescription");
                 break;
             case "Pinned":
+                EmptySymbol.SymbolKey = "pin";
                 EmptyTitle.Text = _strings.Get("EmptyPinnedTitle");
                 EmptyDescription.Text = _strings.Get("EmptyPinnedDescription");
                 break;
             default:
+                EmptySymbol.SymbolKey = "tray";
                 EmptyTitle.Text = _strings.Get("EmptySpaceTitle");
                 EmptyDescription.Text = _strings.Get("EmptySpaceDescription");
                 break;

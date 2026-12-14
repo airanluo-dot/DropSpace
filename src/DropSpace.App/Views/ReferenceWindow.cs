@@ -1,3 +1,4 @@
+using DropSpace.App.Controls;
 using DropSpace.App.Services;
 using DropSpace.Core.Abstractions;
 using Microsoft.UI.Windowing;
@@ -19,8 +20,8 @@ public sealed class ReferenceWindow : Window
     private readonly Grid _root;
     private readonly ToggleButton _topmost = new() { IsChecked = true };
     private readonly Button _copy = new() { IsEnabled = false };
-    private readonly Button _zoomOut = new() { Content = new FontIcon { Glyph = "\uE71F" } };
-    private readonly Button _zoomIn = new() { Content = new FontIcon { Glyph = "\uE71E" } };
+    private readonly Button _zoomOut = new() { Content = new DropSpaceSymbol { SymbolKey = "minus.magnifyingglass" } };
+    private readonly Button _zoomIn = new() { Content = new DropSpaceSymbol { SymbolKey = "plus.magnifyingglass" } };
     private readonly Button _fit = new();
     private readonly TextBlock _zoomValue = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly StackPanel _zoomControls = new() { Orientation = Orientation.Horizontal, Spacing = 8, Visibility = Visibility.Collapsed };
@@ -46,7 +47,6 @@ public sealed class ReferenceWindow : Window
         foreach (var button in new[] { _zoomOut, _zoomIn })
         {
             button.Style = (Style)Application.Current.Resources["DropSpaceIconButtonStyle"];
-            ((FontIcon)button.Content).Style = (Style)Application.Current.Resources["DropSpaceActionIconStyle"];
         }
         _root = new Grid
         {

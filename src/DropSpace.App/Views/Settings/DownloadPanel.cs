@@ -345,7 +345,7 @@ public sealed class DownloadPanel : UserControl
     private void NameControl(DependencyObject control, string key) { AutomationProperties.SetName(control, _strings.Get(key)); AutomationProperties.SetAutomationId(control, key); }
     private Button Button(string key, Func<Task> action, params string[] alternateKeys)
     {
-        var button = DownloadActionPanel.Create(_strings.Get(key), ActionGlyph(key),
+        var button = DownloadActionPanel.Create(_strings.Get(key), ActionSymbol(key),
             alternateKeys.Select(_strings.Get).ToArray()); NameControl(button, key);
         button.Click += async (_, _) =>
         {
@@ -357,11 +357,16 @@ public sealed class DownloadPanel : UserControl
         };
         return button;
     }
-    private static string ActionGlyph(string key) => key switch
+    private static string ActionSymbol(string key) => key switch
     {
-        "DownloadStart" => "\uE896", "DownloadOpenFolder" or "DownloadChoose" => "\uE8B7",
-        "DownloadPause" => "\uE769", "DownloadResume" => "\uE768", "DownloadCancel" => "\uE711",
-        "DownloadRetry" => "\uE72C", "DownloadRemoveHistory" => "\uE74D", _ => "\uE81C",
+        "DownloadStart" => "arrow.down.circle",
+        "DownloadOpenFolder" or "DownloadChoose" => "folder",
+        "DownloadPause" => "pause.fill",
+        "DownloadResume" => "play.fill",
+        "DownloadCancel" => "xmark",
+        "DownloadRetry" => "arrow.clockwise",
+        "DownloadRemoveHistory" => "trash",
+        _ => "ellipsis.circle",
     };
     private FrameworkElement Row(string key, FrameworkElement control)
     {
@@ -412,7 +417,7 @@ public sealed class DownloadPanel : UserControl
         }
         private void SetAction(Button button, string key)
         {
-            DownloadActionPanel.SetContent(button, _owner._strings.Get(key), ActionGlyph(key));
+            DownloadActionPanel.SetContent(button, _owner._strings.Get(key), ActionSymbol(key));
             _owner.NameControl(button, key);
         }
         public void Unbind() { if (_row is not null) _row.Changed -= Update; _row = null; }

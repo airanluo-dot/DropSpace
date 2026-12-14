@@ -1,3 +1,4 @@
+using DropSpace.App.Controls;
 using System.ComponentModel;
 using DropSpace.Core.Lyrics;
 using DropSpace.App.Services.Media;
@@ -77,8 +78,7 @@ public sealed class MusicPage : UserControl
                 Orientation = Orientation.Horizontal, Spacing = 8,
                 Children =
                 {
-                    new FontIcon { Glyph = "\uE72C", FontFamily = (FontFamily)Application.Current.Resources["SymbolThemeFontFamily"],
-                        FontSize = 16, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false },
+                    new DropSpaceSymbol { SymbolKey = "arrow.clockwise" },
                     new TextBlock { Text = strings.Get("MusicRefresh"), VerticalAlignment = VerticalAlignment.Center },
                 },
             },
@@ -101,7 +101,7 @@ public sealed class MusicPage : UserControl
                 Orientation = Orientation.Horizontal, Spacing = 8,
                 Children =
                 {
-                    new FontIcon { Glyph = "\uE8A7", FontSize = 16, VerticalAlignment = VerticalAlignment.Center },
+                    new DropSpaceSymbol { SymbolKey = "arrow.up.forward.square" },
                     new TextBlock { Text = strings.Get("MusicWindowOpen"), VerticalAlignment = VerticalAlignment.Center },
                 },
             },

@@ -1,5 +1,18 @@
 [
   {
+    "tag": "v1.4.0-beta.2",
+    "date": null,
+    "en": [
+      "The main window, Island and music player now use matching icons."
+    ],
+    "zh-CN": [
+      "主窗口、灵动岛和音乐播放器的图标风格更统一。"
+    ],
+    "zh-TW": [
+      "主視窗、動態島和音樂播放器的圖示風格更一致。"
+    ]
+  },
+  {
     "tag": "macos-v0.1.0-beta.2",
     "date": "2026-12-12",
     "en": [

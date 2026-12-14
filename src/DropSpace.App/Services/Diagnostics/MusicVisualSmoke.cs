@@ -1,3 +1,4 @@
+using DropSpace.App.Controls;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -637,7 +638,7 @@ internal static class MusicVisualSmoke
                 failures.Add("The main card's complete lyrics are not exposed to keyboard navigation.");
             var refreshButton = elements.OfType<Button>().SingleOrDefault(button => AutomationProperties.GetAutomationId(button) == "MusicRefresh");
             if (refreshButton is null || refreshButton.Content is not StackPanel refreshContent ||
-                !refreshContent.Children.OfType<FontIcon>().Any(icon => icon.Glyph == "\uE72C" && icon.FontSize == 16) ||
+                !refreshContent.Children.OfType<DropSpaceSymbol>().Any(icon => icon.SymbolKey == "arrow.clockwise" && icon.IconSize == 16 && icon.Data is not null) ||
                 !refreshContent.Children.OfType<TextBlock>().Any(label => label.Text == strings.Get("MusicRefresh")) ||
                 !double.IsNaN(refreshButton.Width) || !double.IsNaN(refreshButton.Height))
                 failures.Add("Refresh does not expose the standard complete icon and label at native button size.");

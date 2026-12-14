@@ -181,8 +181,8 @@ public sealed partial class OverlayWindow
         var idle = variant is IslandPresentationVariant.Idle or IslandPresentationVariant.EmptyWake;
         SideLogo.Source = FileLogo.Source;
         SideLogo.Width = SideLogo.Height = Math.Max(0, Math.Min(width * 0.6, height - 2 * padding));
-        SideGlyph.FontSize = files ? SideLogo.Width * 2 / 3 : SideLogo.Width;
-        SideGlyph.Glyph = files ? FileChevron.Glyph : activity.Glyph;
+        SideGlyph.IconSize = files ? SideLogo.Width * 2 / 3 : SideLogo.Width;
+        SideGlyph.SymbolKey = files ? FileChevron.SymbolKey : activity.SymbolKey;
         var clock = idle && IdleClock.Visibility == Visibility.Visible;
         SideTitle.Text = files ? _viewModel.CompactFileTitle : alert ? activity.Title : clock ? IdleClock.Text : string.Empty;
         SideDetail.Text = alert ? activity.Detail : idle && hasModuleText ? ModuleCompactText.Text : string.Empty;
@@ -219,7 +219,7 @@ public sealed partial class OverlayWindow
         FileLogo.Width = FileLogo.Height = iconSize;
         FileChevron.FontSize = docked ? iconSize * 2 / 3 : 16;
         FileCompactContent.ColumnSpacing = ActivityCompact.ColumnSpacing = spacing;
-        ActivityGlyph.FontSize = iconSize;
+        ActivityGlyph.IconSize = iconSize;
         EmptyWakeLogo.Width = EmptyWakeLogo.Height = docked ? Math.Min(height * 0.6, width / 2) : 24;
         IdleContent.ColumnSpacing = hasModuleText && (EmptyWakeLogo.Visibility == Visibility.Visible ||
             IdleClock.Visibility == Visibility.Visible) ? (docked ? spacing / 2 : 8) : 0;

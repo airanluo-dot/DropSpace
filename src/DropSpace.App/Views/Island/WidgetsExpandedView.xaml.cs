@@ -1,3 +1,4 @@
+using DropSpace.App.Controls;
 using System.ComponentModel;
 using DropSpace.App.Services;
 using DropSpace.App.Services.Dlc;
@@ -24,6 +25,7 @@ public sealed partial class WidgetsExpandedView : UserControl
     private readonly Dictionary<NativeWidgetId, Button> _timerValueButtons = [];
     private readonly List<MenuFlyout> _timerFlyouts = [];
     private Button? _stopwatchButton, _clipboardButton;
+    private DropSpaceSymbol? _clipboardAction;
     private bool _active;
     private bool _subscribed;
     private bool _structureDirty = true;
@@ -206,7 +208,7 @@ public sealed partial class WidgetsExpandedView : UserControl
         RetireNativeActions();
         CloseTimerMenus();
         _timerFlyouts.Clear(); _timerValueButtons.Clear();
-        Tiles.Children.Clear(); _timerButtons.Clear(); _values.Clear(); _placements.Clear(); _stopwatchButton = null; _clipboardButton = null;
+        Tiles.Children.Clear(); _timerButtons.Clear(); _values.Clear(); _placements.Clear(); _stopwatchButton = null; _clipboardButton = null; _clipboardAction = null;
         if (_view is null) return;
         EmptyText.Visibility = !_view.Enabled || _view.Layout.Expanded.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (!_view.Enabled) return;
@@ -225,8 +227,7 @@ public sealed partial class WidgetsExpandedView : UserControl
                 var busy = false;
                 var button = new Button { Content = content, MinWidth = 0, MinHeight = 0, Padding = new(4), HorizontalContentAlignment = HorizontalAlignment.Stretch, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
                 AutomationProperties.SetName(button, view.Text("Widget" + placement.Id + ".Text"));
-                var icon = new FontIcon { Glyph = NativeWidgetIcons.Glyph(placement.Id), Style = (Style)Application.Current.Resources["DropSpaceActionIconStyle"] };
-                AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
+                var icon = new DropSpaceSymbol { SymbolKey = NativeWidgetIcons.SymbolKey(placement.Id) };
                 AutomationProperties.SetLiveSetting(value, AutomationLiveSetting.Polite);
                 value.TextWrapping = TextWrapping.NoWrap;
                 value.TextAlignment = TextAlignment.Center;
@@ -315,8 +316,7 @@ public sealed partial class WidgetsExpandedView : UserControl
             }
             else if (placement.Id == NativeWidgetId.Settings)
             {
-                var icon = new FontIcon { Glyph = NativeWidgetIcons.Glyph(placement.Id), Style = (Style)Application.Current.Resources["DropSpaceActionIconStyle"], FontSize = 20 };
-                AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
+                var icon = new DropSpaceSymbol { SymbolKey = NativeWidgetIcons.SymbolKey(placement.Id), IconSize = 20 };
                 var button = new Button { Content = icon, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
                 XamlResourceOverride.Apply(button, "WidgetSettingsAction");
                 button.Click += (_, _) => SettingsRequested?.Invoke(this, EventArgs.Empty); tile = button;
@@ -330,7 +330,7 @@ public sealed partial class WidgetsExpandedView : UserControl
                     content.Children.Clear();
                     var timerButton = new Button
                     {
-                        Content = new FontIcon { Style = (Style)Application.Current.Resources["DropSpaceActionIconStyle"] },
+                        Content = new DropSpaceSymbol(),
                         Style = (Style)Application.Current.Resources["DropSpaceIconButtonStyle"], Width = 36, Height = 36,
                     };
                     timerButton.Click += (_, _) => view.ToggleTimer(placement.Id);
@@ -392,7 +392,23 @@ public sealed partial class WidgetsExpandedView : UserControl
                 }
                 if (placement.Id == NativeWidgetId.ClipboardPause)
                 {
-                    _clipboardButton = new Button { Command = _view.ClipboardPauseCommand, Content = new FontIcon { Glyph = "\uE77F", Style = (Style)Application.Current.Resources["DropSpaceActionIconStyle"], FontSize = 20 }, Padding = new(4), HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
+                    _clipboardAction = new DropSpaceSymbol
+                    {
+                        IconSize = 14, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+                        Style = (Style)Application.Current.Resources["ClipboardActionSymbolStyle"],
+                    };
+                    var symbols = new Grid { Width = 29, Height = 29, IsHitTestVisible = false };
+                    symbols.Children.Add(new DropSpaceSymbol
+                    {
+                        SymbolKey = "clipboard.badged", IconSize = 23,
+                        HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+                    });
+                    symbols.Children.Add(_clipboardAction);
+                    _clipboardButton = new Button
+                    {
+                        Command = _view.ClipboardPauseCommand, Content = symbols, Padding = new(4),
+                        HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+                    };
                     tile = _clipboardButton;
                 }
                 else tile = new Border { CornerRadius = new(14), Padding = new(placement.ColumnSpan == 1 ? 4 : 8), Style = (Style)Application.Current.Resources["DropSpaceOverlayWidgetTileStyle"], Child = content };
@@ -411,16 +427,16 @@ public sealed partial class WidgetsExpandedView : UserControl
         foreach (var (id, button) in _timerButtons)
         {
             var timer = id == NativeWidgetId.FocusTimer ? _view.FocusTimer : _view.Countdown;
-            ((FontIcon)button.Content).Glyph = timer.IsRunning ? "\uE769" : "\uE768";
+            ((DropSpaceSymbol)button.Content).SymbolKey = timer.IsRunning ? "pause.fill" : "play.fill";
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, _view.Text("Widget" + id + ".Text") + ": " + _view.TimerActionLabel(id));
             ToolTipService.SetToolTip(button, _view.TimerActionLabel(id));
         }
         if (_stopwatchButton is not null) { _stopwatchButton.Content = _view.StopwatchActionLabel; Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_stopwatchButton, _view.StopwatchActionLabel); }
-        if (_clipboardButton is not null)
+        if (_clipboardButton is not null && _clipboardAction is not null)
         {
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_clipboardButton, _view.ClipboardPauseLabel);
             ToolTipService.SetToolTip(_clipboardButton, _view.ClipboardPauseLabel);
-            ((FontIcon)_clipboardButton.Content).Glyph = _view.ClipboardPaused ? "\uE768" : "\uE769";
+            _clipboardAction.SymbolKey = _view.ClipboardPaused ? "play.circle.fill" : "pause.circle.fill";
         }
         foreach (var (id, text) in _values)
             text.Text = id switch

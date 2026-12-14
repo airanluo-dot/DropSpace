@@ -1,3 +1,4 @@
+using DropSpace.App.Controls;
 using DropSpace.App.Services.Dlc;
 using DropSpace.App.Views.Settings;
 using DropSpace.Core.Dlc;
@@ -59,7 +60,7 @@ public sealed partial class MainPage
             foreach (var page in pages)
             {
                 var title = ModuleContract.Text(page.Manifest, page.Page.Title, _strings.Culture.Name);
-                var glyph = page.Manifest.Ui.Icon switch { "Document" => "\uE8A5", "Tools" => "\uE713", _ => "\uEA86" };
+                var key = DropSpaceSymbol.ModuleKey(page.Manifest.Ui.Icon);
                 if (_moduleNavigation.TryGetValue(page.Key, out var existing))
                 {
                     if (!Equals(existing.Item.Content, title))
@@ -67,12 +68,12 @@ public sealed partial class MainPage
                         existing.Item.Content = title;
                         AutomationProperties.SetName(existing.Item, title);
                     }
-                    if (existing.Item.Icon is FontIcon icon && icon.Glyph != glyph) icon.Glyph = glyph;
+                    if (existing.Item.Icon is DropSpaceSymbol icon && icon.SymbolKey != key) icon.SymbolKey = key;
                     if (!ReferenceEquals(existing.Manifest, page.Manifest))
                         _moduleNavigation[page.Key] = existing with { Manifest = page.Manifest, Page = page.Page };
                     continue;
                 }
-                var item = new NavigationViewItem { Content = title, Tag = page.Key, Icon = new FontIcon { Glyph = glyph } };
+                var item = new NavigationViewItem { Content = title, Tag = page.Key, Icon = new DropSpaceSymbol { SymbolKey = key, IconSize = 20 } };
                 AutomationProperties.SetName(item, title);
                 _moduleNavigation[page.Key] = new(page.Manifest, page.Page, item);
                 Navigation.MenuItems.Add(item);

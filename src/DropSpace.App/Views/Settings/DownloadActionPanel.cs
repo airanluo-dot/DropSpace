@@ -2,7 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
-using Microsoft.UI.Xaml.Media;
+using DropSpace.App.Controls;
 using Windows.Foundation;
 
 namespace DropSpace.App.Views.Settings;
@@ -11,21 +11,14 @@ namespace DropSpace.App.Views.Settings;
 public sealed class DownloadActionPanel : Panel
 {
     private const double Gap = 8;
-    public static Button Create(string text, string? glyph = null, params string[] alternateLabels)
+    public static Button Create(string text, string? symbolKey = null, params string[] alternateLabels)
     {
-        var content = new Grid { ColumnSpacing = glyph is null ? 0 : Gap };
+        var content = new Grid { ColumnSpacing = symbolKey is null ? 0 : Gap };
         content.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         content.ColumnDefinitions.Add(new());
-        if (glyph is not null)
+        if (symbolKey is not null)
         {
-            var icon = new FontIcon
-            {
-                Glyph = glyph, FontFamily = (FontFamily)Application.Current.Resources["SymbolThemeFontFamily"], FontSize = 16,
-                Width = 16, Height = 16, IsTextScaleFactorEnabled = false,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            };
-            AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
-            content.Children.Add(icon);
+            content.Children.Add(new DropSpaceSymbol { SymbolKey = symbolKey });
         }
         // Alternate labels reserve the same native measured slot across task states.
         // They are noninteractive sizing elements, excluded from the accessible name.
@@ -51,13 +44,13 @@ public sealed class DownloadActionPanel : Panel
         Text = text, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
         VerticalAlignment = VerticalAlignment.Center,
     };
-    public static void SetContent(Button button, string text, string glyph)
+    public static void SetContent(Button button, string text, string symbolKey)
     {
         var content = (Grid)button.Content;
         var caption = (TextBlock)content.Children[^1];
         if (caption.Text != text) caption.Text = text;
-        var icon = (FontIcon)content.Children[0];
-        if (icon.Glyph != glyph) icon.Glyph = glyph;
+        var icon = (DropSpaceSymbol)content.Children[0];
+        if (icon.SymbolKey != symbolKey) icon.SymbolKey = symbolKey;
     }
     protected override Size MeasureOverride(Size availableSize)
     {
