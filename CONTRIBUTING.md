@@ -22,6 +22,9 @@ Public APIs, documented platform behavior, and high-level interaction ideas may 
 Keep pull requests focused and preserve user files and privacy. Keep credentials and user data out of commits.
 Follow the [minimal testing and development rules](docs/dev/passive-test-budget.md) and the [core case list](TEST_PLAN.md).
 
+All new Windows icons must use Framework7 Icons or adapt a documented Framework7 base.
+Follow [DropSpace Symbols](docs/dev/windows-symbols.md) and run `node scripts/check-windows-symbols.mjs`.
+
 App, installer and website UI changes use the [interface localization contract](docs/dev/interface-localization.md).
 The release history uses the [same-platform, same-channel comparison rule](AGENTS.md#release-comparison-rule);
 both Chinese interfaces use Chinese summaries and other interfaces use English summaries.
