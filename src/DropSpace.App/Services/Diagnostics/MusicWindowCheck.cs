@@ -366,7 +366,7 @@ internal static partial class MusicWindowCheck
                     object? separateProbe = null;
                     try
                     {
-                        using var command = JsonDocument.Parse(await File.ReadAllTextAsync(commandPath));
+                        using var command = await DiagnosticCommand.ReadAsync(commandPath);
                         name = command.RootElement.GetProperty("name").GetString();
                         File.Delete(commandPath);
                         switch (name)

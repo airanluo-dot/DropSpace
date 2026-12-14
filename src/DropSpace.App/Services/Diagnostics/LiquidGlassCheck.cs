@@ -92,7 +92,7 @@ internal static class LiquidGlassCheck
                 var control = Path.Combine(output, "control.json");
                 if (File.Exists(control))
                 {
-                    using var json = JsonDocument.Parse(await File.ReadAllTextAsync(control));
+                    using var json = await DiagnosticCommand.ReadAsync(control);
                     var name = json.RootElement.GetProperty("name").GetString(); File.Delete(control);
                     switch (name)
                     {
