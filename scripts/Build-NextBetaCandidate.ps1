@@ -14,6 +14,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Release version, notes and current product met
 $null = Get-DropSpaceUpdateSummary -RepositoryRoot $PWD.Path -Tag ((Get-Content RELEASE_VERSION -Raw).Trim())
 & ./scripts/Test-Localization.ps1 -Scope app
 if ($LASTEXITCODE -ne 0) { throw 'Translation completeness blocks compilation and publication.' }
+& node scripts/check-windows-symbols.mjs
+if ($LASTEXITCODE -ne 0) { throw 'Windows symbol artwork, mapping or license check failed.' }
 if ($ValidateOnly) {
     if ($env:GITHUB_EVENT_NAME -cne 'pull_request') { throw 'Focused validation must qualify the actual PR checkout.' }
     $evidence = [IO.Path]::GetFullPath('artifacts/next-beta-validation')

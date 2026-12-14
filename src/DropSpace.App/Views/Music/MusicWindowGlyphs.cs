@@ -10,7 +10,8 @@ internal static class MusicWindowGlyphs
     {
         var disc = new Grid { Width = 24, Height = 24 };
         disc.Children.Add(new DropSpaceSymbol { SymbolKey = "opticaldisc.fill", IconSize = 24, Opacity = .25 });
-        disc.Children.Add(new DropSpaceSymbol { SymbolKey = "disc.grooves", IconSize = 24, Opacity = .55 });
+        disc.Children.Add(new DropSpaceSymbol { SymbolKey = "disc.grooves", IconSize = 24, Opacity = .4 });
+        disc.Children.Add(new DropSpaceSymbol { SymbolKey = "music.note", IconSize = 9 });
         return new Viewbox { Child = disc, Width = 48, Height = 48, IsHitTestVisible = false };
     }
 }

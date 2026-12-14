@@ -240,7 +240,8 @@
                       <symbols:DropSpaceSymbol SymbolKey="arrow.up.forward.square" />
                     </Button>
                     <Button
- services:XamlResourceOverride.Uid="OverlayPinItemButton"
+                      AutomationProperties.Name="{Binding PinActionLabel}"
+                      ToolTipService.ToolTip="{Binding PinActionLabel}"
                       Style="{StaticResource DropSpaceIconButtonStyle}"
                       Click="OnPinItemClicked"
                       Foreground="{ThemeResource DropSpaceOverlayForegroundPrimaryBrush}"
