@@ -27,6 +27,20 @@ public sealed class ThumbnailService(
             LoadOwnedAsync(item, resolved, size, cancellationToken), cancellationToken);
     }
 
+    private static async Task<BitmapImage?> DecodeShellThumbnailAsync(IStorageItemProperties entry,
+        uint size, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        using var thumbnail = await NativeAsyncLifetime.AwaitAsync(
+            entry.GetThumbnailAsync(ThumbnailMode.ListView, size, ThumbnailOptions.UseCurrentScale), token);
+        token.ThrowIfCancellationRequested();
+        if (thumbnail is null) return null;
+        var image = new BitmapImage { DecodePixelWidth = checked((int)size) };
+        await NativeAsyncLifetime.AwaitAsync(image.SetSourceAsync(thumbnail), token);
+        token.ThrowIfCancellationRequested();
+        return image;
+    }
+
     private async Task<BitmapImage?> LoadOwnedAsync(DropItem item, IStorageItem? resolved, uint size, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
@@ -55,37 +69,22 @@ public sealed class ThumbnailService(
 
                 if (item.File is not null && item.Status == ItemStatus.Available)
                 {
-                    StorageItemThumbnail? thumbnail;
+                    IStorageItemProperties entry;
                     if (item.File.EntryKind == FileEntryKind.Folder)
-                    {
-                        var folder = resolved as StorageFolder ??
+                        entry = resolved as StorageFolder ??
                             await NativeAsyncLifetime.AwaitAsync(StorageFolder.GetFolderFromPathAsync(item.File.OriginalPath), cancellationToken);
-                        cancellationToken.ThrowIfCancellationRequested();
-                        thumbnail = await NativeAsyncLifetime.AwaitAsync(folder.GetThumbnailAsync(ThumbnailMode.ListView, size, ThumbnailOptions.UseCurrentScale), cancellationToken);
-                    }
                     else
-                    {
-                        var file = resolved as StorageFile ??
+                        entry = resolved as StorageFile ??
                             await NativeAsyncLifetime.AwaitAsync(StorageFile.GetFileFromPathAsync(item.File.OriginalPath), cancellationToken);
-                        cancellationToken.ThrowIfCancellationRequested();
-                        thumbnail = await NativeAsyncLifetime.AwaitAsync(file.GetThumbnailAsync(ThumbnailMode.ListView, size, ThumbnailOptions.UseCurrentScale), cancellationToken);
-                    }
 
-                    if (thumbnail is null)
+                    try { return await DecodeShellThumbnailAsync(entry, size, cancellationToken); }
+                    catch (System.Runtime.InteropServices.COMException error) when (error.HResult == unchecked((int)0x8000000A))
                     {
-                        return null;
-                    }
-
-                    using (thumbnail)
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        var image = new BitmapImage
-                        {
-                            DecodePixelWidth = checked((int)size),
-                        };
-                        await NativeAsyncLifetime.AwaitAsync(image.SetSourceAsync(thumbnail), cancellationToken);
-                        cancellationToken.ThrowIfCancellationRequested();
-                        return image;
+                        // Parallel drops can reach the shell while it is still
+                        // populating the icon cache (E_PENDING). Yield once and
+                        // request a fresh stream for the same resolved identity.
+                        await Task.Yield();
+                        return await DecodeShellThumbnailAsync(entry, size, cancellationToken);
                     }
                 }
             }

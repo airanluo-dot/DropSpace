@@ -1413,6 +1413,15 @@ public sealed partial class OverlayWindow : Window
     {
         _framePacer.SetRefreshRate(_monitorLayout.GetCachedRefreshRateHz(MonitorId));
         _materialController.RefreshDisplayRate();
+        if (_displayAnimationFrames)
+        {
+            // Some WinUI rendering callbacks skip a display period when a
+            // window region changes. Give that deadline a second source.
+            // Rendering, capture and timer all enter the same frame gate.
+            var period = TimeSpan.FromSeconds(1 / _framePacer.RefreshRateHz);
+            if (_animationTimer.Interval != period) _animationTimer.Interval = period;
+            if (!_animationTimer.IsRunning) _animationTimer.Start();
+        }
     }
 
     private void StartAnimationFrames(bool preferDisplayCadence = false, long requestTime = 0)
@@ -1444,9 +1453,9 @@ public sealed partial class OverlayWindow : Window
     {
         if (_displayAnimationFrames) return;
         _animationTimer.Stop();
+        _displayAnimationFrames = true;
         RefreshAnimationRefreshRate();
         _framePacer.Reset();
-        _displayAnimationFrames = true;
         CompositionTarget.Rendering += OnDisplayAnimationFrame;
     }
 
@@ -1498,7 +1507,7 @@ public sealed partial class OverlayWindow : Window
 
     private void OnTimerAnimationFrame(DispatcherQueueTimer sender, object args)
     {
-        if (!_displayAnimationFrames) OnAnimationFrame(sender, args);
+        OnAnimationFrame(sender, args);
     }
 
     private void OnDisplayAnimationFrame(object? sender, object args)
@@ -1875,7 +1884,8 @@ public sealed partial class OverlayWindow : Window
             return false;
         }
 
-        _materialController.SetGeometry(signature, hostWidth, hostHeight, _monitor.Scale, values.ExpandedContent);
+        _materialController.SetGeometry(signature, hostWidth, hostHeight, _monitor.Scale, values.ExpandedContent,
+            _motion.IsGeometryAnimating);
         if (values.Opacity <= 0.001 &&
             (!_hideWhenSettled || !_motion.IsAnimating && !_pageTransition.IsAnimating))
         {

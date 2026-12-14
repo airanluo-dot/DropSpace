@@ -16,18 +16,23 @@ also the interaction boundary. The compact button fills the shrinking silhouette
 its inner view keeps the content centered. The compact press scale is local to that view.
 A flyout or submenu owns the frontmost position until it closes.
 
-- Liquid Glass uses a stationary client-sized swap chain. The shader viewport starts at
-  the region's physical offset. The desktop source starts at the client origin plus that
-  offset, relative to the captured monitor. The texture allocation may be larger than
-  the sampled region. Keep the exact logical viewport, UV scale and last texel clamp.
+- Liquid Glass uses a stationary panel covering the normal expanded bounds. An
+  outlying pose grows it to the full client for that layout. The viewport starts at
+  the region's physical offset within the panel. Add the panel and client origins
+  when mapping back to the captured monitor. Texture capacity can differ from the
+  sampled region. Keep the exact logical viewport, UV scale and last texel clamp.
   A small swap-chain source stretched over the host magnifies the wrong part of the image.
-- Each partial present supplies the union of old and new bounds. Uncovered pixels become
-  transparent. A host resize requires a full clear. The pixel shader retains the two
-  25-tap blur passes. When the input bounds and blur match, a GPU predicate compares every
-  sampled source texel. Only equal samples can reuse the blur. Repeated captures at an
-  unchanged pose need no new present. New geometry supersedes pending comparisons.
-- The live capture keeps the Island excluded, and releases its leases on hide or monitor
-  change. A captured texture's native address can be recycled. Compare managed leases.
+- Partial presents supply the union of old and new bounds, including transparent
+  pixels uncovered by a contraction. A resized buffer needs a clear when the glass
+  covers only part of it. The two 25-tap blur passes can serve a whole morph over a
+  stationary source. For subsequent captures a GPU query compares every needed texel
+  when the sampling bounds and blur match. Identical inputs allow reuse. Identical
+  output at the same pose needs no present. New geometry supersedes pending queries.
+- The live capture keeps the Island excluded and releases its leases on hide or monitor
+  change. The free-threaded pool has three buffers. Its reader transfers one owned native
+  frame to the latest slot, then to the UI. Dispose the texture before closing and releasing
+  its frame. The pool can recycle a texture's native address. Compare the managed texture
+  identity for the current lease.
   Failures keep the existing Acrylic, solid and accessibility fallbacks.
 - Acrylic uses the existing 64 by 64 subpixel lattice. Mirrored pairs share their local
   geometry. Most size changes update just the group offsets and solid spans. The XAML
@@ -44,6 +49,8 @@ A flyout or submenu owns the frontmost position until it closes.
 - On explicit file drop, some Windows sources project only 16 storage items. Both
   windows accept a longer native file list only if all 16 paths agree in order.
   Read one beyond the import limit so the normal admission check still sees overflow.
+  A continuing drag can retain its admitted visual hint through a WinUI child change.
+  A fresh enter and the actual drop independently inspect the payload.
 - Music keeps one set of cover, title, controls and lyrics elements. The title moves
   around the artwork's lower corner. Keep the reading column at its final wrap width
   while revealing it, and apply the moving edge to the existing row masks. Minimize

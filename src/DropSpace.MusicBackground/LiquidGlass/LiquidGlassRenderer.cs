@@ -19,7 +19,7 @@ internal sealed class LiquidGlassRenderer : IDisposable
     private ID3D11DeviceContext1 _context = null!;
     private SwapChainPanelPresenter _presenter = null!;
     private ID3D11VertexShader _vertex = null!;
-    private ID3D11PixelShader _blur = null!, _glass = null!;
+    private ID3D11PixelShader _blur = null!, _blurExact = null!, _glass = null!;
     private ID3D11Buffer _horizontalConstants = null!, _verticalConstants = null!;
     private Constants _uploadedConstants;
     private ID3D11SamplerState _sampler = null!;
@@ -28,7 +28,7 @@ internal sealed class LiquidGlassRenderer : IDisposable
     private ID3D11PixelShader _compare = null!;
     private ID3D11RasterizerState _scissored = null!;
     private ID3D11Texture2D? _sampledFrame;
-    private RawRect _sampledCrop, _copied, _blurred;
+    private RawRect _sampledCrop, _copied, _blurred, _pendingBlur;
     private float _blurSigma;
     private GlassFrame _presentedShape;
     private (int X, int Y, float ScaleX, float ScaleY, GlassOptions Options) _presentedSource;
@@ -37,6 +37,7 @@ internal sealed class LiquidGlassRenderer : IDisposable
     private RegisteredWaitHandle? _completionWait;
     private bool _checking, _superseded, _compared;
     private int _directFrames;
+    private bool _shareBlur;
     private const int DirectDrawsAfterChange = 48;
     private bool _disposed;
     internal long PresentedFrames { get; private set; }
@@ -73,14 +74,24 @@ internal sealed class LiquidGlassRenderer : IDisposable
                     changed = true;
                 }
                 if (changed) _directFrames = DirectDrawsAfterChange;
+                else _blurred = _pendingBlur;
                 onCompared(changed);
             };
-            _completionWait = ThreadPool.RegisterWaitForSingleObject(_completion,
-                (_, _) => queue.TryEnqueue(complete), null, Timeout.Infinite, false);
+            _completionWait = ThreadPool.RegisterWaitForSingleObject(_completion, (_, _) =>
+            {
+                if (Volatile.Read(ref _disposed)) return;
+                try { queue.TryEnqueue(complete); }
+                catch (Exception error) when (error is ObjectDisposedException or COMException)
+                {
+                    // A completion can already be in flight when the dispatcher closes.
+                    System.Diagnostics.Trace.TraceWarning("Glass dispatcher retired: {0}", error.Message);
+                }
+            }, null, Timeout.Infinite, false);
             _presenter = Own(new SwapChainPanelPresenter(panel, alphaMode: AlphaMode.Premultiplied));
             _presenter.Initialize(device);
             _vertex = Own(device.CreateVertexShader(Shaders.Vertex("VS")));
             _blur = Own(device.CreatePixelShader(Shaders.Pixel("Blur")));
+            _blurExact = Own(device.CreatePixelShader(Shaders.Pixel("BlurExact")));
             _glass = Own(device.CreatePixelShader(Shaders.Pixel("Glass")));
             _compare = Own(device.CreatePixelShader(Shaders.Pixel("Changed")));
             _changed = Own(device.CreatePredicate(new QueryDescription(QueryType.OcclusionPredicate)));
@@ -114,30 +125,47 @@ internal sealed class LiquidGlassRenderer : IDisposable
         if (_checking) _superseded = true;
         var desc = frame.Description;
         var padding = (int)Math.Ceiling((options.Blur * 3 + 64) * shape.Dpi);
-        var left = Math.Clamp(x - padding, 0, desc.Width - 1);
-        var top = Math.Clamp(y - padding, 0, desc.Height - 1);
-        var right = Math.Clamp(x + shape.Width + padding, left + 1, desc.Width);
-        var bottom = Math.Clamp(y + shape.Height + padding, top + 1, desc.Height);
+        // For an unchanged desktop the entire morph needs just one blur.
+        // Work in the stationary panel's pixel domain and move only the
+        // final lens over that image. Bound this optimization to ordinary
+        // panels and rays contained in the original 64 DIP padding.
+        if (!shape.Morphing) _shareBlur = false;
+        else if (!_presentedShape.Morphing) _shareBlur = _directFrames == 0 || ReferenceEquals(frame, _sampledFrame);
+        var shared = _shareBlur && !readBack &&
+            (long)shape.HostWidth * shape.HostHeight <= 1_500_000 &&
+            Math.Abs(options.Refraction / 100) * (1 + Math.Abs(options.Dispersion / 200)) * 25 <= 60;
+        var originX = shared ? x - shape.Left : x;
+        var originY = shared ? y - shape.Top : y;
+        var left = Math.Clamp(originX - padding, 0, desc.Width - 1);
+        var top = Math.Clamp(originY - padding, 0, desc.Height - 1);
+        var right = Math.Clamp(originX + (shared ? shape.HostWidth : shape.Width) + padding, left + 1, desc.Width);
+        var bottom = Math.Clamp(originY + (shared ? shape.HostHeight : shape.Height) + padding, top + 1, desc.Height);
         // Keep the exact padded extent as the sampler's UV denominator.
         var w = right - left; var h = bottom - top;
         // Each capture lease has its own managed texture wrapper. Never use
         // the native pointer as an identity: WGC recycles pool buffers.
         var crop = new RawRect(left, top, right, bottom);
-        var (background, horizontal, vertical) = SamplingBounds(x - left, y - top, w, h, shape, options);
+        var domain = shared ? shape with { Width = shape.HostWidth, Height = shape.HostHeight } : shape;
+        var (background, horizontal, vertical) = SamplingBounds(originX - left, originY - top, w, h, domain, options, shared);
         if (fullRegion) background = new RawRect(0, 0, w, h);
-        var sameSource = !readBack && ReferenceEquals(frame, _sampledFrame) && crop.Equals(_sampledCrop) &&
+        var sameSource = !readBack && ReferenceEquals(frame, _sampledFrame) && SameBounds(crop, _sampledCrop) &&
             Contains(_copied, background);
         // Only allocate the portion reachable by the two scissored passes.
         // Rounding the viewport itself moves high-contrast sub-texels. A power
         // of two backing extent instead makes the UV rescale a binary shift.
-        var textureWidth = sameSource ? _crop!.Width : fullRegion ? w :
+        // A stationary lens can use unscaled UVs on a resident exact texture.
+        var sourceState = (x, y, panelScaleX, panelScaleY, options);
+        var stationary = !readBack && _presentedShape == shape && sourceState == _presentedSource &&
+            shape.ExpandedProgress is 0 or 1;
+        var exact = stationary || fullRegion || shared;
+        var textureWidth = sameSource ? _crop!.Width : exact ? w :
             (int)BitOperations.RoundUpToPowerOf2((uint)background.Right);
-        var textureHeight = sameSource ? _crop!.Height : fullRegion ? h :
+        var textureHeight = sameSource ? _crop!.Height : exact ? h :
             (int)BitOperations.RoundUpToPowerOf2((uint)background.Bottom);
         var compare = !readBack && !sameSource && _sampledFrame is not null && _vertical is not null &&
-            _blurSigma == options.Blur * shape.Dpi && options.Blur > 0 && _blurred.Equals(vertical) &&
-            _sampledCrop.Equals(crop) && background.Equals(_copied);
-        var sourceState = (x, y, panelScaleX, panelScaleY, options);
+            _vertical.Width == textureWidth && _vertical.Height == textureHeight &&
+            _blurSigma == options.Blur * shape.Dpi && options.Blur > 0 && SameBounds(_blurred, vertical) &&
+            SameBounds(_sampledCrop, crop) && SameBounds(background, _copied);
         // Continuous motion behind the lens should take the original direct
         // path. Back off only the duplicate test, never a capture or a draw.
         if (compare && (_checking || _directFrames > 0))
@@ -145,10 +173,16 @@ internal sealed class LiquidGlassRenderer : IDisposable
             if (_directFrames > 0) _directFrames--;
             compare = false;
         }
-        if (compare && _compared && !RepeatedCapture())
+        if (compare && _compared)
         {
-            _directFrames = DirectDrawsAfterChange;
-            compare = false;
+            var completed = _context.GetData(_changed, AsyncGetDataFlags.DoNotFlush, out int result);
+            if (completed && result != 0)
+            {
+                _directFrames = DirectDrawsAfterChange;
+                _shareBlur = false;
+                compare = false;
+            }
+            else if (!completed && !shared) compare = false;
         }
         var quiet = compare && _compared && _presentedShape == shape && sourceState == _presentedSource;
         _compared = compare;
@@ -211,17 +245,35 @@ internal sealed class LiquidGlassRenderer : IDisposable
                         Pass(source, _horizontal!.Target!, w, h, _compare);
                         _context.End(_changed);
                         _context.PSUnsetShaderResource(1);
-                        _context.SetPredication(_changed, false);
+                        if (quiet)
+                        {
+                            // Retain the new input but invalidate reuse until
+                            // equality is confirmed. A superseding render or a
+                            // positive result computes both passes immediately.
+                            _pendingBlur = vertical;
+                            _blurred = default;
+                            _sampledFrame = frame;
+                            _sampledCrop = crop;
+                            _superseded = false;
+                            _checking = true;
+                            _context.UnsetRenderTargets();
+                            _notificationDevice.EnqueueSetEvent(_completion.SafeWaitHandle.DangerousGetHandle());
+                            return null;
+                        }
+                        // A changing silhouette always needs a new final pass.
+                        // Keep the decision about the two blur passes on the GPU.
+                        if (shared) _context.SetPredication(_changed, false);
                     }
+                    var blur = w == textureWidth && h == textureHeight ? _blurExact : _blur;
                     if (!fullRegion) _context.RSSetScissorRect(horizontal);
-                    Pass(source, _horizontal!.Target!, w, h, _blur);
+                    Pass(source, _horizontal!.Target!, w, h, blur);
                     _context.PSSetConstantBuffer(0, _verticalConstants);
                     if (!fullRegion) _context.RSSetScissorRect(vertical);
-                    Pass(_horizontal, _vertical!.Target!, w, h, _blur);
+                    Pass(_horizontal, _vertical!.Target!, w, h, blur);
                 }
                 finally
                 {
-                    if (compare) _context.SetPredication(null, false);
+                    if (shared && compare) _context.SetPredication(null, false);
                     if (!fullRegion) _context.RSSetState(null);
                 }
                 _blurred = vertical;
@@ -235,17 +287,6 @@ internal sealed class LiquidGlassRenderer : IDisposable
         }
         _sampledFrame = frame;
         _sampledCrop = crop;
-        // Once a repeated capture is observed, avoid feeding unchanged pixels
-        // back to DWM. The GPU reports only one bit. Input and geometry changes
-        // always supersede the outstanding comparison without a CPU wait.
-        if (quiet)
-        {
-            _superseded = false;
-            _checking = true;
-            _context.UnsetRenderTargets();
-            _notificationDevice.EnqueueSetEvent(_completion.SafeWaitHandle.DangerousGetHandle());
-            return null;
-        }
 
         // One swap-chain pixel per client pixel. The viewport and source move
         // together; a compositor commit cannot relocate an older glass sample.
@@ -253,11 +294,12 @@ internal sealed class LiquidGlassRenderer : IDisposable
         var moving = _presentedShape != shape;
         _presenter.EnsureSize(shape.HostWidth, shape.HostHeight, panelScaleX, panelScaleY);
         RawRect? damage = null;
-        if (_presentedShape.HostWidth != shape.HostWidth || _presentedShape.HostHeight != shape.HostHeight)
+        var full = shape.Width == shape.HostWidth && shape.Height == shape.HostHeight;
+        if (!full && (_presentedShape.HostWidth != shape.HostWidth || _presentedShape.HostHeight != shape.HostHeight))
         {
             _context.ClearRenderTargetView(_presenter.RenderTarget, default);
         }
-        else
+        else if (!full)
         {
             // Supply every pixel in the union, including the part just uncovered.
             // The glass shader writes transparent corners, so expansion and
@@ -290,11 +332,16 @@ internal sealed class LiquidGlassRenderer : IDisposable
         return pixels;
     }
 
+    // Vortice's RawRect uses ValueType.Equals. Comparing these hot rectangles
+    // field by field avoids boxing both sides for each live capture.
+    private static bool SameBounds(RawRect a, RawRect b) =>
+        a.Left == b.Left && a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom;
+
     private static bool Contains(RawRect outer, RawRect inner) =>
         outer.Left <= inner.Left && outer.Top <= inner.Top && outer.Right >= inner.Right && outer.Bottom >= inner.Bottom;
 
     private static (RawRect Background, RawRect Horizontal, RawRect Vertical) SamplingBounds(
-        int x, int y, int width, int height, GlassFrame shape, GlassOptions options)
+        int x, int y, int width, int height, GlassFrame shape, GlassOptions options, bool shared)
     {
         // LiquidGlass.hlsl: the unit refracted ray has -z >= eta = 1/1.46.
         // Thus .8 * |ray.xy / ray.z| <= 1.168. Round out to 1.25, include
@@ -306,7 +353,14 @@ internal sealed class LiquidGlassRenderer : IDisposable
         // bends inward, so only displacement beyond half the extent on that
         // axis can leave the opposite side. Include three filter/rounding pixels.
         var inward = options.Refraction >= 0 && spread <= 2;
-        int Margin(int extent) => 3 + (int)Math.Ceiling(Math.Max(0, displacement - (inward ? extent * .5f : 0)));
+        // For a shared domain, bound every intermediate silhouette. The
+        // bevel grows at .32 times the short side, then caps at 20 DIPs.
+        // The largest possible overreach is at the cap or at zero.
+        int Margin(int extent)
+        {
+            var bounded = shared ? Math.Min(extent, 20 * shape.Dpi / .32f) : extent;
+            return 3 + (int)Math.Ceiling(Math.Max(0, displacement - (inward ? bounded * .5f : 0)));
+        }
         var dx = Margin(shape.Width);
         var dy = Margin(shape.Height);
         var left = Math.Clamp(x - dx, 0, width - 1);
@@ -434,7 +488,7 @@ internal sealed class LiquidGlassRenderer : IDisposable
     public void Dispose()
     {
         if (_disposed) return;
-        _disposed = true;
+        Volatile.Write(ref _disposed, true);
         _completionWait?.Unregister(null);
         _completionWait = null;
         _context?.ClearState();

@@ -82,6 +82,7 @@ internal sealed class GlassRefreshMeasurement
                 ticks = _ticks, capturedFrames = _captures, skippedUnchangedRenders = _skippedRenders,
                 emptyPolls = _emptyPolls, renderedFrames = _renders, captureFps = _captures / seconds, renderFps = _renders / seconds,
                 captureWidth, captureHeight, islandWidth = frame.Width, islandHeight = frame.Height,
+                bufferWidth = frame.HostWidth, bufferHeight = frame.HostHeight,
                 tickIntervalMs = Statistics(_tickIntervals), consumedCaptureIntervalMs = Statistics(_captureIntervals),
                 captureAgeAtReadMs = Statistics(_captureAge), captureAgeAtArrivalMs = Statistics(_arrivalAge),
                 latestFrameWaitMs = Statistics(_pendingAge), renderCpuMs = Statistics(_renderCpu), presentCpuMs = Statistics(_presentCpu),

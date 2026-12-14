@@ -30,7 +30,7 @@ float2 textureUV(float2 uv)
 {
     return min(uv * TextureScale.xy, TextureScale.zw);
 }
-float4 Blur(Vertex v) : SV_Target
+float4 sampleBlur(Vertex v, bool packed)
 {
     if (Shape.w < 0.01) return Background.SampleLevel(LinearClamp, textureUV(v.uv), 0);
     float2 stepUV = Crop.zw * max(Shape.w / 4.0, 0.25) / Size.zw;
@@ -39,11 +39,14 @@ float4 Blur(Vertex v) : SV_Target
     [unroll] for (int i = -12; i <= 12; ++i)
     {
         float w = exp(-0.5 * i * i / 16.0);
-        sum += Background.SampleLevel(LinearClamp, textureUV(v.uv + stepUV * i), 0) * w;
+        float2 uv = v.uv + stepUV * i;
+        sum += Background.SampleLevel(LinearClamp, packed ? textureUV(uv) : uv, 0) * w;
         weightSum += w;
     }
     return sum / weightSum;
 }
+float4 Blur(Vertex v) : SV_Target { return sampleBlur(v, true); }
+float4 BlurExact(Vertex v) : SV_Target { return sampleBlur(v, false); }
 float distanceToEdge(float2 p, out float2 normal)
 {
     float2 halfSize = Size.xy * 0.5;
