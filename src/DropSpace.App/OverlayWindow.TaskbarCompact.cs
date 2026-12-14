@@ -217,7 +217,7 @@ public sealed partial class OverlayWindow
         var spacing = docked ? iconSize / 3 : 12;
         FileIconColumn.Width = new GridLength(iconSize);
         FileLogo.Width = FileLogo.Height = iconSize;
-        FileChevron.FontSize = docked ? iconSize * 2 / 3 : 16;
+        FileChevron.IconSize = docked ? iconSize * 2 / 3 : 16;
         FileCompactContent.ColumnSpacing = ActivityCompact.ColumnSpacing = spacing;
         ActivityGlyph.IconSize = iconSize;
         EmptyWakeLogo.Width = EmptyWakeLogo.Height = docked ? Math.Min(height * 0.6, width / 2) : 24;
