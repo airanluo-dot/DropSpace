@@ -310,10 +310,12 @@ public sealed partial class MainPage : Page
 
     private static void TrackNavigationSymbol(NavigationViewItem item, string normal, string selected)
     {
-        var icon = (DropSpaceSymbol)item.Icon;
-        icon.SymbolKey = item.IsSelected ? selected : normal;
-        item.RegisterPropertyChangedCallback(NavigationViewItemBase.IsSelectedProperty, (sender, _) =>
-            icon.SymbolKey = ((NavigationViewItem)sender).IsSelected ? selected : normal);
+        void Update(NavigationViewItem target) =>
+            ((DropSpaceSymbol)target.Icon).SymbolKey = target.IsSelected ? selected : normal;
+
+        Update(item);
+        item.RegisterPropertyChangedCallback(NavigationViewItemBase.IsSelectedProperty,
+            (sender, _) => Update((NavigationViewItem)sender));
     }
 
     private async void OnNavigationSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)

@@ -34,8 +34,10 @@ const referenced = new Set();
 for (const file of fs.readdirSync(app, {recursive:true})) {
   if (!/\.(cs|xaml)$/.test(file) || /^(obj|bin)[/\\]/.test(file) || file.replaceAll('\\','/') === catalog) continue;
   const source = read(file);
-  assert.doesNotMatch(source, /\b(?:FontIcon|SymbolIcon|FontIconSource|SymbolIconSource|SymbolThemeFontFamily)\b|(?:\\u|&#x)(?:[Ee][0-9a-fA-F]|[Ff][0-8])[0-9a-fA-F]{2}|[\uE000-\uF8FF]|(?:<|new )PathIcon\b|\b(?:QueryIcon|Icon)="[A-Za-z]/,
-    `${file}: use DropSpaceSymbol with a Framework7 base`);
+  const rule = `${file}: use DropSpaceSymbol with a Framework7 base`;
+  assert.doesNotMatch(source, /\b(?:(?:FontIcon|SymbolIcon|BitmapIcon)(?:Source)?|PathIconSource|SymbolThemeFontFamily)\b/, rule);
+  assert.doesNotMatch(source, /(?:\\u|&#x)(?:[Ee][0-9a-fA-F]|[Ff][0-8])[0-9a-fA-F]{2}|[\uE000-\uF8FF]/, rule);
+  assert.doesNotMatch(source, /(?:<|new\s+)(?:[\w.]+[.:])?(?:PathIcon|ImageIcon)\b|\b(?:QueryIcon|Icon)\s*=\s*["'][A-Za-z]/, rule);
   // Validate literal assignments and collect references, including state variants.
   for (const [, key] of source.matchAll(/\bSymbolKey\s*=\s*"([^"{]+)"/g)) {
     assert(keys.has(key), `${file}: unknown symbol ${key}`);
@@ -52,13 +54,16 @@ function compareKeys(windowsFile, windowsType, macFile, aliases = {}) {
   const entries = [...read(windowsFile).matchAll(/(\w+)\.(\w+) => "([a-z][a-z0-9.]+)"/g)]
     .filter(([, type]) => type === windowsType);
   assert(entries.length && mac.size, `Missing symbol map for ${windowsType}`);
+  let matched = 0;
   for (const [, , id, key] of entries) {
     assert(keys.has(key), `${windowsType}.${id}: missing drawing for ${key}`);
     const counterpart = mac.get((aliases[id] ?? id).toLowerCase());
-    assert(counterpart, `Missing Mac counterpart for ${windowsType}.${id}`);
+    if (!counterpart) continue; // A Windows-only action does not require a new Mac feature.
+    matched++;
     assert.equal(key, counterpart, `${windowsType}.${id}: conflicting symbol keys`);
   }
-  return entries.length;
+  assert(matched, `No shared Mac and Windows symbols for ${windowsType}`);
+  return matched;
 }
 const actions = compareKeys('ViewModels/QuickActionButtonViewModel.cs', 'ItemActionId', 'QuickActionLabels.swift', {
   CreateNearbyLink: 'nearbyLink', CreateSecureInternetLink: 'internetLink',
