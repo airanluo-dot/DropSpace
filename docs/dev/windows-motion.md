@@ -52,9 +52,14 @@ A flyout or submenu owns the frontmost position until it closes.
   identity for the current lease.
   Failures keep the existing Acrylic, solid and accessibility fallbacks.
 - Acrylic uses the existing 64 by 64 subpixel lattice. Mirrored pairs share their local
-  geometry. Most size changes update just the group offsets and solid spans. The XAML
-  outline bounds the handoff between layout and the independently committed mask.
-  The mask owns antialiasing and the three-sample shutter.
+  geometry. Most size changes update just the group offsets and solid spans. A
+  composition commit can pair a new mask with the preceding XAML extent. Keep
+  the mask in physical pixels with `CompositionStretch.None`. Pin the top center
+  or the taskbar anchor through the
+  [surface brush transformation](https://learn.microsoft.com/en-us/uwp/api/windows.ui.composition.compositionsurfacebrush)
+  using the frame's DPI and surface scale. The XAML outline guards the handoff.
+  Its clearance grows with radius to leave room for the partial coverage
+  of large corners. The mask owns antialiasing and the three-sample shutter.
 
 ## Content
 
@@ -110,6 +115,16 @@ A separate width sample follows contraction through rest and checks for a
 one-pixel undershoot at fractional DPI. Keep the cursor and other windows clear.
 The strips do not verify the refracting rim, live refresh latency or other
 monitors.
+
+Combining `-CheckProjection` and `-CheckLifecycle` also tests the installed
+Acrylic mask brush when Desktop Acrylic is available. The original native
+region trace shrank monotonically, but the desktop showed 569 → 612 → 528
+pixels during one contraction. The check in `acrylic.json` measures the brush
+mapping at the current size and with 43 by 33 extra pixels of host extent.
+To check the compositor itself, record repeated contractions over a stationary
+pattern, then compare both sides of a horizontal strip below the capsule.
+Check the center as well as width. Inspect the outermost rows and columns of
+the 150% and 200% corners against a reference taken over the same background.
 
 For a visual pass, inspect the rim, text and click areas during partial reversals,
 then drag a temporary file over the retracting surface and cancel. Check timer

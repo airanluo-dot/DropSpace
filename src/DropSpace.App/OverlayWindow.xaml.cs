@@ -1801,6 +1801,15 @@ public sealed partial class OverlayWindow : Window
         }
     }
 
+    private static double GuardRadius(int pixels, double pixelsPerDip)
+    {
+        // Leave the outer eighth of the curve to the physical coverage
+        // mask, with four pixels of clearance on small capsules. A fixed
+        // inset alone clips partial coverage near the tangents at 200%.
+        var clearance = Math.Max(4, pixels / 8d);
+        return Math.Max(0, pixels - clearance) / pixelsPerDip;
+    }
+
     private bool ApplyMotionFrame(OverlayMotionValues values, bool updateGlowTarget = true)
     {
         values = ProjectMotionToHostSurface(values.ProjectToSafeRange());
@@ -1815,7 +1824,8 @@ public sealed partial class OverlayWindow : Window
         if (previous?.HeightDips != heightDips) Surface.Height = heightDips;
         FitVerticalMusicToFrame(geometry);
         if (previous?.TopRadiusDips != geometry.TopRadiusDips ||
-            previous?.BottomRadiusDips != geometry.BottomRadiusDips)
+            previous?.BottomRadiusDips != geometry.BottomRadiusDips ||
+            previous?.DpiScale != geometry.DpiScale || previous?.SurfaceScale != geometry.SurfaceScale)
         {
             var radius = new CornerRadius(geometry.TopRadiusDips,
                 geometry.TopRadiusDips, geometry.BottomRadiusDips, geometry.BottomRadiusDips);
@@ -1823,9 +1833,9 @@ public sealed partial class OverlayWindow : Window
             // Keep the outer contour with the XAML size on both sides of a
             // desktop-compositor handoff. Leave the subpixel edge itself to
             // the coverage mask so antialiasing is never multiplied twice.
-            var allowance = 4 / (geometry.DpiScale * geometry.SurfaceScale);
-            var upper = Math.Max(0, geometry.TopRadiusDips - allowance);
-            var lower = Math.Max(0, geometry.BottomRadiusDips - allowance);
+            var pixelsPerDip = geometry.DpiScale * geometry.SurfaceScale;
+            var upper = GuardRadius(signature.TopRadiusPixels, pixelsPerDip);
+            var lower = GuardRadius(signature.BottomRadiusPixels, pixelsPerDip);
             AcrylicBackdrop.CornerRadius = new CornerRadius(upper, upper, lower, lower);
             InteractionTintOverlay.CornerRadius = radius;
         }
@@ -1885,7 +1895,7 @@ public sealed partial class OverlayWindow : Window
             return false;
         }
 
-        _materialController.SetGeometry(signature, hostWidth, hostHeight, _monitor.Scale, values.ExpandedContent,
+        _materialController.SetGeometry(geometry, hostWidth, hostHeight, _taskbarAnchor, values.ExpandedContent,
             _motion.IsGeometryAnimating);
         if (values.Opacity <= 0.001 &&
             (!_hideWhenSettled || !_motion.IsAnimating && !_pageTransition.IsAnimating))

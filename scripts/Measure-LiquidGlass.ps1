@@ -128,6 +128,10 @@ function Invoke-Session([string]$session, [bool]$measure, [bool]$lifecycle) {
             $acrylic = Send-Control 'acrylic' 'acrylic'
             if ($acrylic.island.State -ne 'Expanded' -or !$acrylic.material.visible -or
                 $acrylic.material.requested -ne 'Acrylic' -or $acrylic.material.ready) { throw "Acrylic switch failed. See $run." }
+            if ($CheckProjection -and $null -ne $acrylic.material.acrylicCoverage -and
+                !$acrylic.material.acrylicCoverage.projection.passed) {
+                throw "Acrylic coverage does not track the physical host. See $run/acrylic.json."
+            }
             Assert-Glass (Send-Control 'glass' 'glass-restored') 'Expanded'
             $hidden = Send-Control 'hide'
             $dismissal = [Diagnostics.Stopwatch]::StartNew()

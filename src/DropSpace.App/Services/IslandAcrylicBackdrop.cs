@@ -3,7 +3,6 @@ using Microsoft.UI.Composition;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
-using DropSpace.Core.Overlay;
 
 namespace DropSpace.App.Services;
 
@@ -12,7 +11,7 @@ internal sealed class IslandAcrylicBackdrop : SystemBackdrop, IDisposable
 {
     private ICompositionSupportsSystemBackdrop? _connectedTarget;
     private AcrylicCoverageBackdropTarget? _coverageTarget;
-    private OverlayRegionSignature? _geometry;
+    private AcrylicFrame? _geometry;
     private DesktopAcrylicController? _controller;
     private SystemBackdropConfiguration? _configuration;
     private FrameworkElement? _root;
@@ -20,7 +19,7 @@ internal sealed class IslandAcrylicBackdrop : SystemBackdrop, IDisposable
     private bool _prepareMotionRequested;
     private bool _disposed;
 
-    internal void SetGeometry(OverlayRegionSignature geometry)
+    internal void SetGeometry(AcrylicFrame geometry)
     {
         _geometry = geometry;
         _coverageTarget?.UpdateGeometry(geometry);

@@ -1,7 +1,19 @@
+using DropSpace.Core.Overlay;
 using System.Numerics;
 using Wuc = Windows.UI.Composition;
 
 namespace DropSpace.App.Services;
+
+/// <summary>The physical mask and the point the host holds still during a morph.</summary>
+internal readonly record struct AcrylicFrame(OverlayRegionSignature Region, float PixelsPerDip, Vector2 Anchor)
+{
+    internal static AcrylicFrame Create(OverlayFrameGeometry geometry, TaskbarDockSlot? slot)
+    {
+        var x = slot is { Centered: false } dock ? (dock.FromRight ? 1f : 0f) : 0.5f;
+        var y = slot is { FromBottom: true } ? 1f : 0f;
+        return new(geometry.Region, (float)(geometry.DpiScale * geometry.SurfaceScale), new Vector2(x, y));
+    }
+}
 
 /// <summary>Geometry-only physical pixel coverage over the controller's actual Acrylic brush.</summary>
 internal sealed class AcrylicCoverageMask : IDisposable
@@ -16,6 +28,7 @@ internal sealed class AcrylicCoverageMask : IDisposable
     private readonly CornerPair _top = null!, _bottom = null!;
     private readonly Wuc.CompositionRectangleGeometry _header = null!, _body = null!, _footer = null!;
     private (int Width, int Height, int Top, int Bottom)? _geometry;
+    private (float PixelsPerDip, Vector2 Anchor)? _projection;
     private bool _disposed;
     private int _updates, _cacheHits;
 
@@ -84,7 +97,7 @@ internal sealed class AcrylicCoverageMask : IDisposable
             _surface = Own(compositor.CreateVisualSurface());
             _surface.SourceVisual = _visual;
             _surfaceBrush = Own(compositor.CreateSurfaceBrush(_surface));
-            _surfaceBrush.Stretch = Wuc.CompositionStretch.Fill;
+            _surfaceBrush.Stretch = Wuc.CompositionStretch.None;
             _surfaceBrush.BitmapInterpolationMode = Wuc.CompositionBitmapInterpolationMode.NearestNeighbor;
             _mask = Own(compositor.CreateMaskBrush());
             _mask.Mask = _surfaceBrush;
@@ -95,9 +108,28 @@ internal sealed class AcrylicCoverageMask : IDisposable
     private T Own<T>(T resource) where T : IDisposable { _owned.Add(resource); return resource; }
     internal void SetSource(Wuc.CompositionBrush? source) => _mask.Source = source;
 
-    internal void UpdateGeometry(int width, int height, int topRadius, int bottomRadius)
+    internal void UpdateGeometry(AcrylicFrame frame)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        var (region, pixelsPerDip, anchor) = frame;
+        // The backdrop can still have the previous XAML extent when this mask
+        // arrives. Filling that extent would stretch the corners and briefly
+        // restore an older width during contraction. Align before scaling so a
+        // source coordinate x lands at x / p + anchor * (hostSize - maskSize / p).
+        // Both sizes keep their own units: host DIPs and physical mask pixels.
+        var projection = (pixelsPerDip, anchor);
+        if (_projection != projection)
+        {
+            _surfaceBrush.HorizontalAlignmentRatio = anchor.X;
+            _surfaceBrush.VerticalAlignmentRatio = anchor.Y;
+            _surfaceBrush.AnchorPoint = anchor * (1 - pixelsPerDip);
+            _surfaceBrush.Scale = new Vector2(1 / pixelsPerDip);
+            _projection = projection;
+        }
+        var width = region.WidthPixels;
+        var height = region.HeightPixels;
+        var topRadius = region.TopRadiusPixels;
+        var bottomRadius = region.BottomRadiusPixels;
         var maximumRadius = Math.Min(width, height) / 2;
         if (width <= 0 || height <= 0 || topRadius < 0 || bottomRadius < 0 || topRadius > maximumRadius || bottomRadius > maximumRadius)
             throw new ArgumentOutOfRangeException(nameof(topRadius));
@@ -268,6 +300,37 @@ internal sealed class AcrylicCoverageMask : IDisposable
         }
         return quarter;
     }
+    private object? CaptureProjection()
+    {
+        if (_geometry is not { } size || _projection is not { } projection) return null;
+        // The 569 px mask was briefly painted into the previous 612 px host.
+        // Check the installed brush at both extents. A same-size destination
+        // alone cannot distinguish a registered surface from a stretched one.
+        var source = new Vector2(size.Width, size.Height);
+        var ratio = projection.PixelsPerDip;
+        var alignment = new Vector2(_surfaceBrush.HorizontalAlignmentRatio, _surfaceBrush.VerticalAlignmentRatio);
+        var scale = _surfaceBrush.Scale;
+        var pivot = _surfaceBrush.AnchorPoint;
+        var offset = _surfaceBrush.Offset;
+        var center = _surfaceBrush.CenterPoint;
+        float Error(Vector2 delta)
+        {
+            var target = (source + delta) / ratio;
+            var aligned = alignment * (target - source) - pivot * target;
+            var first = ((aligned - center) * scale + center + offset) * ratio;
+            var last = first + source * scale * ratio;
+            var desired = projection.Anchor * delta;
+            return Math.Max(Vector2.Distance(first, desired), Vector2.Distance(last, desired + source));
+        }
+        var error = Math.Max(Error(Vector2.Zero), Error(new Vector2(43, 33)));
+        var stretch = _surfaceBrush.Stretch;
+        return new
+        {
+            passed = stretch == Wuc.CompositionStretch.None && error < 1f / 64,
+            pixelsPerDip = ratio, stretch = stretch.ToString(), maxErrorPixels = error
+        };
+    }
+
     internal object Snapshot()
     {
         var top = _top.Applied;
@@ -275,6 +338,7 @@ internal sealed class AcrylicCoverageMask : IDisposable
         return new
         {
             physicalGeometry = _geometry is { } g ? new { g.Width, g.Height, TopRadius = g.Top, BottomRadius = g.Bottom } : null,
+            projection = CaptureProjection(),
             geometryUpdates = _updates, cacheHits = _cacheHits,
             cachedPlans = _quarters.Count, shapeCount = 3 + 2 * (_top.Slots.Count + _bottom.Slots.Count), colorBrushCount = _fills.Count,
             sourceType = _mask.Source?.GetType().FullName, sourceIsMask = _mask.Source is Wuc.CompositionMaskBrush,

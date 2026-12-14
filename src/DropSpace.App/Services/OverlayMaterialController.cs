@@ -21,7 +21,7 @@ internal sealed class OverlayMaterialController : IDisposable
     private readonly IWindowsCapabilityService _capabilities;
     private bool _disposed;
     private IslandAcrylicBackdrop? _acrylic;
-    private OverlayRegionSignature? _geometry;
+    private AcrylicFrame? _acrylicFrame;
     private readonly LiquidGlassSurface _glass;
     private IslandAppearanceSettings _appearance = new();
     private OverlayVisualPreferences? _preferences;
@@ -86,7 +86,7 @@ internal sealed class OverlayMaterialController : IDisposable
             if (canUseAcrylic)
             {
                 _acrylic ??= new IslandAcrylicBackdrop();
-                if (_geometry is { } geometry) _acrylic.SetGeometry(geometry);
+                if (_acrylicFrame is { } frame) _acrylic.SetGeometry(frame);
                 _backdrop.SystemBackdrop ??= _acrylic;
                 _acrylic.SetEnabled(true);
             }
@@ -122,12 +122,15 @@ internal sealed class OverlayMaterialController : IDisposable
 
     public void SetCornerRadius(CornerRadius radius) => _fallback.CornerRadius = radius;
 
-    internal void SetGeometry(OverlayRegionSignature geometry, int hostWidth, int hostHeight,
-        double dpi, double expandedProgress, bool morphing)
+    internal void SetGeometry(OverlayFrameGeometry frame, int hostWidth, int hostHeight,
+        TaskbarDockSlot? slot, double expandedProgress, bool morphing)
     {
-        _geometry = geometry;
-        // Apply replays this geometry before enabling Acrylic on fallback.
-        if (IsUsingDesktopAcrylic) _acrylic?.SetGeometry(geometry);
+        var geometry = frame.Region;
+        var dpi = frame.DpiScale;
+        // Apply replays the complete projection when falling back from glass.
+        var acrylicFrame = AcrylicFrame.Create(frame, slot);
+        _acrylicFrame = acrylicFrame;
+        if (IsUsingDesktopAcrylic) _acrylic?.SetGeometry(acrylicFrame);
         // Reserve the ordinary expansion once. The larger HWND also reserves
         // room for history and vertical docking, which can otherwise triple
         // compositor traffic for an ordinary moving background.
