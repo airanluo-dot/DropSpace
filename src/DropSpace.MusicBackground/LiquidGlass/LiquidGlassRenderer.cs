@@ -19,7 +19,7 @@ internal sealed class LiquidGlassRenderer : IDisposable
     private ID3D11DeviceContext1 _context = null!;
     private SwapChainPanelPresenter _presenter = null!;
     private ID3D11VertexShader _vertex = null!;
-    private ID3D11PixelShader _blur = null!, _blurExact = null!, _glass = null!;
+    private ID3D11PixelShader _blur = null!, _glass = null!;
     private ID3D11Buffer _horizontalConstants = null!, _verticalConstants = null!;
     private Constants _uploadedConstants;
     private ID3D11SamplerState _sampler = null!;
@@ -48,7 +48,7 @@ internal sealed class LiquidGlassRenderer : IDisposable
     internal nint DiagnosticSwapChainAddress => _presenter.DiagnosticSwapChainAddress;
     internal GlassRefreshMeasurement? Measurement { get; set; }
     [StructLayout(LayoutKind.Sequential)]
-    private record struct Constants(Vector4 Size, Vector4 Shape, Vector4 Optics, Vector4 Crop, Vector4 Lens, Vector4 TextureScale, Vector4 SampleBounds);
+    private record struct Constants(Vector4 Size, Vector4 Shape, Vector4 Optics, Vector4 Crop, Vector4 Lens, Vector4 SampleBounds);
 
     internal LiquidGlassRenderer(SwapChainPanel panel, Action<bool> onCompared)
     {
@@ -95,7 +95,6 @@ internal sealed class LiquidGlassRenderer : IDisposable
             _presenter.Initialize(device);
             _vertex = Own(device.CreateVertexShader(Shaders.Vertex("VS")));
             _blur = Own(device.CreatePixelShader(Shaders.Pixel("Blur")));
-            _blurExact = Own(device.CreatePixelShader(Shaders.Pixel("BlurExact")));
             _glass = Own(device.CreatePixelShader(Shaders.Pixel("Glass")));
             _compare = Own(device.CreatePixelShader(Shaders.Pixel("Changed")));
             _checkStable = Own(device.CreateComputeShader(Shaders.Compute("CheckStable")));
@@ -191,36 +190,32 @@ internal sealed class LiquidGlassRenderer : IDisposable
         var shared = _shareBlur && !readBack &&
             (long)shape.HostWidth * shape.HostHeight <= 1_500_000 &&
             Math.Abs(options.Refraction / 100) * (1 + Math.Abs(options.Dispersion / 200)) * 25 <= 60;
-        var originX = shared ? x - shape.Left : x;
-        var originY = shared ? y - shape.Top : y;
+        // Keep the exact native sampler dimensions. Rescaling normalized
+        // UVs for a larger backing texture can change a refracted sample
+        // by one channel level on a fractional-texel boundary. During a
+        // morph, anchor the allocation to the stationary panel instead.
+        // The input copy and blur can still follow just the moving lens.
+        var panelDomain = shape.Morphing;
+        var originX = panelDomain ? x - shape.Left : x;
+        var originY = panelDomain ? y - shape.Top : y;
         var left = Math.Clamp(originX - padding, 0, desc.Width - 1);
         var top = Math.Clamp(originY - padding, 0, desc.Height - 1);
-        var right = Math.Clamp(originX + (shared ? shape.HostWidth : shape.Width) + padding, left + 1, desc.Width);
-        var bottom = Math.Clamp(originY + (shared ? shape.HostHeight : shape.Height) + padding, top + 1, desc.Height);
+        var right = Math.Clamp(originX + (panelDomain ? shape.HostWidth : shape.Width) + padding, left + 1, desc.Width);
+        var bottom = Math.Clamp(originY + (panelDomain ? shape.HostHeight : shape.Height) + padding, top + 1, desc.Height);
         // Keep the exact padded extent as the sampler's UV denominator.
         var w = right - left; var h = bottom - top;
         // Each capture lease has its own managed texture wrapper. Never use
         // the native pointer as an identity: WGC recycles pool buffers.
         var crop = new RawRect(left, top, right, bottom);
         var domain = shared ? shape with { Width = shape.HostWidth, Height = shape.HostHeight } : shape;
-        var (background, horizontal, vertical) = SamplingBounds(originX - left, originY - top, w, h, domain, options, shared);
+        var (background, horizontal, vertical) = SamplingBounds(
+            (shared ? originX : x) - left, (shared ? originY : y) - top, w, h, domain, options, shared);
         if (fullRegion) background = new RawRect(0, 0, w, h);
         var sameSource = !readBack && ReferenceEquals(frame, _sampledFrame) && SameBounds(crop, _sampledCrop) &&
             Contains(_copied, background);
-        // Only allocate the portion reachable by the two scissored passes.
-        // Rounding the viewport itself moves high-contrast sub-texels. A power
-        // of two backing extent instead makes the UV rescale a binary shift.
-        // A stationary lens can use unscaled UVs on a resident exact texture.
         var sourceState = (x, y, panelScaleX, panelScaleY, options);
-        var stationary = !readBack && _presentedShape == shape && sourceState == _presentedSource &&
-            shape.ExpandedProgress is 0 or 1;
-        var exact = stationary || fullRegion || shared;
-        var textureWidth = sameSource ? _crop!.Width : exact ? w :
-            (int)BitOperations.RoundUpToPowerOf2((uint)background.Right);
-        var textureHeight = sameSource ? _crop!.Height : exact ? h :
-            (int)BitOperations.RoundUpToPowerOf2((uint)background.Bottom);
         var compare = !readBack && !sameSource && _sampledFrame is not null && _vertical is not null &&
-            _vertical.Width == textureWidth && _vertical.Height == textureHeight &&
+            _vertical.Width == w && _vertical.Height == h &&
             _blurSigma == options.Blur * shape.Dpi && options.Blur > 0 && SameBounds(_blurred, vertical) &&
             SameBounds(_sampledCrop, crop) && SameBounds(background, _copied);
         // Continuous motion behind the lens should take the original direct
@@ -243,7 +238,7 @@ internal sealed class LiquidGlassRenderer : IDisposable
         if (!sameSource)
         {
             _sampledFrame = null;
-            Ensure(ref _crop, textureWidth, textureHeight, renderTarget: false);
+            Ensure(ref _crop, w, h, renderTarget: false);
             _context.CopySubresourceRegion(_crop!.Image, 0, background.Left, background.Top, 0, frame, 0,
                 new Vortice.Mathematics.Box(left + background.Left, top + background.Top, 0,
                     left + background.Right, top + background.Bottom, 1));
@@ -254,8 +249,6 @@ internal sealed class LiquidGlassRenderer : IDisposable
         {
             Size = new(shape.Width, shape.Height, w, h),
             SampleBounds = new(background.Left, background.Top, background.Right, background.Bottom),
-            TextureScale = new((float)w / textureWidth, (float)h / textureHeight,
-                (w - .5f) / textureWidth, (h - .5f) / textureHeight),
             Shape = new(shape.TopRadius, shape.BottomRadius, shape.Dpi, options.Blur * shape.Dpi),
             Optics = new(options.Refraction / 100, options.Dispersion / 100, options.DarkOverlay / 100, options.BlackGradient ? (options.ReverseGradient ? -1 : 1) : 0),
             Crop = new(x - left, y - top, 1, 0),
@@ -280,8 +273,8 @@ internal sealed class LiquidGlassRenderer : IDisposable
             if (!sameSource || _vertical is null || _blurSigma != constants.Shape.W || !Contains(_blurred, vertical))
             {
                 _sampledFrame = null;
-                Ensure(ref _horizontal, textureWidth, textureHeight);
-                Ensure(ref _vertical, textureWidth, textureHeight);
+                Ensure(ref _horizontal, w, h);
+                Ensure(ref _vertical, w, h);
                 // Keep the original viewport and interpolation. Only fragment
                 // coverage changes. Diagnostics retain an unscissored reference.
                 if (!fullRegion) _context.RSSetState(_scissored);
@@ -323,12 +316,11 @@ internal sealed class LiquidGlassRenderer : IDisposable
                         // Keep the decision about the two blur passes on the GPU.
                         if (shared) _context.SetPredication(_changed, false);
                     }
-                    var blur = w == textureWidth && h == textureHeight ? _blurExact : _blur;
                     if (!fullRegion) _context.RSSetScissorRect(horizontal);
-                    Pass(source, _horizontal!.Target!, w, h, blur);
+                    Pass(source, _horizontal!.Target!, w, h, _blur);
                     _context.PSSetConstantBuffer(0, _verticalConstants);
                     if (!fullRegion) _context.RSSetScissorRect(vertical);
-                    Pass(_horizontal, _vertical!.Target!, w, h, blur);
+                    Pass(_horizontal, _vertical!.Target!, w, h, _blur);
                 }
                 finally
                 {

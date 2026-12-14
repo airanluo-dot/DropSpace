@@ -30,9 +30,12 @@ A flyout or submenu owns the frontmost position until it closes.
 - Liquid Glass uses a stationary panel covering the normal expanded bounds. An
   outlying pose grows it to the full client for that layout. The viewport starts at
   the region's physical offset within the panel. Add the panel and client origins
-  when mapping back to the captured monitor. Texture capacity can differ from the
-  sampled region. Keep the exact logical viewport, UV scale and last texel clamp.
-  A small swap-chain source stretched over the host magnifies the wrong part of the image.
+  when mapping back to the captured monitor. Use the exact padded sampling
+  dimensions for each texture. During motion, use the fixed panel as its domain
+  and restrict copies and shading to the required rectangle. At rest only the
+  current footprint needs storage. Rescaling UVs for a larger backing texture
+  can introduce a one-level color error along the lens. Stretching a smaller
+  swap-chain source can magnify the wrong part of the desktop.
 - Partial presents supply the union of old and new bounds, including transparent
   pixels uncovered by a contraction. A resized buffer needs a clear when the glass
   covers only part of it. The two 25-tap blur passes can serve a whole morph over a
@@ -94,7 +97,9 @@ and an isolated Release preview on a local interactive desktop.
 ./scripts/Measure-LiquidGlass.ps1 -Executable ./artifacts/release/DropSpace.exe -OutputDirectory .local/glass-review -Tier Ultra -Samples 1 -CheckProjection -CheckMovement -CheckLifecycle
 ```
 
-The full-copy comparison detects sampling changes before presentation. A presenter
+Run the same check with `-Scale 2` over a detailed backdrop to exercise
+fractional edge samples on a large lens. Even a one-level channel difference
+must fail the full-copy comparison before presentation. A presenter
 transform can pass that comparison while visibly scaling a corner across the whole
 surface. `-CheckProjection` therefore uses a second, clear, empty Island session with
 a colored target. It measures the visible target, freezes the sampled background,

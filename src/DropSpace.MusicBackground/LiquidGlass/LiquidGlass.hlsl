@@ -9,7 +9,6 @@ cbuffer Frame : register(b0)
     float4 Optics;     // refraction multiplier, dispersion 0..1, dark multiplier, gradient
     float4 Crop;       // island origin in cropped background, blur direction
     float4 Lens;       // expanded refraction width multiplier; compact remains 1
-    float4 TextureScale; // logical / backing extent, last logical texel center
     float4 SampleBounds;
 };
 struct Vertex { float4 position : SV_Position; float2 uv : TEXCOORD0; };
@@ -45,27 +44,20 @@ float4 Changed(Vertex v) : SV_Target
     if (all(Background.Load(address) == Previous.Load(address))) discard;
     return 0;
 }
-float2 textureUV(float2 uv)
+float4 Blur(Vertex v) : SV_Target
 {
-    return min(uv * TextureScale.xy, TextureScale.zw);
-}
-float4 sampleBlur(Vertex v, bool packed)
-{
-    if (Shape.w < 0.01) return Background.SampleLevel(LinearClamp, textureUV(v.uv), 0);
+    if (Shape.w < 0.01) return Background.SampleLevel(LinearClamp, v.uv, 0);
     float2 stepUV = Crop.zw * max(Shape.w / 4.0, 0.25) / Size.zw;
     float4 sum = 0;
     float weightSum = 0;
     [unroll] for (int i = -12; i <= 12; ++i)
     {
         float w = exp(-0.5 * i * i / 16.0);
-        float2 uv = v.uv + stepUV * i;
-        sum += Background.SampleLevel(LinearClamp, packed ? textureUV(uv) : uv, 0) * w;
+        sum += Background.SampleLevel(LinearClamp, v.uv + stepUV * i, 0) * w;
         weightSum += w;
     }
     return sum / weightSum;
 }
-float4 Blur(Vertex v) : SV_Target { return sampleBlur(v, true); }
-float4 BlurExact(Vertex v) : SV_Target { return sampleBlur(v, false); }
 float distanceToEdge(float2 p, out float2 normal)
 {
     float2 halfSize = Size.xy * 0.5;
@@ -78,7 +70,7 @@ float distanceToEdge(float2 p, out float2 normal)
         : (q.x > q.y ? float2(sign(local.x), 0) : float2(0, sign(local.y)));
     return length(positive) + min(max(q.x, q.y), 0) - radius;
 }
-float3 sampleBackground(float2 p) { return Background.SampleLevel(LinearClamp, textureUV((p + Crop.xy) / Size.zw), 0).rgb; }
+float3 sampleBackground(float2 p) { return Background.SampleLevel(LinearClamp, (p + Crop.xy) / Size.zw, 0).rgb; }
 float4 Glass(Vertex v) : SV_Target
 {
     float2 p = v.uv * Size.xy;
