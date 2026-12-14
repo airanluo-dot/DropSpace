@@ -10,6 +10,7 @@ cbuffer Frame : register(b0)
     float4 Crop;       // island origin in cropped background, blur direction
     float4 Lens;       // expanded refraction width multiplier; compact remains 1
     float4 TextureScale; // logical / backing extent, last logical texel center
+    float4 SampleBounds;
 };
 struct Vertex { float4 position : SV_Position; float2 uv : TEXCOORD0; };
 Vertex VS(uint id : SV_VertexID)
@@ -20,6 +21,24 @@ Vertex VS(uint id : SV_VertexID)
     return v;
 }
 Texture2D Previous : register(t1);
+// Only the one-bit result leaves the GPU. Each group reduces its own
+// changes before touching the common flag.
+RWTexture2D<uint> ChangeFlag : register(u0);
+groupshared uint TileChanged;
+[numthreads(16,16,1)]
+void CheckStable(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex)
+{
+    if (lane == 0) TileChanged = 0;
+    GroupMemoryBarrierWithGroupSync();
+    int3 address = int3(id.xy + uint2(SampleBounds.xy), 0);
+    if (all(address.xy < int2(SampleBounds.zw)))
+    {
+        if (any(Background.Load(address) != Previous.Load(address)))
+            InterlockedOr(TileChanged, 1u);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (lane == 0 && TileChanged != 0) InterlockedOr(ChangeFlag[uint2(0, 0)], 1u);
+}
 float4 Changed(Vertex v) : SV_Target
 {
     int3 address = int3(v.position.xy, 0);

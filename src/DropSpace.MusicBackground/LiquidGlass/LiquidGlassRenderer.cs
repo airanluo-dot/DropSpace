@@ -26,6 +26,10 @@ internal sealed class LiquidGlassRenderer : IDisposable
     private Texture? _crop, _horizontal, _vertical, _previous;
     private ID3D11Predicate _changed = null!;
     private ID3D11PixelShader _compare = null!;
+    private ID3D11ComputeShader _checkStable = null!;
+    private ID3D11Texture2D _flag = null!, _flagRead = null!;
+    private ID3D11UnorderedAccessView _flagTarget = null!;
+    private bool _flagIsCurrent;
     private ID3D11RasterizerState _scissored = null!;
     private ID3D11Texture2D? _sampledFrame;
     private RawRect _sampledCrop, _copied, _blurred, _pendingBlur;
@@ -36,15 +40,15 @@ internal sealed class LiquidGlassRenderer : IDisposable
     private IDXGIDevice2 _notificationDevice = null!;
     private RegisteredWaitHandle? _completionWait;
     private bool _checking, _superseded, _compared;
-    private int _directFrames;
+    private long _nextComparison;
+    private int _continuousChanges;
     private bool _shareBlur;
-    private const int DirectDrawsAfterChange = 48;
     private bool _disposed;
     internal long PresentedFrames { get; private set; }
     internal nint DiagnosticSwapChainAddress => _presenter.DiagnosticSwapChainAddress;
     internal GlassRefreshMeasurement? Measurement { get; set; }
     [StructLayout(LayoutKind.Sequential)]
-    private record struct Constants(Vector4 Size, Vector4 Shape, Vector4 Optics, Vector4 Crop, Vector4 Lens, Vector4 TextureScale);
+    private record struct Constants(Vector4 Size, Vector4 Shape, Vector4 Optics, Vector4 Crop, Vector4 Lens, Vector4 TextureScale, Vector4 SampleBounds);
 
     internal LiquidGlassRenderer(SwapChainPanel panel, Action<bool> onCompared)
     {
@@ -73,8 +77,8 @@ internal sealed class LiquidGlassRenderer : IDisposable
                     System.Diagnostics.Trace.TraceWarning("Glass comparison failed: {0}", error.Message);
                     changed = true;
                 }
-                if (changed) _directFrames = DirectDrawsAfterChange;
-                else _blurred = _pendingBlur;
+                if (changed) UseDirectDraws();
+                else { _blurred = _pendingBlur; _continuousChanges = 0; }
                 onCompared(changed);
             };
             _completionWait = ThreadPool.RegisterWaitForSingleObject(_completion, (_, _) =>
@@ -94,6 +98,18 @@ internal sealed class LiquidGlassRenderer : IDisposable
             _blurExact = Own(device.CreatePixelShader(Shaders.Pixel("BlurExact")));
             _glass = Own(device.CreatePixelShader(Shaders.Pixel("Glass")));
             _compare = Own(device.CreatePixelShader(Shaders.Pixel("Changed")));
+            _checkStable = Own(device.CreateComputeShader(Shaders.Compute("CheckStable")));
+            var flagDescription = new Texture2DDescription
+            {
+                Width = 1, Height = 1, MipLevels = 1, ArraySize = 1, Format = Format.R32_UInt,
+                SampleDescription = new(1, 0), Usage = ResourceUsage.Default, BindFlags = BindFlags.UnorderedAccess,
+            };
+            _flag = Own(device.CreateTexture2D(flagDescription));
+            _flagTarget = Own(device.CreateUnorderedAccessView(_flag));
+            flagDescription.Usage = ResourceUsage.Staging;
+            flagDescription.BindFlags = BindFlags.None;
+            flagDescription.CPUAccessFlags = CpuAccessFlags.Read;
+            _flagRead = Own(device.CreateTexture2D(flagDescription));
             _changed = Own(device.CreatePredicate(new QueryDescription(QueryType.OcclusionPredicate)));
             ID3D11Buffer ConstantBuffer() => Own(device.CreateBuffer(Marshal.SizeOf<Constants>(), BindFlags.ConstantBuffer,
                 ResourceUsage.Default, CpuAccessFlags.None, ResourceOptionFlags.None, 0));
@@ -109,8 +125,47 @@ internal sealed class LiquidGlassRenderer : IDisposable
         catch { Dispose(); throw; }
     }
 
-    private bool RepeatedCapture() =>
-        _context.GetData(_changed, AsyncGetDataFlags.DoNotFlush, out int result) && result == 0;
+    // Back off the equality test only. A sustained movie always gets a
+    // direct draw for each new image. Start with a short window for isolated
+    // changes and bound it by wall time even on a low-rate capture session.
+    private void UseDirectDraws()
+    {
+        var window = (System.Diagnostics.Stopwatch.Frequency / 16L) << _continuousChanges;
+        _nextComparison = System.Diagnostics.Stopwatch.GetTimestamp() + window;
+        if (_continuousChanges < 3) _continuousChanges++;
+    }
+
+    private bool RepeatedCapture() => TryReadChange(out var result) && result == 0;
+
+    private bool TryReadChange(out int result)
+    {
+        if (!_flagIsCurrent) return _context.GetData(_changed, AsyncGetDataFlags.DoNotFlush, out result);
+        result = 1;
+        var status = _context.Map(_flagRead, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.DoNotWait, out var mapped);
+        const int DxgiErrorWasStillDrawing = unchecked((int)0x887A000A);
+        if (status.Code == DxgiErrorWasStillDrawing) return false;
+        status.CheckError();
+        try { result = Marshal.ReadInt32(mapped.DataPointer); }
+        finally { _context.Unmap(_flagRead, 0); }
+        return true;
+    }
+
+    // A stationary surface needs only a single result bit. This path
+    // neither maps the captured image nor waits for a drawing command.
+    private void CompareInputs(Texture current, Texture previous, RawRect rect)
+    {
+        _context.ClearUnorderedAccessView(_flagTarget, default(Vortice.Mathematics.Int4));
+        _context.CSSetConstantBuffer(0, _horizontalConstants);
+        _context.CSSetShader(_checkStable);
+        _context.CSSetShaderResource(0, current.Source);
+        _context.CSSetShaderResource(1, previous.Source);
+        _context.CSSetUnorderedAccessView(0, _flagTarget, -1);
+        _context.Dispatch((rect.Right - rect.Left + 15) / 16, (rect.Bottom - rect.Top + 15) / 16, 1);
+        _context.CSUnsetUnorderedAccessView(0, -1);
+        _context.CSUnsetShaderResource(0);
+        _context.CSUnsetShaderResource(1);
+        _context.CopyResource(_flagRead, _flag);
+    }
 
     private T Own<T>(T value) where T : IDisposable { _owned.Add(value); return value; }
     internal void CopyFrame(ID3D11Texture2D target, ID3D11Texture2D source) => _context.CopyResource(target, source);
@@ -129,8 +184,10 @@ internal sealed class LiquidGlassRenderer : IDisposable
         // Work in the stationary panel's pixel domain and move only the
         // final lens over that image. Bound this optimization to ordinary
         // panels and rays contained in the original 64 DIP padding.
+        if (_nextComparison != 0 && System.Diagnostics.Stopwatch.GetTimestamp() >= _nextComparison)
+            _nextComparison = 0;
         if (!shape.Morphing) _shareBlur = false;
-        else if (!_presentedShape.Morphing) _shareBlur = _directFrames == 0 || ReferenceEquals(frame, _sampledFrame);
+        else if (!_presentedShape.Morphing) _shareBlur = _nextComparison == 0 || ReferenceEquals(frame, _sampledFrame);
         var shared = _shareBlur && !readBack &&
             (long)shape.HostWidth * shape.HostHeight <= 1_500_000 &&
             Math.Abs(options.Refraction / 100) * (1 + Math.Abs(options.Dispersion / 200)) * 25 <= 60;
@@ -168,17 +225,13 @@ internal sealed class LiquidGlassRenderer : IDisposable
             SameBounds(_sampledCrop, crop) && SameBounds(background, _copied);
         // Continuous motion behind the lens should take the original direct
         // path. Back off only the duplicate test, never a capture or a draw.
-        if (compare && (_checking || _directFrames > 0))
-        {
-            if (_directFrames > 0) _directFrames--;
-            compare = false;
-        }
+        if (_checking || _nextComparison != 0) compare = false;
         if (compare && _compared)
         {
-            var completed = _context.GetData(_changed, AsyncGetDataFlags.DoNotFlush, out int result);
+            var completed = TryReadChange(out int result);
             if (completed && result != 0)
             {
-                _directFrames = DirectDrawsAfterChange;
+                UseDirectDraws();
                 _shareBlur = false;
                 compare = false;
             }
@@ -200,6 +253,7 @@ internal sealed class LiquidGlassRenderer : IDisposable
         var constants = new Constants
         {
             Size = new(shape.Width, shape.Height, w, h),
+            SampleBounds = new(background.Left, background.Top, background.Right, background.Bottom),
             TextureScale = new((float)w / textureWidth, (float)h / textureHeight,
                 (w - .5f) / textureWidth, (h - .5f) / textureHeight),
             Shape = new(shape.TopRadius, shape.BottomRadius, shape.Dpi, options.Blur * shape.Dpi),
@@ -239,12 +293,17 @@ internal sealed class LiquidGlassRenderer : IDisposable
                         // WGC reports changes outside the Island, including its
                         // own excluded surface. Only an exact comparison of every
                         // input texel can reuse the previous two-pass blur.
-                        _context.RSSetScissorRect(background);
-                        _context.PSSetShaderResource(1, _previous!.Source);
-                        _context.Begin(_changed);
-                        Pass(source, _horizontal!.Target!, w, h, _compare);
-                        _context.End(_changed);
-                        _context.PSUnsetShaderResource(1);
+                        _flagIsCurrent = !shared;
+                        if (_flagIsCurrent) CompareInputs(source, _previous!, background);
+                        else
+                        {
+                            _context.RSSetScissorRect(background);
+                            _context.PSSetShaderResource(1, _previous!.Source);
+                            _context.Begin(_changed);
+                            Pass(source, _horizontal!.Target!, w, h, _compare);
+                            _context.End(_changed);
+                            _context.PSUnsetShaderResource(1);
+                        }
                         if (quiet)
                         {
                             // Retain the new input but invalidate reuse until

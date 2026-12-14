@@ -25,9 +25,12 @@ A flyout or submenu owns the frontmost position until it closes.
 - Partial presents supply the union of old and new bounds, including transparent
   pixels uncovered by a contraction. A resized buffer needs a clear when the glass
   covers only part of it. The two 25-tap blur passes can serve a whole morph over a
-  stationary source. For subsequent captures a GPU query compares every needed texel
-  when the sampling bounds and blur match. Identical inputs allow reuse. Identical
-  output at the same pose needs no present. New geometry supersedes pending queries.
+  stationary source. For subsequent captures with identical sampling bounds and blur,
+  a compute shader reduces exact texel comparisons to one flag. A nonblocking read
+  sees only that flag. A moving outline can use a GPU predicate directly instead.
+  Identical output at the same pose needs no present. New geometry supersedes pending
+  comparisons. During sustained changes the renderer backs off only the equality test,
+  for up to half a second, and draws new images directly.
 - The live capture keeps the Island excluded and releases its leases on hide or monitor
   change. The free-threaded pool has three buffers. Its reader transfers one owned native
   frame to the latest slot, then to the UI. Dispose the texture before closing and releasing

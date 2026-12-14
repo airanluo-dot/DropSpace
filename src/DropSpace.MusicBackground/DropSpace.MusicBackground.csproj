@@ -27,6 +27,7 @@
   </ItemGroup>
   <ItemGroup Condition="Exists('$(DropSpaceFxcPath)')">
     <GlassShader Include="VS" Profile="vs_5_0" />
+    <GlassShader Include="CheckStable" Profile="cs_5_0" />
     <GlassShader Include="Blur;BlurExact;Glass;Changed" Profile="ps_5_0" />
     <EmbeddedResource Include="@(GlassShader->'$(IntermediateOutputPath)GlassShaders\%(Identity).cso')" LogicalName="DropSpace.LiquidGlass.%(Filename).cso" />
     <MusicShader Include="RotationVertex;ArtworkFillVertex;FullscreenVertex;PinchVertex" Profile="vs_5_0" />
