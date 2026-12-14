@@ -16,7 +16,15 @@ internal static class SettingsEditBehavior
         States.TryGetValue(box, out var state) && state.Composing;
     public static void Attach(FrameworkElement surface, Control focusTarget)
     {
-        surface.Loaded += (_, _) => Hook(surface, focusTarget);
+        // Focus bubbles from the native editor, including fields inside
+        // lazily expanded templates. Track only controls the user enters.
+        surface.GotFocus += (sender, e) =>
+        {
+            var box = e.OriginalSource as TextBox ??
+                (surface.XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as TextBox : null);
+            if (box is { AcceptsReturn: false } && !States.TryGetValue(box, out _))
+                TrackEditor(box, focusTarget);
+        };
         surface.Tapped += (_, e) =>
         {
             if (e.OriginalSource is not (Grid or Border or StackPanel or ScrollViewer)) return;
@@ -25,22 +33,18 @@ internal static class SettingsEditBehavior
             focusTarget.Focus(FocusState.Programmatic);
         };
     }
-    private static void Hook(DependencyObject root, Control focusTarget)
+    private static void TrackEditor(TextBox box, Control focusTarget)
     {
-        if (root is TextBox box && !box.AcceptsReturn && !States.TryGetValue(box, out _))
+        var state = States.GetOrCreateValue(box);
+        box.TextCompositionStarted += (_, _) => state.Composing = true;
+        box.TextCompositionEnded += (_, _) => state.Composing = false;
+        box.KeyDown += (_, e) =>
         {
-            var state = States.GetOrCreateValue(box);
-            box.TextCompositionStarted += (_, _) => state.Composing = true;
-            box.TextCompositionEnded += (_, _) => state.Composing = false;
-            box.KeyDown += (_, e) =>
-            {
-                if (e.Key != VirtualKey.Enter || state.Composing) return;
-                // Placement owns its apply action. Other NumberBoxes validate on losing focus.
-                for (var node = VisualTreeHelper.GetParent(box); node is not null; node = VisualTreeHelper.GetParent(node))
-                    if (node is NumberBox { Name: "OverlayPlacementXNumber" or "OverlayPlacementYNumber" }) return;
-                focusTarget.Focus(FocusState.Programmatic); e.Handled = true;
-            };
-        }
-        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++) Hook(VisualTreeHelper.GetChild(root, i), focusTarget);
+            if (e.Key != VirtualKey.Enter || state.Composing) return;
+            // Placement owns its apply action. Other NumberBoxes validate on losing focus.
+            for (var node = VisualTreeHelper.GetParent(box); node is not null; node = VisualTreeHelper.GetParent(node))
+                if (node is NumberBox { Name: "OverlayPlacementXNumber" or "OverlayPlacementYNumber" }) return;
+            focusTarget.Focus(FocusState.Programmatic); e.Handled = true;
+        };
     }
 }

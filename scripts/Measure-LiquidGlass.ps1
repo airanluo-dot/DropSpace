@@ -98,6 +98,9 @@ function Invoke-Session([string]$session, [bool]$measure, [bool]$lifecycle) {
             if (!$check.compact.passed -or !$check.expanded.passed) {
                 throw "Desktop glass registration failed. See $run/projection.json."
             }
+            if (!$check.landing.passed) {
+                throw "The glass width undershot its compact footprint. See $run/projection.json."
+            }
         }
         if ($measure) {
             if ($Compact) { Assert-Glass (Send-Control 'compact' 'compact') 'Compact' }

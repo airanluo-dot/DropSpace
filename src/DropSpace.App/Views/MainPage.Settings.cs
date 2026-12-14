@@ -305,7 +305,16 @@ public sealed partial class MainPage
         };
         var body = new Grid(); body.RowDefinitions.Add(new() { Height = GridLength.Auto }); body.RowDefinitions.Add(new());
         body.Children.Add(error); Grid.SetRow(pageHost, 1); body.Children.Add(pageHost); navigation.Content = body;
-        var pages = groups.ToDictionary(pair => pair.Key, pair => new ScrollViewer { Content = pair.Value, Padding = new(20, 10, 20, 24), HorizontalContentAlignment = HorizontalAlignment.Stretch, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        // Keep the scroll extent as wide as its viewport. Only the inner
+        // column has a reading-width limit. Otherwise WinUI can offset a
+        // narrow page twice, clipping the rightmost controls after resize.
+        var pages = groups.ToDictionary(pair => pair.Key, pair => new ScrollViewer
+        {
+            Content = new Grid { Children = { pair.Value } },
+            Padding = new(20, 10, 20, 24),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        });
         pages["About"].VerticalContentAlignment = VerticalAlignment.Center;
         foreach (var page in pages.Values) SettingsEditBehavior.Attach(page, this);
         foreach (var (key, label, icon) in categories)

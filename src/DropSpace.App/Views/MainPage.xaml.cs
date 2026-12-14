@@ -61,7 +61,7 @@ public sealed partial class MainPage : Page
     private readonly GlobalMusicWindowHotkeyService _musicHotkey;
     private bool _syncingNavigation;
     private bool _syncingSettings;
-    private bool _quickActionsSettingsBuilt;
+    private ItemActionId?[] _quickActionIds = [];
     private bool _subscriptionsAttached;
     private bool _presentationActive;
     private bool _pruningItemSelection;
@@ -2020,7 +2020,7 @@ public sealed partial class MainPage : Page
 
     private void EnsureQuickActionsSettings()
     {
-        if (_quickActionsSettingsBuilt)
+        if (_quickActionIds.Length != 0)
         {
             return;
         }
@@ -2038,6 +2038,36 @@ public sealed partial class MainPage : Page
             Style = (Style)Application.Current.Resources["DropSpaceSecondaryTextStyle"],
             TextWrapping = TextWrapping.Wrap,
         });
+
+        // The registry order is fixed for this page. Share labels across
+        // all twelve pickers and let each native ComboBox realize its own
+        // containers. Map by ID and index, never by the translated label.
+        var actions = _actions.Actions;
+        var labels = new string[actions.Count + 1];
+        labels[0] = _strings.Get("QuickActionNone");
+        var ids = new ItemActionId?[labels.Length];
+        for (var i = 0; i < actions.Count; i++)
+        {
+            var descriptor = actions[i].Descriptor;
+            labels[i + 1] = _strings.Get(descriptor.LabelResourceKey);
+            ids[i + 1] = descriptor.Id;
+        }
+
+        // Measure one multiline sample on first layout. Make room for
+        // each picker's padding and chevron before laying out three columns.
+        // Choosing a different action must not shift the other hit targets.
+        double? inlineWidth = null;
+        double MeasureInlineWidth(ComboBox slot)
+        {
+            var sample = new TextBlock
+            {
+                FontFamily = slot.FontFamily, FontSize = slot.FontSize,
+                Text = string.Join(Environment.NewLine, labels),
+            };
+            sample.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            var count = QuickActionPreferencePolicy.MaximumPrimaryActions;
+            return Math.Max(500, (Math.Ceiling(sample.DesiredSize.Width) + 48) * count + 8 * (count - 1));
+        }
 
         foreach (var profile in Enum.GetValues<QuickActionProfile>())
         {
@@ -2061,20 +2091,8 @@ public sealed partial class MainPage : Page
                     Header = _strings.Format("QuickActionSlot", index + 1),
                     Tag = new QuickActionSlotContext(profile, index),
                     HorizontalAlignment = HorizontalAlignment.Stretch,
+                    ItemsSource = labels,
                 };
-                slot.Items.Add(new ComboBoxItem
-                {
-                    Content = _strings.Get("QuickActionNone"),
-                    Tag = string.Empty,
-                });
-                foreach (var action in _actions.Actions)
-                {
-                    slot.Items.Add(new ComboBoxItem
-                    {
-                        Content = _strings.Get(action.Descriptor.LabelResourceKey),
-                        Tag = action.Descriptor.Id.ToString(),
-                    });
-                }
 
                 slot.SelectionChanged += OnQuickActionSlotChanged;
                 Grid.SetColumn(slot, index);
@@ -2084,7 +2102,8 @@ public sealed partial class MainPage : Page
 
             slotsGrid.SizeChanged += (_, e) =>
             {
-                var stacked = e.NewSize.Width < 500;
+                if (e.NewSize.Width <= 0) return;
+                var stacked = e.NewSize.Width < (inlineWidth ??= MeasureInlineWidth(slots[0]));
                 if (stacked == (slotsGrid.RowDefinitions.Count > 0)) return;
                 slotsGrid.RowDefinitions.Clear();
                 slotsGrid.RowSpacing = 6;
@@ -2116,7 +2135,7 @@ public sealed partial class MainPage : Page
         };
         resetAllButton.Click += OnResetAllQuickActionsClicked;
         QuickActionsSettingsPanel.Children.Add(resetAllButton);
-        _quickActionsSettingsBuilt = true;
+        _quickActionIds = ids;
     }
 
     private async void OnQuickActionAutomaticToggled(object sender, RoutedEventArgs args)
@@ -2229,18 +2248,16 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private static ItemActionId? GetSelectedQuickAction(ComboBox comboBox) =>
-        comboBox.SelectedItem is ComboBoxItem { Tag: string value } &&
-        Enum.TryParse<ItemActionId>(value, out var action)
-            ? action
-            : null;
-
-    private static void SelectQuickAction(ComboBox comboBox, ItemActionId? action)
+    private ItemActionId? GetSelectedQuickAction(ComboBox comboBox)
     {
-        var tag = action?.ToString() ?? string.Empty;
-        comboBox.SelectedItem = comboBox.Items
-            .OfType<ComboBoxItem>()
-            .FirstOrDefault(item => string.Equals(item.Tag as string, tag, StringComparison.Ordinal));
+        var index = comboBox.SelectedIndex;
+        return (uint)index < (uint)_quickActionIds.Length ? _quickActionIds[index] : null;
+    }
+
+    private void SelectQuickAction(ComboBox comboBox, ItemActionId? action)
+    {
+        var index = Array.IndexOf(_quickActionIds, action);
+        if (comboBox.SelectedIndex != index) comboBox.SelectedIndex = index;
     }
 
     private string GetQuickActionProfileLabel(QuickActionProfile profile) => profile switch

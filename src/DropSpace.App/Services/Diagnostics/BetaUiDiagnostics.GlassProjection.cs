@@ -81,15 +81,35 @@ internal static partial class BetaUiDiagnostics
             backdrop.AppWindow.MoveAndResize(new RectInt32(host.Position.X, host.Position.Y, host.Size.Width, host.Size.Height));
             // WDA_EXCLUDEFROMCAPTURE reveals the reference underneath the lens.
             var wide = await SampleAsync(false);
-            island.Collapse();
-            var small = await SampleAsync(true);
+            // The settled footprint alone misses a final one-pixel
+            // undershoot. Observe the real HRGN throughout contraction.
+            var minimum = int.MaxValue;
+            var samples = 0;
+            void ObserveWidth(object? sender, object args)
+            {
+                if (LifecycleNative.GetWindowRgnBox(hwnd, out var box) < 2) return;
+                minimum = Math.Min(minimum, box.Right - box.Left);
+                samples++;
+            }
+            (BetaUiDesktopBounds Bounds, byte[] Pixels) small;
+            CompositionTarget.Rendering += ObserveWidth;
+            try
+            {
+                island.Collapse();
+                small = await SampleAsync(true);
+            }
+            finally { CompositionTarget.Rendering -= ObserveWidth; }
+            if (LifecycleNative.GetWindowRgnBox(hwnd, out var final) < 2)
+                throw new InvalidOperationException("The compact glass region is missing.");
+            var width = final.Right - final.Left;
+            var landing = new { passed = samples > 0 && minimum == width, width, minimum, samples };
             overlay.FreezeGlassForDiagnosticCapture();
             // Make a missing/transparent lens independently detectable.
             content.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 42, 48, 59));
             var compact = Compare(small, await SampleAsync(true));
             island.Open(IslandPage.Widgets);
             var expanded = Compare(wide, await SampleAsync(false));
-            return new { compact, expanded };
+            return new { compact, expanded, landing };
         }
         finally { backdrop.Close(); }
     }

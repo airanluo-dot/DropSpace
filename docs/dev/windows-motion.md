@@ -14,7 +14,8 @@ their own independent observation still use the public XAML event.
 
 `IslandExperienceCoordinator` selects the current presentation. `OverlayMotionController`
 advances damped springs over the measured interval, sharing the transfer coefficients for
-channels with the same profile. Only a fully settled capsule starts expansion with an
+channels with the same profile. Visible targets align to the native resting pixels
+before integration. Only a fully settled capsule starts expansion with an
 initial velocity. Retargeting preserves each channel's current value and velocity.
 `OverlayFramePacer` admits at most one update per display deadline. A capture callback can
 advance a due pose before drawing. Without a fresh capture the composition callback still
@@ -73,6 +74,10 @@ A flyout or submenu owns the frontmost position until it closes.
   The cover keeps one rectangle clip bound to its actual visual size.
   The animated background computes the region that every pose of its opaque
   mesh covers, retaining a guarded underlay wherever the grid can expose it.
+- Settings columns keep their width limit inside a full-width scroll viewport.
+  Quick action choices share labels with separate native selection containers.
+  Entering an editor installs its composition and commit handlers. There is no
+  visual-tree traversal on page load. Placement fields keep their own Enter key.
 - Owned dialogs inherit the window's explicit appearance on presentation,
   after any earlier dialog on that root has closed.
 
@@ -92,8 +97,10 @@ a colored target. It measures the visible target, freezes the sampled background
 and changes the target to a solid color. The resulting registration check compares
 physical strips through both the compact and expanded material. This also rejects a
 missing transparent lens. It saves error statistics in `projection/projection.json`.
-Keep the cursor and other windows clear. The strips do not verify the refracting
-rim, live refresh latency or other monitors.
+A separate width sample follows contraction through rest and checks for a
+one-pixel undershoot at fractional DPI. Keep the cursor and other windows clear.
+The strips do not verify the refracting rim, live refresh latency or other
+monitors.
 
 For a visual pass, inspect the rim, text and click areas during partial reversals,
 then drag a temporary file over the retracting surface and cancel. Check timer

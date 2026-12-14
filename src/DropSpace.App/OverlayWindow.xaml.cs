@@ -2068,9 +2068,9 @@ public sealed partial class OverlayWindow : Window
             geometry = geometry with { Width = ExpandedNaturalWidth * ExpandedScale, Height = ExpandedNaturalHeight * ExpandedScale, Radius = geometry.Radius * ExpandedScale };
         return state switch
         {
-            OverlayState.DragApproaching or OverlayState.DragReady => Create(geometry.Width, geometry.Height, topOffset, geometry.Radius, 0, 1, 0),
-            OverlayState.Compact => Create(geometry.Width, geometry.Height, topOffset, geometry.Radius, 1, 0, 0),
-            OverlayState.Expanded => Create(geometry.Width, geometry.Height, topOffset, geometry.Radius, 0, 0, 1),
+            OverlayState.DragApproaching or OverlayState.DragReady => VisibleTarget(geometry.Width, geometry.Height, topOffset, geometry.Radius, 0, 1, 0),
+            OverlayState.Compact => VisibleTarget(geometry.Width, geometry.Height, topOffset, geometry.Radius, 1, 0, 0),
+            OverlayState.Expanded => VisibleTarget(geometry.Width, geometry.Height, topOffset, geometry.Radius, 0, 0, 1),
             OverlayState.Dismissing or OverlayState.Hidden => new OverlayMotionValues(
                 geometry.Width,
                 geometry.Height,
@@ -2087,26 +2087,34 @@ public sealed partial class OverlayWindow : Window
         };
     }
 
-    private static OverlayMotionValues Create(
+    private OverlayMotionValues VisibleTarget(
         double width,
         double height,
         double topOffset,
         double radius,
         double compactContent,
         double dragContent,
-        double expandedContent) =>
-        new(
-            width,
-            height,
+        double expandedContent)
+    {
+        // Aim at the physical resting pose. At 125% an idle width of
+        // 131.82 px can round to 132, dip to 131 and return to 132 even
+        // when the true spring overshoot was less than half a pixel.
+        // Only the destination is aligned. All motion stays continuous.
+        var scale = _monitor.Scale;
+        var endpoint = OverlayRegionSignature.Create(width, height, radius, radius, scale);
+        return new(
+            endpoint.WidthPixels / scale,
+            endpoint.HeightPixels / scale,
             topOffset,
-            radius,
-            radius,
+            endpoint.TopRadiusPixels / scale,
+            endpoint.BottomRadiusPixels / scale,
             1,
             compactContent,
             dragContent,
             expandedContent,
             1,
             1);
+    }
 
     private void EnsureNativeDropTargetRegistered()
     {
@@ -2196,7 +2204,7 @@ public sealed partial class OverlayWindow : Window
         PlacementEditSurface.IsHitTestVisible = true;
         PlacementConfirmActions.Visibility = Visibility.Collapsed;
         CancelPlacementButton.Content = _strings.Get("CommonCancel");
-        var editTarget = Create(OverlayPlacementEditSession.EditorWidth, OverlayPlacementEditSession.EditorHeight, 0, 24, 0, 0, 0);
+        var editTarget = VisibleTarget(OverlayPlacementEditSession.EditorWidth, OverlayPlacementEditSession.EditorHeight, 0, 24, 0, 0, 0);
         PrepareContentForTarget(editTarget);
         _motion.SetTarget(editTarget, IsReducedMotion());
         if (rightHoldPointer is { } held && OverlayWindowInterop.TryGetCursorPosition(out var pointerPosition) &&
