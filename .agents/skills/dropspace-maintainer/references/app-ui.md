@@ -1,5 +1,8 @@
 # App and UI guide
 
+For every new Windows app icon, use Framework7 Icons directly or adapt a documented Framework7 base.
+See [DropSpace Symbols](../../../../docs/dev/windows-symbols.md) for the shared keys and source rules.
+
 Use this reference when changing the Windows application, its user interface, or an internal
 service contract.
 

@@ -62,7 +62,7 @@
     <EmbeddedResource Include="..\..\artifacts\lyrics-language\lid.176.bin" LogicalName="DropSpace.LyricsLanguage.lid.176.bin" Condition="Exists('..\..\artifacts\lyrics-language\lid.176.bin')" />
     <Content Include="..\..\docs\licenses\apple-like-waves-MIT.txt" Link="Licenses\apple-like-waves-MIT.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\docs\licenses\fasttext-engine-MIT.txt" Link="Licenses\fasttext-engine-MIT.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="..\..\docs\licenses\fluent-system-icons-MIT.txt" Link="Licenses\fluent-system-icons-MIT.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\docs\licenses\framework7-icons-MIT.txt" Link="Licenses\framework7-icons-MIT.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\docs\licenses\fasttext-panlingo-MIT.txt" Link="Licenses\fasttext-panlingo-MIT.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\docs\licenses\fasttext-lid176-CC-BY-SA-3.0.txt" Link="Licenses\fasttext-lid176-CC-BY-SA-3.0.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

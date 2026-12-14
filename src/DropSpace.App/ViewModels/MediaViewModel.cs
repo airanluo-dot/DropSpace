@@ -172,7 +172,7 @@ public sealed class MediaViewModel : ObservableObject
             if (previous.SourceDisplayName != value.SourceDisplayName) OnPropertyChanged(nameof(SourceDisplayName));
             if (playbackChanged)
             {
-                OnPropertyChanged(nameof(IsPlaying)); OnPropertyChanged(nameof(PlaybackGlyph)); OnPropertyChanged(nameof(PlayPauseLabel));
+                OnPropertyChanged(nameof(IsPlaying)); OnPropertyChanged(nameof(PlaybackSymbol)); OnPropertyChanged(nameof(PlayPauseLabel));
             }
             if (previous.Timeline.Duration != value.Timeline.Duration) OnPropertyChanged(nameof(DurationSeconds));
             if (hadSpectrumPresentation != HasSpectrumPresentationFor(currentTrack)) OnPropertyChanged(nameof(HasSpectrumPresentation));
@@ -406,7 +406,7 @@ public sealed class MediaViewModel : ObservableObject
         _ => string.Empty,
     };
     public bool IsPlaying => Session.PlaybackState == MediaPlaybackState.Playing;
-    public string PlaybackGlyph => IsPlaying ? "\uE769" : "\uE768";
+    public string PlaybackSymbol => IsPlaying ? "pause.fill" : "play.fill";
     public double PositionSeconds => Math.Max(0, (Position - Session.Timeline.Start).TotalSeconds);
     public double ProgressSliderSeconds => Math.Min(PositionSeconds, Session.Timeline.Duration.TotalSeconds);
     public double DurationSeconds => Math.Max(1, Session.Timeline.Duration.TotalSeconds);

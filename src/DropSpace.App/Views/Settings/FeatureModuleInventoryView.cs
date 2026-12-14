@@ -1,3 +1,4 @@
+using DropSpace.App.Controls;
 using DropSpace.App.Services.Dlc;
 using DropSpace.Core.Abstractions;
 using DropSpace.Core.Dlc;
@@ -64,7 +65,7 @@ public sealed class FeatureModuleInventoryView : UserControl
             var body = new StackPanel { Spacing = 8 };
             var name = manifest is null ? installation.Id : ModuleContract.Text(manifest, manifest.Name, _strings.Culture.Name);
             var title = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-            title.Children.Add(new FontIcon { Glyph = manifest?.Ui.Icon switch { "Document" => "\uE8A5", "Tools" => "\uE713", _ => "\uEA86" }, FontSize = 16 });
+            title.Children.Add(new DropSpaceSymbol { SymbolKey = DropSpaceSymbol.ModuleKey(manifest?.Ui.Icon) });
             title.Children.Add(new TextBlock { Text = name, FontSize = 16, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
             body.Children.Add(title);
             var package = _runtime.GetPackage(installation.Id);

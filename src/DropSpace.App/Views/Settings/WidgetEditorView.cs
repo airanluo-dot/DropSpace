@@ -1,3 +1,4 @@
+using DropSpace.App.Controls;
 using System.ComponentModel;
 using DropSpace.App.Services.Widgets;
 using DropSpace.App.ViewModels;
@@ -233,8 +234,7 @@ public sealed partial class WidgetEditorView : UserControl
     private Button CreateDragButton(NativeWidgetId id, string label)
     {
         var content = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
-        var icon = new FontIcon { Glyph = NativeWidgetIcons.Glyph(id), Style = (Style)Application.Current.Resources["DropSpaceActionIconStyle"] };
-        AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
+        var icon = new DropSpaceSymbol { SymbolKey = NativeWidgetIcons.SymbolKey(id) };
         content.Children.Add(icon);
         content.Children.Add(new TextBlock { Text = label, FontSize = 12, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center });
         var dragTransform = new TranslateTransform();

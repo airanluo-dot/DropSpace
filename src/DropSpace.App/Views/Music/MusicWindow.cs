@@ -49,22 +49,23 @@ public sealed partial class MusicWindow : Window
     private readonly Grid _controls = new();
     private readonly Grid _volumeRow = new() { ColumnSpacing = 12 };
     private readonly Grid _playShapes = new();
-    private readonly FrameworkElement _playShape = MusicWindowVisuals.Symbol("play", 40);
-    private readonly FrameworkElement _pauseShape = MusicWindowVisuals.Symbol("pause", 40);
+    private readonly DropSpaceSymbol _playShape = new() { SymbolKey = "play.fill", IconSize = 40 };
+    private readonly DropSpaceSymbol _pauseShape = new() { SymbolKey = "pause.fill", IconSize = 40 };
     private readonly Border _cover = new() { CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(ColorHelper.FromArgb(24, 255, 255, 255)), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly Image _artwork = new() { Stretch = Stretch.UniformToFill };
     private readonly StackPanel _noArtwork = new() { Spacing = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Viewbox _albumPlaceholder = MusicWindowGlyphs.AlbumPlaceholder();
     private readonly TextBlock _noArtworkText = new() { FontSize = 14, Opacity = 0.65 };
     private readonly TextBlock _title = new() { FontSize = 25, FontWeight = FontWeights.SemiBold, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock _artist = new() { FontSize = 18, Opacity = 0.66, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly Slider _seek = new() { Minimum = 0, Maximum = 1, StepFrequency = 1, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBlock _elapsed = new() { FontSize = 12, Opacity = 0.64 };
     private readonly TextBlock _remaining = new() { FontSize = 12, Opacity = 0.64, HorizontalAlignment = HorizontalAlignment.Right };
-    private readonly Button _previous = IconButton("previous", 27);
-    private readonly Button _play = IconButton("play", 40);
-    private readonly Button _next = IconButton("next", 27);
+    private readonly Button _previous = IconButton(new DropSpaceSymbol { SymbolKey = "backward.end.fill", IconSize = 27 });
+    private readonly Button _play = IconButton();
+    private readonly Button _next = IconButton(new DropSpaceSymbol { SymbolKey = "forward.end.fill", IconSize = 27 });
     private readonly Slider _volumeSlider = new() { Minimum = 0, Maximum = 100, StepFrequency = 1 };
-    private readonly FontIcon _volumeIcon = new() { Glyph = "\uE994", FontSize = 15, Opacity = 0.7 };
+    private readonly DropSpaceSymbol _volumeIcon = new() { SymbolKey = "speaker.fill", IconSize = 15, Opacity = 0.7 };
     private readonly TextBlock _error = new() { Visibility = Visibility.Collapsed, FontSize = 12, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis, Opacity = 0.75 };
     private readonly Grid _lyricsPanel = new();
     private readonly ToggleButton _translation = new() { HorizontalAlignment = HorizontalAlignment.Right, Foreground = new SolidColorBrush(Colors.White), Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0), Padding = new Thickness(12, 6, 12, 6) };
@@ -196,9 +197,9 @@ public sealed partial class MusicWindow : Window
         return timer;
     }
 
-    private static Button IconButton(string symbol, double size) => new()
+    private static Button IconButton(DropSpaceSymbol? symbol = null) => new()
     {
-        Content = MusicWindowVisuals.Symbol(symbol, size), MinWidth = 68, MinHeight = 58,
+        Content = symbol, MinWidth = 68, MinHeight = 58,
         Foreground = new SolidColorBrush(Colors.White),
         Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0),
         HorizontalAlignment = HorizontalAlignment.Center,
@@ -219,7 +220,7 @@ public sealed partial class MusicWindow : Window
         AppWindow.TitleBar.ButtonForegroundColor = Colors.White;
         AppWindow.TitleBar.ButtonInactiveForegroundColor = Colors.Gray;
         var art = new Grid(); art.Children.Add(_artwork);
-        _noArtwork.Children.Add(new FontIcon { Glyph = "\uE8D6", FontSize = 48, Opacity = 0.45 });
+        _noArtwork.Children.Add(_albumPlaceholder);
         _noArtwork.Children.Add(_noArtworkText); art.Children.Add(_noArtwork); _cover.Child = art;
         _artworkSlot.Children.Add(_cover); _body.Children.Add(_artworkSlot);
         var titleRow = new Grid { ColumnSpacing = 8 };
@@ -247,7 +248,7 @@ public sealed partial class MusicWindow : Window
         volume.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); volume.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         volume.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         volume.Children.Add(_volumeIcon); Grid.SetColumn(_volumeSlider, 1); volume.Children.Add(_volumeSlider);
-        var loud = new FontIcon { Glyph = "\uE995", FontSize = 15, Opacity = 0.7 }; Grid.SetColumn(loud, 2); volume.Children.Add(loud); Grid.SetRow(volume, 4); _controls.Children.Add(volume);
+        var loud = new DropSpaceSymbol { SymbolKey = "speaker.wave.3.fill", IconSize = 15, Opacity = 0.7 }; Grid.SetColumn(loud, 2); volume.Children.Add(loud); Grid.SetRow(volume, 4); _controls.Children.Add(volume);
         Grid.SetRow(_error, 7); _controls.Children.Add(_error); _body.Children.Add(_controls);
         _lyricsPanel.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
         _lyricsPanel.RowDefinitions.Add(new() { Height = GridLength.Auto });
@@ -256,8 +257,8 @@ public sealed partial class MusicWindow : Window
         var lyricFooter = new StackPanel { Spacing = 4 };
         lyricFooter.Children.Add(_nextLyric); lyricFooter.Children.Add(_translationStatus);
         Grid.SetRow(lyricFooter, 1); _lyricsPanel.Children.Add(lyricFooter); _body.Children.Add(_lyricsPanel);
-        _translation.Content = MusicWindowVisuals.Symbol("translation", 22);
-        _lyricsToggle.Content = MusicWindowVisuals.Symbol("lyrics", 22);
+        _translation.Content = new DropSpaceSymbol { SymbolKey = "translate", IconSize = 22 };
+        _lyricsToggle.Content = new DropSpaceSymbol { SymbolKey = "quote.bubble", IconSize = 22 };
         MusicWindowVisuals.StyleRoundToggle(_translation); MusicWindowVisuals.StyleRoundToggle(_lyricsToggle);
         MusicWindowVisuals.StyleSlider(_seek); MusicWindowVisuals.StyleSlider(_volumeSlider);
         _body.Children.Add(_translation); _body.Children.Add(_lyricsToggle);
@@ -506,7 +507,7 @@ public sealed partial class MusicWindow : Window
             _cover.Width = frame.Cover.Width * frame.CoverScale;
             var width = _cover.Width;
             _noArtworkText.Visibility = width < 140 ? Visibility.Collapsed : Visibility.Visible;
-            ((FontIcon)_noArtwork.Children[0]).FontSize = Math.Min(48, width * .42);
+            _albumPlaceholder.Width = _albumPlaceholder.Height = Math.Min(48, width * .42);
         }
         if (previous?.CoverScale != frame.CoverScale || previous.Cover.Height != frame.Cover.Height)
             _cover.Height = frame.Cover.Height * frame.CoverScale;
@@ -1030,7 +1031,7 @@ public sealed partial class MusicWindow : Window
             _volumeSlider.Value = state.Percent;
         if (_muted == state.Muted) return;
         _muted = state.Muted;
-        _volumeIcon.Glyph = _muted ? "\uE74F" : "\uE994";
+        _volumeIcon.SymbolKey = _muted ? "speaker.slash.fill" : "speaker.fill";
     }
     private async Task WriteVolumeAsync()
     {

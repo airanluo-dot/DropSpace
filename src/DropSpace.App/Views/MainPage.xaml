@@ -5,6 +5,7 @@
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
   xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
   xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:symbols="using:DropSpace.App.Controls"
   xmlns:services="using:DropSpace.App.Services"
   xmlns:settings="using:DropSpace.App.Views.Settings"
   KeyboardAcceleratorPlacementMode="Hidden"
@@ -20,13 +21,33 @@
     PaneDisplayMode="LeftCompact"
     SelectionChanged="OnNavigationSelectionChanged">
     <NavigationView.MenuItems>
-      <NavigationViewItem x:Name="SpaceNavigationItem" services:XamlResourceOverride.Uid="NavSpace" Icon="Folder" Tag="Space" />
-      <NavigationViewItem x:Name="ClipboardNavigationItem" services:XamlResourceOverride.Uid="NavClipboard" Icon="Paste" Tag="Clipboard" />
-      <NavigationViewItem x:Name="PinnedNavigationItem" services:XamlResourceOverride.Uid="NavPinned" Icon="Pin" Tag="Pinned" />
-      <NavigationViewItem x:Name="MusicNavigationItem" services:XamlResourceOverride.Uid="NavMusic" Icon="Audio" Tag="Music" />
+      <NavigationViewItem x:Name="SpaceNavigationItem" services:XamlResourceOverride.Uid="NavSpace" Tag="Space">
+        <NavigationViewItem.Icon>
+          <symbols:DropSpaceSymbol SymbolKey="tray" IconSize="20" />
+        </NavigationViewItem.Icon>
+      </NavigationViewItem>
+      <NavigationViewItem x:Name="ClipboardNavigationItem" services:XamlResourceOverride.Uid="NavClipboard" Tag="Clipboard">
+        <NavigationViewItem.Icon>
+          <symbols:DropSpaceSymbol SymbolKey="clipboard" IconSize="20" />
+        </NavigationViewItem.Icon>
+      </NavigationViewItem>
+      <NavigationViewItem x:Name="PinnedNavigationItem" services:XamlResourceOverride.Uid="NavPinned" Tag="Pinned">
+        <NavigationViewItem.Icon>
+          <symbols:DropSpaceSymbol SymbolKey="pin" IconSize="20" />
+        </NavigationViewItem.Icon>
+      </NavigationViewItem>
+      <NavigationViewItem x:Name="MusicNavigationItem" services:XamlResourceOverride.Uid="NavMusic" Tag="Music">
+        <NavigationViewItem.Icon>
+          <symbols:DropSpaceSymbol SymbolKey="music.note" IconSize="20" />
+        </NavigationViewItem.Icon>
+      </NavigationViewItem>
     </NavigationView.MenuItems>
     <NavigationView.FooterMenuItems>
-      <NavigationViewItem x:Name="SettingsNavigationItem" services:XamlResourceOverride.Uid="NavSettings" Icon="Setting" Tag="Settings" />
+      <NavigationViewItem x:Name="SettingsNavigationItem" services:XamlResourceOverride.Uid="NavSettings" Tag="Settings">
+        <NavigationViewItem.Icon>
+          <symbols:DropSpaceSymbol SymbolKey="gearshape" IconSize="20" />
+        </NavigationViewItem.Icon>
+      </NavigationViewItem>
     </NavigationView.FooterMenuItems>
     <NavigationView.PaneFooter>
       <Button x:Name="FileTransfersButton" Visibility="Collapsed" Width="40" Height="36" Padding="0" Margin="4"
@@ -34,7 +55,7 @@
               HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
         <Button.Content>
           <Grid Width="20" Height="20">
-            <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE8AB;" FontSize="20"
+            <symbols:DropSpaceSymbol SymbolKey="arrow.up.arrow.down" IconSize="20"
                       HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
             <InfoBadge x:Name="FileTransfersActivityBadge" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-6,-8,0" Visibility="Collapsed" />
           </Grid>
@@ -130,9 +151,12 @@
  services:XamlResourceOverride.Uid="SearchBox"
           Grid.Column="1"
           VerticalAlignment="Top"
-          QueryIcon="Find"
           TextChanged="OnSearchTextChanged"
-          KeyDown="OnSearchKeyDown" />
+          KeyDown="OnSearchKeyDown">
+          <AutoSuggestBox.QueryIcon>
+            <symbols:DropSpaceSymbol SymbolKey="magnifyingglass" />
+          </AutoSuggestBox.QueryIcon>
+        </AutoSuggestBox>
 
         <DropDownButton
           x:Name="AddButton"
@@ -144,17 +168,17 @@
             <MenuFlyout>
               <MenuFlyoutItem services:XamlResourceOverride.Uid="AddFilesMenuItem" Click="OnAddFilesClicked">
                 <MenuFlyoutItem.Icon>
-                  <SymbolIcon Symbol="Document" />
+                  <symbols:DropSpaceSymbol SymbolKey="doc" />
                 </MenuFlyoutItem.Icon>
               </MenuFlyoutItem>
               <MenuFlyoutItem services:XamlResourceOverride.Uid="AddFolderMenuItem" Click="OnAddFolderClicked">
                 <MenuFlyoutItem.Icon>
-                  <SymbolIcon Symbol="Folder" />
+                  <symbols:DropSpaceSymbol SymbolKey="folder" />
                 </MenuFlyoutItem.Icon>
               </MenuFlyoutItem>
               <MenuFlyoutItem services:XamlResourceOverride.Uid="AddTextUrlMenuItem" Click="OnAddTextUrlClicked">
                 <MenuFlyoutItem.Icon>
-                  <SymbolIcon Symbol="Edit" />
+                  <symbols:DropSpaceSymbol SymbolKey="square.and.pencil" />
                 </MenuFlyoutItem.Icon>
               </MenuFlyoutItem>
             </MenuFlyout>
@@ -241,10 +265,9 @@
                         Source="{Binding Thumbnail}"
                         Stretch="UniformToFill"
                         Visibility="{Binding Thumbnail, Converter={StaticResource NullToVisibilityConverter}}" />
-                      <FontIcon
-                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                        FontSize="22"
-                        Glyph="{Binding Glyph}"
+                      <symbols:DropSpaceSymbol
+                        IconSize="22"
+                        SymbolKey="{Binding SymbolKey}"
                         Visibility="{Binding Thumbnail, Converter={StaticResource InverseNullToVisibilityConverter}}" />
                     </Grid>
                   </Border>
@@ -285,7 +308,7 @@
                             Padding="10,6"
                             Tag="{Binding}">
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                              <FontIcon Style="{StaticResource DropSpaceActionIconStyle}" Glyph="{Binding Glyph}" />
+                              <symbols:DropSpaceSymbol SymbolKey="{Binding SymbolKey}" />
                               <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
                             </StackPanel>
                           </Button>
@@ -366,7 +389,7 @@
             MaxWidth="420"
             Spacing="12"
             Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibilityConverter}}">
-            <FontIcon HorizontalAlignment="Center" FontSize="42" Glyph="&#xE8B7;" />
+            <symbols:DropSpaceSymbol x:Name="EmptySymbol" IconSize="42" SymbolKey="tray" />
             <TextBlock x:Name="EmptyTitle" HorizontalAlignment="Center" Style="{StaticResource SubtitleTextBlockStyle}" />
             <TextBlock
               x:Name="EmptyDescription"
@@ -385,7 +408,7 @@
             CornerRadius="12"
             Visibility="Collapsed">
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
-              <FontIcon FontSize="40" Glyph="&#xECC8;" />
+              <symbols:DropSpaceSymbol IconSize="40" SymbolKey="tray.and.arrow.down" />
               <TextBlock services:XamlResourceOverride.Uid="DropHintTitle" FontSize="20" FontWeight="SemiBold" />
               <TextBlock services:XamlResourceOverride.Uid="DropHintDescription" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </StackPanel>
@@ -578,7 +601,7 @@
               <ListView.ItemTemplate>
                 <DataTemplate>
                   <StackPanel Orientation="Horizontal" Spacing="8">
-                    <FontIcon Style="{StaticResource DropSpaceActionIconStyle}" Glyph="&#xE770;" />
+                    <symbols:DropSpaceSymbol SymbolKey="desktopcomputer" />
                     <TextBlock Text="{Binding DisplayName}" />
                     <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{Binding Platform}" />
                   </StackPanel>

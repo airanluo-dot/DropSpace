@@ -146,10 +146,10 @@ High contrast, battery saver, remote sessions, unsupported hardware, or OS polic
 
 ## Icons
 
-- Use Fluent/System icons through `SymbolIcon`, `FontIcon`, or official asset sources.
-- 16 px in rows/menus, 20 px in navigation, 24 px for empty-state support.
-- Do not use emoji as product icons.
-- Add accessible names; avoid icons when text is clearer.
+- Every new Windows app icon must use [Framework7 Icons](https://github.com/framework7io/framework7-icons) directly or adapt a Framework7 base. Record the upstream name and any drawing changes in the [DropSpace Symbols catalog](src/DropSpace.App/Controls/SymbolPaths.cs). Use the [contribution guide](docs/dev/windows-symbols.md) for sources, geometry and review.
+- Reuse the same semantic keys as the Mac app. macOS continues to draw native SF Symbols. Keep Apple assets out of the Windows build. Do not add other icon libraries, private font codes or emoji.
+- Use 16 DIP in rows and menus, 20 DIP for navigation and 24 DIP for supporting graphics. Preserve the existing button targets, keyboard focus, localized accessible names and tooltips. Check light, dark, high contrast and reduced motion.
+- Keep the brand, file previews, external app identities and control chrome supplied by Windows intact.
 
 ## Layout components
 

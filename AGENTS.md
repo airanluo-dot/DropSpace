@@ -21,6 +21,8 @@ Keep this single copy current when the project map changes or the user requests 
 
 - Product behavior and terminology — `PRODUCT.md`, `FEATURES.md`, `UX.md`.
 - Windows UI and C#/.NET/WinUI 3/MVVM boundaries — `DESIGN_SYSTEM.md`, `ARCHITECTURE.md`.
+- New Windows icons must use Framework7 Icons or an adaptation of a documented Framework7 base.
+  Follow [DropSpace Symbols](docs/dev/windows-symbols.md) and keep macOS on native SF Symbols.
 - Website and public release API — `website/_source/README.md`.
 - Language resources and incremental reviews — [interface localization](docs/dev/interface-localization.md).
 - Historical behavior — the notes or audit for the relevant version.

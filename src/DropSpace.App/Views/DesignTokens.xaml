@@ -2,6 +2,7 @@
 <ResourceDictionary
   xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+  xmlns:symbols="using:DropSpace.App.Controls"
   xmlns:services="using:DropSpace.App.Services">
   <!-- Per-theme island resources keep simultaneous main/island appearances independent. -->
   <ResourceDictionary.ThemeDictionaries>
@@ -66,11 +67,8 @@
     <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}"/>
     <Setter Property="services:BrandText.Enabled" Value="{ThemeResource UseBrandTextGradient}"/>
   </Style>
-  <Style x:Key="DropSpaceActionIconStyle" TargetType="FontIcon">
-    <Setter Property="FontFamily" Value="{ThemeResource SymbolThemeFontFamily}" />
-    <Setter Property="FontSize" Value="16" />
-    <Setter Property="IsTextScaleFactorEnabled" Value="False" />
-    <Setter Property="AutomationProperties.AccessibilityView" Value="Raw" />
+  <Style x:Key="ClipboardActionSymbolStyle" TargetType="symbols:DropSpaceSymbol">
+    <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
   </Style>
   <Style x:Key="DropSpaceIconButtonStyle" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
     <Setter Property="MinWidth" Value="36" />

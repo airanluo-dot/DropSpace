@@ -26,15 +26,23 @@ public sealed class QuickActionButtonViewModel(
 
     public string Description => _hashDescription ?? Label;
 
-    public string Glyph => ActionId switch
+    public string SymbolKey => ActionId switch
     {
-        ItemActionId.ResizeImage => "\uE740",
-        ItemActionId.ConvertImage => "\uE8AB",
-        ItemActionId.StripMetadata => "\uE72E",
-        ItemActionId.HashSha256 => "\uE9D9",
-        ItemActionId.CompressZip => "\uF012",
-        ItemActionId.GenerateQr => "\uED14",
-        _ => "\uE10F",
+        ItemActionId.Open => "arrow.up.forward.square",
+        ItemActionId.ShowInFolder => "folder",
+        ItemActionId.Copy => "doc.on.doc",
+        ItemActionId.CopyPath => "doc.on.clipboard",
+        ItemActionId.Preview => "eye",
+        ItemActionId.HashSha256 => "number",
+        ItemActionId.CompressZip => "doc.zipper",
+        ItemActionId.ResizeImage => "arrow.up.left.and.arrow.down.right",
+        ItemActionId.ConvertImage => "photo.on.rectangle",
+        ItemActionId.StripMetadata => "eraser",
+        ItemActionId.GenerateQr => "qrcode",
+        ItemActionId.SendToDevice => "paperplane",
+        ItemActionId.CreateNearbyLink => "link",
+        ItemActionId.CreateSecureInternetLink => "lock.shield",
+        _ => "ellipsis.circle",
     };
 
     public string AutomationName => Label;

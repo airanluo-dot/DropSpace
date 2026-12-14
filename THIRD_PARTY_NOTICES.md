@@ -42,7 +42,7 @@ code, the MIT engine and the MIT native wrapper retain their separate licenses.
 ## Music rendering and symbols
 
 - Lyricify Backgrounds at commit `cbef8a667c02a01707c78c7e76dc67d65cf161ed`: selected Direct3D renderer, mesh and shader source under Apache-2.0. The [complete license](src/DropSpace.MusicBackground/ThirdParty/Lyricify/LICENSE.txt) and [upstream attribution and modifications](src/DropSpace.MusicBackground/ThirdParty/Lyricify/UPSTREAM.md) are retained and bundled. Its player and audio-capture services are not incorporated.
-- Microsoft Fluent UI System Icons at commit `463d58b8186f874ab2f51cf0a08b4ff5097c912f`: Chat and Translate vector paths under the [MIT license](docs/licenses/fluent-system-icons-MIT.txt), retained with [source provenance](src/DropSpace.App/Assets/MusicIcons/README.md) and bundled license.
+- [Framework7 Icons](https://github.com/framework7io/framework7-icons) by Vladimir Kharlampidi, versions 2.3.1 and 5.0.5. Windows uses selected and adapted vector paths. [MIT license](docs/licenses/framework7-icons-MIT.txt) included in the app. [Sources and adaptations](docs/dev/windows-symbols.md).
 - Vortice.Direct3D11 3.2.0 and SharpGen.Runtime 2.4.2-beta: MIT-licensed managed graphics/COM bindings, distributed as NuGet object code with upstream package notices.
 - System.Drawing.Common 10.0.10: MIT-licensed Windows artwork decoding dependency, distributed as NuGet object code with upstream package notices.
 
