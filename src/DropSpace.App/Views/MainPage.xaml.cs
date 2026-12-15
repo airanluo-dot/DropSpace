@@ -223,7 +223,7 @@ public sealed partial class MainPage : Page
             _dropLinkHost.HandoffOffered += OnHandoffOfferedAsync;
             _viewModel.PropertyChanged += OnViewModelPropertyChanged;
             _viewModel.BatchVisibilityChanged += OnBatchVisibilityChanged;
-            _viewModel.VisibleItems.CollectionChanged += OnVisibleRowsChanged;
+            _viewModel.ListRows.CollectionChanged += OnVisibleRowsChanged;
             _settingsEditor.PropertyChanged += OnSettingsEditorPropertyChanged;
             _modules.Changed += OnModulesChanged;
             _subscriptionsAttached = true;
@@ -268,7 +268,7 @@ public sealed partial class MainPage : Page
 
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         _viewModel.BatchVisibilityChanged -= OnBatchVisibilityChanged;
-        _viewModel.VisibleItems.CollectionChanged -= OnVisibleRowsChanged;
+        _viewModel.ListRows.CollectionChanged -= OnVisibleRowsChanged;
         _settingsEditor.PropertyChanged -= OnSettingsEditorPropertyChanged;
         _modules.Changed -= OnModulesChanged;
         _dropLinkHost.TransferOffered -= OnTransferOfferedAsync;
@@ -283,7 +283,18 @@ public sealed partial class MainPage : Page
         {
             if (_menuCard is not null && ReferenceEquals(args.Item, _menuCard))
                 _itemMenu?.Hide();
+            args.ItemContainer.ClearValue(UIElement.VisibilityProperty);
             return;
+        }
+
+        if (args.Item is ItemCardViewModel card && MainViewModel.CanKeepBatchSlot(card))
+        {
+            args.ItemContainer.SetBinding(UIElement.VisibilityProperty, new Microsoft.UI.Xaml.Data.Binding
+            {
+                Source = card,
+                Path = new PropertyPath(nameof(ItemCardViewModel.IsBatchMemberVisible)),
+                Converter = (Microsoft.UI.Xaml.Data.IValueConverter)Application.Current.Resources["BoolToVisibilityConverter"],
+            });
         }
 
         if (!_viewModel.HasMoreItems || args.ItemIndex + 40 < sender.Items.Count || _loadingMore) return;
@@ -399,7 +410,7 @@ public sealed partial class MainPage : Page
     {
         if (_menuCard is not null && !IsActionableItem(_menuCard)) _itemMenu?.Hide();
         if (args.Action != System.Collections.Specialized.NotifyCollectionChangedAction.Reset ||
-            _viewModel.VisibleItems.Count == 0 || !ItemsList.IsLoaded || !_presentationActive) return;
+            _viewModel.ListRows.Count == 0 || !ItemsList.IsLoaded || !_presentationActive) return;
         CardListMotion.Reveal(ItemsList, !_motionPreferences.AnimationsEnabled);
     }
 
@@ -568,12 +579,34 @@ public sealed partial class MainPage : Page
         args.Data.RequestedOperation = DataPackageOperation.Copy;
     }
 
+    private Microsoft.UI.Xaml.Media.Animation.TransitionCollection? _foldTransitions;
+
     private void OnToggleBatchClicked(object sender, RoutedEventArgs args)
     {
-        if (GetCard(sender) is { } card)
+        if (GetCard(sender) is not { } card) return;
+        if (!_viewModel.KeepsBatchSlot(card))
         {
             _viewModel.ToggleBatchExpanded(card);
+            return;
         }
+
+        // The disclosure's own pressed state stays under the pointer. Use the
+        // native visibility transition for a short group. With an off-screen
+        // tail, retain native reorder without replaying a page entrance.
+        var prior = ItemsList.ItemContainerTransitions;
+        try
+        {
+            if (card.BatchMetadata?.ItemCount <= MainViewModel.FoldedSlotBudget)
+                ItemsList.ClearValue(ItemsControl.ItemContainerTransitionsProperty);
+            else
+                ItemsList.ItemContainerTransitions = _foldTransitions ??= new()
+                {
+                    new Microsoft.UI.Xaml.Media.Animation.ReorderThemeTransition()
+                };
+            _viewModel.ToggleBatchExpanded(card);
+            ItemsList.UpdateLayout();
+        }
+        finally { ItemsList.ItemContainerTransitions = prior; }
     }
 
     private async void OnPinBatchClicked(object sender, RoutedEventArgs args)
@@ -2490,8 +2523,11 @@ public sealed partial class MainPage : Page
     private void OnItemsSelectionChanged(object sender, SelectionChangedEventArgs args) =>
         PruneHiddenItemSelection();
 
-    private void OnBatchVisibilityChanged(object? sender, EventArgs args) =>
+    private void OnBatchVisibilityChanged(object? sender, EventArgs args)
+    {
+        if (_menuCard is not null && !IsActionableItem(_menuCard)) _itemMenu?.Hide();
         PruneHiddenItemSelection();
+    }
 
     private void PruneHiddenItemSelection()
     {

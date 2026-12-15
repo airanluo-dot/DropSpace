@@ -14,11 +14,37 @@ public sealed partial class MainViewModel
     private readonly Dictionary<Guid, List<ItemCardViewModel>> _projectedBatches = [];
     private readonly HashSet<Guid> _changedBatches = [];
 
-    // The complete query page owns cursors, assets, and batch actions. WinUI
-    // receives only visible rows, so a collapsed batch has one container
-    // regardless of its size. Keep surviving row identities on incremental edits.
+    // Keep a bounded number of native slots for short disclosures. Opening a
+    // larger group may reuse the same budget for its leading rows. The rest
+    // of the group stays out of the list altogether when folded.
+    internal const int FoldedSlotBudget = 16;
+    private const int LargestInlineBatch = 64;
+    private readonly HashSet<ItemCardViewModel> _foldedSlots = [];
+    internal static bool CanKeepBatchSlot(ItemCardViewModel card) =>
+        card.BatchMetadata is { ItemCount: > 1 and <= LargestInlineBatch };
+    internal bool KeepsBatchSlot(ItemCardViewModel card) => _foldedSlots.Contains(card);
+    private bool IncludeRow(ItemCardViewModel card) => card.IsBatchMemberVisible || KeepsBatchSlot(card);
+
+    private void ReserveSlots(List<ItemCardViewModel> members, ItemCardViewModel? header, bool expanded)
+    {
+        var remaining = FoldedSlotBudget - _foldedSlots.Count;
+        if (remaining < 2 || members.Count > LargestInlineBatch ||
+            (members.Count > remaining && (!expanded || members.Count <= FoldedSlotBudget))) return;
+        // A later page can supersede a provisional header. Only retain slots
+        // for a complete group whose containers all support visibility binding.
+        if (header?.BatchMetadata is not { ItemIndex: 0 }) return;
+        foreach (var member in members)
+            if (member.BatchMetadata?.ItemCount != members.Count) return;
+        _foldedSlots.Add(header);
+        foreach (var member in members)
+        {
+            if (_foldedSlots.Count == FoldedSlotBudget) break;
+            _foldedSlots.Add(member);
+        }
+    }
+
     private readonly CardRows _rows = [];
-    public ObservableCollection<ItemCardViewModel> VisibleItems => _rows;
+    public ObservableCollection<ItemCardViewModel> ListRows => _rows;
     private int _publishedCount;
     private bool _appendOnly = true;
 
@@ -26,7 +52,7 @@ public sealed partial class MainViewModel
     {
         if (replace)
         {
-            _rows.ReplacePage(Items.Where(static card => card.IsBatchMemberVisible));
+            _rows.ReplacePage(Items.Where(IncludeRow));
         }
         else if (_appendOnly && _changedBatches.Count == 0)
         {
@@ -34,15 +60,15 @@ public sealed partial class MainViewModel
         }
         else
         {
-            // Remove retired and hidden rows from the tail. Insertions then
+            // Remove retired and unreserved hidden rows from the tail. Insertions then
             // preserve the selection and scroll anchor of every surviving item.
             for (var i = _rows.Count - 1; i >= 0; i--)
-                if (!IsProjectedCard(_rows[i]) || !_rows[i].IsBatchMemberVisible)
+                if (!IsProjectedCard(_rows[i]) || !IncludeRow(_rows[i]))
                     _rows.RemoveAt(i);
             var index = 0;
             foreach (var card in Items)
             {
-                if (!card.IsBatchMemberVisible) continue;
+                if (!IncludeRow(card)) continue;
                 if (index == _rows.Count) _rows.Add(card);
                 else if (!ReferenceEquals(_rows[index], card)) _rows.Insert(index, card);
                 index++;
@@ -68,6 +94,7 @@ public sealed partial class MainViewModel
         {
             _projectedCards.Clear();
             _projectedBatches.Clear();
+            _foldedSlots.Clear();
             _changedBatches.Clear();
             return;
         }
@@ -75,6 +102,7 @@ public sealed partial class MainViewModel
         if (args.OldItems?[0] is ItemCardViewModel previous)
         {
             _projectedCards.Remove(previous.Id);
+            _foldedSlots.Remove(previous);
             if (previous.BatchMetadata is { ItemCount: > 1 } batch &&
                 _projectedBatches.TryGetValue(batch.DropBatchId, out var members))
             {
@@ -102,15 +130,20 @@ public sealed partial class MainViewModel
         if (!IsProjectedCard(card) || card.DropBatchId is not { } batchId ||
             !_projectedBatches.TryGetValue(batchId, out var members)) return;
         IFileAvailabilityChecker? checks = null;
+        var inPlace = members.Count <= _foldedSlots.Count && members.TrueForAll(KeepsBatchSlot);
         var expanded = !card.IsBatchExpanded;
+        if (!inPlace && expanded) ReserveSlots(members, card, expanded);
         _batchExpansion[batchId] = expanded;
         foreach (var member in members)
         {
             member.IsBatchExpanded = expanded;
             SetMemberVisibility(member, member.IsBatchHeader || expanded, ref checks);
         }
-        _appendOnly = false;
-        PublishRows();
+        if (!inPlace)
+        {
+            _appendOnly = false;
+            PublishRows();
+        }
         BatchVisibilityChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -133,6 +166,7 @@ public sealed partial class MainViewModel
             var header = group.FirstOrDefault(item => item.BatchMetadata?.ItemIndex == 0)
                 ?? group.MinBy(item => item.BatchMetadata?.ItemIndex ?? int.MaxValue);
             var expanded = _batchExpansion.GetValueOrDefault(id);
+            ReserveSlots(group, header, expanded);
             foreach (var card in group)
             {
                 var isHeader = ReferenceEquals(card, header);

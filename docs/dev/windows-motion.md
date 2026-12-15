@@ -68,8 +68,13 @@ A flyout or submenu owns the frontmost position until it closes.
   the animation at its current value. A short mouse press must visibly register
   before release. Observing IsPressed or the later page switch is insufficient.
 - Main-window paging, validation and batch actions keep the full accepted query. The
-  ListView receives only visible rows. Folded file rows request their storage assets
-  when revealed. Search results replace a page with one collection reset. Passive
+  ListView normally receives visible rows. Keep at most 16 additional row slots
+  across the current query. Short, complete batches can fold in place. Batches
+  of 17–64 can claim remaining slots on expansion. Larger batches keep only
+  the header while folded. Collapse the entire native container for a retained
+  hidden row, remove it from selection, and clear its visibility binding when
+  recycling. Folded file rows request their storage assets when revealed.
+  Search results replace a page with one collection reset. Passive
   changes retain the existing card identity where possible. Island retrieval keeps
   native drag and IME composition edits frozen until the interaction ends.
   Start the first database read alongside retiring the outgoing collection.
@@ -157,6 +162,12 @@ among Space, Clipboard and Pinned without waiting for the previous read.
 Confirm the final page, selection, and real zero when a query has no matches.
 The batch check must reacquire both the header and the trailing row by item
 because the ListView can recycle either container during that scroll.
+Test short, mixed, and larger groups with the header at the top and after
+scrolling. After expanding with a pointer, move away and use Space to fold.
+Verify the actual first three cards, focus, and selected items in both states.
+Begin a fast scroll immediately after expansion. Check the leading edge for
+missing rows. Resetting the whole list on a disclosure can discard the prepared
+containers even when the configured scroll buffer has its original value.
 
 For the music window, toggle the portrait cover rapidly and watch the corner
 when it stops. Check both themes, resize through the split view, then minimize

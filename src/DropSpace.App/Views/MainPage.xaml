@@ -269,7 +269,7 @@
             DoubleTapped="OnItemDoubleTapped"
             DragItemsStarting="OnDragItemsStarting"
             IsItemClickEnabled="False"
-            ItemsSource="{Binding VisibleItems}"
+            ItemsSource="{Binding ListRows}"
             KeyDown="OnItemsListKeyDown"
             SelectionChanged="OnItemsSelectionChanged"
             SelectedItem="{Binding SelectedItem, Mode=TwoWay}"

@@ -195,7 +195,11 @@ public sealed class ItemCardViewModel : ObservableObject
     public bool IsBatchHeader
     {
         get => _isBatchHeader;
-        set => SetProperty(ref _isBatchHeader, value);
+        set
+        {
+            if (SetProperty(ref _isBatchHeader, value) && value)
+                OnPropertyChanged(nameof(BatchToggleLabel));
+        }
     }
 
     public bool IsBatchMemberVisible
@@ -209,7 +213,7 @@ public sealed class ItemCardViewModel : ObservableObject
         get => _isBatchExpanded;
         set
         {
-            if (SetProperty(ref _isBatchExpanded, value))
+            if (SetProperty(ref _isBatchExpanded, value) && IsBatchHeader)
             {
                 OnPropertyChanged(nameof(BatchToggleLabel));
             }

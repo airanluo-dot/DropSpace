@@ -477,7 +477,9 @@ internal static partial class BetaUiDiagnostics
         Stage(receipt, "batch-collapse");
         Invoke(Toggle());
         await WaitAtStageAsync(receipt, "batch-hidden-selection-retired", () => cards.Where(card => !card.IsBatchHeader).All(card =>
-            !list.Items.Contains(card) && list.ContainerFromItem(card) is null) &&
+            main.KeepsBatchSlot(card)
+                ? list.ContainerFromItem(card) is ListViewItem { Visibility: Visibility.Collapsed }
+                : !list.Items.Contains(card) && list.ContainerFromItem(card) is null) &&
             list.SelectedItems.Cast<ItemCardViewModel>().All(card => card.IsBatchMemberVisible), token);
         list.UpdateLayout();
         Require(list.SelectedItems.Count == 1 && ReferenceEquals(list.SelectedItems[0], header),
