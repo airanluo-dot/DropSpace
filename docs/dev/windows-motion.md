@@ -97,6 +97,9 @@ A flyout or submenu owns the frontmost position until it closes.
   The settings pane swaps its content immediately and animates the persistent
   host from 92% opacity and a 3 DIP offset. A full fade left the pane empty
   for several displayed frames when a second selection arrived early.
+  The outer grid chooses the navigation mode before measuring its native
+  NavigationView child. Waiting for Loaded or SizeChanged can paint a frame
+  with the title in place but the sidebar absent and the content shifted.
   Reattaching the host on resize must not replay the first entrance.
 - Owned dialogs inherit the window's explicit appearance on presentation,
   after any earlier dialog on that root has closed.
