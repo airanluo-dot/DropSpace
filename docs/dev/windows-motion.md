@@ -82,7 +82,11 @@ A flyout or submenu owns the frontmost position until it closes.
   A continuing drag can retain its admitted visual hint through a WinUI child change.
   A fresh enter and the actual drop independently inspect the payload.
 - Music keeps one set of cover, title, controls and lyrics elements. The title moves
-  around the artwork's lower corner. Keep the reading column at its final wrap width
+  around the artwork's lower corner. A held lyrics toggle can arrange the hidden
+  scroll viewer after the press frame. Check the current native button state
+  when that callback runs. Cancellation collapses the transparent panel, while
+  the normal click alone selects the page. Transparent text stays outside
+  pointer and keyboard navigation. Keep the reading column at its final wrap width
   while revealing it, and apply the moving edge to the existing row masks. Minimize
   and hide stop background rendering and release presentation ownership.
   Use the displayed row transform for focus and edge masks. The arranged

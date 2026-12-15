@@ -157,8 +157,10 @@ internal static partial class MusicWindowCheck
                 "Retargeting starts from the current cover rectangle and opacity without an immediate sampled jump", jumps);
             Check(frameSamplingError is null && frameSamples.Count >= 4 && SameElements(frameSamples) && frameSamples.All(sample =>
                 sample.Layout.GetProperty("PresentedCover").GetProperty("Width").GetDouble() > 0 &&
-                (sample.Layout.GetProperty("ActualLyricsOpacity").GetDouble() <= 0.01 || LyricsActuallyVisible(sample))),
-                "Observed native render frames retain element identities and do not collapse nontransparent lyrics during rapid toggles",
+                (sample.Layout.GetProperty("ActualLyricsOpacity").GetDouble() <= 0.01 || LyricsActuallyVisible(sample)) &&
+                (sample.Layout.GetProperty("ActualLyricsOpacity").GetDouble() > 0 ||
+                    !sample.Layout.GetProperty("LyricsHitTestVisible").GetBoolean() && !sample.Layout.GetProperty("LyricsTabStop").GetBoolean())),
+                "Rapid toggles retain elements, keep visible lyrics mounted and exclude transparent lyrics from pointer and tab navigation",
                 new { observedFrames = frameSamples.Count, frameSamplingError, first = frameSamples.FirstOrDefault(), last = frameSamples.LastOrDefault() });
 
             var overlaps = enter.Concat(exit).Concat(frameSamples).Where(sample =>

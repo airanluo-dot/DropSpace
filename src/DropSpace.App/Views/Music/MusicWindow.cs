@@ -90,7 +90,7 @@ public sealed partial class MusicWindow : Window
     private long _audioResponseTick;
     private bool _lyricsIdle, _lyricFocusDirty = true;
     private long _controlsInteractionAt = Stopwatch.GetTimestamp(), _lyricInteractionAt = Stopwatch.GetTimestamp();
-    private readonly MediaRenderQueue _renderQueue;
+    private readonly MediaRenderQueue _renderQueue, _lyricsPressQueue;
     private bool _refreshPlayback = true;
     private readonly MediaTimeline _timeline = new();
     private string? _displayedError, _seekHint, _volumeHint;
@@ -134,6 +134,8 @@ public sealed partial class MusicWindow : Window
         WindowsVolumeActivityService volume, ILogger logger)
     {
         _renderQueue = new(() => CanRender, RenderPending);
+        // Submit native press feedback before arranging the hidden reader.
+        _lyricsPressQueue = new(() => CanRender, () => DispatcherQueue.TryEnqueue(PrepareLyricsForPress));
         _media = media; _editor = editor; _strings = strings; _volume = volume; _logger = logger;
         _rows = new(LyricPageSize, CreateLyricRow, UpdateLyricRow);
         _seekCommit = Timer(120, OnSeekCommit);
@@ -161,6 +163,11 @@ public sealed partial class MusicWindow : Window
         foreach (var button in new ButtonBase[] { _previous, _play, _next, _translation, _lyricsToggle }) AddButtonMotion(button);
         _translation.Click += async (_, _) => await SetTranslationEnabledAsync(_translation.IsChecked == true);
         _lyricsToggle.Click += (_, _) => SetLyricsVisible(_lyricsToggle.IsChecked == true);
+        _lyricsToggle.RegisterPropertyChangedCallback(ButtonBase.IsPressedProperty, (_, _) =>
+        {
+            if (!_lyricsVisible && !_transitionRunning && CanRender)
+                _lyricsPressQueue.Request();
+        });
         _lyricsScroll.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, _) => OnManualScroll()), true);
         _lyricsScroll.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, args) => OnManualScroll(args.Pointer.PointerId)), true);
         _lyricsScroll.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler((_, args) =>
@@ -317,6 +324,7 @@ public sealed partial class MusicWindow : Window
                 RootWidth = _root.ActualWidth, RootHeight = _root.ActualHeight,
                 LeftX = ActualBounds(_controls).X, LeftWidth = _controls.ActualWidth, LyricsWidth = _lyricsPanel.ActualWidth,
                 LyricsDisplayed = _lyricsPanel.Visibility == Visibility.Visible,
+                LyricsHitTestVisible = _lyricsPanel.IsHitTestVisible, LyricsTabStop = _lyricsScroll.IsTabStop,
                 ArtworkDisplayed = _artworkSlot.Visibility == Visibility.Visible && _artwork.Source is not null, LyricRows = _rows.Count,
                 InterludeDisplayed = _interlude.IsLoaded && _interlude.Visibility == Visibility.Visible,
                 LyricAnchor = _activeLyric >= 0 ? _firstLyric + _activeLyric : -1,
@@ -413,6 +421,14 @@ public sealed partial class MusicWindow : Window
         if (!CanRender) { CancelRender(); CancelSeek(); _volumeCommit.Stop(); _queuedVolume = null; }
         else { _metadataDirty = _lyricsDirty = true; NotifyInteraction(); RequestRender(); }
         PresentationVisibilityChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void PrepareLyricsForPress()
+    {
+        // The native button still owns activation and cancellation. Arrange
+        // only a transparent, non-interactive pane during a held press.
+        if (_lyricsVisible || _transitionRunning || !CanRender || _presented is not { LyricsOpacity: 0 }) return;
+        _lyricsPanel.Visibility = _lyricsToggle.IsPressed ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public void SetLyricsVisible(bool visible)
@@ -585,7 +601,11 @@ public sealed partial class MusicWindow : Window
         var hitLyrics = _lyricsVisible && frame.LyricsOpacity > .02 &&
             (lyricsClip is null or { Width: > 0, Height: > 0 });
         if (previous is null || _lyricsHitTest != hitLyrics)
+        {
             _lyricsPanel.IsHitTestVisible = _lyricsHitTest = hitLyrics;
+            if (hitLyrics) _lyricsScroll.ClearValue(Control.IsTabStopProperty);
+            else _lyricsScroll.IsTabStop = false;
+        }
         if (previous is null || _controlsHitTest != _controlsVisible)
         {
             _controls.IsHitTestVisible = _controlsHitTest = _controlsVisible;
@@ -801,7 +821,11 @@ public sealed partial class MusicWindow : Window
         _background.UpdateSpectrum((float)_audioResponse.Energy, realAudio);
     }
 
-    private void CancelRender() => _renderQueue.Cancel();
+    private void CancelRender()
+    {
+        _renderQueue.Cancel();
+        _lyricsPressQueue.Cancel();
+    }
 
     private void Render()
     {
