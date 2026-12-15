@@ -7,25 +7,18 @@ and Brazilian Portuguese. Character conversion or copying English is not complet
 
 ## Permanent lyrics boundary
 
-Interface language and lyric target are independently saved. The lyric target is permanently
-**Simplified Chinese or English**, forwarded in the existing Chinese/English target formats.
-New and unset targets default to Simplified Chinese when the effective interface is zh-CN or
-zh-TW, and English otherwise. Until explicitly selected, this default follows interface changes.
-Existing saved targets migrate as explicit choices, and subsequent interface changes preserve
-an explicit target. `LyricsTranslationTargetExplicit` persists this distinction independently
-of lyric configuration. Changing the effective target reuses established
-cancellation and stale-result isolation. Never pass new interface locales into lyric/AI paths.
-The target selector belongs in general Lyrics settings because it governs both provider
-translations and AI output; its label is “Lyrics target language” without explanatory copy.
+Save the lyric translation target separately from the interface language. The choices are
+**Simplified Chinese and English**. Until the user chooses, default to Simplified Chinese
+for zh-CN or zh-TW and English otherwise. Preserve explicit choices on language changes.
+Migrate saved targets as explicit choices using `LyricsTranslationTargetExplicit`.
 
-Only settings labels/bindings and necessary target forwarding may change. Preserve sources,
-queries, matching, sorting, fallback, timeout, language detection, provider translation priority,
-AI admission/skipping, model, prompt bytes, protocol, segmentation, inference, scheduling,
-cancellation, async/per-line results, cache keys/versions/data, acceleration, model downloads
-and independent components. Do not add target extensibility, model capability lists, cache
-cleanup, unrelated refactoring or model evaluations. Lyrics, AI output, prompts and protocols
-are not UI resources. Report the exact conflict and wait for the owner if a change requires
-crossing this boundary; do not publish a known broken lyric path.
+The “Lyrics target language” selector in general Lyrics settings controls both provider
+and AI translation. Pass the effective target in the existing Chinese or English format.
+When it changes, cancel outdated work and discard late results.
+
+For interface-only changes, keep edits to labels, settings bindings and target forwarding.
+Preserve lyric matching, provider priority, translation, model and cache behavior.
+Keep lyrics, model output, prompts and protocols outside UI resources.
 
 ## Resources and runtime
 
@@ -138,19 +131,9 @@ and confirmation, including `%1` versus `%%1` and `%n` versus `%%n`.
 
 ## Focused verification and publication
 
-Keep one truthful project-wide execution ledger including failures, retries, languages and
-workflows, without a fixed ceiling. Select necessary checks and avoid unchanged reruns.
-A development/release request or manual release
-refresh does not authorize broad diagnostics. Do not resume full suites, ten-language browser
-matrices, repeated screenshot sweeps or model tests. Resource entry counts are separate:
-compilation, source/resource integrity, static package inspection, hashes and publication/API
-readback are non-functional production checks under the existing policy. Verify focused
-compatibility/matching, representative layouts/old links, English release exceptions and package
-inclusion. Review the lyric-boundary diff without full lyric/model suites. Report blockers if
-crossing that boundary or exceeding the budget would be necessary.
+Choose [checks](passive-test-budget.md) for the affected languages, layouts, links and
+packages. Verify that interface changes preserve the selected lyric target. Report
+resource integrity, observed behavior and any gaps separately.
 
-Read latest main, PRs, tags and actual release state before work and before choosing the next Beta.
-Reuse completed work/exact-source bundles; preserve unrelated tasks/tags; increment the actual
-latest version. Use existing signing, packages, updater manifest and independent components;
-do not rebuild unrelated components. A commit or started workflow is not publication success.
-Report permission/credential/external failures with completed work and concrete blockers.
+For publication, follow the [maintenance guide](../../.agents/skills/dropspace-maintainer/SKILL.md#verification-and-delivery).
+Confirm the live release and update feeds before reporting publication.

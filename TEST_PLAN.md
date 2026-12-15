@@ -2,7 +2,7 @@
 
 ## 日常开发怎么选
 
-普通改动默认运行 0 项功能测试。修一个已复现的问题，先选一个能区分修复前后的场景。手动入口按平台选择；一次检查已回答问题，就结束验证。[开发规则](docs/dev/passive-test-budget.md)
+按[开发规则](docs/dev/passive-test-budget.md)和本次改动选择用例。PR 编译和发布打包不会自动运行下列功能用例。
 
 ## 维护的 5 个场景
 
@@ -16,7 +16,7 @@
 
 下载器的本地回环用例通过 `dotnet run --project tests/DropSpace.DownloadTail -c Release` 单独运行。它把手动上限设为 1 后开启自动模式，模拟不会触发空闲超时的慢连接和只允许 4 条并发请求的服务器。原有用例不覆盖 HTTP 传输。
 
-Windows 的路径和通道用例可在 [Core 测试项目](tests/DropSpace.Core.Tests/DropSpace.Core.Tests.csproj)按方法名运行其中一项。官网和分享服务各自的 `npm test` 只运行表中的一项。GitHub Actions 提供 Windows、官网和分享服务三个手动入口。
+Windows 的路径和通道用例在 [Core 测试项目](tests/DropSpace.Core.Tests/DropSpace.Core.Tests.csproj)中，可按方法名筛选。官网和分享服务分别运行 `npm test`。[Core checks](.github/workflows/core-checks.yml) 提供这三个平台的手动入口。
 
 ## 当前产品和交付规则到哪里查
 
@@ -32,8 +32,6 @@ Windows 的路径和通道用例可在 [Core 测试项目](tests/DropSpace.Core.
 
 ## 覆盖边界
 
-数据库升级、安装与回滚、跨设备传输、歌词同步与翻译、macOS 文件撤销、DPI 和无障碍交互失去原有的广泛自动回归覆盖。修改这些功能时，应根据该次改动选择一个真实入口复现。版本、签名、哈希和资源校验只验证实际交付物。
+这 5 项用例未覆盖数据库升级、安装与回滚、跨设备传输、歌词同步与翻译、macOS 文件撤销、DPI 和无障碍交互。涉及这些行为时，从对应的用户操作验证。手动诊断和产物校验各自说明实际覆盖范围。
 
-这 5 项是仓库维护的自动化功能用例。应用自带的手动诊断命令和交付物完整性校验单独保留。
-
-本次重整前的测试和规则可在 Git 修订 `b75fcf0d` 查阅。历史测试报告记录当时执行的结果。
+旧版测试与规则可在 Git 修订 `b75fcf0d` 查阅。
