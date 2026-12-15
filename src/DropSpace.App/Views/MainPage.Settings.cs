@@ -7,9 +7,9 @@ using DropSpace.App.Views.Settings;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
-using Microsoft.UI.Xaml.Media.Animation;
 using DropSpace.Core.SystemActivities;
 using Microsoft.Extensions.Logging;
 
@@ -296,13 +296,24 @@ public sealed partial class MainPage
             IsTabStop = false,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Stretch,
-            // Only the selected pane moves. The search field and navigation
-            // stay anchored and WinUI owns cancellation and system motion.
-            ContentTransitions = new TransitionCollection
-            {
-                new ContentThemeTransition { HorizontalOffset = 0, VerticalOffset = 6 },
-            },
         };
+        // A ContentThemeTransition can briefly leave the entire pane blank,
+        // especially when the next selection arrives during its initial reveal.
+        // Keep a single, always legible host. The header and navigation never move.
+        ElementCompositionPreview.SetIsTranslationEnabled(pageHost, true);
+        void RevealSettingsPane()
+        {
+            if (!_presentationActive || !_viewModel.IsSettingsVisible || IsModulePageVisible ||
+                _dialogLifetime.IsCancellationRequested) return;
+            CardListMotion.RevealPane(pageHost, !_motionPreferences.AnimationsEnabled);
+        }
+        void OnFirstPaneLoaded(object sender, RoutedEventArgs args)
+        {
+            pageHost.Loaded -= OnFirstPaneLoaded;
+            RevealSettingsPane();
+        }
+        // Reparenting the host at a width breakpoint is not a page change.
+        pageHost.Loaded += OnFirstPaneLoaded;
         var body = new Grid(); body.RowDefinitions.Add(new() { Height = GridLength.Auto }); body.RowDefinitions.Add(new());
         body.Children.Add(error); Grid.SetRow(pageHost, 1); body.Children.Add(pageHost); navigation.Content = body;
         // Keep the scroll extent as wide as its viewport. Only the inner
@@ -332,7 +343,11 @@ public sealed partial class MainPage
             if (args.SelectedItem is not NavigationViewItem { Tag: string key } item ||
                 !Equals(navigation.SelectedItem, item)) return;
             _selectedSettingsPage = key;
-            pageHost.Content = pages[key];
+            if (!ReferenceEquals(pageHost.Content, pages[key]))
+            {
+                pageHost.Content = pages[key];
+                if (pageHost.IsLoaded) RevealSettingsPane();
+            }
             if (_explicitSettingsItems.RemoveWhere(previous => !Equals(previous, item)) != 0)
                 SyncSettingsNavigation(editor.Settings);
             if (key == "Shortcuts") RefreshKeyboardShortcuts();

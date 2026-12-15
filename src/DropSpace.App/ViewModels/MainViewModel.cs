@@ -251,13 +251,21 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     public bool IsBusy
     {
         get => _isBusy;
-        private set => SetProperty(ref _isBusy, value);
+        private set
+        {
+            if (SetProperty(ref _isBusy, value) && ItemCount == 0)
+                OnPropertyChanged(nameof(ItemCountText));
+        }
     }
 
     public bool IsEmpty
     {
         get => _isEmpty;
-        private set => SetProperty(ref _isEmpty, value);
+        private set
+        {
+            if (SetProperty(ref _isEmpty, value) && ItemCount == 0)
+                OnPropertyChanged(nameof(ItemCountText));
+        }
     }
 
     public bool HasMoreItems
@@ -293,7 +301,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         }
     }
 
-    public string ItemCountText => _strings.Format("ItemCount", ItemCount);
+    // An unconfirmed first page must not flash a zero count.
+    public string ItemCountText => ItemCount == 0 && (IsBusy || !IsEmpty)
+        ? string.Empty : _strings.Format("ItemCount", ItemCount);
 
     public int SpaceItemCount
     {

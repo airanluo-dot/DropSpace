@@ -72,6 +72,10 @@ A flyout or submenu owns the frontmost position until it closes.
   when revealed. Search results replace a page with one collection reset. Passive
   changes retain the existing card identity where possible. Island retrieval keeps
   native drag and IME composition edits frozen until the interaction ends.
+  Start the first database read alongside retiring the outgoing collection.
+  The old selection and cursor expire before yielding. Leave the count blank
+  while an empty first page is unconfirmed, then show zero only for a confirmed
+  empty result.
 - On explicit file drop, some Windows sources project only 16 storage items. Both
   windows accept a longer native file list only if all 16 paths agree in order.
   Read one beyond the import limit so the normal admission check still sees overflow.
@@ -90,6 +94,10 @@ A flyout or submenu owns the frontmost position until it closes.
   Quick action choices share labels with separate native selection containers.
   Entering an editor installs its composition and commit handlers. There is no
   visual-tree traversal on page load. Placement fields keep their own Enter key.
+  The settings pane swaps its content immediately and animates the persistent
+  host from 92% opacity and a 3 DIP offset. A full fade left the pane empty
+  for several displayed frames when a second selection arrived early.
+  Reattaching the host on resize must not replay the first entrance.
 - Owned dialogs inherit the window's explicit appearance on presentation,
   after any earlier dialog on that root has closed.
 
@@ -131,6 +139,17 @@ then drag a temporary file over the retracting surface and cancel. Check timer
 flyouts for at least a second with the submenu open. A live popup can still be
 behind its owner. Compare the actual window order and pointer target. For timing,
 stop recording and sample active intervals separately from intentional stillness.
+
+For settings, enter from Music and select Widgets about 210 ms later.
+Check the content region below the header on every captured frame, in light
+and dark themes. Older content may be replaced immediately. The entire
+reading area must not fade to the background between selections. Check the
+selected item after rapid changes, narrow and widen around the navigation
+breakpoint, and verify that the focused search result receives input. Switch
+among Space, Clipboard and Pinned without waiting for the previous read.
+Confirm the final page, selection, and real zero when a query has no matches.
+The batch check must reacquire both the header and the trailing row by item
+because the ListView can recycle either container during that scroll.
 
 For the music window, toggle the portrait cover rapidly and watch the corner
 when it stops. Check both themes, resize through the split view, then minimize

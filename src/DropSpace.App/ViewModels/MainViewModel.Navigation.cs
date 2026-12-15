@@ -27,71 +27,56 @@ public sealed partial class MainViewModel
         if (!IsNavigationCurrent(navigationRevision)) return;
         cancellationToken.ThrowIfCancellationRequested();
         section = section is "Clipboard" or "Pinned" or "Settings" or "Music" ? section : "Space";
-        var destinationChanged = !string.Equals(section, CurrentSection, StringComparison.Ordinal);
-        SupersedeProjection();
-        if (destinationChanged)
+        if (section is "Settings" or "Music")
         {
-            // The previous collection cannot supply rows or a paging boundary for this destination.
-            // A same-section refresh keeps its accepted cards and their asset work until replacement.
+            SupersedeProjection();
+            ActivateSection(section);
+            return;
+        }
+
+        await ReloadProjectionAsync(navigationRevision, reportNavigationFailure: section != CurrentSection,
+            cancellationToken, destination: section);
+    }
+
+    private void ActivateSection(string section)
+    {
+        var isCollection = section is not ("Settings" or "Music");
+        if (section != CurrentSection || !isCollection)
+        {
+            // No card, selection or paging boundary crosses into the new section.
             _projectionCursor = null;
             HasMoreItems = false;
             SelectedItem = null;
             ClearMainProjection();
             ItemCount = 0;
-            // No successful query has confirmed that the new destination is empty yet.
-            IsEmpty = false;
-            Status = AppUiMessage.Empty;
+            IsEmpty = !isCollection;
+            if (section != CurrentSection) Status = AppUiMessage.Empty;
         }
+        if (!isCollection) IsBusy = false;
         CurrentSection = section;
-        IsSettingsVisible = string.Equals(section, "Settings", StringComparison.Ordinal);
-        switch (section)
+        IsSettingsVisible = section == "Settings";
+        (PageTitle, PageDescription) = section switch
         {
-            case "Clipboard":
-                PageTitle = _strings.Get("PageTitleClipboard");
-                PageDescription = _strings.Get("PageDescriptionClipboard");
-                break;
-            case "Pinned":
-                PageTitle = _strings.Get("PageTitlePinned");
-                PageDescription = _strings.Get("PageDescriptionPinned");
-                break;
-            case "Settings":
-                PageTitle = _strings.Get("PageTitleSettings");
-                PageDescription = _strings.Get("PageDescriptionSettings");
-                IsBusy = false;
-                ClearMainProjection();
-                _projectionCursor = null;
-                HasMoreItems = false;
-                ItemCount = 0;
-                IsEmpty = true;
-                return;
-            case "Music":
-                PageTitle = _strings.Get("PageTitleMusic");
-                PageDescription = _strings.Get("PageDescriptionMusic");
-                IsBusy = false; ClearMainProjection(); _projectionCursor = null;
-                HasMoreItems = false; ItemCount = 0; IsEmpty = true;
-                return;
-            default:
-                CurrentSection = "Space";
-                PageTitle = _strings.Get("PageTitleSpace");
-                PageDescription = _strings.Get("PageDescriptionSpace");
-                break;
-        }
-
-        await ReloadProjectionAsync(navigationRevision, reportNavigationFailure: destinationChanged, cancellationToken);
+            "Clipboard" => (_strings.Get("PageTitleClipboard"), _strings.Get("PageDescriptionClipboard")),
+            "Pinned" => (_strings.Get("PageTitlePinned"), _strings.Get("PageDescriptionPinned")),
+            "Settings" => (_strings.Get("PageTitleSettings"), _strings.Get("PageDescriptionSettings")),
+            "Music" => (_strings.Get("PageTitleMusic"), _strings.Get("PageDescriptionMusic")),
+            _ => (_strings.Get("PageTitleSpace"), _strings.Get("PageDescriptionSpace")),
+        };
     }
 
     public Task ReloadAsync(CancellationToken cancellationToken = default) =>
         ReloadProjectionAsync(NavigationRevision, reportNavigationFailure: false, cancellationToken);
 
     private async Task ReloadProjectionAsync(long navigationRevision, bool reportNavigationFailure,
-        CancellationToken cancellationToken, bool reportSearchFailure = false)
+        CancellationToken cancellationToken, bool reportSearchFailure = false, string? destination = null)
     {
-        if (!IsCollectionVisible) return;
+        if (destination is null && !IsCollectionVisible) return;
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (!IsNavigationCurrent(navigationRevision)) return;
         cancellationToken.ThrowIfCancellationRequested();
         var revision = SupersedeProjection();
-        var request = new ItemProjectionRequest(CurrentSection, SearchText);
+        var request = new ItemProjectionRequest(destination ?? CurrentSection, SearchText);
         // Captures arriving after the query snapshot must survive replacement of the first page.
         // This journal belongs only to this reload and is bounded by the live projection cap.
         var journal = new ProjectionLoadJournal();
@@ -101,7 +86,11 @@ public sealed partial class MainViewModel
         IsBusy = true;
         try
         {
-            var page = await ReadProjectionPageAsync(navigationRevision, request, null, journal, cancellationToken);
+            // Overlap the one database read with retiring the outgoing cards and
+            // binding the new header. No UI yield occurs before the section change.
+            var loading = ReadProjectionPageAsync(navigationRevision, request, null, journal, cancellationToken);
+            if (destination is not null) ActivateSection(destination);
+            var page = await loading;
             if (page is null || !IsNavigationCurrent(navigationRevision) || revision != Volatile.Read(ref _reloadRevision) || IsSettingsVisible ||
                 !ProjectionRequestStillCurrent(request))
             {
