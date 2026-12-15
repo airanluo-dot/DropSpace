@@ -46,7 +46,8 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
         _main.PropertyChanged += OnMainChanged;
     }
 
-    public ObservableCollection<ItemCardViewModel> Items { get; } = [];
+    private readonly CardRows _rows = [];
+    public ObservableCollection<ItemCardViewModel> Items => _rows;
     public string Status => _status.Render(_strings);
     public bool Empty => Items.Count == 0;
     public bool HasSelection => SelectedItem is not null;
@@ -77,8 +78,9 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
     public void SetVisible(object owner, bool visible)
     {
         if (_disposed) return;
+        var opening = visible && _owners.Count == 0;
         if (visible) _owners.Add(owner); else _owners.Remove(owner);
-        if (_owners.Count > 0 && visible) RequestRefresh();
+        if (visible) RequestRefresh(reset: false, immediate: opening);
         if (_owners.Count == 0) { ++_revision; _read?.Cancel(); }
     }
 
@@ -90,9 +92,11 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
         if (_interactions == 0 && _pending) RequestRefresh(_resetPending);
     }
 
-    public void RequestRefresh(bool reset = false)
+    public void RequestRefresh(bool reset = false) => RequestRefresh(reset, immediate: false);
+
+    private void RequestRefresh(bool reset, bool immediate)
     {
-        if (!_dispatcher.HasThreadAccess) { _dispatcher.TryEnqueue(() => RequestRefresh(reset)); return; }
+        if (!_dispatcher.HasThreadAccess) { _dispatcher.TryEnqueue(() => RequestRefresh(reset, immediate)); return; }
         if (_disposed) return;
         _resetPending |= reset;
         if (_owners.Count == 0 || _interactions > 0) { _pending = true; return; }
@@ -102,15 +106,18 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
         _read?.Cancel(); _read?.Dispose();
         _read = new CancellationTokenSource();
         _pending = false;
-        _debouncing = true;
-        _ = RefreshAsync(++_revision, _resetPending, _read.Token);
+        // First reveal and clearing the query do not compete with more typing.
+        // Keep passive changes coalesced without delaying an active query.
+        var wait = immediate || (_resetPending && Query.Length == 0) ? 0 : _resetPending ? 85 : 180;
+        _debouncing = wait != 0;
+        _ = RefreshAsync(++_revision, _resetPending, wait, _read.Token);
     }
 
-    private async Task RefreshAsync(long revision, bool reset, CancellationToken token)
+    private async Task RefreshAsync(long revision, bool reset, int wait, CancellationToken token)
     {
         try
         {
-            await Task.Delay(180, token);
+            if (wait > 0) await Task.Delay(wait, token);
             if (_disposed || token.IsCancellationRequested || revision != _revision) return;
             _debouncing = false;
             var items = await _main.QueryRetrievalItemsAsync(Query,
@@ -175,18 +182,23 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
                 byId.Remove(existing.Id);
             }
             if (!existing.IsPresentationRetired) existing.RetirePresentation();
-            Items.RemoveAt(index);
+            if (!reset) Items.RemoveAt(index);
         }
 
-        // Passive arrivals append. Search/filter changes alone may reorder live
-        // rows. Only a real move requires a list scan and a collection event.
-        var target = 0;
-        foreach (var incoming in items)
+        if (reset)
         {
-            if (!byId.TryGetValue(incoming.Id, out var row)) continue;
-            if (!row.InList) Items.Insert(reset ? target : Items.Count, row.Card);
-            else if (reset && !ReferenceEquals(Items[target], row.Card)) Items.Move(Items.IndexOf(row.Card), target);
-            target++;
+            // A search can replace every row. Publishing dozens of removals
+            // and moves lets recycled containers cross other, already live
+            // results. Merge surviving identities and publish one new order.
+            var page = new List<ItemCardViewModel>(byId.Count);
+            foreach (var incoming in items)
+                if (byId.TryGetValue(incoming.Id, out var row)) page.Add(row.Card);
+            if (!Items.SequenceEqual(page)) _rows.ReplacePage(page);
+        }
+        else
+        {
+            foreach (var incoming in items)
+                if (byId.TryGetValue(incoming.Id, out var row) && !row.InList) Items.Add(row.Card);
         }
         // Also preserve a deliberate lack of selection.
         SelectedItem = selectedId is { } id && byId.TryGetValue(id, out var selected) ? selected.Card : null;

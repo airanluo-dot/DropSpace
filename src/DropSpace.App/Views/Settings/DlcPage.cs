@@ -48,7 +48,7 @@ public sealed class DlcPage : UserControl
         body.Children.Add(new Border
         {
             Padding = new(16), CornerRadius = new(8), Child = _storage,
-            Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
+            Style = (Style)Application.Current.Resources["DropSpaceCardStyle"],
         });
         _refresh = new Button { Content = strings.Get("DlcRefresh"), HorizontalAlignment = HorizontalAlignment.Left };
         AutomationProperties.SetName(_refresh, strings.Get("DlcRefresh"));

@@ -12,6 +12,7 @@ internal sealed class ShaderLibrary(string prefix, string sourceResource, string
 
     internal byte[] Vertex(string entry) => Get(entry, "vs_5_0");
     internal byte[] Pixel(string entry) => Get(entry, "ps_5_0");
+    internal byte[] Compute(string entry) => Get(entry, "cs_5_0");
 
     private byte[] Get(string entry, string profile)
     {

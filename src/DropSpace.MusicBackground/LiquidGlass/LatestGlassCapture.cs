@@ -15,7 +15,8 @@ internal sealed class LatestGlassCapture : IDisposable
 {
     private readonly object _gate = new();
     private readonly Direct3D11CaptureFramePool _pool;
-    private Direct3D11CaptureFrame? _pending;
+    private readonly CaptureInterop.FrameReader _reader;
+    private CaptureInterop.FrameLease? _pending;
     private long _receivedAt;
     private Exception? _failure;
     private GlassRefreshMeasurement? _measurement;
@@ -31,7 +32,17 @@ internal sealed class LatestGlassCapture : IDisposable
         // The displayed lease replaces our previous full-screen GPU copy, not a queue.
         _pool = Direct3D11CaptureFramePool.CreateFreeThreaded(device,
             DirectXPixelFormat.B8G8R8A8UIntNormalized, 3, size);
-        _pool.FrameArrived += OnFrameArrived;
+        try
+        {
+            _reader = new CaptureInterop.FrameReader(_pool);
+            _pool.FrameArrived += OnFrameArrived;
+        }
+        catch
+        {
+            _reader?.Dispose();
+            _pool.Dispose();
+            throw;
+        }
     }
 
     internal GraphicsCaptureSession CreateSession(GraphicsCaptureItem item) => _pool.CreateCaptureSession(item);
@@ -60,7 +71,7 @@ internal sealed class LatestGlassCapture : IDisposable
                 // Drain queued frames, then keep only the newest lease. Never enqueue
                 // one UI callback per frame: a busy UI must not build a stale backlog.
                 bool received = false;
-                while (sender.TryGetNextFrame() is { } frame)
+                while (_reader.TryGetNextFrame() is { } frame)
                 {
                     received = true;
                     var previous = _pending;
@@ -111,7 +122,7 @@ internal sealed class LatestGlassCapture : IDisposable
 
     // Transfers the live lease to the UI owner. The third buffer lets it retain
     // the displayed source for exact geometry redraws while reception continues.
-    internal Direct3D11CaptureFrame? TakeLatest(out long receivedAt)
+    internal CaptureInterop.FrameLease? TakeLatest(out long receivedAt)
     {
         lock (_gate)
         {
@@ -125,7 +136,7 @@ internal sealed class LatestGlassCapture : IDisposable
 
     public void Dispose()
     {
-        Direct3D11CaptureFrame? pending;
+        CaptureInterop.FrameLease? pending;
         lock (_gate)
         {
             if (_disposed) return;
@@ -135,8 +146,11 @@ internal sealed class LatestGlassCapture : IDisposable
         }
         // Do not close the pool under the callback lock: closing may wait for a
         // callback that has already started. It now observes _disposed and returns.
-        _pool.FrameArrived -= OnFrameArrived;
-        pending?.Dispose();
-        _pool.Dispose();
+        try { _pool.FrameArrived -= OnFrameArrived; }
+        finally
+        {
+            try { pending?.Dispose(); }
+            finally { _reader.Dispose(); _pool.Dispose(); }
+        }
     }
 }

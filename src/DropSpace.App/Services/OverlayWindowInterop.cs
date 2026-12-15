@@ -394,7 +394,9 @@ internal static class OverlayWindowInterop
             return false;
         }
 
-        if (SetWindowRgn(window, region, true) == 0)
+        // The transparent host is painted by WinUI/DirectComposition. A synchronous
+        // GDI redraw here flushes the previous layout during the composition callback.
+        if (SetWindowRgn(window, region, false) == 0)
         {
             _ = DeleteObject(region);
             failure = new OverlayNativeFailure("SetWindowRgn(visible-region)", true, Marshal.GetLastWin32Error());
@@ -456,51 +458,44 @@ internal static class OverlayWindowInterop
         bottomRadius = Math.Clamp(bottomRadius, 0, Math.Min(width / 2, height / 2));
         var right = left + width;
         var bottom = top + height;
-        var rectangles = new List<NativeRectangle>();
-        for (var y = 0; y < topRadius; y++)
-            AddSpan(CoverageInset(topRadius, topRadius - y - 1), y, y + 1);
-        if (topRadius < height - bottomRadius)
-            AddSpan(0, topRadius, height - bottomRadius);
-        for (var y = height - bottomRadius; y < height; y++)
-            AddSpan(CoverageInset(bottomRadius, y - (height - bottomRadius)), y, y + 1);
-
-        // RGNDATAHEADER (32 bytes), followed by sorted, non-overlapping RECTs.
-        // An included cell has positive-area intersection with the ideal body.
-        // HRGN is still binary: this retains material AA support, not its alpha.
-        var data = new int[8 + rectangles.Count * 4];
-        data[0] = 32;
-        data[1] = 1; // RDH_RECTANGLES
-        data[2] = rectangles.Count;
-        data[3] = rectangles.Count * 16;
-        data[4] = left; data[5] = top; data[6] = right; data[7] = bottom;
-        for (var index = 0; index < rectangles.Count; index++)
+        // RGNDATA is already a sorted list of horizontal spans. Write directly to
+        // its final layout and coalesce identical rows without a list or a second copy.
+        var data = System.Buffers.ArrayPool<int>.Shared.Rent(checked(8 + 4 * (topRadius + bottomRadius + 1)));
+        try
         {
-            var rectangle = rectangles[index];
-            var offset = 8 + index * 4;
-            data[offset] = rectangle.Left; data[offset + 1] = rectangle.Top;
-            data[offset + 2] = rectangle.Right; data[offset + 3] = rectangle.Bottom;
-        }
-        var region = ExtCreateRegion(nint.Zero, checked((uint)(data.Length * sizeof(int))), data);
-        if (region == nint.Zero)
-            failure = new OverlayNativeFailure("ExtCreateRegion(coverage-region)", true, Marshal.GetLastWin32Error());
-        return region;
+            var end = 8;
+            for (var y = 0; y < topRadius; y++)
+                AddSpan(CoverageInset(topRadius, topRadius - y - 1), y, y + 1);
+            if (topRadius < height - bottomRadius)
+                AddSpan(0, topRadius, height - bottomRadius);
+            for (var y = height - bottomRadius; y < height; y++)
+                AddSpan(CoverageInset(bottomRadius, y - (height - bottomRadius)), y, y + 1);
 
-        void AddSpan(int inset, int firstRow, int lastRow)
-        {
-            var span = new NativeRectangle { Left = left + inset, Top = top + firstRow,
-                Right = right - inset, Bottom = top + lastRow };
-            if (rectangles.Count > 0)
+            data[0] = 32;
+            data[1] = 1; // RDH_RECTANGLES
+            data[2] = (end - 8) / 4;
+            data[3] = (end - 8) * sizeof(int);
+            data[4] = left; data[5] = top; data[6] = right; data[7] = bottom;
+            var region = ExtCreateRegion(nint.Zero, checked((uint)end * sizeof(int)), data);
+            if (region == nint.Zero)
+                failure = new OverlayNativeFailure("ExtCreateRegion(coverage-region)", true, Marshal.GetLastWin32Error());
+            return region;
+
+            void AddSpan(int inset, int firstRow, int lastRow)
             {
-                var previous = rectangles[^1];
-                if (previous.Left == span.Left && previous.Right == span.Right && previous.Bottom == span.Top)
+                // Consecutive scans are adjacent and symmetric about the same center.
+                if (end > 8 && data[end - 4] == left + inset)
                 {
-                    previous.Bottom = span.Bottom;
-                    rectangles[^1] = previous;
+                    data[end - 1] = top + lastRow;
                     return;
                 }
+                data[end++] = left + inset;
+                data[end++] = top + firstRow;
+                data[end++] = right - inset;
+                data[end++] = top + lastRow;
             }
-            rectangles.Add(span);
         }
+        finally { System.Buffers.ArrayPool<int>.Shared.Return(data); }
     }
 
     private static int CoverageInset(int radius, int nearestYDistance)

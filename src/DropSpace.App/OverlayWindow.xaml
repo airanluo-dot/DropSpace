@@ -69,8 +69,10 @@
           x:Name="CompactPanel"
  services:XamlResourceOverride.Uid="OverlayCompactPanel"
           Padding="18,0"
-          HorizontalContentAlignment="Stretch"
-          VerticalContentAlignment="Stretch"
+          HorizontalAlignment="Stretch"
+          VerticalAlignment="Stretch"
+          HorizontalContentAlignment="Center"
+          VerticalContentAlignment="Center"
           Background="Transparent"
           BorderThickness="0"
           Click="OnCompactClicked">
@@ -169,6 +171,14 @@
             IsItemClickEnabled="False"
             ItemsSource="{Binding RecentItems}"
             SelectionMode="None">
+            <!-- The Island already owns the entrance and its reversal. A second
+                 entrance rasterizes rows at the tiny first-frame Viewbox scale. -->
+            <ListView.ItemContainerTransitions>
+              <TransitionCollection>
+                <ReorderThemeTransition />
+                <RepositionThemeTransition />
+              </TransitionCollection>
+            </ListView.ItemContainerTransitions>
             <ListView.ItemContainerStyle>
               <Style TargetType="ListViewItem">
                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />

@@ -7,6 +7,7 @@ using DropSpace.App.Views.Settings;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using DropSpace.Core.SystemActivities;
@@ -70,6 +71,37 @@ public sealed partial class MainPage
     }
 
     private void OpenDlcSettings() => _openDlcSettings?.Invoke();
+
+    private sealed class SettingsNavigationHost : Grid
+    {
+        private readonly NavigationView _navigation;
+        private bool? _docked;
+
+        public SettingsNavigationHost(NavigationView navigation)
+        {
+            _navigation = navigation;
+            Children.Add(navigation);
+        }
+
+        protected override Windows.Foundation.Size MeasureOverride(Windows.Foundation.Size availableSize)
+        {
+            // Configure the pane before the child template measures its content.
+            // Loaded and SizeChanged can arrive after the first frame has already
+            // displayed a left-aligned page without room for its navigation.
+            if (double.IsFinite(availableSize.Width) && availableSize.Width > 0)
+            {
+                var docked = availableSize.Width >= 712;
+                if (_docked != docked)
+                {
+                    _docked = docked;
+                    _navigation.PaneDisplayMode = docked ? NavigationViewPaneDisplayMode.Left : NavigationViewPaneDisplayMode.Top;
+                    _navigation.IsPaneOpen = docked;
+                    _navigation.OpenPaneLength = docked ? 194 : 320;
+                }
+            }
+            return base.MeasureOverride(availableSize);
+        }
+    }
 
     private void BuildSettingsPages(NativeSettingsEditor editor, Services.Dlc.DlcManagerService dlc, NeteaseEnhancementViewModel enhancement)
     {
@@ -259,7 +291,7 @@ public sealed partial class MainPage
         version.SetBinding(TextBlock.TextProperty, new Binding { Source = _viewModel, Path = new PropertyPath(nameof(MainViewModel.CurrentVersionDisplayText)) });
         groups["About"].Children.Add(version);
         var instruction = new TextBlock { Text = hint, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center, Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] };
+            HorizontalAlignment = HorizontalAlignment.Center, Style = (Style)Application.Current.Resources["DropSpaceSecondaryTextStyle"] };
         about.Children.Add(instruction);
         var error = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new(20, 0, 20, 0), Visibility = Visibility.Collapsed };
         error.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
@@ -268,29 +300,47 @@ public sealed partial class MainPage
         error.SetBinding(TextBlock.TextProperty, new Binding { Source = editor, Path = new PropertyPath(nameof(NativeSettingsEditor.Error)) });
         var navigation = new NavigationView
         {
-            // Resolve the docked layout after the inner NavigationView has its own
-            // template, including when the language switch recreates a visible page.
-            PaneDisplayMode = NavigationViewPaneDisplayMode.Top, IsPaneOpen = false,
+            PaneDisplayMode = NavigationViewPaneDisplayMode.Left, IsPaneOpen = true, OpenPaneLength = 194,
             IsPaneToggleButtonVisible = false, IsSettingsVisible = false,
             IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed,
             IsTitleBarAutoPaddingEnabled = false,
         };
-        void AdaptNavigation()
-        {
-            if (!navigation.IsLoaded || navigation.ActualWidth <= 0) return;
-            var docked = navigation.ActualWidth >= 712;
-            navigation.PaneDisplayMode = docked ? NavigationViewPaneDisplayMode.Left : NavigationViewPaneDisplayMode.Top;
-            navigation.IsPaneOpen = docked;
-            // The top template resets SplitView to its default width.
-            navigation.OpenPaneLength = docked ? 194 : 320;
-        }
-        navigation.Loaded += (_, _) => AdaptNavigation();
-        navigation.SizeChanged += (_, _) => AdaptNavigation();
         _settingsNavigation = navigation;
-        var pageHost = new ContentControl { IsTabStop = false, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+        var pageHost = new ContentControl
+        {
+            IsTabStop = false,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Stretch,
+        };
+        // A ContentThemeTransition can briefly leave the entire pane blank,
+        // especially when the next selection arrives during its initial reveal.
+        // Keep a single, always legible host. The header and navigation never move.
+        ElementCompositionPreview.SetIsTranslationEnabled(pageHost, true);
+        void RevealSettingsPane()
+        {
+            if (!_presentationActive || !_viewModel.IsSettingsVisible || IsModulePageVisible ||
+                _dialogLifetime.IsCancellationRequested) return;
+            CardListMotion.RevealPane(pageHost, !_motionPreferences.AnimationsEnabled);
+        }
+        void OnFirstPaneLoaded(object sender, RoutedEventArgs args)
+        {
+            pageHost.Loaded -= OnFirstPaneLoaded;
+            RevealSettingsPane();
+        }
+        // Reparenting the host at a width breakpoint is not a page change.
+        pageHost.Loaded += OnFirstPaneLoaded;
         var body = new Grid(); body.RowDefinitions.Add(new() { Height = GridLength.Auto }); body.RowDefinitions.Add(new());
         body.Children.Add(error); Grid.SetRow(pageHost, 1); body.Children.Add(pageHost); navigation.Content = body;
-        var pages = groups.ToDictionary(pair => pair.Key, pair => new ScrollViewer { Content = pair.Value, Padding = new(20, 10, 20, 24), HorizontalContentAlignment = HorizontalAlignment.Stretch, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        // Keep the scroll extent as wide as its viewport. Only the inner
+        // column has a reading-width limit. Otherwise WinUI can offset a
+        // narrow page twice, clipping the rightmost controls after resize.
+        var pages = groups.ToDictionary(pair => pair.Key, pair => new ScrollViewer
+        {
+            Content = new Grid { Children = { pair.Value } },
+            Padding = new(20, 10, 20, 24),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        });
         pages["About"].VerticalContentAlignment = VerticalAlignment.Center;
         foreach (var page in pages.Values) SettingsEditBehavior.Attach(page, this);
         foreach (var (key, label, icon) in categories)
@@ -308,7 +358,11 @@ public sealed partial class MainPage
             if (args.SelectedItem is not NavigationViewItem { Tag: string key } item ||
                 !Equals(navigation.SelectedItem, item)) return;
             _selectedSettingsPage = key;
-            pageHost.Content = pages[key];
+            if (!ReferenceEquals(pageHost.Content, pages[key]))
+            {
+                pageHost.Content = pages[key];
+                if (pageHost.IsLoaded) RevealSettingsPane();
+            }
             if (_explicitSettingsItems.RemoveWhere(previous => !Equals(previous, item)) != 0)
                 SyncSettingsNavigation(editor.Settings);
             if (key == "Shortcuts") RefreshKeyboardShortcuts();
@@ -324,7 +378,7 @@ public sealed partial class MainPage
                 _viewModel.CurrentSection != "Settings") return;
             navigation.SelectedItem = navigation.MenuItems.OfType<NavigationViewItem>().Single(item => Equals(item.Tag, "DLC"));
         };
-        SettingsPages.Content = navigation;
+        SettingsPages.Content = new SettingsNavigationHost(navigation);
     }
 
     private void SyncSettingsNavigation(AppSettings settings)

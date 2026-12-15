@@ -8,12 +8,16 @@ service contract.
 
 ## Product surfaces
 
-- **Main window:** Space, Clipboard, Pinned, Search, Music, and Settings live under
-  `src/DropSpace.App/Views` and are coordinated by view models in
-  `src/DropSpace.App/ViewModels`.
+- The main window has Space, Clipboard, Pinned and Music, with Settings in the navigation
+  footer. Item search runs within the current collection. See `src/DropSpace.App/Views`
+  and `src/DropSpace.App/ViewModels`. `CardRows` publishes replacements to the main list
+  and Island retrieval. The main list keeps folded members in its underlying projection.
 - **Dynamic Island:** compact and expanded quick-access surfaces live under
   `src/DropSpace.App/Views/Island`; overlay lifecycle, placement, material, and motion services
-  live under `src/DropSpace.App/Services`.
+  live under `src/DropSpace.App/Services`. Windows Graphics Capture and the glass shaders
+  are in `src/DropSpace.MusicBackground/LiquidGlass`. For sampling or presenter changes,
+  the optional `-CheckProjection` in `scripts/Measure-LiquidGlass.ps1` checks registration
+  after desktop composition. See [Windows motion](../../../../docs/dev/windows-motion.md).
 - **Core behavior:** reusable models, policies, state machines, and service contracts live in
   `src/DropSpace.Core`.
 - **Infrastructure:** SQLite, payload storage, update transports, previews, lyrics, networking,

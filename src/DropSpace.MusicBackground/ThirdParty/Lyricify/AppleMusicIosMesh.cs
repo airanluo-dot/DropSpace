@@ -147,6 +147,28 @@ namespace Lyricify.Backgrounds.AppleMusicInspired.Ios.Shared.Rendering
             return (vertices, indices);
         }
 
+        // The grid is closed and both triangle windings are drawn. Its outline
+        // therefore covers every point inside the four boundary chains, even
+        // where a cell folds. PinchVertex interpolates each vertex between
+        // From and To, so bounds on both endpoints hold for the entire warp.
+        // Keep the whole underlay if any edge except the bottom can enter.
+        internal static float CoveredFractionFromTop(ReadOnlySpan<AppleMusicPinchVertex> grid)
+        {
+            var side = (int)Math.Sqrt(grid.Length);
+            if (side < 2 || side * side != grid.Length) return 0;
+            var bottom = -1f;
+            for (int i = 0; i < side; i++)
+            {
+                ref readonly var left = ref grid[i * side];
+                ref readonly var right = ref grid[(i + 1) * side - 1];
+                ref readonly var top = ref grid[grid.Length - side + i];
+                if (left.From.X > -1 || left.To.X > -1 || right.From.X < 1 || right.To.X < 1 ||
+                    top.From.Y < 1 || top.To.Y < 1) return 0;
+                bottom = Math.Max(bottom, Math.Max(grid[i].From.Y, grid[i].To.Y));
+            }
+            return Math.Max(0, (1 - bottom) * .5f);
+        }
+
         private static Vector2[,] ToGrid(Vector2[] points, int controlPointCount)
         {
             var result = new Vector2[controlPointCount, controlPointCount];

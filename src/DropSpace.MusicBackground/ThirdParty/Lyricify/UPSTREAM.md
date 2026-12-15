@@ -70,5 +70,14 @@ DropSpace modifications for 1.4 Beta 1 (2026-12-12)
 - Settle an in-flight artwork crossfade on the current cover and clear the last
   audio pulse when the user switches to reduced motion.
 
+- Let a resized glass frame supersede a queued frame with obsolete dimensions.
+  The music presenter retains its existing sync interval.
+
+DropSpace modifications for 1.4 motion review (2026-12-15)
+
+- Bound the opaque lyric mesh from its two endpoint grids at creation. Draw
+  the underlying material only where the grid can expose it. Preserve both
+  windings, the existing vertex positions, pixel shaders and full blur kernel.
+
 The local `MusicFlowBackground.cs` control, its lifecycle adaptation, and the
 `LiquidGlass/` capture/renderer/shader are DropSpace code.

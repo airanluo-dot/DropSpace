@@ -45,13 +45,13 @@ internal sealed class MusicLyricRow : Grid
     private int _completedLength = -1;
     private CompositionVisualSurface? _surface;
     private CompositionSurfaceBrush? _surfaceBrush;
-    private CompositionEffectFactory? _factory;
+    private readonly Func<Compositor, CompositionEffectBrush> _createBlur;
     private CompositionEffectBrush? _blur;
     private CompositionLinearGradientBrush? _edge;
     private CompositionMaskBrush? _mask;
     private SpriteVisual? _sprite;
     private float _blurAmount = -1, _emphasis = -1;
-    private float _edgeStart, _edgeEnd;
+    private float _edgeStart, _edgeEnd, _rowTop, _rowHeight;
     private bool _reducedMotion;
     internal bool TranslationVisible => _translation.Visibility == Visibility.Visible;
     internal double HighlightedCharacters { get; private set; }
@@ -59,8 +59,9 @@ internal sealed class MusicLyricRow : Grid
     internal bool EffectReady => _sprite is not null;
     internal string? EffectFailure { get; private set; }
 
-    internal MusicLyricRow()
+    internal MusicLyricRow(Func<Compositor, CompositionEffectBrush> createBlur)
     {
+        _createBlur = createBlur;
         _original.Inlines.Add(_run);
         _text.Children.Add(_original);
         _content.Children.Add(_text); _content.Children.Add(_translation);
@@ -268,7 +269,7 @@ internal sealed class MusicLyricRow : Grid
         _layoutDirty = _glyphs.Count == 0;
     }
 
-    internal void Focus(int distance, bool idle, double top, double viewportHeight, bool reducedMotion)
+    internal void Focus(int distance, bool idle, double top, double viewportHeight, bool reducedMotion, float revealInset)
     {
         EnsureEffect();
         var amount = !idle || distance == 0 ? 0 : (float)Math.Min(7, .9 + distance * 1.15);
@@ -278,7 +279,14 @@ internal sealed class MusicLyricRow : Grid
         var settle = reducedMotion && !_reducedMotion;
         _reducedMotion = reducedMotion;
         if (_blur is not null && (settle || Math.Abs(_blurAmount - amount) > .01f))
-            Animate(_blur.Properties, "Softness.BlurAmount", amount, reducedMotion);
+        {
+            // A newly created clear row can sample the original surface
+            // directly. Once it needs softness, keep the brush connected so
+            // subsequent in-flight returns remain continuous.
+            if (_blurAmount <= 0 && amount > 0) _mask!.Source = _blur;
+            if (amount > 0 || _blurAmount > 0 || settle)
+                Animate(_blur.Properties, "Softness.BlurAmount", amount, reducedMotion);
+        }
         if (settle || Math.Abs(_emphasis - opacity) > .01f)
             Animate(ElementCompositionPreview.GetElementVisual(this), "Opacity", opacity, reducedMotion);
         _blurAmount = amount; _emphasis = opacity;
@@ -286,11 +294,33 @@ internal sealed class MusicLyricRow : Grid
         {
             // The same viewport-relative gradient crosses every row, so the
             // first/last glyph fades continuously rather than one whole row at a time.
-            var start = (float)-top;
+            _rowTop = (float)top;
             var end = (float)(viewportHeight - top);
-            if (_edgeStart != start) _edge.StartPoint = new Vector2(0, _edgeStart = start);
             if (_edgeEnd != end) _edge.EndPoint = new Vector2(0, _edgeEnd = end);
+            SetRevealInset(revealInset);
         }
+    }
+
+    internal void SetRevealInset(float inset)
+    {
+        // During the portrait handoff, feather the moving edge with the row's
+        // existing mask. Keep its lower endpoint fixed and avoid new surfaces.
+        if (_edge is null) return;
+        var start = Math.Min(_edgeEnd - 1, inset - _rowTop);
+        if (_edgeStart == start) return;
+        // A mask change dirties the whole composition surface. The gradient
+        // is constant between its white stops and outside its ends. Keep the
+        // actual brush coordinates while both poses cover this entire row
+        // with the same alpha, allowing one DIP for edge filtering.
+        if (_edgeStart < _edgeEnd)
+        {
+            var smaller = Math.Min(_edgeStart, start);
+            var larger = Math.Max(_edgeStart, start);
+            if (smaller >= _rowHeight + 1 || _edgeEnd <= -1) return;
+            if (larger + .10f * (_edgeEnd - larger) <= -1 &&
+                smaller + .88f * (_edgeEnd - smaller) >= _rowHeight + 1) return;
+        }
+        _edge.StartPoint = new Vector2(0, _edgeStart = start);
     }
 
     private void EnsureEffect()
@@ -304,8 +334,7 @@ internal sealed class MusicLyricRow : Grid
             _surfaceBrush = compositor.CreateSurfaceBrush(_surface);
             _surfaceBrush.Stretch = CompositionStretch.None;
             _surfaceBrush.HorizontalAlignmentRatio = _surfaceBrush.VerticalAlignmentRatio = 0;
-            _factory = compositor.CreateEffectFactory(new GaussianBlurEffectDescription("Softness", new CompositionEffectSourceParameter("content")), ["Softness.BlurAmount"]);
-            _blur = _factory.CreateBrush(); _blur.SetSourceParameter("content", _surfaceBrush);
+            _blur = _createBlur(compositor); _blur.SetSourceParameter("content", _surfaceBrush);
             _edge = compositor.CreateLinearGradientBrush();
             _edgeStart = _edgeEnd = float.NaN;
             _edge.MappingMode = CompositionMappingMode.Absolute;
@@ -313,7 +342,7 @@ internal sealed class MusicLyricRow : Grid
             _edge.ColorStops.Add(compositor.CreateColorGradientStop(.10f, Colors.White));
             _edge.ColorStops.Add(compositor.CreateColorGradientStop(.88f, Colors.White));
             _edge.ColorStops.Add(compositor.CreateColorGradientStop(1, Colors.Transparent));
-            _mask = compositor.CreateMaskBrush(); _mask.Source = _blur; _mask.Mask = _edge;
+            _mask = compositor.CreateMaskBrush(); _mask.Source = _surfaceBrush; _mask.Mask = _edge;
             _sprite = compositor.CreateSpriteVisual(); _sprite.Brush = _mask;
             ElementCompositionPreview.SetElementChildVisual(_output, _sprite);
             // Hide only the source's ancestor: the captured source subtree remains
@@ -332,6 +361,7 @@ internal sealed class MusicLyricRow : Grid
     {
         if (_surface is null || _sprite is null) return;
         var size = new Vector2((float)Math.Max(1, ActualWidth), (float)Math.Max(1, ActualHeight));
+        _rowHeight = size.Y;
         _surface.SourceSize = size; _sprite.Size = size;
     }
 
@@ -356,7 +386,7 @@ internal sealed class MusicLyricRow : Grid
         ElementCompositionPreview.GetElementVisual(_sourceHost).Opacity = 1;
         _sprite?.Dispose(); _sprite = null;
         _mask?.Dispose(); _mask = null; _edge?.Dispose(); _edge = null;
-        _blur?.Dispose(); _blur = null; _factory?.Dispose(); _factory = null;
+        _blur?.Dispose(); _blur = null;
         _surfaceBrush?.Dispose(); _surfaceBrush = null; _surface?.Dispose(); _surface = null;
         _blurAmount = -1;
     }

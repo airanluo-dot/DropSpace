@@ -23,7 +23,8 @@ public sealed partial class MainWindow : Window, IAsyncDisposable
     private readonly ILogger<MainWindow> _logger;
     private Views.MainPage _mainPage;
     private readonly Func<Views.MainPage> _createMainPage;
-    private AppLanguagePreference _displayLanguage;
+    private string _displayLanguage;
+    private bool _languageRefreshQueued;
     private readonly MediaViewModel _media;
     private NativeTrayService? _tray;
     private bool _allowClose;
@@ -107,7 +108,9 @@ public sealed partial class MainWindow : Window, IAsyncDisposable
         NativeApplicationIcon.ApplyToWindow(WindowNative.GetWindowHandle(this), AppWindow);
         AppWindow.Resize(new SizeInt32(980, 680));
         AppWindow.Closing += OnAppWindowClosing;
-        _displayLanguage = viewModel.Language;
+        // App resolved the current resource language before constructing us.
+        // The persisted preference may reach the view model after activation.
+        _displayLanguage = strings.Culture.Name;
         _createMainPage = () => new Views.MainPage(
             viewModel,
             WindowNative.GetWindowHandle(this),
@@ -153,8 +156,8 @@ public sealed partial class MainWindow : Window, IAsyncDisposable
             var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest)?.WorkArea;
             var minimumWidth = Math.Min((int)Math.Ceiling(MinimumWidthDip * scale), area?.Width ?? int.MaxValue);
             var minimumHeight = Math.Min((int)Math.Ceiling(MinimumHeightDip * scale), area?.Height ?? int.MaxValue);
-            presenter.PreferredMinimumWidth = minimumWidth;
-            presenter.PreferredMinimumHeight = minimumHeight;
+            if (presenter.PreferredMinimumWidth != minimumWidth) presenter.PreferredMinimumWidth = minimumWidth;
+            if (presenter.PreferredMinimumHeight != minimumHeight) presenter.PreferredMinimumHeight = minimumHeight;
             if (presenter.State == OverlappedPresenterState.Restored &&
                 (AppWindow.Size.Width < minimumWidth || AppWindow.Size.Height < minimumHeight))
                 AppWindow.Resize(new SizeInt32(Math.Max(minimumWidth, AppWindow.Size.Width), Math.Max(minimumHeight, AppWindow.Size.Height)));
@@ -166,12 +169,15 @@ public sealed partial class MainWindow : Window, IAsyncDisposable
     private void OnMediaSectionChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
         if (args.PropertyName == nameof(MainViewModel.CurrentSection)) UpdateMediaVisibility();
-        if (args.PropertyName == nameof(MainViewModel.Language) && _displayLanguage != _viewModel.Language)
+        if (args.PropertyName == nameof(MainViewModel.Language) &&
+            _displayLanguage != _strings.Culture.Name && !_languageRefreshQueued)
         {
-            _displayLanguage = _viewModel.Language;
-            DispatcherQueue.TryEnqueue(() =>
+            _languageRefreshQueued = true;
+            if (!DispatcherQueue.TryEnqueue(() =>
             {
-                if (_allowClose) return;
+                _languageRefreshQueued = false;
+                if (_allowClose || _displayLanguage == _strings.Culture.Name) return;
+                _displayLanguage = _strings.Culture.Name;
                 _mainPage.ModulePresentationChanged -= OnModulePresentationChanged;
                 _mainPage.Retire();
                 _mainPage = _createMainPage();
@@ -181,7 +187,7 @@ public sealed partial class MainWindow : Window, IAsyncDisposable
                 XamlResourceOverride.Apply(this, "MainWindow");
                 XamlResourceOverride.Apply(AppTitleBar, "MainTitleBar");
                 _tray?.SetPaused(_viewModel.IsClipboardPaused);
-            });
+            })) _languageRefreshQueued = false;
         }
     }
     private void UpdateMediaVisibility()
@@ -227,12 +233,13 @@ public sealed partial class MainWindow : Window, IAsyncDisposable
     {
         if (Content is FrameworkElement root)
         {
-            root.RequestedTheme = preference switch
+            var desired = preference switch
             {
                 ThemePreference.Light => ElementTheme.Light,
                 ThemePreference.Dark => ElementTheme.Dark,
                 _ => ElementTheme.Default,
             };
+            if (root.RequestedTheme != desired) root.RequestedTheme = desired;
         }
     }
 

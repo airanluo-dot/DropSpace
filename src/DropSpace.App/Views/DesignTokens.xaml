@@ -92,6 +92,12 @@
     <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
     <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
   </Style>
+  <Style x:Key="DropSpaceSliderFeedbackStyle" TargetType="Border">
+    <Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+  </Style>
+  <Style x:Key="DropSpaceDisabledTextStyle" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="{ThemeResource TextFillColorDisabledBrush}" />
+  </Style>
   <Style x:Key="DropSpaceSecondaryTextStyle" TargetType="TextBlock">
     <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
   </Style>
@@ -123,7 +129,8 @@
   <Style x:Key="DropSpaceSectionTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource SubtitleTextBlockStyle}">
     <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
-  <Style x:Key="DropSpaceItemButtonStyle" TargetType="Button">
+  <Style x:Key="DropSpaceItemButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+    <Setter Property="CornerRadius" Value="6" />
     <Setter Property="MinHeight" Value="34" />
     <Setter Property="Padding" Value="12,5" />
     <Setter Property="FontSize" Value="13" />

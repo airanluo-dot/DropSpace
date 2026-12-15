@@ -21,6 +21,8 @@ public sealed class WidgetViewModel : ObservableObject, IAsyncDisposable
     private readonly Channel<bool> _visibility = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { SingleReader = true, FullMode = BoundedChannelFullMode.DropOldest });
     private readonly Task _worker;
     private WidgetDataSnapshot? _snapshot;
+    private WidgetLayout _lastLayout;
+    private bool _lastEnabled, _lastClipboardPaused;
     private bool _disposed;
     private readonly System.Diagnostics.Stopwatch _stopwatch = new();
     private readonly IAppStringLocalizer _strings;
@@ -70,6 +72,9 @@ public sealed class WidgetViewModel : ObservableObject, IAsyncDisposable
     {
         _main = main; _data = data; _dispatcher = dispatcher;
         _strings = strings;
+        _lastLayout = Layout;
+        _lastEnabled = Enabled;
+        _lastClipboardPaused = ClipboardPaused;
         StopwatchToggleCommand = new RelayCommand(() => { if (_stopwatch.IsRunning) _stopwatch.Stop(); else _stopwatch.Start(); OnPropertyChanged(nameof(StopwatchText)); });
         StopwatchResetCommand = new RelayCommand(() => { _stopwatch.Reset(); OnPropertyChanged(nameof(StopwatchText)); });
         ClipboardPauseCommand = new AsyncRelayCommand(async () =>
@@ -113,9 +118,23 @@ public sealed class WidgetViewModel : ObservableObject, IAsyncDisposable
     private void OnSettingsChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName != nameof(MainViewModel.Settings)) return;
-        OnPropertyChanged(nameof(Layout)); OnPropertyChanged(nameof(Enabled));
-        OnPropertyChanged(nameof(ClipboardPauseLabel));
-        _visibility.Writer.TryWrite(Enabled && _visibleOwners.Count > 0);
+        var layout = Layout;
+        // Settings normalization can return a fresh list for unrelated edits.
+        // Do not destroy a live timer popup or restart sampling in that case.
+        if (_lastLayout.Compact != layout.Compact || !_lastLayout.Expanded.SequenceEqual(layout.Expanded))
+            OnPropertyChanged(nameof(Layout));
+        _lastLayout = layout;
+        if (_lastEnabled != Enabled)
+        {
+            _lastEnabled = Enabled;
+            OnPropertyChanged(nameof(Enabled));
+            _visibility.Writer.TryWrite(Enabled && _visibleOwners.Count > 0);
+        }
+        if (_lastClipboardPaused != ClipboardPaused)
+        {
+            _lastClipboardPaused = ClipboardPaused;
+            OnPropertyChanged(nameof(ClipboardPauseLabel));
+        }
     }
     // The view reads elapsed time together with each sample. Stopwatch commands
     // still notify immediately, independently of the one-second sample clock.

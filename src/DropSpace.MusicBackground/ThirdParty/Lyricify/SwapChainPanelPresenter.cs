@@ -29,6 +29,7 @@ internal sealed class SwapChainPanelPresenter : IDisposable
     internal ID3D11RenderTargetView RenderTarget =>
         renderTarget ?? throw new InvalidOperationException("The swap chain has no drawable back buffer.");
     private bool firstFrameRaised;
+    private readonly PresentParameters partialFrame = new() { DirtyRectangles = new Vortice.RawRect[1] };
 
     internal nint DiagnosticSwapChainAddress => swapChain?.NativePointer ?? 0;
 
@@ -111,10 +112,18 @@ internal sealed class SwapChainPanelPresenter : IDisposable
     internal ID3D11Texture2D GetDiagnosticBackBuffer() =>
         swapChain?.GetBuffer<ID3D11Texture2D>(0) ?? throw new InvalidOperationException("No swap chain.");
 
-    public void Present()
+    public void Present(bool replacePending = false, Vortice.RawRect? damage = null)
     {
         if (swapChain == null) return;
-        swapChain.Present(1, PresentFlags.None).CheckError();
+        // A newly sized Island supersedes the previous outline. DWM still
+        // composites at vblank. Neither the chain nor this call allows tearing.
+        var interval = replacePending ? 0 : 1;
+        if (damage is { } rect)
+        {
+            partialFrame.DirtyRectangles[0] = rect;
+            swapChain.Present(interval, PresentFlags.None, partialFrame).CheckError();
+        }
+        else swapChain.Present(interval, PresentFlags.None).CheckError();
         if (firstFrameRaised) return;
         firstFrameRaised = true;
         firstFramePresented?.Invoke();

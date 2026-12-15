@@ -1,4 +1,4 @@
-using Microsoft.UI.Xaml.Media;
+using DropSpace.Rendering;
 
 namespace DropSpace.App.Views.Island;
 
@@ -7,7 +7,7 @@ internal sealed class MediaRenderQueue(Func<bool> canRender, Action render)
 {
     private bool _dirty;
     private bool _queued;
-    private EventHandler<object>? _handler;
+    private Action? _handler;
 
     public void Request()
     {
@@ -15,16 +15,16 @@ internal sealed class MediaRenderQueue(Func<bool> canRender, Action render)
         if (_queued || !canRender()) return;
         _queued = true;
         _handler ??= CreateHandler();
-        CompositionTarget.Rendering += _handler;
+        CompositionFrames.Tick += _handler;
     }
 
-    private EventHandler<object> CreateHandler()
+    private Action CreateHandler()
     {
-        EventHandler<object>? handler = null;
-        handler = (_, _) =>
+        Action? handler = null;
+        handler = () =>
         {
             if (!_queued || !ReferenceEquals(handler, _handler)) return;
-            CompositionTarget.Rendering -= handler;
+            CompositionFrames.Tick -= handler;
             _queued = false;
             if (!canRender()) return;
             _dirty = false;
@@ -45,7 +45,7 @@ internal sealed class MediaRenderQueue(Func<bool> canRender, Action render)
     public void Cancel()
     {
         if (!_queued) return;
-        CompositionTarget.Rendering -= _handler;
+        CompositionFrames.Tick -= _handler;
         _queued = false;
         // WinUI may already have copied this callback for the current frame. Only
         // a cancelled subscription needs a fresh identity on the next request.

@@ -36,7 +36,12 @@ public readonly record struct OverlaySpringProfile(
     double RestSpeed,
     bool IsInstant = false)
 {
-    public static OverlaySpringProfile Geometry { get; } = new(20, 0.92, 0.025, 0.025);
+    // Convert the positional rest tolerance (DIP) to speed (DIP/s) using
+    // the spring's angular frequency. The old unit mismatch kept rewriting
+    // the shutter long after bounds rounded to their final physical pixels.
+    // Keep the small recoil below half a pixel even for long high-DPI
+    // travel. Preserve the initial response and incoming reversal velocity.
+    public static OverlaySpringProfile Geometry { get; } = new(20.6, 0.95, 0.025, 20.6 * 0.025);
 
     public static OverlaySpringProfile SurfaceOpacity { get; } = new(26, 1, 0.018, 0.025);
 

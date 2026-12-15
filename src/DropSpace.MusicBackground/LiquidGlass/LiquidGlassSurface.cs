@@ -2,7 +2,6 @@ using System.Runtime.InteropServices;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 using Windows.Graphics.Capture;
 using Windows.Graphics.DirectX.Direct3D11;
@@ -12,13 +11,23 @@ using Vortice.Direct3D11;
 namespace DropSpace.Rendering;
 
 public readonly record struct GlassOptions(float Blur, float Refraction, float Dispersion, float DarkOverlay, bool BlackGradient, float RefractionWidth = 100, bool ReverseGradient = false);
-public readonly record struct GlassFrame(int Left, int Top, int Width, int Height, int TopRadius, int BottomRadius, float Dpi, float ExpandedProgress = 0);
+// Client pixels on entry. SetGeometry translates this to panel-local pixels
+// once, keeping the panel origin for the inverse desktop coordinate transform.
+public readonly record struct GlassFrame(int Left, int Top, int Width, int Height, int TopRadius, int BottomRadius,
+    int HostWidth, int HostHeight, float Dpi, float ExpandedProgress = 0, bool Morphing = false);
 
 /// <summary>A background-only surface. Capture is memory-only and stops whenever the island is hidden.</summary>
 public sealed class LiquidGlassSurface : Grid, IDisposable
 {
     private readonly nint _window;
-    private readonly SwapChainPanel _panel = new() { IsHitTestVisible = false };
+    private readonly SwapChainPanel _panel = new()
+    {
+        IsHitTestVisible = false, UseLayoutRounding = false,
+        HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+    };
+    private int _panelLeft, _panelTop;
+    private (int HostWidth, int HostHeight, int Width, int Height, int Top, float Dpi) _layout;
+    private bool _fullExtent;
     private readonly DispatcherQueueTimer _timer;
     private readonly DispatcherQueue _uiQueue;
     private LiquidGlassRenderer? _renderer;
@@ -28,7 +37,7 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
     private TypedEventHandler<GraphicsCaptureItem, object>? _captureClosed;
     private GraphicsCaptureSession? _session;
     private ID3D11Texture2D? _lastFrame;
-    private Direct3D11CaptureFrame? _displayedCapture;
+    private CaptureInterop.FrameLease? _displayedCapture;
     private CaptureRateControl? _captureRateControl;
     private double _displayRefreshRate = 60;
     private nint _monitor;
@@ -42,7 +51,7 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
     private bool _hasRendered;
     private bool _waitingForPanelLayout;
     private bool _hostMovePending;
-    private EventHandler<object>? _hostMoveHandler;
+    private Action? _hostMoveHandler;
     private CaptureInterop.Point _renderedOrigin;
     private double _renderedPanelWidth, _renderedPanelHeight;
     private GlassRefreshMeasurement? _measurement;
@@ -53,6 +62,9 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
     public double TargetRefreshRate { get; private set; } = 30;
     public bool HasCaptureRateControl => _captureRateControl?.IsSupported == true;
     public event EventHandler? StateChanged;
+    // If an outline is due, consume this lease and project it together with
+    // that outline, instead of submitting the previous shape first.
+    public Action? BeforeFrameRender { get; set; }
 
     public LiquidGlassSurface(nint window)
     {
@@ -101,9 +113,36 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
         // minimum can otherwise skip alternating vblanks on high-Hz displays.
         _captureRateControl?.SetRate(TargetRefreshRate >= _displayRefreshRate ? 0 : captureHz / .9);
     }
-    public void SetGeometry(GlassFrame frame)
+    public void SetGeometry(GlassFrame frame, int preferredWidth, int preferredHeight, int preferredTop)
     {
         if (_disposed || frame.Width <= 0 || frame.Height <= 0) return;
+        var layout = (frame.HostWidth, frame.HostHeight, preferredWidth, preferredHeight, preferredTop, frame.Dpi);
+        var resized = _layout != layout;
+        if (resized) _fullExtent = false;
+        var width = Math.Min(frame.HostWidth, preferredWidth);
+        var height = Math.Min(frame.HostHeight, preferredHeight);
+        var left = (frame.HostWidth - width) / 2;
+        var top = preferredTop;
+        // A nonstandard pose can grow to the full client just once. Never
+        // crop the lens or move a previously rendered image with the shape.
+        if (!_fullExtent && (frame.Left < left || frame.Left + frame.Width > left + width ||
+            frame.Top < top || frame.Top + frame.Height > top + height || top + height > frame.HostHeight))
+        {
+            _fullExtent = true;
+            resized = true;
+        }
+        if (_fullExtent) { left = top = 0; width = frame.HostWidth; height = frame.HostHeight; }
+        if (resized)
+        {
+            _layout = layout;
+            _panelLeft = left;
+            _panelTop = top;
+            _panel.Margin = new Thickness(left / (double)frame.Dpi, top / (double)frame.Dpi, 0, 0);
+            _panel.Width = width / (double)frame.Dpi;
+            _panel.Height = height / (double)frame.Dpi;
+            _dirty = true;
+        }
+        frame = frame with { Left = frame.Left - left, Top = frame.Top - top, HostWidth = width, HostHeight = height };
         _dirty |= _frame != frame; _frame = frame;
         if (_wanted) { EnsureStarted(); Render(); }
     }
@@ -127,14 +166,14 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
         if (_hostMovePending) return;
         _hostMovePending = true;
         _hostMoveHandler ??= CreateHostMoveHandler(_generation);
-        CompositionTarget.Rendering += _hostMoveHandler;
+        CompositionFrames.Tick += _hostMoveHandler;
     }
 
-    private EventHandler<object> CreateHostMoveHandler(int generation) => (_, _) =>
+    private Action CreateHostMoveHandler(int generation) => () =>
     {
         // A callback copied before Stop must not consume a new monitor's move.
         if (generation != _generation || !_hostMovePending) return;
-        CompositionTarget.Rendering -= _hostMoveHandler;
+        CompositionFrames.Tick -= _hostMoveHandler;
         _hostMovePending = false;
         Render();
     };
@@ -163,7 +202,13 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
             var info = new CaptureInterop.MonitorInfo { Size = Marshal.SizeOf<CaptureInterop.MonitorInfo>() };
             if (!CaptureInterop.GetMonitorInfoW(_monitor, ref info)) throw new InvalidOperationException("Cannot resolve the island monitor.");
             _monitorRect = info.Monitor;
-            _renderer = new LiquidGlassRenderer(_panel);
+            _renderer = new LiquidGlassRenderer(_panel, changed =>
+            {
+                if (_disposed || !_wanted || _diagnosticFrozen || generation != _generation) return;
+                if (!changed) { _measurement?.SkippedRender(); return; }
+                _dirty = true;
+                Render();
+            });
             _renderer.Measurement = _measurement;
             _captureDevice = CaptureInterop.CreateCaptureDevice(_renderer.Device);
             _item = CaptureInterop.CreateMonitorItem(_monitor);
@@ -219,6 +264,7 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
     {
         if (!_wanted || _disposed) return;
         _measurement?.Tick();
+        var changed = false;
         try
         {
             if (CaptureInterop.MonitorFromWindow(_window, 2) != _monitor) { Stop(); EnsureStarted(); return; }
@@ -230,13 +276,17 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
                 if (capture is not null)
                 {
                     _measurement?.Capture(capture.SystemRelativeTime, receivedAt);
-                    resized = capture.ContentSize.Width != _captureSize.Width || capture.ContentSize.Height != _captureSize.Height;
+                    var size = capture.ContentSize;
+                    resized = size.Width != _captureSize.Width || size.Height != _captureSize.Height;
                     if (!resized)
                     {
-                        var texture = CaptureInterop.GetTexture(capture.Surface);
-                        _lastFrame?.Dispose(); _displayedCapture?.Dispose();
+                        var texture = CaptureInterop.GetTexture(capture);
+                        var previousTexture = _lastFrame;
+                        var previousCapture = _displayedCapture;
                         _lastFrame = texture; _displayedCapture = capture; capture = null;
-                        _dirty = true;
+                        try { previousTexture?.Dispose(); }
+                        finally { previousCapture?.Dispose(); }
+                        changed = _dirty = true;
                     }
                 }
                 else _measurement?.EmptyPoll();
@@ -245,9 +295,10 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
             // The retained lease is not copied in full. Only the padded island
             // region is copied by Render; pending/producer buffers remain available.
             if (resized) { Stop(); EnsureStarted(); return; }
-            if (_dirty) Render();
         }
-        catch (Exception error) when (error is not OutOfMemoryException) { Fail(error); }
+        catch (Exception error) when (error is not OutOfMemoryException) { Fail(error); return; }
+        if (changed && _hasRendered) BeforeFrameRender?.Invoke();
+        if (_dirty && _wanted && !_disposed) Render();
     }
 
     private void Render()
@@ -268,8 +319,8 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
                 _measurement?.SkippedRender();
                 return;
             }
-            _renderer.Render(_lastFrame, origin.X + _frame.Left - _monitorRect.Left, origin.Y + _frame.Top - _monitorRect.Top,
-                _frame, _options, (float)(_frame.Width / width), (float)(_frame.Height / height));
+            _renderer.Render(_lastFrame, origin.X + _panelLeft + _frame.Left - _monitorRect.Left, origin.Y + _panelTop + _frame.Top - _monitorRect.Top,
+                _frame, _options, _frame.Dpi, _frame.Dpi);
             if (measuredAt != 0) _measurement?.Render(measuredAt);
             _hasRendered = true; _renderedOrigin = origin;
             _renderedPanelWidth = width; _renderedPanelHeight = height;
@@ -289,9 +340,9 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
         if (_lastFrame is null || _renderer is null || !IsReady) throw new InvalidOperationException("Glass is not ready.");
         var origin = new CaptureInterop.Point();
         if (!CaptureInterop.ClientToScreen(_window, ref origin)) throw new InvalidOperationException("Cannot locate the island.");
-        return _renderer.CompareSampling(_lastFrame, origin.X + _frame.Left - _monitorRect.Left,
-            origin.Y + _frame.Top - _monitorRect.Top, _frame, _options,
-            (float)(_frame.Width / _panel.ActualWidth), (float)(_frame.Height / _panel.ActualHeight), compareWidth);
+        return _renderer.CompareSampling(_lastFrame, origin.X + _panelLeft + _frame.Left - _monitorRect.Left,
+            origin.Y + _panelTop + _frame.Top - _monitorRect.Top, _frame, _options,
+            _frame.Dpi, _frame.Dpi, compareWidth);
     }
     public object? EndDiagnosticMeasurement()
     {
@@ -328,7 +379,7 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
     {
         if (_hostMovePending)
         {
-            CompositionTarget.Rendering -= _hostMoveHandler;
+            CompositionFrames.Tick -= _hostMoveHandler;
             _hostMovePending = false;
         }
         _hostMoveHandler = null;
@@ -354,6 +405,7 @@ public sealed class LiquidGlassSurface : Grid, IDisposable
     {
         if (_disposed) return;
         _disposed = true; _wanted = false;
+        BeforeFrameRender = null;
         Loaded -= OnLoaded; Unloaded -= OnUnloaded; _timer.Tick -= OnMonitorTick;
         _panel.SizeChanged -= OnPanelSizeChanged;
         Stop(); Children.Clear();

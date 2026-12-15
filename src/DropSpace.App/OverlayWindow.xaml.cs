@@ -14,6 +14,7 @@ using DropSpace.Core.Models;
 using DropSpace.Core.Overlay;
 using DropSpace.Core.Preview;
 using DropSpace.Core.Updates;
+using DropSpace.Rendering;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
@@ -43,7 +44,7 @@ public sealed partial class OverlayWindow : Window
     private struct PagePresentation
     {
         public TranslateTransform? Offset;
-        public double? Opacity, OffsetY;
+        public double? Opacity, OffsetX;
         public Visibility? Visibility;
         public bool? HitTest;
     }
@@ -128,6 +129,7 @@ public sealed partial class OverlayWindow : Window
     private bool _isVisible;
     private bool _hasFrameSubscription;
     private bool _displayAnimationFrames;
+    private bool _applyingAnimationFrame;
     private readonly OverlayFramePacer _framePacer = new();
     private readonly IslandMotionBlurPolicy _motionBlurPolicy = new();
     // Private diagnostic control; no settings or steady-state polling.
@@ -266,7 +268,7 @@ public sealed partial class OverlayWindow : Window
 
             XamlResourceOverride.Apply(this, "OverlayWindow");
             Root.DataContext = viewModel;
-            RetrievalView.Initialize(retrievalViewModel, strings);
+            RetrievalView.Initialize(retrievalViewModel, strings, IsReducedMotion);
             _ = LoadBrandLogoAsync();
             _rightHoldTimer = _dispatcher.CreateTimer();
             _rightHoldTimer.Interval = OverlayPlacementEditSession.HoldDuration;
@@ -293,14 +295,16 @@ public sealed partial class OverlayWindow : Window
                 FallbackSurface,
                 capabilities,
                 _windowHandle,
-                (Grid)Surface.Child,
+                Root,
+                AdvanceCapturedFrame,
                 () => _monitorLayout.GetCachedRefreshRateHz(MonitorId));
+            // The stationary glass plane and moving controls fade together.
             _compositionAnimator = new OverlayCompositionAnimator(
-                Surface,
+                Root,
                 CompactPanel,
                 DragPanel,
                 ExpandedPanel,
-                SurfaceContent,
+                CompactContentScaleHost,
                 InteractionTintOverlay);
             _motion = new OverlayMotionOrchestrator(OverlayMotionValues.Hidden, _compositionAnimator);
             // Register pointer feedback only after its animation owner is ready.
@@ -419,6 +423,7 @@ public sealed partial class OverlayWindow : Window
     }
 
     public string MonitorId => _monitor.Id;
+    internal MonitorDescriptor SurfaceMonitor => _monitor;
 
     internal void ApplyTheme(ThemePreference preference)
     {
@@ -666,6 +671,7 @@ public sealed partial class OverlayWindow : Window
         OverlayMonitorPlacement placement)
     {
         if (_closing) return;
+        var requestTime = Stopwatch.GetTimestamp();
         if (!_mediaViewModel.Settings.IslandAppearance.RightClickHoldToMove) CancelRightHold();
         _presentationSnapshot = snapshot;
         var previousAnchor = _taskbarAnchor;
@@ -829,12 +835,13 @@ public sealed partial class OverlayWindow : Window
         WidgetsExpanded.SetActive(snapshot.State == OverlayState.Expanded && !_historyVisible && page == DropSpace.Core.Island.IslandPage.Widgets);
         SetClipboardPresentationActive(_isVisible && snapshot.State == OverlayState.Expanded && !_historyVisible && page == DropSpace.Core.Island.IslandPage.Clipboard);
         PrepareContentForTarget(target);
-        if (_previousState == OverlayState.DragReady && snapshot.State == OverlayState.Compact)
+        if (_previousState == OverlayState.DragReady && snapshot.State == OverlayState.Compact &&
+            snapshot.Transition?.Cause is OverlayTransitionCause.DropCompleted or OverlayTransitionCause.VisibleDropCompleted)
         {
             _motion.PulseDropTarget(OverlayMotionTokens.DropConfirmationScale);
         }
 
-        var reducedMotion = IsReducedMotion();
+        var reducedMotion = _pageReducedMotion;
         var expandedTransition = (_previousState == OverlayState.Expanded) != (snapshot.State == OverlayState.Expanded);
         if (expandedTransition && !reducedMotion)
         {
@@ -846,9 +853,16 @@ public sealed partial class OverlayWindow : Window
         else if (reducedMotion) ResetMotionBlur();
         _motion.SetTarget(target, reducedMotion);
         MusicCompact.SetGeometrySettled(!_motion.IsGeometryAnimating);
-        StartAnimationFrames(preferDisplayCadence: !reducedMotion && expandedTransition);
+        StartAnimationFrames(preferDisplayCadence: !reducedMotion, requestTime);
         _previousState = snapshot.State;
         UpdateGlowTarget();
+        // All reduced-motion profiles are instantaneous. A stale display
+        // deadline or a timer tick must not defer the actual hit region.
+        if (reducedMotion && !_hideWhenSettled && !_applyingAnimationFrame)
+        {
+            if (_displayAnimationFrames) UseTimerAnimationFrames();
+            OnAnimationFrame();
+        }
     }
 
     private bool _closing;
@@ -895,7 +909,7 @@ public sealed partial class OverlayWindow : Window
         Cleanup("motion blur", ResetMotionBlur);
         Cleanup("animation timer", () => _animationTimer?.Stop());
         if (_displayAnimationFrames)
-            Cleanup("display frame observer", () => CompositionTarget.Rendering -= OnDisplayAnimationFrame);
+            Cleanup("display frame observer", () => CompositionFrames.Tick -= OnDisplayAnimationFrame);
         _displayAnimationFrames = false;
         _hasFrameSubscription = false;
         _framePacer.Reset();
@@ -1067,7 +1081,7 @@ public sealed partial class OverlayWindow : Window
     {
         _mediaGeometryRefreshPending = false;
         if (_closing || _presentationSnapshot is not { } snapshot) return;
-        ApplySnapshot(snapshot, _isActiveWindow, _isActiveWindow, _viewModel.FileDragWakeMode, _viewModel.GetOverlayPlacement(_monitor.Id));
+        ApplySnapshot(snapshot, _isActiveWindow, _isActiveWindow, _viewModel.FileDragWakeMode, _viewModel.GetOverlayPlacement(_monitor));
     }
 
     private void OnCompactPanelVisibilityChanged(DependencyObject sender, DependencyProperty property) =>
@@ -1110,11 +1124,8 @@ public sealed partial class OverlayWindow : Window
             return;
         }
         _noActivateApplied = noActivate;
-        if (_isVisible)
-        {
-            MaintainFullscreenVisibility();
-            return;
-        }
+        // ApplySnapshot maintains stacking once after preparing the host.
+        if (_isVisible) return;
 
         var failuresBeforeFrame = RegionFailureCount;
         // This is pre-show geometry, not a decision to hide the new surface.
@@ -1157,6 +1168,12 @@ public sealed partial class OverlayWindow : Window
     {
         if (_closing || !_isActiveWindow || !_isVisible ||
             !_nativeWindowSafeToShow || _suppressedForFullscreen || _suppressedForPlacementEdit)
+            return;
+
+        // WinUI uses separate popup HWNDs for flyouts and nested menus.
+        // Raising their owner from the fullscreen heartbeat can put the body
+        // in front of an open menu. Resume normal stacking when it closes.
+        if (Root.XamlRoot is { } root && VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Count != 0)
             return;
 
         OverlayNativeFailure? failure;
@@ -1397,20 +1414,33 @@ public sealed partial class OverlayWindow : Window
     {
         _framePacer.SetRefreshRate(_monitorLayout.GetCachedRefreshRateHz(MonitorId));
         _materialController.RefreshDisplayRate();
+        if (_displayAnimationFrames)
+        {
+            // Some WinUI rendering callbacks skip a display period when a
+            // window region changes. Give that deadline a second source.
+            // Rendering, capture and timer all enter the same frame gate.
+            var period = TimeSpan.FromSeconds(1 / _framePacer.RefreshRateHz);
+            if (_animationTimer.Interval != period) _animationTimer.Interval = period;
+            if (!_animationTimer.IsRunning) _animationTimer.Start();
+        }
     }
 
-    private void StartAnimationFrames(bool preferDisplayCadence = false)
+    private void StartAnimationFrames(bool preferDisplayCadence = false, long requestTime = 0)
     {
         if (_closing) return;
         _motionSettled ??= new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var useDisplayCadence = preferDisplayCadence && !IsReducedMotion() && _motion.IsGeometryAnimating;
+        var useDisplayCadence = preferDisplayCadence && (_motion.IsGeometryAnimating || _pageTransition.IsAnimating);
         if (_hasFrameSubscription)
         {
             if (useDisplayCadence && !_displayAnimationFrames) UseDisplayAnimationFrames();
             return;
         }
 
-        _lastFrameTimestamp = Stopwatch.GetTimestamp();
+        // Include work already performed for this input in the first step.
+        // A cold layout must not fast-forward past the beginning of the morph.
+        var now = Stopwatch.GetTimestamp();
+        _lastFrameTimestamp = requestTime == 0 ? now : Math.Max(requestTime,
+            now - (long)(Stopwatch.Frequency / _framePacer.RefreshRateHz));
         _hasFrameSubscription = true;
         if (useDisplayCadence)
         {
@@ -1424,10 +1454,10 @@ public sealed partial class OverlayWindow : Window
     {
         if (_displayAnimationFrames) return;
         _animationTimer.Stop();
+        _displayAnimationFrames = true;
         RefreshAnimationRefreshRate();
         _framePacer.Reset();
-        _displayAnimationFrames = true;
-        CompositionTarget.Rendering += OnDisplayAnimationFrame;
+        CompositionFrames.Tick += OnDisplayAnimationFrame;
     }
 
     private void UseTimerAnimationFrames()
@@ -1435,7 +1465,7 @@ public sealed partial class OverlayWindow : Window
         ResetMotionBlur();
         if (_displayAnimationFrames)
         {
-            CompositionTarget.Rendering -= OnDisplayAnimationFrame;
+            CompositionFrames.Tick -= OnDisplayAnimationFrame;
             _displayAnimationFrames = false;
             _framePacer.Reset();
         }
@@ -1452,7 +1482,7 @@ public sealed partial class OverlayWindow : Window
         _animationTimer?.Stop();
         if (_displayAnimationFrames)
         {
-            CompositionTarget.Rendering -= OnDisplayAnimationFrame;
+            CompositionFrames.Tick -= OnDisplayAnimationFrame;
             _displayAnimationFrames = false;
         }
         _framePacer.Reset();
@@ -1478,23 +1508,31 @@ public sealed partial class OverlayWindow : Window
 
     private void OnTimerAnimationFrame(DispatcherQueueTimer sender, object args)
     {
-        if (!_displayAnimationFrames) OnAnimationFrame(sender, args);
+        OnAnimationFrame();
     }
 
-    private void OnDisplayAnimationFrame(object? sender, object args)
+    private void OnDisplayAnimationFrame()
     {
-        if (_displayAnimationFrames) OnAnimationFrame(sender, args);
+        if (_displayAnimationFrames) OnAnimationFrame();
     }
 
-    private void OnAnimationFrame(object? sender, object args)
+    private void AdvanceCapturedFrame()
     {
-        if (_closing || !_hasFrameSubscription) return;
+        if (_displayAnimationFrames && _motion.IsGeometryAnimating)
+            OnAnimationFrame();
+    }
+
+    private void OnAnimationFrame()
+    {
+        if (_closing || !_hasFrameSubscription || _applyingAnimationFrame) return;
+        _applyingAnimationFrame = true;
         try { ApplyAnimationFrame(); }
         catch
         {
             StopAnimationFrames();
             throw;
         }
+        finally { _applyingAnimationFrame = false; }
     }
 
     private void ApplyAnimationFrame()
@@ -1510,8 +1548,11 @@ public sealed partial class OverlayWindow : Window
             enabled: _motionBlurEnabled && _displayAnimationFrames,
             visible: _isVisible && !_hideWhenSettled,
             animated: _motion.IsGeometryAnimating, reducedMotion: IsReducedMotion());
-        _pageTransition.Step(elapsed);
-        ApplyPageTransition();
+        if (_pageTransition.IsAnimating)
+        {
+            _pageTransition.Step(elapsed);
+            ApplyPageTransition();
+        }
 
         // A display-rate geometry driver does not raise the cadence of media/glow
         // eligibility polling. Its existing independent glow timer is unchanged.
@@ -1531,7 +1572,7 @@ public sealed partial class OverlayWindow : Window
 
         if (_motion.IsAnimating || _pageTransition.IsAnimating)
         {
-            if (_displayAnimationFrames && (!_motion.IsGeometryAnimating || IsReducedMotion()))
+            if (_displayAnimationFrames && ((!_motion.IsGeometryAnimating && !_pageTransition.IsAnimating) || IsReducedMotion()))
                 UseTimerAnimationFrames();
             return;
         }
@@ -1546,7 +1587,7 @@ public sealed partial class OverlayWindow : Window
                 // cannot release its region; retarget from current authority instead.
                 _hideWhenSettled = false;
                 ApplySnapshot(_viewModel.Snapshot with { State = _experience.Current.State }, _isActiveWindow, true,
-                    _viewModel.FileDragWakeMode, _viewModel.GetOverlayPlacement(_monitor.Id));
+                    _viewModel.FileDragWakeMode, _viewModel.GetOverlayPlacement(_monitor));
                 return;
             }
             var fileRevision = _presentationSnapshot?.Revision;
@@ -1593,6 +1634,34 @@ public sealed partial class OverlayWindow : Window
         // a pending hide can keep this surface Compact after the last file leaves.
         CompleteFileDismissal(_presentationSnapshot?.Revision);
         CompleteMotionWaiters();
+        if (_presentedState == OverlayState.Compact)
+        {
+            if (!_acrylicPrepared && _motionBlurEnabled && _materialController.IsUsingDesktopAcrylic && !IsReducedMotion())
+                _dispatcher.TryEnqueue(DispatcherQueuePriority.Low, PrepareIdleAcrylic);
+            if (!_filePageMeasured && _experience.Current.Page == IslandPage.Files && _viewModel.RecentItems.Count != 0)
+                _dispatcher.TryEnqueue(DispatcherQueuePriority.Low, PrepareFilePage);
+        }
+    }
+
+    private bool _filePageMeasured;
+    private void PrepareFilePage()
+    {
+        if (_closing || _filePageMeasured || !_isVisible || _hasFrameSubscription ||
+            _presentedState != OverlayState.Compact || _experience.Current.Page != IslandPage.Files ||
+            FilesExpanded.Visibility != Visibility.Visible || ExpandedPanel.Visibility != Visibility.Collapsed) return;
+        // Measure an already bound, fixed-size list on an idle turn. Its parent
+        // stays collapsed. Never activate the expanded views or change hit tests.
+        ExpandedContentRoot.Measure(new Size(ExpandedNaturalWidth, ExpandedNaturalHeight));
+        _filePageMeasured = true;
+    }
+
+    private bool _acrylicPrepared;
+    private void PrepareIdleAcrylic()
+    {
+        if (_closing || _acrylicPrepared || !_isVisible || _hasFrameSubscription ||
+            !_motionBlurEnabled || !_materialController.IsUsingDesktopAcrylic || IsReducedMotion()) return;
+        _materialController.PrepareMotion();
+        _acrylicPrepared = true;
     }
 
     private void CompleteFileDismissal(long? revision)
@@ -1681,7 +1750,7 @@ public sealed partial class OverlayWindow : Window
                 _isActiveWindow,
                 _isActiveWindow,
                 _viewModel.FileDragWakeMode,
-                _viewModel.GetOverlayPlacement(_monitor.Id));
+                _viewModel.GetOverlayPlacement(_monitor));
         }
     }
 
@@ -1700,10 +1769,11 @@ public sealed partial class OverlayWindow : Window
         var progress = _pageTransition.Progress(page);
         var target = !hidden && page == _pageTransition.Target;
         var visibility = !hidden && (progress > 0 || target) ? Visibility.Visible : Visibility.Collapsed;
-        if (!hidden && last.Opacity != progress)
+        var opacity = progress * (.25 + .75 * progress);
+        if (!hidden && last.Opacity != opacity)
         {
-            element.Opacity = progress;
-            last.Opacity = progress;
+            element.Opacity = opacity;
+            last.Opacity = opacity;
         }
         if (last.Visibility != visibility)
         {
@@ -1722,12 +1792,22 @@ public sealed partial class OverlayWindow : Window
             element.RenderTransform = offset;
             last.Offset = offset;
         }
-        var offsetY = _pageReducedMotion ? 0 : 4 * (1 - progress);
-        if (last.OffsetY != offsetY)
+        var offsetX = _pageReducedMotion || visibility == Visibility.Collapsed
+            ? 0 : 10 * Math.Clamp((int)page - _pageTransition.Position, -1, 1);
+        if (last.OffsetX != offsetX)
         {
-            last.Offset.Y = offsetY;
-            last.OffsetY = offsetY;
+            last.Offset.X = offsetX;
+            last.OffsetX = offsetX;
         }
+    }
+
+    private static double GuardRadius(int pixels, double pixelsPerDip)
+    {
+        // Leave the outer eighth of the curve to the physical coverage
+        // mask, with four pixels of clearance on small capsules. A fixed
+        // inset alone clips partial coverage near the tangents at 200%.
+        var clearance = Math.Max(4, pixels / 8d);
+        return Math.Max(0, pixels - clearance) / pixelsPerDip;
     }
 
     private bool ApplyMotionFrame(OverlayMotionValues values, bool updateGlowTarget = true)
@@ -1744,11 +1824,19 @@ public sealed partial class OverlayWindow : Window
         if (previous?.HeightDips != heightDips) Surface.Height = heightDips;
         FitVerticalMusicToFrame(geometry);
         if (previous?.TopRadiusDips != geometry.TopRadiusDips ||
-            previous?.BottomRadiusDips != geometry.BottomRadiusDips)
+            previous?.BottomRadiusDips != geometry.BottomRadiusDips ||
+            previous?.DpiScale != geometry.DpiScale || previous?.SurfaceScale != geometry.SurfaceScale)
         {
             var radius = new CornerRadius(geometry.TopRadiusDips,
                 geometry.TopRadiusDips, geometry.BottomRadiusDips, geometry.BottomRadiusDips);
             _materialController.SetCornerRadius(radius);
+            // Keep the outer contour with the XAML size on both sides of a
+            // desktop-compositor handoff. Leave the subpixel edge itself to
+            // the coverage mask so antialiasing is never multiplied twice.
+            var pixelsPerDip = geometry.DpiScale * geometry.SurfaceScale;
+            var upper = GuardRadius(signature.TopRadiusPixels, pixelsPerDip);
+            var lower = GuardRadius(signature.BottomRadiusPixels, pixelsPerDip);
+            AcrylicBackdrop.CornerRadius = new CornerRadius(upper, upper, lower, lower);
             InteractionTintOverlay.CornerRadius = radius;
         }
         if (previous?.SurfaceScale != geometry.SurfaceScale)
@@ -1760,10 +1848,11 @@ public sealed partial class OverlayWindow : Window
         CollapseInvisibleContent(values);
         MusicCompact.SetGeometrySettled(!_motion.IsGeometryAnimating);
 
-        // A layout or DPI change can invalidate the allocation even on a
-        // repeated frame. Recheck it before publishing the mask and region.
+        // During a live morph WinUI arranges the controls for this composition
+        // pass. The physical background, native region and glow already share the
+        // projected pixel rectangle, so they do not need a second layout pass.
         var rootWidth = Root.ActualWidth;
-        if (rootWidth > 0 &&
+        if ((!_displayAnimationFrames || !_motion.IsGeometryAnimating) && rootWidth > 0 &&
             (Math.Abs(Surface.ActualWidth - widthDips) > 0.01 ||
              Math.Abs(Surface.ActualHeight - heightDips) > 0.01))
         {
@@ -1777,7 +1866,6 @@ public sealed partial class OverlayWindow : Window
         if (lastTranslation?.X != x) SurfaceTransform.TranslateX = x;
         if (lastTranslation?.Y != y) SurfaceTransform.TranslateY = y;
         _appliedTranslation = (x, y);
-        _materialController.SetGeometry(signature, _monitor.Scale, values.ExpandedContent);
 
         var width = signature.WidthPixels;
         var height = signature.HeightPixels;
@@ -1807,6 +1895,8 @@ public sealed partial class OverlayWindow : Window
             return false;
         }
 
+        _materialController.SetGeometry(geometry, hostWidth, hostHeight, _taskbarAnchor, values.ExpandedContent,
+            _motion.IsGeometryAnimating);
         if (values.Opacity <= 0.001 &&
             (!_hideWhenSettled || !_motion.IsAnimating && !_pageTransition.IsAnimating))
         {
@@ -1944,6 +2034,7 @@ public sealed partial class OverlayWindow : Window
         {
             ExpandedPanel.Visibility = Visibility.Visible;
             ExpandedPanel.IsHitTestVisible = true;
+            if (_experience.Current.Page == IslandPage.Files) _filePageMeasured = true;
         }
         else
         {
@@ -1987,9 +2078,9 @@ public sealed partial class OverlayWindow : Window
             geometry = geometry with { Width = ExpandedNaturalWidth * ExpandedScale, Height = ExpandedNaturalHeight * ExpandedScale, Radius = geometry.Radius * ExpandedScale };
         return state switch
         {
-            OverlayState.DragApproaching or OverlayState.DragReady => Create(geometry.Width, geometry.Height, topOffset, geometry.Radius, 0, 1, 0),
-            OverlayState.Compact => Create(geometry.Width, geometry.Height, topOffset, geometry.Radius, 1, 0, 0),
-            OverlayState.Expanded => Create(geometry.Width, geometry.Height, topOffset, geometry.Radius, 0, 0, 1),
+            OverlayState.DragApproaching or OverlayState.DragReady => VisibleTarget(geometry.Width, geometry.Height, topOffset, geometry.Radius, 0, 1, 0),
+            OverlayState.Compact => VisibleTarget(geometry.Width, geometry.Height, topOffset, geometry.Radius, 1, 0, 0),
+            OverlayState.Expanded => VisibleTarget(geometry.Width, geometry.Height, topOffset, geometry.Radius, 0, 0, 1),
             OverlayState.Dismissing or OverlayState.Hidden => new OverlayMotionValues(
                 geometry.Width,
                 geometry.Height,
@@ -2006,26 +2097,34 @@ public sealed partial class OverlayWindow : Window
         };
     }
 
-    private static OverlayMotionValues Create(
+    private OverlayMotionValues VisibleTarget(
         double width,
         double height,
         double topOffset,
         double radius,
         double compactContent,
         double dragContent,
-        double expandedContent) =>
-        new(
-            width,
-            height,
+        double expandedContent)
+    {
+        // Aim at the physical resting pose. At 125% an idle width of
+        // 131.82 px can round to 132, dip to 131 and return to 132 even
+        // when the true spring overshoot was less than half a pixel.
+        // Only the destination is aligned. All motion stays continuous.
+        var scale = _monitor.Scale;
+        var endpoint = OverlayRegionSignature.Create(width, height, radius, radius, scale);
+        return new(
+            endpoint.WidthPixels / scale,
+            endpoint.HeightPixels / scale,
             topOffset,
-            radius,
-            radius,
+            endpoint.TopRadiusPixels / scale,
+            endpoint.BottomRadiusPixels / scale,
             1,
             compactContent,
             dragContent,
             expandedContent,
             1,
             1);
+    }
 
     private void EnsureNativeDropTargetRegistered()
     {
@@ -2115,7 +2214,7 @@ public sealed partial class OverlayWindow : Window
         PlacementEditSurface.IsHitTestVisible = true;
         PlacementConfirmActions.Visibility = Visibility.Collapsed;
         CancelPlacementButton.Content = _strings.Get("CommonCancel");
-        var editTarget = Create(OverlayPlacementEditSession.EditorWidth, OverlayPlacementEditSession.EditorHeight, 0, 24, 0, 0, 0);
+        var editTarget = VisibleTarget(OverlayPlacementEditSession.EditorWidth, OverlayPlacementEditSession.EditorHeight, 0, 24, 0, 0, 0);
         PrepareContentForTarget(editTarget);
         _motion.SetTarget(editTarget, IsReducedMotion());
         if (rightHoldPointer is { } held && OverlayWindowInterop.TryGetCursorPosition(out var pointerPosition) &&
@@ -2269,7 +2368,7 @@ public sealed partial class OverlayWindow : Window
             OpenRetrieval(returnWindow);
         }
         if ((historyChannel.HasValue || retrieval) && _presentationSnapshot is { } snapshot)
-            ApplySnapshot(snapshot, _isActiveWindow, _isActiveWindow, _viewModel.FileDragWakeMode, _viewModel.GetOverlayPlacement(_monitor.Id));
+            ApplySnapshot(snapshot, _isActiveWindow, _isActiveWindow, _viewModel.FileDragWakeMode, _viewModel.GetOverlayPlacement(_monitor));
         CancelQuickPanelFocus();
         try
         {
@@ -2417,7 +2516,7 @@ public sealed partial class OverlayWindow : Window
                 settings.IslandAppearance.ForceShowOverFullscreen,
                 _monitorLayout.IsForegroundFullscreen(_monitor));
             if (!presentation.AllowActivation) return;
-            if (!OverlayWindowInterop.SetNoActivate(_windowHandle, false, out var noActivateFailure))
+            if (_noActivateApplied != false && !OverlayWindowInterop.SetNoActivate(_windowHandle, false, out var noActivateFailure))
             {
                 LogNativeFailure(noActivateFailure);
                 return;
@@ -2770,6 +2869,16 @@ public sealed partial class OverlayWindow : Window
 
     private void OnSurfaceDragOver(object sender, DragEventArgs args)
     {
+        // During the morph WinUI can re-hit-test a different child with a
+        // transient format projection. Keep this already accepted preview
+        // until leave. DragEnter and Drop still validate the actual payload.
+        if (_visualDragActive && (args.AllowedOperations & DataPackageOperation.Copy) != 0 &&
+            (_viewModel.Snapshot.State == OverlayState.DragReady || _viewModel.IsExpandedDropTargetActive))
+        {
+            args.AcceptedOperation = DataPackageOperation.Copy;
+            args.Handled = true;
+            return;
+        }
         var canAccept = CanAcceptData(args.DataView);
         args.AcceptedOperation = canAccept ? DataPackageOperation.Copy : DataPackageOperation.None;
         args.Handled = canAccept;
@@ -2831,22 +2940,14 @@ public sealed partial class OverlayWindow : Window
             // add the label instead of the files.
             if (args.DataView.Contains(StandardDataFormats.StorageItems))
             {
-                var items = await args.DataView.GetStorageItemsAsync();
-                var paths = items
-                    .Where(static item => item is IStorageFile or IStorageFolder)
-                    .Select(static item => item.Path)
-                    .Where(static path => !string.IsNullOrWhiteSpace(path))
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .Take(MainViewModel.MaximumManualBatchItems + 1)
-                    .ToArray();
+                var paths = await OleFileDataClassifier.ReadDropPathsAsync(args.DataView,
+                    MainViewModel.MaximumManualBatchItems + 1);
                 args.AcceptedOperation = paths.Length > 0
                     ? DataPackageOperation.Copy
                     : DataPackageOperation.None;
                 _logger.LogInformation(
-                    "WinUI visual-surface Drop received on monitor {MonitorId}: offered item count {ItemCount}, accepted path count {PathCount}.",
-                    _monitor.Id,
-                    items.Count,
-                    paths.Length);
+                    "WinUI visual-surface Drop received on monitor {MonitorId}: unique path count {PathCount}.",
+                    _monitor.Id, paths.Length);
                 if (paths.Length == 0)
                 {
                     Finish();

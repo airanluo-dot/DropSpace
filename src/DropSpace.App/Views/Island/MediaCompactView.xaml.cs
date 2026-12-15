@@ -15,6 +15,7 @@ public sealed partial class MediaCompactView : UserControl
     private MediaViewModel? _view;
     private bool _subscribed;
     private readonly MediaRenderQueue _renderQueue;
+    private bool _refreshContent = true;
     private bool _presentationActive = true;
     internal long RefreshCount { get; private set; }
     private readonly TextBlock _measure = new() { FontSize = 13, TextWrapping = TextWrapping.NoWrap };
@@ -136,7 +137,7 @@ public sealed partial class MediaCompactView : UserControl
     public event EventHandler? TranslationVisibilityChanged;
     public MediaCompactView()
     {
-        _renderQueue = new(() => CanRender, Refresh);
+        _renderQueue = new(() => CanRender, RefreshPending);
         InitializeComponent();
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
@@ -361,7 +362,18 @@ public sealed partial class MediaCompactView : UserControl
             Refresh();
             return;
         }
-        if (args.PropertyName is nameof(MediaViewModel.Lyrics) or nameof(MediaViewModel.LyricsLines) or nameof(MediaViewModel.CurrentLyricIndex) or nameof(MediaViewModel.LyricsStatus) or nameof(MediaViewModel.IslandSpectrumColor) or nameof(MediaViewModel.SpectrumBarLevels) or nameof(MediaViewModel.Spectrum) or nameof(MediaViewModel.Settings) or nameof(MediaViewModel.Session) or nameof(MediaViewModel.IsReducedMotion) or nameof(MediaViewModel.Position)) RequestRefresh();
+        if (args.PropertyName is nameof(MediaViewModel.SpectrumBarLevels) or nameof(MediaViewModel.IslandSpectrumColor))
+        {
+            // Raw PCM does not move the lyrics. The view model publishes bar
+            // changes and meter visibility independently, even through recovery.
+            _renderQueue.Request();
+            return;
+        }
+        if (args.PropertyName is nameof(MediaViewModel.Lyrics) or nameof(MediaViewModel.LyricsLines)
+            or nameof(MediaViewModel.CurrentLyricIndex) or nameof(MediaViewModel.LyricsStatus)
+            or nameof(MediaViewModel.HasSpectrumPresentation) or nameof(MediaViewModel.Settings)
+            or nameof(MediaViewModel.Session) or nameof(MediaViewModel.IsReducedMotion) or nameof(MediaViewModel.Position))
+            RequestRefresh();
     }
 
     // The owning host supplies ancestor visibility. A collapsed CompactPanel does
@@ -379,7 +391,21 @@ public sealed partial class MediaCompactView : UserControl
 
     private bool CanRender => _presentationActive && IsLoaded && Visibility == Visibility.Visible;
 
-    private void RequestRefresh() => _renderQueue.Request();
+    private void RequestRefresh()
+    {
+        _refreshContent = true;
+        _renderQueue.Request();
+    }
+
+    private void RefreshPending()
+    {
+        if (_refreshContent) Refresh();
+        else if (_view is not null && SpectrumBars.Visibility == Visibility.Visible)
+        {
+            SpectrumBars.SetArtworkColor(_view.IslandSpectrumColor);
+            SpectrumBars.Present(_view.SpectrumBarLevels);
+        }
+    }
     private void CancelRefresh() => _renderQueue.Cancel();
 
     private void OnVisibilityChanged(DependencyObject sender, DependencyProperty property)
@@ -401,6 +427,7 @@ public sealed partial class MediaCompactView : UserControl
     private void Refresh()
     {
         if (_view is null || BaseLine is null) return;
+        _refreshContent = false;
         RefreshCount++;
         var presentation = _view.LyricPresentation;
         var trackIdentity = _view.Session.TrackIdentity;

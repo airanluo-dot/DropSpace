@@ -61,10 +61,13 @@ public sealed partial class MainPage : Page
     private readonly GlobalMusicWindowHotkeyService _musicHotkey;
     private bool _syncingNavigation;
     private bool _syncingSettings;
-    private bool _quickActionsSettingsBuilt;
+    private ItemActionId?[] _quickActionIds = [];
     private bool _subscriptionsAttached;
     private bool _presentationActive;
     private bool _pruningItemSelection;
+    private bool _loadingMore;
+    private ItemCardViewModel? _menuCard;
+    private MenuFlyout? _itemMenu;
     private long _navigationRevision;
 
     public MainPage(
@@ -118,6 +121,11 @@ public sealed partial class MainPage : Page
             throw new InvalidOperationException("Main-page XAML initialization failed.", exception);
         }
 
+        // AutoSuggestBox.TextChanged already coalesces typing. Observe the
+        // actual text so the cancellable query owns the only debounce.
+        SearchBox.Text = _viewModel.SearchText;
+        SearchBox.RegisterPropertyChangedCallback(AutoSuggestBox.TextProperty, OnSearchValueChanged);
+        Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.SetIsTranslationEnabled(ItemsList, true);
         TrackNavigationSymbol(SpaceNavigationItem, "tray", "tray.fill");
         TrackNavigationSymbol(ClipboardNavigationItem, "clipboard", "clipboard.fill");
         TrackNavigationSymbol(PinnedNavigationItem, "pin", "pin.fill");
@@ -215,6 +223,7 @@ public sealed partial class MainPage : Page
             _dropLinkHost.HandoffOffered += OnHandoffOfferedAsync;
             _viewModel.PropertyChanged += OnViewModelPropertyChanged;
             _viewModel.BatchVisibilityChanged += OnBatchVisibilityChanged;
+            _viewModel.ListRows.CollectionChanged += OnVisibleRowsChanged;
             _settingsEditor.PropertyChanged += OnSettingsEditorPropertyChanged;
             _modules.Changed += OnModulesChanged;
             _subscriptionsAttached = true;
@@ -245,6 +254,7 @@ public sealed partial class MainPage : Page
 
     internal void Retire()
     {
+        _itemMenu?.Hide();
         RetireTransferPresentation();
         SetPresentationActive(false);
         Interlocked.Increment(ref _navigationRevision);
@@ -258,6 +268,7 @@ public sealed partial class MainPage : Page
 
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         _viewModel.BatchVisibilityChanged -= OnBatchVisibilityChanged;
+        _viewModel.ListRows.CollectionChanged -= OnVisibleRowsChanged;
         _settingsEditor.PropertyChanged -= OnSettingsEditorPropertyChanged;
         _modules.Changed -= OnModulesChanged;
         _dropLinkHost.TransferOffered -= OnTransferOfferedAsync;
@@ -270,15 +281,14 @@ public sealed partial class MainPage : Page
     {
         if (args.InRecycleQueue)
         {
-            // Recycled containers must release the old card and its visibility binding.
+            if (_menuCard is not null && ReferenceEquals(args.Item, _menuCard))
+                _itemMenu?.Hide();
             args.ItemContainer.ClearValue(UIElement.VisibilityProperty);
             return;
         }
 
-        if (args.Item is ItemCardViewModel card)
+        if (args.Item is ItemCardViewModel card && MainViewModel.CanKeepBatchSlot(card))
         {
-            // Collapse the container itself so a hidden batch member cannot retain
-            // an empty selection target or participate in keyboard/accessibility navigation.
             args.ItemContainer.SetBinding(UIElement.VisibilityProperty, new Microsoft.UI.Xaml.Data.Binding
             {
                 Source = card,
@@ -287,15 +297,21 @@ public sealed partial class MainPage : Page
             });
         }
 
-        if (!_viewModel.HasMoreItems ||
-            args.ItemIndex + 40 < sender.Items.Count)
-        {
-            return;
-        }
-
+        if (!_viewModel.HasMoreItems || args.ItemIndex + 40 < sender.Items.Count || _loadingMore) return;
+        _loadingMore = true;
         try
         {
-            await _viewModel.LoadMoreItemsAsync();
+            // A page can consist entirely of hidden members of a large batch.
+            // There is then no newly realized row to request its successor.
+            var visible = sender.Items.Count;
+            int loaded;
+            do
+            {
+                loaded = _viewModel.Items.Count;
+                await _viewModel.LoadMoreItemsAsync(_dialogLifetime.Token);
+            }
+            while (_viewModel.HasMoreItems && _viewModel.Items.Count > loaded &&
+                   sender.Items.Count <= visible && !_dialogLifetime.IsCancellationRequested);
         }
         catch (OperationCanceledException)
         {
@@ -305,6 +321,7 @@ public sealed partial class MainPage : Page
         {
             _logger.LogWarning(exception, "Incremental item projection failed; the current page remains usable.");
         }
+        finally { _loadingMore = false; }
     }
 
     private static void TrackNavigationSymbol(NavigationViewItem item, string normal, string selected)
@@ -381,10 +398,20 @@ public sealed partial class MainPage : Page
         return completed;
     }
 
-    private async void OnSearchTextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    private void OnSearchValueChanged(DependencyObject sender, DependencyProperty property)
     {
-        await Task.Yield();
-        _viewModel.SearchText = sender.Text;
+        if (!_dialogLifetime.IsCancellationRequested)
+            _viewModel.SearchText = SearchBox.Text;
+    }
+
+    private readonly Windows.UI.ViewManagement.UISettings _motionPreferences = new();
+
+    private void OnVisibleRowsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs args)
+    {
+        if (_menuCard is not null && !IsActionableItem(_menuCard)) _itemMenu?.Hide();
+        if (args.Action != System.Collections.Specialized.NotifyCollectionChangedAction.Reset ||
+            _viewModel.ListRows.Count == 0 || !ItemsList.IsLoaded || !_presentationActive) return;
+        CardListMotion.Reveal(ItemsList, !_motionPreferences.AnimationsEnabled);
     }
 
     private void OnSearchKeyDown(object sender, KeyRoutedEventArgs args)
@@ -454,11 +481,11 @@ public sealed partial class MainPage : Page
         });
     }
 
-    private void OnDragEnter(object sender, DragEventArgs args) => SetDropHint(args, true);
+    private void OnDragEnter(object sender, DragEventArgs args) => SetDropHint(args, entering: true);
 
     private void OnDragLeave(object sender, DragEventArgs args) => DropHint.Visibility = Visibility.Collapsed;
 
-    private void OnDragOver(object sender, DragEventArgs args) => SetDropHint(args, true);
+    private void OnDragOver(object sender, DragEventArgs args) => SetDropHint(args, entering: false);
 
     private async void OnDrop(object sender, DragEventArgs args)
     {
@@ -470,12 +497,9 @@ public sealed partial class MainPage : Page
             {
                 if (args.DataView.Contains(StandardDataFormats.StorageItems))
                 {
-                    var storageItems = await args.DataView.GetStorageItemsAsync();
-                    await _viewModel.AddPathsBatchAsync(
-                        storageItems.Select(static item => item.Path)
-                            .Where(static path => !string.IsNullOrWhiteSpace(path)),
-                        null,
-                        "main-window-drop");
+                    var paths = await OleFileDataClassifier.ReadDropPathsAsync(args.DataView,
+                        MainViewModel.MaximumManualBatchItems + 1);
+                    await _viewModel.AddPathsBatchAsync(paths, null, "main-window-drop");
                     return;
                 }
 
@@ -555,12 +579,34 @@ public sealed partial class MainPage : Page
         args.Data.RequestedOperation = DataPackageOperation.Copy;
     }
 
+    private Microsoft.UI.Xaml.Media.Animation.TransitionCollection? _foldTransitions;
+
     private void OnToggleBatchClicked(object sender, RoutedEventArgs args)
     {
-        if (GetCard(sender) is { } card)
+        if (GetCard(sender) is not { } card) return;
+        if (!_viewModel.KeepsBatchSlot(card))
         {
             _viewModel.ToggleBatchExpanded(card);
+            return;
         }
+
+        // The disclosure's own pressed state stays under the pointer. Use the
+        // native visibility transition for a short group. With an off-screen
+        // tail, retain native reorder without replaying a page entrance.
+        var prior = ItemsList.ItemContainerTransitions;
+        try
+        {
+            if (card.BatchMetadata?.ItemCount <= MainViewModel.FoldedSlotBudget)
+                ItemsList.ClearValue(ItemsControl.ItemContainerTransitionsProperty);
+            else
+                ItemsList.ItemContainerTransitions = _foldTransitions ??= new()
+                {
+                    new Microsoft.UI.Xaml.Media.Animation.ReorderThemeTransition()
+                };
+            _viewModel.ToggleBatchExpanded(card);
+            ItemsList.UpdateLayout();
+        }
+        finally { ItemsList.ItemContainerTransitions = prior; }
     }
 
     private async void OnPinBatchClicked(object sender, RoutedEventArgs args)
@@ -870,7 +916,7 @@ public sealed partial class MainPage : Page
 
     private async void OnPreviewItemClicked(object sender, RoutedEventArgs args)
     {
-        if (GetCard(sender) is not { } card) return;
+        if (GetCard(sender) is not { } card || !IsActionableItem(card)) return;
         await RunAsync(() => ShowPreviewAsync(card));
     }
 
@@ -1298,28 +1344,20 @@ public sealed partial class MainPage : Page
         });
     }
 
-    private void OnMoreItemFlyoutOpened(object sender, object args)
+    private void OnMoreItemClicked(object sender, RoutedEventArgs args)
     {
-        if (sender is not MenuFlyout flyout) return;
-        ItemCardViewModel? owner = null;
-        IReadOnlyList<ItemActionCapability> more = [];
-        bool IsOffered(ItemCardViewModel card, ItemActionId action)
-        {
-            // All local commands in a flyout normally target one card. Resolve
-            // the full selection once per open and re-evaluate on execution.
-            if (!ReferenceEquals(card, owner))
-            {
-                owner = card;
-                more = _viewModel.EvaluateQuickActions(card, ResolveActionSelection(card)).More;
-            }
-            for (var index = 0; index < more.Count; index++)
-                if (more[index].Descriptor.Id == action) return true;
-            return false;
-        }
-
+        if (sender is not Button { Tag: ItemCardViewModel card } button || !IsActionableItem(card)) return;
+        // Bind a single page-owned native menu before WinUI measures the popup.
+        // A recycled row must never retarget a command already on screen.
+        var flyout = _itemMenu ??= (MenuFlyout)Resources["ItemActionsMenu"];
+        _menuCard = card;
+        var more = _viewModel.EvaluateQuickActions(card, ResolveActionSelection(card)).More;
         foreach (var menu in flyout.Items.OfType<MenuFlyoutItem>())
         {
-            if (menu.CommandParameter is not string actionText || menu.Tag is not ItemCardViewModel card ||
+            menu.Tag = card;
+            if (XamlResourceOverride.GetUid(menu) == "ShowInFolderMenuItem")
+                menu.IsEnabled = card.Item.File is not null && !card.IsMissing;
+            if (menu.CommandParameter is not string actionText ||
                 !Enum.TryParse<ItemActionId>(actionText, out var action)) continue;
 
             var available = action switch
@@ -1327,7 +1365,7 @@ public sealed partial class MainPage : Page
                 ItemActionId.SendToDevice => _viewModel.EnableDeviceHandoff,
                 ItemActionId.CreateNearbyLink => _viewModel.EnableNearbySharing,
                 ItemActionId.CreateSecureInternetLink => _viewModel.EnableInternetSharing && _sharing.IsInternetConfigured,
-                _ => IsOffered(card, action),
+                _ => more.Any(option => option.Descriptor.Id == action),
             };
             var networkAction = action is ItemActionId.SendToDevice or ItemActionId.CreateNearbyLink or ItemActionId.CreateSecureInternetLink;
             menu.Visibility = available || networkAction ? Visibility.Visible : Visibility.Collapsed;
@@ -1335,6 +1373,14 @@ public sealed partial class MainPage : Page
             if (networkAction)
                 ToolTipService.SetToolTip(menu, available ? null : _strings.Get("NetworkActionSetupRequired"));
         }
+        flyout.ShowAt(button);
+    }
+
+    private void OnMoreItemMenuClosed(object sender, object args)
+    {
+        if (sender is not MenuFlyout flyout || flyout.IsOpen) return;
+        _menuCard = null;
+        foreach (var menu in flyout.Items.OfType<MenuFlyoutItem>()) menu.Tag = null;
     }
 
     private async Task SendToDeviceAsync(DropItem item)
@@ -1474,7 +1520,7 @@ public sealed partial class MainPage : Page
 
     private async void OnShowInFolderClicked(object sender, RoutedEventArgs args)
     {
-        if (GetCard(sender) is { } card)
+        if (GetCard(sender) is { } card && IsActionableItem(card))
         {
             await RunAsync(() => _viewModel.ShowInFolderAsync(card));
         }
@@ -1482,7 +1528,7 @@ public sealed partial class MainPage : Page
 
     private async void OnRemoveItemClicked(object sender, RoutedEventArgs args)
     {
-        if (GetCard(sender) is { } card)
+        if (GetCard(sender) is { } card && IsActionableItem(card))
         {
             await ConfirmRemoveAsync(card);
         }
@@ -1980,12 +2026,11 @@ public sealed partial class MainPage : Page
             DispatcherQueue.TryEnqueue(() => OnViewModelPropertyChanged(sender, args));
             return;
         }
-        if (args.PropertyName == nameof(MainViewModel.Settings))
+        // NativeSettingsEditor forwards settings changes, including rollbacks.
+        // Do not rebuild these controls again for the underlying notification.
+        if (args.PropertyName == nameof(MainViewModel.CurrentSection))
         {
-            SyncSettingsControls();
-        }
-        else if (args.PropertyName == nameof(MainViewModel.CurrentSection))
-        {
+            _itemMenu?.Hide();
             RetireModulePage();
             SyncNavigationSelection();
             UpdateSectionChrome();
@@ -2008,7 +2053,7 @@ public sealed partial class MainPage : Page
 
     private void EnsureQuickActionsSettings()
     {
-        if (_quickActionsSettingsBuilt)
+        if (_quickActionIds.Length != 0)
         {
             return;
         }
@@ -2026,6 +2071,36 @@ public sealed partial class MainPage : Page
             Style = (Style)Application.Current.Resources["DropSpaceSecondaryTextStyle"],
             TextWrapping = TextWrapping.Wrap,
         });
+
+        // The registry order is fixed for this page. Share labels across
+        // all twelve pickers and let each native ComboBox realize its own
+        // containers. Map by ID and index, never by the translated label.
+        var actions = _actions.Actions;
+        var labels = new string[actions.Count + 1];
+        labels[0] = _strings.Get("QuickActionNone");
+        var ids = new ItemActionId?[labels.Length];
+        for (var i = 0; i < actions.Count; i++)
+        {
+            var descriptor = actions[i].Descriptor;
+            labels[i + 1] = _strings.Get(descriptor.LabelResourceKey);
+            ids[i + 1] = descriptor.Id;
+        }
+
+        // Measure one multiline sample on first layout. Make room for
+        // each picker's padding and chevron before laying out three columns.
+        // Choosing a different action must not shift the other hit targets.
+        double? inlineWidth = null;
+        double MeasureInlineWidth(ComboBox slot)
+        {
+            var sample = new TextBlock
+            {
+                FontFamily = slot.FontFamily, FontSize = slot.FontSize,
+                Text = string.Join(Environment.NewLine, labels),
+            };
+            sample.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            var count = QuickActionPreferencePolicy.MaximumPrimaryActions;
+            return Math.Max(500, (Math.Ceiling(sample.DesiredSize.Width) + 48) * count + 8 * (count - 1));
+        }
 
         foreach (var profile in Enum.GetValues<QuickActionProfile>())
         {
@@ -2049,20 +2124,8 @@ public sealed partial class MainPage : Page
                     Header = _strings.Format("QuickActionSlot", index + 1),
                     Tag = new QuickActionSlotContext(profile, index),
                     HorizontalAlignment = HorizontalAlignment.Stretch,
+                    ItemsSource = labels,
                 };
-                slot.Items.Add(new ComboBoxItem
-                {
-                    Content = _strings.Get("QuickActionNone"),
-                    Tag = string.Empty,
-                });
-                foreach (var action in _actions.Actions)
-                {
-                    slot.Items.Add(new ComboBoxItem
-                    {
-                        Content = _strings.Get(action.Descriptor.LabelResourceKey),
-                        Tag = action.Descriptor.Id.ToString(),
-                    });
-                }
 
                 slot.SelectionChanged += OnQuickActionSlotChanged;
                 Grid.SetColumn(slot, index);
@@ -2072,7 +2135,8 @@ public sealed partial class MainPage : Page
 
             slotsGrid.SizeChanged += (_, e) =>
             {
-                var stacked = e.NewSize.Width < 500;
+                if (e.NewSize.Width <= 0) return;
+                var stacked = e.NewSize.Width < (inlineWidth ??= MeasureInlineWidth(slots[0]));
                 if (stacked == (slotsGrid.RowDefinitions.Count > 0)) return;
                 slotsGrid.RowDefinitions.Clear();
                 slotsGrid.RowSpacing = 6;
@@ -2104,7 +2168,7 @@ public sealed partial class MainPage : Page
         };
         resetAllButton.Click += OnResetAllQuickActionsClicked;
         QuickActionsSettingsPanel.Children.Add(resetAllButton);
-        _quickActionsSettingsBuilt = true;
+        _quickActionIds = ids;
     }
 
     private async void OnQuickActionAutomaticToggled(object sender, RoutedEventArgs args)
@@ -2217,18 +2281,16 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private static ItemActionId? GetSelectedQuickAction(ComboBox comboBox) =>
-        comboBox.SelectedItem is ComboBoxItem { Tag: string value } &&
-        Enum.TryParse<ItemActionId>(value, out var action)
-            ? action
-            : null;
-
-    private static void SelectQuickAction(ComboBox comboBox, ItemActionId? action)
+    private ItemActionId? GetSelectedQuickAction(ComboBox comboBox)
     {
-        var tag = action?.ToString() ?? string.Empty;
-        comboBox.SelectedItem = comboBox.Items
-            .OfType<ComboBoxItem>()
-            .FirstOrDefault(item => string.Equals(item.Tag as string, tag, StringComparison.Ordinal));
+        var index = comboBox.SelectedIndex;
+        return (uint)index < (uint)_quickActionIds.Length ? _quickActionIds[index] : null;
+    }
+
+    private void SelectQuickAction(ComboBox comboBox, ItemActionId? action)
+    {
+        var index = Array.IndexOf(_quickActionIds, action);
+        if (comboBox.SelectedIndex != index) comboBox.SelectedIndex = index;
     }
 
     private string GetQuickActionProfileLabel(QuickActionProfile profile) => profile switch
@@ -2293,8 +2355,8 @@ public sealed partial class MainPage : Page
             var supportsTaskbarLeft = WindowsCompatibilityPolicy.IsWindows11OrLater(_capabilities.Snapshot.OperatingSystem.Build);
             FloatingVerticalToggle.IsEnabled = !taskbarLeft;
             FloatingVerticalToggle.IsOn = !taskbarLeft && _viewModel.Settings.IslandAppearance.FloatingVertical;
-            FloatingVerticalLabel.Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources[
-                taskbarLeft ? "TextFillColorDisabledBrush" : "TextFillColorPrimaryBrush"];
+            FloatingVerticalLabel.Style = taskbarLeft
+                ? (Style)Application.Current.Resources["DropSpaceDisabledTextStyle"] : null;
             VerticalTaskbarLyricsToggle.IsOn = _viewModel.Settings.IslandAppearance.ShowVerticalTaskbarLyrics;
             VerticalTaskbarLyricsRow.Visibility = supportsTaskbarLeft && taskbarLeft ? Visibility.Visible : Visibility.Collapsed;
             TaskbarCenterToggle.IsOn = _viewModel.Settings.IslandAppearance.CenterOnLeftAlignedTaskbar;
@@ -2318,8 +2380,15 @@ public sealed partial class MainPage : Page
                 availableOverlayMonitors = Array.Empty<OverlayMonitorChoice>();
             }
 
-            OverlayPlacementMonitorCombo.ItemsSource = availableOverlayMonitors;
-            OverlayPlacementMonitorCombo.SelectedIndex = Math.Max(0, OverlayPlacementMonitorCombo.SelectedIndex);
+            if (OverlayPlacementMonitorCombo.ItemsSource is not IReadOnlyList<OverlayMonitorChoice> previous ||
+                !previous.SequenceEqual(availableOverlayMonitors))
+            {
+                var selected = OverlayPlacementMonitorCombo.SelectedValue as string;
+                OverlayPlacementMonitorCombo.ItemsSource = availableOverlayMonitors;
+                OverlayPlacementMonitorCombo.SelectedItem =
+                    availableOverlayMonitors.FirstOrDefault(choice => choice.Id == selected) ??
+                    availableOverlayMonitors.FirstOrDefault();
+            }
             RefreshKeyboardShortcuts();
             if (SmartDragExclusionsText.FocusState == FocusState.Unfocused) SmartDragExclusionsText.Text = _viewModel.SmartDragExcludedProcessesText;
             SyncQuickActionsSettings();
@@ -2335,12 +2404,9 @@ public sealed partial class MainPage : Page
 
     private void SyncPlacementCoordinates()
     {
-        if (OverlayPlacementMonitorCombo.SelectedValue is not string monitorId)
-        {
-            return;
-        }
-        var placement = _viewModel.GetOverlayPlacement(monitorId);
-        var canPersist = _viewModel.CanPersistOverlayPlacement(monitorId);
+        if (OverlayPlacementMonitorCombo.SelectedItem is not OverlayMonitorChoice choice) return;
+        var placement = _viewModel.GetOverlayPlacement(choice.Monitor);
+        var canPersist = choice.Monitor.IsPersistent;
         SelectComboItem(OverlayPlacementModeCombo, placement.Mode.ToString());
         OverlayPlacementCustomItem.IsEnabled = canPersist;
         OverlayPlacementXNumber.Value = placement.X;
@@ -2419,13 +2485,16 @@ public sealed partial class MainPage : Page
         }
     }
 
-    private void SetDropHint(DragEventArgs args, bool visible)
+    private void SetDropHint(DragEventArgs args, bool entering)
     {
-        var acceptsItems = args.DataView.Contains(StandardDataFormats.StorageItems) ||
+        var acceptedPreview = !entering && DropHint.Visibility == Visibility.Visible &&
+            (args.AllowedOperations & DataPackageOperation.Copy) != 0;
+        var acceptsItems = acceptedPreview || args.DataView.Contains(StandardDataFormats.StorageItems) ||
                            args.DataView.Contains(StandardDataFormats.Text) ||
                            args.DataView.Contains(StandardDataFormats.WebLink);
         args.AcceptedOperation = acceptsItems ? DataPackageOperation.Copy : DataPackageOperation.None;
-        DropHint.Visibility = visible && acceptsItems ? Visibility.Visible : Visibility.Collapsed;
+        var visibility = acceptsItems ? Visibility.Visible : Visibility.Collapsed;
+        if (DropHint.Visibility != visibility) DropHint.Visibility = visibility;
         if (acceptsItems)
         {
             args.DragUIOverride.Caption = _strings.Get("DragCaptionAddToDropSpace");
@@ -2454,8 +2523,11 @@ public sealed partial class MainPage : Page
     private void OnItemsSelectionChanged(object sender, SelectionChangedEventArgs args) =>
         PruneHiddenItemSelection();
 
-    private void OnBatchVisibilityChanged(object? sender, EventArgs args) =>
+    private void OnBatchVisibilityChanged(object? sender, EventArgs args)
+    {
+        if (_menuCard is not null && !IsActionableItem(_menuCard)) _itemMenu?.Hide();
         PruneHiddenItemSelection();
+    }
 
     private void PruneHiddenItemSelection()
     {

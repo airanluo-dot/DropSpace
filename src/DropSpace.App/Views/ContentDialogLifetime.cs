@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.CompilerServices;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 namespace DropSpace.App.Views;
@@ -22,8 +23,14 @@ internal static class ContentDialogLifetime
         var root = dialog.XamlRoot ?? throw new InvalidOperationException("A dialog requires a live XamlRoot.");
         var state = RootGates.GetValue(root, _ => new RootState());
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, state.Stop.Token);
-        return await RunSerializedAsync(state.Gate,
-            () => dialog.ShowAsync().AsTask(), () => Dismiss(dialog), lifetime.Token).ConfigureAwait(false);
+        return await RunSerializedAsync(state.Gate, () =>
+        {
+            // A ContentDialog lives in a separate popup tree. Resolve the
+            // window's theme when this dialog actually reaches the front.
+            if (dialog.RequestedTheme == ElementTheme.Default && root.Content is FrameworkElement owner)
+                dialog.RequestedTheme = owner.RequestedTheme;
+            return dialog.ShowAsync().AsTask();
+        }, () => Dismiss(dialog), lifetime.Token).ConfigureAwait(false);
     }
 
     internal static void RetireRoot(Microsoft.UI.Xaml.XamlRoot? root)

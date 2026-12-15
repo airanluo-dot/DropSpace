@@ -1,4 +1,3 @@
-using DropSpace.Core.Overlay;
 using Microsoft.UI.Composition;
 using System.Runtime.InteropServices;
 using Wuc = Windows.UI.Composition;
@@ -14,7 +13,7 @@ internal sealed partial class AcrylicCoverageBackdropTarget : ICompositionSuppor
     private AcrylicShutterBlur? _blur;
     private bool _blurFaulted;
     private string? _blurError;
-    private OverlayRegionSignature? _geometry;
+    private AcrylicFrame? _geometry;
     private bool _disposed;
     private GCHandle _failedDetachRoot;
 
@@ -35,7 +34,7 @@ internal sealed partial class AcrylicCoverageBackdropTarget : ICompositionSuppor
                 finally { _mask?.SetSource(null); _source = null; }
                 return;
             }
-            if (_geometry is not { IsEmpty: false } geometry)
+            if (_geometry is not { Region.IsEmpty: false } geometry)
             {
                 _target.SystemBackdrop = value;
                 _source = value;
@@ -45,17 +44,17 @@ internal sealed partial class AcrylicCoverageBackdropTarget : ICompositionSuppor
         }
     }
 
-    internal void UpdateGeometry(OverlayRegionSignature geometry)
+    internal void UpdateGeometry(AcrylicFrame geometry)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (geometry.IsEmpty) return;
+        if (geometry.Region.IsEmpty) return;
         if (_mask is not null)
-            _mask.UpdateGeometry(geometry.WidthPixels, geometry.HeightPixels, geometry.TopRadiusPixels, geometry.BottomRadiusPixels);
+            _mask.UpdateGeometry(geometry);
         else if (_source is not null) ApplySource(_source, geometry);
         _geometry = geometry;
     }
 
-    private void ApplySource(Wuc.CompositionBrush source, OverlayRegionSignature geometry)
+    private void ApplySource(Wuc.CompositionBrush source, AcrylicFrame geometry)
     {
         var prior = _mask;
         var mask = prior;
@@ -63,7 +62,7 @@ internal sealed partial class AcrylicCoverageBackdropTarget : ICompositionSuppor
             mask = new AcrylicCoverageMask(source.Compositor);
         try
         {
-            mask.UpdateGeometry(geometry.WidthPixels, geometry.HeightPixels, geometry.TopRadiusPixels, geometry.BottomRadiusPixels);
+            mask.UpdateGeometry(geometry);
             if (ReferenceEquals(prior, mask) && _blur is not null) _blur.SetSource(source);
             else mask.SetSource(source);
             _target.SystemBackdrop = mask.Brush;

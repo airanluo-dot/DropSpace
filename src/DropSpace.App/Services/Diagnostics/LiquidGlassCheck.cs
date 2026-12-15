@@ -92,7 +92,7 @@ internal static class LiquidGlassCheck
                 var control = Path.Combine(output, "control.json");
                 if (File.Exists(control))
                 {
-                    using var json = JsonDocument.Parse(await File.ReadAllTextAsync(control));
+                    using var json = await DiagnosticCommand.ReadAsync(control);
                     var name = json.RootElement.GetProperty("name").GetString(); File.Delete(control);
                     switch (name)
                     {
@@ -117,6 +117,11 @@ internal static class LiquidGlassCheck
                                 JsonSerializer.Serialize(await overlay.DiagnosticActiveWindow.CheckGlassHostMovementAsync(), new JsonSerializerOptions { WriteIndented = true }));
                             break;
                         case "measure": await MeasureRefresh(); break;
+                        case "projection-check":
+                            var projection = await BetaUiDiagnostics.CheckGlassProjectionAsync(overlay.DiagnosticActiveWindow, experience);
+                            await File.WriteAllTextAsync(Path.Combine(output, "projection.json"),
+                                JsonSerializer.Serialize(projection, new JsonSerializerOptions { WriteIndented = true }));
+                            break;
                         case "compare":
                         case "width-compare":
                             await File.WriteAllTextAsync(Path.Combine(output, $"{name}-pixels-{DateTime.UtcNow:yyyyMMdd-HHmmss}.json"),

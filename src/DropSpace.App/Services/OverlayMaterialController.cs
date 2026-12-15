@@ -1,4 +1,5 @@
 using DropSpace.Core.Compatibility;
+using DropSpace.Core.Island;
 using DropSpace.Core.Overlay;
 using DropSpace.Core.Models;
 using DropSpace.Rendering;
@@ -13,12 +14,14 @@ namespace DropSpace.App.Services;
 /// </summary>
 internal sealed class OverlayMaterialController : IDisposable
 {
+    private static readonly IslandGeometry ExpandedSize = IslandGeometry.ForFiles(OverlayState.Expanded);
+    private static readonly IslandGeometry DropSize = IslandGeometry.ForFiles(OverlayState.DragReady);
     private readonly SystemBackdropElement _backdrop;
     private readonly Border _fallback;
     private readonly IWindowsCapabilityService _capabilities;
     private bool _disposed;
     private IslandAcrylicBackdrop? _acrylic;
-    private OverlayRegionSignature? _geometry;
+    private AcrylicFrame? _acrylicFrame;
     private readonly LiquidGlassSurface _glass;
     private IslandAppearanceSettings _appearance = new();
     private OverlayVisualPreferences? _preferences;
@@ -31,6 +34,7 @@ internal sealed class OverlayMaterialController : IDisposable
         IWindowsCapabilityService capabilities,
         nint window,
         Grid materialHost,
+        Action advanceMotion,
         Func<double?> monitorRefreshRate)
     {
         _backdrop = backdrop;
@@ -42,7 +46,7 @@ internal sealed class OverlayMaterialController : IDisposable
         _backdrop.CornerRadius = new CornerRadius(0);
         _capabilities = capabilities;
         _monitorRefreshRate = monitorRefreshRate;
-        _glass = new LiquidGlassSurface(window) { Opacity = 0 };
+        _glass = new LiquidGlassSurface(window) { Opacity = 0, BeforeFrameRender = advanceMotion };
         materialHost.Children.Insert(0, _glass);
         _glass.StateChanged += OnGlassStateChanged;
     }
@@ -82,7 +86,7 @@ internal sealed class OverlayMaterialController : IDisposable
             if (canUseAcrylic)
             {
                 _acrylic ??= new IslandAcrylicBackdrop();
-                if (_geometry is { } geometry) _acrylic.SetGeometry(geometry);
+                if (_acrylicFrame is { } frame) _acrylic.SetGeometry(frame);
                 _backdrop.SystemBackdrop ??= _acrylic;
                 _acrylic.SetEnabled(true);
             }
@@ -118,14 +122,24 @@ internal sealed class OverlayMaterialController : IDisposable
 
     public void SetCornerRadius(CornerRadius radius) => _fallback.CornerRadius = radius;
 
-    internal void SetGeometry(OverlayRegionSignature geometry, double dpi = 1, double expandedProgress = 0)
+    internal void SetGeometry(OverlayFrameGeometry frame, int hostWidth, int hostHeight,
+        TaskbarDockSlot? slot, double expandedProgress, bool morphing)
     {
-        _geometry = geometry;
-        // Apply replays this geometry before enabling Acrylic on fallback.
-        if (IsUsingDesktopAcrylic) _acrylic?.SetGeometry(geometry);
+        var geometry = frame.Region;
+        var dpi = frame.DpiScale;
+        // Apply replays the complete projection when falling back from glass.
+        var acrylicFrame = AcrylicFrame.Create(frame, slot);
+        _acrylicFrame = acrylicFrame;
+        if (IsUsingDesktopAcrylic) _acrylic?.SetGeometry(acrylicFrame);
+        // Reserve the ordinary expansion once. The larger HWND also reserves
+        // room for history and vertical docking, which can otherwise triple
+        // compositor traffic for an ordinary moving background.
+        var width = Math.Max(DropSize.Width, ExpandedSize.Width * _appearance.ExpandedScale);
+        var height = Math.Max(DropSize.Height, ExpandedSize.Height * _appearance.ExpandedScale);
         _glass.SetGeometry(new GlassFrame(geometry.LeftPixels, geometry.TopPixels, geometry.WidthPixels,
-            geometry.HeightPixels, geometry.TopRadiusPixels, geometry.BottomRadiusPixels, (float)dpi,
-            (float)Math.Clamp(expandedProgress, 0, 1)));
+            geometry.HeightPixels, geometry.TopRadiusPixels, geometry.BottomRadiusPixels, hostWidth, hostHeight, (float)dpi,
+            (float)Math.Clamp(expandedProgress, 0, 1), morphing), (int)Math.Round(width * dpi), (int)Math.Round(height * dpi),
+            (int)Math.Round(OverlayPlacementPolicy.DynamicIslandTopGapDips * dpi));
     }
 
     internal void OnHostMoved() => _glass.OnHostMoved();

@@ -1,6 +1,8 @@
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using DropSpace.Core.DragDrop;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
 
 namespace DropSpace.App.Services;
 
@@ -114,7 +116,44 @@ internal sealed class OleFileDataClassifier
         return dataObject.QueryGetData(ref formatEtc) == Success;
     }
 
-    private static IReadOnlyList<string> ReadHDropPaths(IDataObject dataObject)
+    internal static async Task<string[]> ReadDropPathsAsync(DataPackageView view, int limit)
+    {
+        var items = await view.GetStorageItemsAsync();
+        var paths = items.Where(static item => item is IStorageFile or IStorageFolder)
+            .Select(static item => item.Path)
+            .Where(static path => !string.IsNullOrWhiteSpace(path))
+            .Distinct(StringComparer.OrdinalIgnoreCase).Take(limit).ToArray();
+
+        // The Windows storage-item projection can truncate CF_HDROP at 16.
+        // Only the explicit Drop path may ask for a matching native continuation.
+        // A pathless provider, different ordering, or unavailable COM projection
+        // keeps its original WinRT result. Clipboard and hover do no extra reads.
+        if (items.Count != 16 || paths.Length != 16 || limit <= paths.Length) return paths;
+        nint pointer = 0;
+        object? native = null;
+        try
+        {
+            pointer = WinRT.MarshalInspectable<DataPackageView>.FromManaged(view);
+            native = Marshal.GetObjectForIUnknown(pointer);
+            if (native is not IDataObject dataObject) return paths;
+            var full = ReadHDropPaths(dataObject, limit);
+            if (full.Count <= paths.Length) return paths;
+            for (var i = 0; i < paths.Length; i++)
+                if (!StringComparer.OrdinalIgnoreCase.Equals(paths[i], full[i])) return paths;
+            return full.ToArray();
+        }
+        catch (Exception error) when (error is COMException or InvalidCastException or NotSupportedException or ArgumentException)
+        {
+            return paths;
+        }
+        finally
+        {
+            if (native is not null && Marshal.IsComObject(native)) Marshal.ReleaseComObject(native);
+            if (pointer != 0) Marshal.Release(pointer);
+        }
+    }
+
+    private static IReadOnlyList<string> ReadHDropPaths(IDataObject dataObject, int maximum = MaximumItemCount)
     {
         var format = CreateFormat(ClipboardFormatHDrop, TYMED.TYMED_HGLOBAL);
         if (dataObject.QueryGetData(ref format) != Success)
@@ -130,7 +169,7 @@ internal sealed class OleFileDataClassifier
                 return [];
             }
 
-            var count = Math.Min(DragQueryFile(medium.unionmember, QueryAllFiles, null, 0), MaximumItemCount);
+            var count = Math.Min(DragQueryFile(medium.unionmember, QueryAllFiles, null, 0), (uint)maximum);
             var paths = new List<string>(checked((int)count));
             for (uint index = 0; index < count; index++)
             {

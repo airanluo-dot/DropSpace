@@ -1,7 +1,19 @@
+using DropSpace.Core.Overlay;
 using System.Numerics;
 using Wuc = Windows.UI.Composition;
 
 namespace DropSpace.App.Services;
+
+/// <summary>The physical mask and the point the host holds still during a morph.</summary>
+internal readonly record struct AcrylicFrame(OverlayRegionSignature Region, float PixelsPerDip, Vector2 Anchor)
+{
+    internal static AcrylicFrame Create(OverlayFrameGeometry geometry, TaskbarDockSlot? slot)
+    {
+        var x = slot is { Centered: false } dock ? (dock.FromRight ? 1f : 0f) : 0.5f;
+        var y = slot is { FromBottom: true } ? 1f : 0f;
+        return new(geometry.Region, (float)(geometry.DpiScale * geometry.SurfaceScale), new Vector2(x, y));
+    }
+}
 
 /// <summary>Geometry-only physical pixel coverage over the controller's actual Acrylic brush.</summary>
 internal sealed class AcrylicCoverageMask : IDisposable
@@ -13,26 +25,29 @@ internal sealed class AcrylicCoverageMask : IDisposable
     private readonly Wuc.CompositionMaskBrush _mask = null!;
     private readonly List<IDisposable> _owned = [];
     private readonly Dictionary<byte, Wuc.CompositionColorBrush> _fills = [];
-    private readonly List<MaskSlot> _rectangles = [];
-    private readonly Dictionary<(int Width, int Height, int Top, int Bottom), MaskPlan> _plans = [];
-    private readonly Queue<(int, int, int, int)> _planOrder = [];
+    private readonly CornerPair _top = null!, _bottom = null!;
+    private readonly Wuc.CompositionRectangleGeometry _header = null!, _body = null!, _footer = null!;
     private (int Width, int Height, int Top, int Bottom)? _geometry;
+    private (float PixelsPerDip, Vector2 Anchor)? _projection;
     private bool _disposed;
     private int _updates, _cacheHits;
 
-    private readonly record struct MaskRectangle(int X, int Y, int Span, int Height, byte Alpha);
-    private sealed class MaskSlot(Wuc.CompositionRectangleGeometry geometry, Wuc.CompositionSpriteShape shape)
+    // Four mirrored quarters share two sets of local geometries. Edges depend
+    // only on radius. Resizing the body translates groups and three solid
+    // spans, never every antialiasing pixel.
+    private readonly record struct Run(int X, int Y, int Width, byte Alpha);
+    private sealed record Quarter(List<Run> Runs, int Transparent, int Partial);
+    private sealed record CornerPair(Wuc.CompositionContainerShape Left, Wuc.CompositionContainerShape Right)
     {
-        internal Wuc.CompositionRectangleGeometry Geometry { get; } = geometry;
-        internal Wuc.CompositionSpriteShape Shape { get; } = shape;
-        internal int X, Y, Span, Height;
-        internal byte Alpha;
-        internal bool HasOffset, HasSize, HasFill;
+        internal List<CornerSlot> Slots { get; } = [];
+        internal Quarter? Applied { get; set; }
     }
-    private readonly record struct EdgePixel(int X, byte Alpha);
-    private readonly record struct Scanline(int FirstOpaque, int Start, int End);
-    private sealed record Quarter(Scanline[] Rows, List<EdgePixel> Edges, int Transparent);
-    private sealed record MaskPlan(List<MaskRectangle> Rectangles, int Transparent, int Partial);
+    private sealed record CornerSlot(Wuc.CompositionRectangleGeometry Geometry, Wuc.CompositionSpriteShape Left,
+        Wuc.CompositionSpriteShape Right)
+    {
+        internal Run Applied { get; set; }
+    }
+
     private byte[]? _diagnosticCoverage;
     internal Wuc.CompositionMaskBrush Brush => _mask;
     internal Wuc.Compositor Compositor => _compositor;
@@ -46,11 +61,24 @@ internal sealed class AcrylicCoverageMask : IDisposable
             if (_geometry is not { } shape) return [];
             if (_diagnosticCoverage is not null) return _diagnosticCoverage;
             var pixels = new byte[checked(shape.Width * shape.Height)];
-            foreach (var rectangle in _plans[shape].Rectangles)
+            var w = shape.Width;
+            var h = shape.Height;
+            for (var y = 0; y < h; y++)
             {
-                for (var y = rectangle.Y; y < rectangle.Y + rectangle.Height; y++)
-                    pixels.AsSpan(y * shape.Width + rectangle.X, rectangle.Span).Fill(rectangle.Alpha);
+                var inset = y < shape.Top ? shape.Top : y >= h - shape.Bottom ? shape.Bottom : 0;
+                pixels.AsSpan(y * w + inset, w - inset * 2).Fill(255);
             }
+            void Write(Quarter quarter, bool bottom)
+            {
+                foreach (var run in quarter.Runs)
+                {
+                    var row = (bottom ? h - run.Y - 1 : run.Y) * w;
+                    pixels.AsSpan(row + run.X, run.Width).Fill(run.Alpha);
+                    pixels.AsSpan(row + w - run.X - run.Width, run.Width).Fill(run.Alpha);
+                }
+            }
+            Write(_top.Applied!, false);
+            Write(_bottom.Applied!, true);
             return _diagnosticCoverage = pixels;
         }
     }
@@ -61,10 +89,15 @@ internal sealed class AcrylicCoverageMask : IDisposable
         try
         {
             _visual = Own(compositor.CreateShapeVisual());
+            _header = CreateSolid();
+            _body = CreateSolid();
+            _footer = CreateSolid();
+            _top = new(CreateCorner(1, 1), CreateCorner(-1, 1));
+            _bottom = new(CreateCorner(1, -1), CreateCorner(-1, -1));
             _surface = Own(compositor.CreateVisualSurface());
             _surface.SourceVisual = _visual;
             _surfaceBrush = Own(compositor.CreateSurfaceBrush(_surface));
-            _surfaceBrush.Stretch = Wuc.CompositionStretch.Fill;
+            _surfaceBrush.Stretch = Wuc.CompositionStretch.None;
             _surfaceBrush.BitmapInterpolationMode = Wuc.CompositionBitmapInterpolationMode.NearestNeighbor;
             _mask = Own(compositor.CreateMaskBrush());
             _mask.Mask = _surfaceBrush;
@@ -75,100 +108,115 @@ internal sealed class AcrylicCoverageMask : IDisposable
     private T Own<T>(T resource) where T : IDisposable { _owned.Add(resource); return resource; }
     internal void SetSource(Wuc.CompositionBrush? source) => _mask.Source = source;
 
-    internal void UpdateGeometry(int width, int height, int topRadius, int bottomRadius)
+    internal void UpdateGeometry(AcrylicFrame frame)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        var (region, pixelsPerDip, anchor) = frame;
+        // The backdrop can still have the previous XAML extent when this mask
+        // arrives. Filling that extent would stretch the corners and briefly
+        // restore an older width during contraction. Align before scaling so a
+        // source coordinate x lands at x / p + anchor * (hostSize - maskSize / p).
+        // Both sizes keep their own units: host DIPs and physical mask pixels.
+        var projection = (pixelsPerDip, anchor);
+        if (_projection != projection)
+        {
+            _surfaceBrush.HorizontalAlignmentRatio = anchor.X;
+            _surfaceBrush.VerticalAlignmentRatio = anchor.Y;
+            _surfaceBrush.AnchorPoint = anchor * (1 - pixelsPerDip);
+            _surfaceBrush.Scale = new Vector2(1 / pixelsPerDip);
+            _projection = projection;
+        }
+        var width = region.WidthPixels;
+        var height = region.HeightPixels;
+        var topRadius = region.TopRadiusPixels;
+        var bottomRadius = region.BottomRadiusPixels;
         var maximumRadius = Math.Min(width, height) / 2;
         if (width <= 0 || height <= 0 || topRadius < 0 || bottomRadius < 0 || topRadius > maximumRadius || bottomRadius > maximumRadius)
             throw new ArgumentOutOfRangeException(nameof(topRadius));
         var key = (width, height, topRadius, bottomRadius);
         if (_geometry == key) return;
-        if (!_plans.TryGetValue(key, out var plan))
-        {
-            plan = BuildPlan(width, height, topRadius, bottomRadius);
-            if (_plans.Count >= 64) _plans.Remove(_planOrder.Dequeue());
-            _plans.Add(key, plan); _planOrder.Enqueue(key);
-        }
-        else _cacheHits++;
-        // A partially failed application must not leave the prior geometry eligible for a no-op.
-        var resize = _geometry is not { } previous || previous.Width != width || previous.Height != height;
+        var previous = _geometry;
         _geometry = null;
         _diagnosticCoverage = null;
-        for (var index = 0; index < plan.Rectangles.Count; index++)
+        var top = GetQuarter(topRadius);
+        var bottom = bottomRadius == topRadius ? top : GetQuarter(bottomRadius);
+        ApplyQuarter(_top, top);
+        ApplyQuarter(_bottom, bottom);
+        if (previous?.Width != width) _top.Right.Offset = new Vector2(width, 0);
+        if (previous?.Height != height) _bottom.Left.Offset = new Vector2(0, height);
+        if (previous?.Width != width || previous?.Height != height)
         {
-            var rectangle = plan.Rectangles[index];
-            if (index == _rectangles.Count)
-            {
-                var geometry = Own(_compositor.CreateRectangleGeometry());
-                var shape = Own(_compositor.CreateSpriteShape(geometry));
-                _visual.Shapes.Add(shape); _rectangles.Add(new MaskSlot(geometry, shape));
-            }
-            var item = _rectangles[index];
-            if (!item.HasOffset || item.X != rectangle.X || item.Y != rectangle.Y)
-            {
-                item.Geometry.Offset = new Vector2(rectangle.X, rectangle.Y);
-                item.X = rectangle.X; item.Y = rectangle.Y; item.HasOffset = true;
-            }
-            if (!item.HasSize || item.Span != rectangle.Span || item.Height != rectangle.Height)
-            {
-                item.Geometry.Size = new Vector2(rectangle.Span, rectangle.Height);
-                item.Span = rectangle.Span; item.Height = rectangle.Height; item.HasSize = true;
-            }
-            if (!item.HasFill || item.Alpha != rectangle.Alpha)
-            {
-                item.Shape.FillBrush = GetFill(rectangle.Alpha);
-                item.Alpha = rectangle.Alpha; item.HasFill = true;
-            }
-        }
-        for (var index = plan.Rectangles.Count; index < _rectangles.Count; index++)
-        {
-            var item = _rectangles[index];
-            if (item.HasSize && (item.Span != 0 || item.Height != 0))
-            {
-                item.Geometry.Size = Vector2.Zero;
-                item.Span = 0; item.Height = 0;
-            }
-        }
-        if (resize)
-        {
+            _bottom.Right.Offset = new Vector2(width, height);
             _visual.Size = new Vector2(width, height);
             _surface.SourceSize = new Vector2(width, height);
         }
-        _geometry = key; _updates++;
+        if (previous?.Top != topRadius)
+        {
+            _header.Offset = new Vector2(topRadius, 0);
+            _body.Offset = new Vector2(0, topRadius);
+        }
+        if (previous?.Bottom != bottomRadius || previous?.Height != height)
+            _footer.Offset = new Vector2(bottomRadius, height - bottomRadius);
+        if (previous?.Width != width || previous?.Top != topRadius)
+            _header.Size = new Vector2(width - topRadius * 2, topRadius);
+        if (previous?.Width != width || previous?.Bottom != bottomRadius)
+            _footer.Size = new Vector2(width - bottomRadius * 2, bottomRadius);
+        _body.Size = new Vector2(width, height - topRadius - bottomRadius);
+        _geometry = key;
+        _updates++;
     }
 
-    private MaskPlan BuildPlan(int width, int height, int topRadius, int bottomRadius)
+    private Wuc.CompositionRectangleGeometry CreateSolid()
     {
-        _ = checked(width * height);
-        var top = GetQuarter(topRadius);
-        var bottom = bottomRadius == topRadius ? top : GetQuarter(bottomRadius);
-        var partial = 2 * (top.Edges.Count + bottom.Edges.Count);
-        var rectangles = new List<MaskRectangle>(partial + topRadius + bottomRadius + 1);
-        for (var y = 0; y < topRadius; y++) AddScanline(rectangles, top, y, y, width);
-        var middleHeight = height - topRadius - bottomRadius;
-        if (middleHeight > 0) rectangles.Add(new MaskRectangle(0, topRadius, width, middleHeight, 255));
-        for (var y = height - bottomRadius; y < height; y++)
-            AddScanline(rectangles, bottom, height - y - 1, y, width);
-        return new MaskPlan(rectangles, 2 * (top.Transparent + bottom.Transparent), partial);
+        var geometry = Own(_compositor.CreateRectangleGeometry());
+        var shape = Own(_compositor.CreateSpriteShape(geometry));
+        shape.FillBrush = GetFill(255);
+        _visual.Shapes.Add(shape);
+        return geometry;
     }
 
-    private static void AddScanline(List<MaskRectangle> rectangles, Quarter quarter, int row, int y, int width)
+    private Wuc.CompositionContainerShape CreateCorner(int x, int y)
     {
-        var line = quarter.Rows[row];
-        // The lattice walks from the center out. Reverse the left side to
-        // preserve the compositor's left-to-right slot order, then mirror.
-        for (var i = line.End - 1; i >= line.Start; i--)
+        var corner = Own(_compositor.CreateContainerShape());
+        corner.Scale = new Vector2(x, y);
+        _visual.Shapes.Add(corner);
+        return corner;
+    }
+
+    private void ApplyQuarter(CornerPair pair, Quarter quarter)
+    {
+        if (ReferenceEquals(pair.Applied, quarter)) { _cacheHits++; return; }
+        pair.Applied = null;
+        for (var i = 0; i < quarter.Runs.Count; i++)
         {
-            var edge = quarter.Edges[i];
-            rectangles.Add(new MaskRectangle(edge.X, y, 1, 1, edge.Alpha));
+            if (i == pair.Slots.Count)
+            {
+                var geometry = Own(_compositor.CreateRectangleGeometry());
+                var left = Own(_compositor.CreateSpriteShape(geometry));
+                var right = Own(_compositor.CreateSpriteShape(geometry));
+                pair.Left.Shapes.Add(left);
+                pair.Right.Shapes.Add(right);
+                pair.Slots.Add(new(geometry, left, right));
+            }
+            var slot = pair.Slots[i];
+            var run = quarter.Runs[i];
+            if (slot.Applied == run) continue;
+            if (slot.Applied.X != run.X || slot.Applied.Y != run.Y)
+                slot.Geometry.Offset = new Vector2(run.X, run.Y);
+            if (slot.Applied.Width != run.Width)
+                slot.Geometry.Size = new Vector2(run.Width, 1);
+            if (slot.Applied.Alpha != run.Alpha)
+                slot.Left.FillBrush = slot.Right.FillBrush = GetFill(run.Alpha);
+            slot.Applied = run;
         }
-        if (width > line.FirstOpaque * 2)
-            rectangles.Add(new MaskRectangle(line.FirstOpaque, y, width - line.FirstOpaque * 2, 1, 255));
-        for (var i = line.Start; i < line.End; i++)
+        for (var i = quarter.Runs.Count; i < pair.Slots.Count; i++)
         {
-            var edge = quarter.Edges[i];
-            rectangles.Add(new MaskRectangle(width - edge.X - 1, y, 1, 1, edge.Alpha));
+            var slot = pair.Slots[i];
+            if (slot.Applied.Width == 0) break;
+            slot.Geometry.Size = Vector2.Zero;
+            slot.Applied = slot.Applied with { Width = 0 };
         }
+        pair.Applied = quarter;
     }
 
     private static byte Alpha8(int covered)
@@ -183,10 +231,9 @@ internal sealed class AcrylicCoverageMask : IDisposable
     // Exact count of the original 64x64 midpoint lattice; no RGB or area approximation.
     private static Quarter BuildQuarter(int radius)
     {
-        if (radius == 0) return new Quarter([], [], 0);
-        var rows = new Scanline[radius];
-        var edges = new List<EdgePixel>(2 * radius);
+        var runs = new List<Run>(3 * radius);
         var transparent = 0;
+        var partial = 0;
         var difference = new int[radius + 1];
         var scaledRadius = (long)radius * 128;
         var squaredRadius = checked(scaledRadius * scaledRadius);
@@ -214,7 +261,6 @@ internal sealed class AcrylicCoverageMask : IDisposable
                     difference[fullPixels + 1] -= remainder;
                 }
             }
-            var start = edges.Count;
             var firstOpaque = radius;
             var covered = 0;
             for (var fromCenter = 0; fromCenter < radius; fromCenter++)
@@ -224,13 +270,13 @@ internal sealed class AcrylicCoverageMask : IDisposable
                 var alpha = Alpha8(covered);
                 if (alpha == 255) firstOpaque = x;
                 else if (alpha == 0) transparent++;
-                else edges.Add(new EdgePixel(x, alpha));
+                else { runs.Add(new Run(x, y, 1, alpha)); partial++; }
             }
-            rows[y] = new Scanline(firstOpaque, start, edges.Count);
+            if (firstOpaque < radius)
+                runs.Add(new Run(firstOpaque, y, radius - firstOpaque, 255));
         }
-        return new Quarter(rows, edges, transparent);
+        return new Quarter(runs, transparent, partial);
     }
-
 
     private Wuc.CompositionColorBrush GetFill(byte alpha)
     {
@@ -254,16 +300,50 @@ internal sealed class AcrylicCoverageMask : IDisposable
         }
         return quarter;
     }
+    private object? CaptureProjection()
+    {
+        if (_geometry is not { } size || _projection is not { } projection) return null;
+        // The 569 px mask was briefly painted into the previous 612 px host.
+        // Check the installed brush at both extents. A same-size destination
+        // alone cannot distinguish a registered surface from a stretched one.
+        var source = new Vector2(size.Width, size.Height);
+        var ratio = projection.PixelsPerDip;
+        var alignment = new Vector2(_surfaceBrush.HorizontalAlignmentRatio, _surfaceBrush.VerticalAlignmentRatio);
+        var scale = _surfaceBrush.Scale;
+        var pivot = _surfaceBrush.AnchorPoint;
+        var offset = _surfaceBrush.Offset;
+        var center = _surfaceBrush.CenterPoint;
+        float Error(Vector2 delta)
+        {
+            var target = (source + delta) / ratio;
+            var aligned = alignment * (target - source) - pivot * target;
+            var first = ((aligned - center) * scale + center + offset) * ratio;
+            var last = first + source * scale * ratio;
+            var desired = projection.Anchor * delta;
+            return Math.Max(Vector2.Distance(first, desired), Vector2.Distance(last, desired + source));
+        }
+        var error = Math.Max(Error(Vector2.Zero), Error(new Vector2(43, 33)));
+        var stretch = _surfaceBrush.Stretch;
+        return new
+        {
+            passed = stretch == Wuc.CompositionStretch.None && error < 1f / 64,
+            pixelsPerDip = ratio, stretch = stretch.ToString(), maxErrorPixels = error
+        };
+    }
+
     internal object Snapshot()
     {
-        var plan = _geometry is { } key ? _plans[key] : null;
+        var top = _top.Applied;
+        var bottom = _bottom.Applied;
         return new
         {
             physicalGeometry = _geometry is { } g ? new { g.Width, g.Height, TopRadius = g.Top, BottomRadius = g.Bottom } : null,
+            projection = CaptureProjection(),
             geometryUpdates = _updates, cacheHits = _cacheHits,
-            cachedPlans = _plans.Count, shapeCount = _rectangles.Count, colorBrushCount = _fills.Count,
+            cachedPlans = _quarters.Count, shapeCount = 3 + 2 * (_top.Slots.Count + _bottom.Slots.Count), colorBrushCount = _fills.Count,
             sourceType = _mask.Source?.GetType().FullName, sourceIsMask = _mask.Source is Wuc.CompositionMaskBrush,
-            transparentPixels = plan?.Transparent ?? 0, partialPixels = plan?.Partial ?? 0,
+            transparentPixels = 2 * ((top?.Transparent ?? 0) + (bottom?.Transparent ?? 0)),
+            partialPixels = 2 * ((top?.Partial ?? 0) + (bottom?.Partial ?? 0)),
             alphaOnly = true, interpolation = _surfaceBrush.BitmapInterpolationMode.ToString()
         };
     }
@@ -276,7 +356,8 @@ internal sealed class AcrylicCoverageMask : IDisposable
         // The owner detaches the target first; no framework-owned source or compositor is closed.
         for (var index = _owned.Count - 1; index >= 0; index--)
             try { _owned[index].Dispose(); } catch (Exception error) { errors.Add(error); }
-        _owned.Clear(); _fills.Clear(); _rectangles.Clear(); _plans.Clear(); _planOrder.Clear(); _quarters.Clear(); _quarterOrder.Clear();
+        _owned.Clear(); _fills.Clear(); _quarters.Clear(); _quarterOrder.Clear();
+        _top?.Slots.Clear(); _bottom?.Slots.Clear();
         _geometry = null; _diagnosticCoverage = null;
         if (errors.Count != 0) throw new AggregateException("Acrylic coverage cleanup failed.", errors);
     }

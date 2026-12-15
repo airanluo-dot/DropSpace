@@ -1,3 +1,4 @@
+using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
@@ -44,7 +45,7 @@ public sealed class TrustedPublisherIdentityPolicy
         {
             try
             {
-                if (!File.Exists(path))
+                if (!File.Exists(path) || HasEmptyCertificateTable(path))
                 {
                     continue;
                 }
@@ -134,13 +135,33 @@ public sealed class TrustedPublisherIdentityPolicy
         return result;
     }
 
+    // This only rules out an embedded signer on the host. On large unsigned
+    // single-file builds the generic certificate reader scans the whole bundle.
+    // A nonempty or unreadable table still takes the normal certificate path.
+    // Update payloads always go through the separate integrity and trust checks.
+    private static bool HasEmptyCertificateTable(string path)
+    {
+        try
+        {
+            using var file = File.OpenRead(path);
+            using var image = new PEReader(file);
+            return image.PEHeaders.PEHeader is
+            {
+                NumberOfRvaAndSizes: > 4,
+                CertificateTableDirectory: { RelativeVirtualAddress: 0, Size: 0 },
+            };
+        }
+        catch (Exception error) when (error is BadImageFormatException or IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
     private static IEnumerable<string> CandidateInstalledExecutables()
     {
-        if (!string.IsNullOrWhiteSpace(Environment.ProcessPath))
-        {
-            yield return Environment.ProcessPath;
-        }
-
-        yield return Path.Combine(AppContext.BaseDirectory, "DropSpace.exe");
+        var process = Environment.ProcessPath;
+        if (!string.IsNullOrWhiteSpace(process)) yield return process;
+        var adjacent = Path.Combine(AppContext.BaseDirectory, "DropSpace.exe");
+        if (!string.Equals(process, adjacent, StringComparison.Ordinal)) yield return adjacent;
     }
 }

@@ -202,6 +202,13 @@ internal static partial class BetaUiDiagnostics
                     if (host is not null) host.Content = null;
                     return Task.CompletedTask;
                 });
+                // Async DI disposal may resume on a worker after the first awaited service.
+                // Match App.ShutdownAsync and release the dispatcher owner before that point.
+                await RetireAsync("music window", () =>
+                {
+                    if (page is not null) services?.GetService<Media.MusicWindowService>()?.Dispose();
+                    return Task.CompletedTask;
+                });
                 await RetireAsync("services", () => services?.DisposeAsync().AsTask() ?? Task.CompletedTask);
                 await RetireAsync("logger", drainLogger);
                 if (receipt.Exceptions.Count != 0 && receipt.Status == "passed") receipt.Status = "failed";
@@ -440,9 +447,15 @@ internal static partial class BetaUiDiagnostics
         list.ScrollIntoView(header);
         await WaitAtStageAsync(receipt, "batch-header-realized",
             () => list.ContainerFromItem(header) is ListViewItem { ActualWidth: > 0 }, token);
-        var headerContainer = (ListViewItem)list.ContainerFromItem(header);
-        Button Toggle() => Descendants(headerContainer).OfType<Button>().Single(button =>
-            ReferenceEquals(button.Tag, header) && button.Content is string text && text == header.BatchToggleLabel);
+        // Scrolling the trailing row into view can recycle the original container.
+        // Resolve the live one by item and still verify the actual bound toggle.
+        Button Toggle()
+        {
+            var current = list.ContainerFromItem(header) as ListViewItem
+                ?? throw new InvalidOperationException("The batch header is no longer realized.");
+            return Descendants(current).OfType<Button>().Single(button =>
+                ReferenceEquals(button.Tag, header) && button.Content is string text && text == header.BatchToggleLabel);
+        }
         Invoke(Toggle());
         await WaitAtStageAsync(receipt, "batch-expanded-members-realized", () => cards.All(card => card.IsBatchMemberVisible) &&
             cards.All(card => list.ContainerFromItem(card) is ListViewItem { ActualHeight: > 0, Visibility: Visibility.Visible }), token);
@@ -453,17 +466,20 @@ internal static partial class BetaUiDiagnostics
         list.ScrollIntoView(anchor);
         await WaitAtStageAsync(receipt, "batch-anchor-realized",
             () => list.ContainerFromItem(anchor) is ListViewItem { ActualHeight: > 0 }, token);
-        var anchorContainer = (ListViewItem)list.ContainerFromItem(anchor);
+        ListViewItem AnchorContainer() => list.ContainerFromItem(anchor) as ListViewItem
+            ?? throw new InvalidOperationException("The trailing item is no longer realized.");
         var scroll = Descendants(list).OfType<ScrollViewer>().First();
         list.UpdateLayout();
-        var expandedAnchorY = anchorContainer.TransformToVisual(list).TransformPoint(new Point(0, 0)).Y;
+        var expandedAnchorY = AnchorContainer().TransformToVisual(list).TransformPoint(new Point(0, 0)).Y;
         var expandedScrollOffset = scroll.VerticalOffset;
         var expandedContentY = expandedAnchorY + expandedScrollOffset;
         await CaptureAsync(page, "batch-expanded-selected", receipt, token);
         Stage(receipt, "batch-collapse");
         Invoke(Toggle());
         await WaitAtStageAsync(receipt, "batch-hidden-selection-retired", () => cards.Where(card => !card.IsBatchHeader).All(card =>
-            list.ContainerFromItem(card) is ListViewItem { Visibility: Visibility.Collapsed }) &&
+            main.KeepsBatchSlot(card)
+                ? list.ContainerFromItem(card) is ListViewItem { Visibility: Visibility.Collapsed }
+                : !list.Items.Contains(card) && list.ContainerFromItem(card) is null) &&
             list.SelectedItems.Cast<ItemCardViewModel>().All(card => card.IsBatchMemberVisible), token);
         list.UpdateLayout();
         Require(list.SelectedItems.Count == 1 && ReferenceEquals(list.SelectedItems[0], header),
@@ -471,8 +487,9 @@ internal static partial class BetaUiDiagnostics
         Require(main.SelectedItem is null || main.IsCurrentVisibleItem(main.SelectedItem),
             "Two-way SelectedItem retained a hidden batch member.");
         await WaitAtStageAsync(receipt, "batch-collapsed-layout-retired", () =>
-            anchorContainer.TransformToVisual(list).TransformPoint(new Point(0, 0)).Y + scroll.VerticalOffset < expandedContentY - 1, token);
-        var collapsedAnchorY = anchorContainer.TransformToVisual(list).TransformPoint(new Point(0, 0)).Y;
+            list.ContainerFromItem(anchor) is ListViewItem { ActualHeight: > 0 } current &&
+            current.TransformToVisual(list).TransformPoint(new Point(0, 0)).Y + scroll.VerticalOffset < expandedContentY - 1, token);
+        var collapsedAnchorY = AnchorContainer().TransformToVisual(list).TransformPoint(new Point(0, 0)).Y;
         var collapsedScrollOffset = scroll.VerticalOffset;
         var collapsedContentY = collapsedAnchorY + collapsedScrollOffset;
         Require(collapsedContentY < expandedContentY - 1,

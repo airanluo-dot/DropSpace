@@ -31,6 +31,7 @@ public sealed partial class ExpandedIslandMusicView : UserControl
     private MediaViewModel? _view;
     private readonly MediaRenderQueue _renderQueue;
     private bool _presentationActive = true;
+    private bool _refreshTimeline = true;
     internal long RenderCount { get; private set; }
     internal bool HasPendingSeekWork => _seekCommitTimer.IsRunning ||
         _queuedSeekSeconds is not null || _activePointerId is not null || _seekInteraction.HeldSeconds is not null;
@@ -115,10 +116,17 @@ public sealed partial class ExpandedIslandMusicView : UserControl
     }
     private void OnChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName == nameof(MediaViewModel.Spectrum)) return;
+        if (args.PropertyName is nameof(MediaViewModel.SpectrumBarLevels) or nameof(MediaViewModel.IslandSpectrumColor))
+        {
+            _renderQueue.Request();
+            return;
+        }
         if (!MediaViewModel.IsFrameChange(args.PropertyName)) _contentDirty = true;
         if (args.PropertyName == nameof(MediaViewModel.CurrentLyricIndex) && CanRender)
         {
             CancelRender();
+            _refreshTimeline = true;
             Render();
         }
         else RequestRender();
@@ -142,7 +150,11 @@ public sealed partial class ExpandedIslandMusicView : UserControl
         _renderQueue.RenderPending();
     }
     private bool CanRender => _presentationActive && IsLoaded && Visibility == Visibility.Visible;
-    private void RequestRender() => _renderQueue.Request();
+    private void RequestRender()
+    {
+        _refreshTimeline = true;
+        _renderQueue.Request();
+    }
     private void CancelRender() => _renderQueue.Cancel();
 
     private void OnVisibilityChanged(DependencyObject sender, DependencyProperty property)
@@ -159,6 +171,12 @@ public sealed partial class ExpandedIslandMusicView : UserControl
     private void Render()
     {
         if (_view is null) return;
+        if (!_refreshTimeline && !_contentDirty)
+        {
+            RenderSpectrum();
+            return;
+        }
+        _refreshTimeline = false;
         RenderCount++;
         var layoutChanged = false;
         _updating = true;
@@ -213,16 +231,19 @@ public sealed partial class ExpandedIslandMusicView : UserControl
                 AutomationProperties.SetName(PlayPause, _view.PlayPauseLabel);
                 Spectrum.Visibility = _view.Settings.IslandActivity.ShowSpectrum && _view.HasSpectrumPresentation ? Visibility.Visible : Visibility.Collapsed;
             }
-            if (Spectrum.Visibility == Visibility.Visible)
-            {
-                Spectrum.SetArtworkColor(_view.IslandSpectrumColor);
-                Spectrum.Present(_view.SpectrumBarLevels);
-            }
+            RenderSpectrum();
         }
         finally { _updating = false; }
         if (layoutChanged) UpdateAdaptiveLayout();
         NotifyTranslationVisibility();
     }
+    private void RenderSpectrum()
+    {
+        if (_view is null || Spectrum.Visibility != Visibility.Visible) return;
+        Spectrum.SetArtworkColor(_view.IslandSpectrumColor);
+        Spectrum.Present(_view.SpectrumBarLevels);
+    }
+
     private void UpdateAdaptiveLayout()
     {
         if (LayoutRoot.ActualHeight <= 0) return;

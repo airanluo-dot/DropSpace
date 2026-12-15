@@ -3,6 +3,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using Lyricify.Backgrounds.AppleMusicInspired.Ios;
 using Lyricify.Backgrounds.AppleMusicInspired.Ios.WinUI;
+using DropSpace.Rendering;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -213,8 +214,8 @@ public sealed class MusicFlowBackground : Grid, IDisposable
 
         var shouldRender = active && !_reducedMotion && !recovering;
         if (shouldRender == _renderingHooked) return;
-        if (shouldRender) CompositionTarget.Rendering += OnRendering;
-        else CompositionTarget.Rendering -= OnRendering;
+        if (shouldRender) CompositionFrames.Tick += RenderOnce;
+        else CompositionFrames.Tick -= RenderOnce;
         _renderingHooked = shouldRender;
     }
     private void OnRecoveryTick(DispatcherQueueTimer sender, object args)
@@ -225,7 +226,6 @@ public sealed class MusicFlowBackground : Grid, IDisposable
         UpdateRenderingSubscription();
         RenderOnce();
     }
-    private void OnRendering(object? sender, object args) => RenderOnce();
     private void RenderOnce()
     {
         if (_disposed || _failed || !_visible || !_hasSize || _renderer is not { } renderer) return;
@@ -250,7 +250,7 @@ public sealed class MusicFlowBackground : Grid, IDisposable
     }
     private void ReleaseRenderer()
     {
-        if (_renderingHooked) { CompositionTarget.Rendering -= OnRendering; _renderingHooked = false; }
+        if (_renderingHooked) { CompositionFrames.Tick -= RenderOnce; _renderingHooked = false; }
         if (_recoveryTimer is not null)
         {
             _recoveryTimer.Stop();

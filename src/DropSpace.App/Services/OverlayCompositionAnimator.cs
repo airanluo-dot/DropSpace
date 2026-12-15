@@ -23,6 +23,8 @@ internal sealed class OverlayCompositionAnimator : IDisposable
     private double _contentIncomingOffsetDip;
     private float _hoverOpacity;
     private float _pressScale = 1;
+    private Vector3KeyFrameAnimation? _release;
+    private ScalarKeyFrameAnimation? _hoverFade;
     private bool _disposed;
     private float? _surfaceOpacity, _tintOpacity;
     private Pose _compactPose, _dragPose, _expandedPose, _contentPose;
@@ -82,26 +84,43 @@ internal sealed class OverlayCompositionAnimator : IDisposable
         bool reducedMotion)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        ResetAppliedProperties();
         _reducedMotion = reducedMotion;
         _contentIncomingOffsetDip = profile.IncomingOffsetDip;
         // A system-preference change can arrive while the pointer is still down.
         // Retire the old scale immediately instead of waiting for a release event.
-        if (reducedMotion) ApplyPress(false, reducedMotion: true);
+        if (reducedMotion || target.CompactContent == 0)
+        {
+            ApplyPress(false, reducedMotion);
+            ApplyHover(false, reducedMotion);
+        }
     }
 
     public void ApplyMotion(OverlayMotionValues values, TaskbarDockSlot? slot = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         SetOpacity(_surface, ref _surfaceOpacity, values.Opacity);
-        SetOpacity(_compact, ref _compactPose.Opacity, values.CompactContent);
-        SetOpacity(_drag, ref _dragPose.Opacity, values.DragContent);
-        SetOpacity(_expanded, ref _expandedPose.Opacity, values.ExpandedContent);
+        // Concentrate legibility on one layer. Derive the overlap from the live
+        // channels, never from a direction or a restarted animation clock.
+        var compact = values.CompactContent;
+        var drag = values.DragContent;
+        var expanded = values.ExpandedContent;
+        SetOpacity(_compact, ref _compactPose.Opacity, ContentOpacity(compact, drag + expanded));
+        SetOpacity(_drag, ref _dragPose.Opacity, ContentOpacity(drag, compact + expanded));
+        SetOpacity(_expanded, ref _expandedPose.Opacity, ContentOpacity(expanded, compact + drag));
         ApplyContentPose(_compact, ref _compactPose, values.CompactContent, slot);
         ApplyContentPose(_drag, ref _dragPose, values.DragContent, slot);
         ApplyContentPose(_expanded, ref _expandedPose, values.ExpandedContent, slot);
         ApplyContentScale();
         SetOpacity(_interactionTint, ref _tintOpacity, _hoverOpacity);
+    }
+
+    private double ContentOpacity(double progress, double others)
+    {
+        if (_reducedMotion || others <= 0) return progress;
+        // At a 50:50 handoff each layer contributes 12.5% instead of two
+        // equally dark layers of moving text. A lone reveal is unaffected.
+        var weight = 1 - Math.Clamp(others, 0, 1);
+        return progress * weight * weight;
     }
 
     private static void SetOpacity(Visual visual, ref float? applied, double progress)
@@ -114,7 +133,8 @@ internal sealed class OverlayCompositionAnimator : IDisposable
 
     private void ApplyContentScale()
     {
-        // Press feedback follows the content center across layout changes.
+        // A capsule press belongs to the outgoing compact layer. Its release
+        // must never keep scaling a newly revealed list, lyric, or widget.
         var size = _content.Size;
         _contentPose.SetCenter(_content, new Vector3(size.X / 2, size.Y / 2, 0));
         _contentPose.SetScale(_content, _pressScale);
@@ -149,6 +169,8 @@ internal sealed class OverlayCompositionAnimator : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         ResetAppliedProperties();
         _contentIncomingOffsetDip = 0;
+        if (_release is not null) _content.StopAnimation("Scale");
+        if (_hoverFade is not null) _interactionTint.StopAnimation("Opacity");
         _hoverOpacity = 0;
         _pressScale = 1;
         ApplyMotion(values);
@@ -157,14 +179,43 @@ internal sealed class OverlayCompositionAnimator : IDisposable
     public void ApplyHover(bool entered, bool reducedMotion)
     {
         if (_disposed) return;
-        _hoverOpacity = entered ? 0.08f : 0;
-        SetOpacity(_interactionTint, ref _tintOpacity, _hoverOpacity);
+        var to = entered ? .08f : 0;
+        if (!reducedMotion && _hoverOpacity == to) return;
+        _hoverOpacity = to;
+        if (!entered && !reducedMotion)
+        {
+            if (_hoverFade is null)
+            {
+                _hoverFade = _interactionTint.Compositor.CreateScalarKeyFrameAnimation();
+                _hoverFade.InsertKeyFrame(1, 0);
+                _hoverFade.Duration = TimeSpan.FromMilliseconds(OverlayMotionTokens.FasterMilliseconds);
+            }
+            _tintOpacity = 0;
+            _interactionTint.StartAnimation("Opacity", _hoverFade);
+            return;
+        }
+        if (_hoverFade is not null) _interactionTint.StopAnimation("Opacity");
+        _tintOpacity = null;
+        SetOpacity(_interactionTint, ref _tintOpacity, to);
     }
 
     public void ApplyPress(bool pressed, bool reducedMotion)
     {
         if (_disposed) return;
-        _pressScale = pressed && !reducedMotion ? (float)OverlayMotionTokens.PressScale : 1;
+        var to = pressed && !reducedMotion ? (float)OverlayMotionTokens.PressScale : 1;
+        if (!reducedMotion && _pressScale == to) return;
+        _pressScale = to;
+        if (!pressed && !reducedMotion)
+        {
+            _release ??= ButtonFeedback.Return(_content.Compositor);
+            // The compositor owns the return. A new press takes ownership in
+            // the same pointer event, with no completion callback to race it.
+            _contentPose.Scale = 1;
+            _content.StartAnimation("Scale", _release);
+            return;
+        }
+        if (_release is not null) _content.StopAnimation("Scale");
+        _contentPose.Scale = null;
         ApplyContentScale();
     }
 
@@ -176,5 +227,7 @@ internal sealed class OverlayCompositionAnimator : IDisposable
         }
 
         _disposed = true;
+        _release?.Dispose();
+        _hoverFade?.Dispose();
     }
 }

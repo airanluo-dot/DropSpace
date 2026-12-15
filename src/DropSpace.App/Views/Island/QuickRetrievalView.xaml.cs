@@ -17,6 +17,7 @@ namespace DropSpace.App.Views.Island;
 public sealed partial class QuickRetrievalView : UserControl
 {
     private IslandRetrievalViewModel? _viewModel;
+    private Func<bool>? _reducedMotion;
     private IAppStringLocalizer? _strings;
     private bool _composing, _dragging, _active;
     private ItemCardViewModel? _observedCard;
@@ -34,13 +35,15 @@ public sealed partial class QuickRetrievalView : UserControl
     public QuickRetrievalView()
     {
         InitializeComponent();
+        Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.SetIsTranslationEnabled(Results, true);
         AddHandler(KeyDownEvent, new KeyEventHandler(OnKeyDown), true);
         Results.AddHandler(PointerPressedEvent, new PointerEventHandler((_, _) => _pressedSelection = _viewModel?.SelectedItem), true);
         Unloaded += (_, _) => SetActive(false);
     }
 
-    public void Initialize(IslandRetrievalViewModel viewModel, IAppStringLocalizer strings)
+    public void Initialize(IslandRetrievalViewModel viewModel, IAppStringLocalizer strings, Func<bool> reducedMotion)
     {
+        _reducedMotion = reducedMotion;
         _viewModel = viewModel; _strings = strings; DataContext = viewModel;
         viewModel.PropertyChanged += OnViewModelChanged;
         ObserveSelectedCard(); RefreshLanguage();
@@ -57,8 +60,19 @@ public sealed partial class QuickRetrievalView : UserControl
             if (_composing) { _composing = false; _viewModel?.EndInteraction(); }
             // A native drag retains its freeze until DragItemsCompleted.
         }
-        _viewModel?.SetVisible(this, active);
+        if (_viewModel is { } view)
+        {
+            if (active) view.Items.CollectionChanged += OnResultsChanged;
+            else view.Items.CollectionChanged -= OnResultsChanged;
+            view.SetVisible(this, active);
+        }
         if (active && _resumePreview && IsPreviewOpen) OnPreview(this, new RoutedEventArgs());
+    }
+    private void OnResultsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs args)
+    {
+        if (args.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset &&
+            _active && !IsPreviewOpen && Results.IsLoaded && _viewModel?.Items.Count > 0)
+            CardListMotion.Reveal(Results, _reducedMotion?.Invoke() ?? true);
     }
     public bool FocusSearch() => QueryBox.Focus(FocusState.Keyboard);
     internal TextBox DiagnosticSearchBox => QueryBox;
