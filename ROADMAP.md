@@ -1,10 +1,10 @@
 # DropSpace Roadmap
 
-## Release target: v1.4.0-beta.3
+## Release target: v1.4.0-beta.4
 
-The current Beta target is `v1.4.0-beta.3` (Beta 3). Choose read access for each agent, search settings and use adaptive widgets. Existing agent bindings retain full access until you change it. Lyrics matching now handles some album duets with a single player credit. [Beta release notes](.github/release-notes/v1.4.0-beta.3.md)
+The current Beta target is `v1.4.0-beta.4` (Beta 4). DropSpace starts faster, opens large file groups sooner and responds when you reopen the Island as it closes. [Beta release notes](.github/release-notes/v1.4.0-beta.4.md)
 
-v1.4.0-beta.2 is the immediate upgrade baseline for this release. Beta 3 keeps schema 7. [Upgrade and rollback guidance](.github/release-notes/v1.4.0-beta.3.md#before-you-upgrade)
+v1.4.0-beta.3 is the immediate upgrade baseline for this release. Beta 4 keeps schema 7. [Upgrade and rollback guidance](.github/release-notes/v1.4.0-beta.4.md#before-you-upgrade)
 
 ## Previous release v1.3.0
 
@@ -165,7 +165,7 @@ have actual desktop playback, pause/resume, switching and lyrics evidence.
 
 ## Current implementation snapshot
 
-v1.4.0-beta.3 is the current Beta target. Schema 7 adds indexes for the existing search, file references and batch operations. The Windows host keeps the current module interface, optional runtime packages and visual settings.
+v1.4.0-beta.4 is the current Beta target. Schema 7 adds indexes for the existing search, file references and batch operations. The Windows host keeps the current module interface, optional runtime packages and visual settings.
 
 v1.3.0 is the current Windows Stable release.
 

@@ -1,5 +1,24 @@
 [
   {
+    "tag": "v1.4.0-beta.4",
+    "date": "2026-12-15",
+    "en": [
+      "DropSpace starts faster and opens large file groups sooner.",
+      "The Island responds when you reopen it mid-collapse.",
+      "Switching between album art and lyrics is smoother."
+    ],
+    "zh-CN": [
+      "启动和展开大批文件更快。",
+      "灵动岛收回途中可立即点开。",
+      "封面与歌词切换更流畅。"
+    ],
+    "zh-TW": [
+      "啟動和展開大批檔案更快。",
+      "動態島收合途中可立即點開。",
+      "封面與歌詞切換更流暢。"
+    ]
+  },
+  {
     "tag": "v1.4.0-beta.3",
     "date": "2026-12-14",
     "en": [

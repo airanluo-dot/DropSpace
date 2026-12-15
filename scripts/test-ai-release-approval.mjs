@@ -363,6 +363,48 @@ export const sourcePaths = Object.freeze([
   'scripts/check-windows-symbols.mjs',
   'src/DropSpace.MusicBackground/DropSpace.MusicBackground.csproj',
   'src/DropSpace.MusicBackground/packages.lock.json',
+  // Windows 1.4 Beta 4 host rendering, media, interaction and diagnostic paths.
+  'src/DropSpace.App/OverlayWindow.Retrieval.cs',
+  'src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.DesktopEvidence.cs',
+  'src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.GlassProjection.cs',
+  'src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.cs',
+  'src/DropSpace.App/Services/Diagnostics/DiagnosticCommand.cs',
+  'src/DropSpace.App/Services/Diagnostics/LiquidGlassCheck.cs',
+  'src/DropSpace.App/Services/Diagnostics/MusicWindowCheck.Interlude.cs',
+  'src/DropSpace.App/Services/Diagnostics/MusicWindowCheck.Portrait.cs',
+  'src/DropSpace.App/Services/IconButtonAssist.cs',
+  'src/DropSpace.App/Services/Ole/OleFileDataClassifier.cs',
+  'src/DropSpace.App/Services/OverlayCompositionAnimator.cs',
+  'src/DropSpace.App/Services/TrustedPublisherIdentityPolicy.cs',
+  'src/DropSpace.App/Services/XamlResourceOverride.cs',
+  'src/DropSpace.App/ViewModels/CardRows.cs',
+  'src/DropSpace.App/ViewModels/IslandRetrievalViewModel.cs',
+  'src/DropSpace.App/ViewModels/ItemCardViewModel.cs',
+  'src/DropSpace.App/ViewModels/MainViewModel.ItemSelection.cs',
+  'src/DropSpace.App/ViewModels/MainViewModel.Navigation.cs',
+  'src/DropSpace.App/ViewModels/WidgetViewModel.cs',
+  'src/DropSpace.App/Views/CardListMotion.cs',
+  'src/DropSpace.App/Views/ContentDialogLifetime.cs',
+  'src/DropSpace.App/Views/DesignTokens.xaml',
+  'src/DropSpace.App/Views/Island/ClipboardIslandView.xaml',
+  'src/DropSpace.App/Views/Island/QuickRetrievalView.xaml',
+  'src/DropSpace.App/Views/Island/QuickRetrievalView.xaml.cs',
+  'src/DropSpace.App/Views/Settings/WidgetEditorView.Motion.cs',
+  'src/DropSpace.App/Views/Settings/WidgetEditorView.cs',
+  'src/DropSpace.Core/Island/IslandPageTransition.cs',
+  'src/DropSpace.Core/Overlay/OverlayMotionProfiles.cs',
+  'src/DropSpace.MusicBackground/CompositionFrames.cs',
+  'src/DropSpace.MusicBackground/LiquidGlass/CaptureInterop.cs',
+  'src/DropSpace.MusicBackground/LiquidGlass/GlassRefreshMeasurement.cs',
+  'src/DropSpace.MusicBackground/LiquidGlass/LatestGlassCapture.cs',
+  'src/DropSpace.MusicBackground/LiquidGlass/LiquidGlass.hlsl',
+  'src/DropSpace.MusicBackground/LiquidGlass/LiquidGlassRenderer.cs',
+  'src/DropSpace.MusicBackground/LiquidGlass/LiquidGlassSurface.cs',
+  'src/DropSpace.MusicBackground/MusicFlowBackground.cs',
+  'src/DropSpace.MusicBackground/ShaderLibrary.cs',
+  'src/DropSpace.MusicBackground/ThirdParty/Lyricify/AppleMusicIosMesh.cs',
+  'src/DropSpace.MusicBackground/ThirdParty/Lyricify/AppleMusicIosRenderer.cs',
+  'src/DropSpace.MusicBackground/ThirdParty/Lyricify/SwapChainPanelPresenter.cs',
   ...residentSourcePaths,
 ]);
 export const productionPromptProfile = 'production-plain-hy';
@@ -374,7 +416,7 @@ export const experimentalBetaVersion = 'v0.3.2-beta.7';
 export const stableHostExperimentalModelsStatus = 'owner-authorized-stable-host-experimental-models';
 export const stableHostExperimentalModelsVersion = 'v1.2.2';
 export const betaHostExperimentalModelsStatus = 'owner-authorized-beta-host-experimental-models';
-export const betaHostExperimentalModelsVersion = 'v1.4.0-beta.3';
+export const betaHostExperimentalModelsVersion = 'v1.4.0-beta.4';
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const hashPattern = /^[a-f0-9]{64}$/;
 const rootDirectory = fileURLToPath(new URL('../', import.meta.url));
