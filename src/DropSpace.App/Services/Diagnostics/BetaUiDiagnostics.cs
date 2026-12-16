@@ -431,6 +431,52 @@ internal static partial class BetaUiDiagnostics
         Present(false);
     }
 
+    internal static async Task CheckSearchHandoffAsync(OverlayWindow overlay, List<string> checks)
+    {
+        var search = overlay.DiagnosticRetrievalView;
+        var pages = Descendants(overlay.Content).OfType<Grid>().Single(element => element.Name == "ExpandedPages");
+        var open = Descendants(pages).OfType<Button>().Single(b =>
+            Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(b) == "IslandSearch");
+        var back = Descendants(search).OfType<Button>().Single(b =>
+            Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(b) == "IslandSearchBack");
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var frames = 0;
+        var moving = 0;
+        var conflict = false;
+        void Sample(object? sender, object args)
+        {
+            frames++;
+            conflict |= search.IsHitTestVisible == pages.IsHitTestVisible;
+            if (search.Opacity is > 0 and < 1 && pages.Opacity is > 0 and < 1 &&
+                search.RenderTransform is ScaleTransform { ScaleX: > .94 and < 1 }) moving++;
+        }
+        async Task Change(bool show)
+        {
+            Invoke(show ? open : back);
+            do { await WaitForTimerRenderingAsync(stop.Token); }
+            while (search.IsHitTestVisible != show);
+        }
+
+        await overlay.WaitForMotionSettledAsync(stop.Token);
+        CompositionTarget.Rendering += Sample;
+        try
+        {
+            await Change(false);
+            await overlay.WaitForMotionSettledAsync(stop.Token);
+            Require(search.Visibility == Visibility.Collapsed && pages.Opacity == 1 &&
+                open.FocusState != FocusState.Unfocused, "Back did not restore the search button.");
+            await Change(true);
+            await Change(false);
+            await Change(true);
+            await overlay.WaitForMotionSettledAsync(stop.Token);
+            Require(search.Opacity == 1 && pages.Visibility == Visibility.Collapsed && !conflict &&
+                search.DiagnosticSearchBox.FocusState != FocusState.Unfocused && !overlay.HasActiveFrameSubscription,
+                "Reopening search failed to restore input or retire the transition.");
+            checks.Add($"Search, Back and rapid reentry retained focus and exclusive input ({moving} intermediate frames in {frames} callbacks)");
+        }
+        finally { CompositionTarget.Rendering -= Sample; }
+    }
+
     private static async Task CheckBatchAsync(MainPage page, MainViewModel main, IItemRepository repository,
         BetaUiDiagnosticReceipt receipt, CancellationToken token)
     {

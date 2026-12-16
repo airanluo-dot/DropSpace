@@ -29,7 +29,7 @@ internal static partial class AgentIntegrationCheck
     {
         page.UpdateLayout();
         var settings = (ContentControl)page.FindName("SettingsPages");
-        var navigation = (NavigationView)settings.Content;
+        var navigation = Elements((DependencyObject)settings.Content).OfType<NavigationView>().First();
         var contentHost = ((Grid)navigation.Content).Children.OfType<ContentControl>().Single();
         var scroll = (ScrollViewer)contentHost.Content;
         string? content = null;
@@ -166,7 +166,8 @@ internal static partial class AgentIntegrationCheck
             await recent.RemoveDirectoryAsync(watched);
             await editor.UpdateAsync(s => s with { ShowFileRelaySettingsPage = false });
             await Open("Relay", "temporary Relay after unlocking", "Relay");
-            var nav = (NavigationView)((ContentControl)page.FindName("SettingsPages")).Content;
+            var nav = Elements((DependencyObject)((ContentControl)page.FindName("SettingsPages")).Content)
+                .OfType<NavigationView>().First();
             nav.SelectedItem = nav.MenuItems.OfType<NavigationViewItem>().Single(i => Equals(i.Tag, "General"));
             await Observe("native subpage selection retires temporary Relay", s => Displayed(s, "General") && !Listed(s, "Relay"));
 

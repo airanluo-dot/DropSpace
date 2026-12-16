@@ -81,12 +81,13 @@ public sealed partial class LrclibLyricsProvider(LyricsHttpClient http) : IProgr
         }
         // /get can return plain text even when the same release has a timed
         // copy outside the first page of broad results. Stay within three searches.
-        var searches = LyricsMatcher.SearchTerms(query).Select(terms => "q=" + Escape(terms));
+        var searches = LyricsMatcher.SearchTerms(query, out var scriptFallback)
+            .Select(terms => (Parameters: "q=" + Escape(terms), ScriptFallback: terms == scriptFallback));
         if (checkRelease && original.Lines.Count > 0 && !original.HasSynchronizedTiming)
-            searches = searches.Prepend($"track_name={Escape(query.Title)}&artist_name={Escape(query.ArtistCandidates[0])}&album_name={Escape(query.Album)}");
-        foreach (var terms in searches.Take(3))
+            searches = searches.Prepend(($"track_name={Escape(query.Title)}&artist_name={Escape(query.ArtistCandidates[0])}&album_name={Escape(query.Album)}", false));
+        foreach (var (terms, fallback) in searches.Take(3))
         {
-            if (remaining == 0) break;
+            if (remaining == 0 || fallback && original.HasSynchronizedTiming) break;
             using var search = await http.GetAsync($"https://lrclib.net/api/search?{terms}", cancellationToken);
             if (search.RootElement.ValueKind != JsonValueKind.Array) throw new InvalidDataException("Unsupported LRCLIB search response.");
             LyricsRequestTrace.Active?.Write("search-result", new { provider = "Lrclib", terms, count = search.RootElement.GetArrayLength() });

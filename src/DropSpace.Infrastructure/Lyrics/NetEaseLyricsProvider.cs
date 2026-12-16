@@ -20,7 +20,7 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
     public async Task<LyricsDocument> QueryAsync(LyricsQuery query, CancellationToken cancellationToken,
         Action<LyricsDocument> reportCandidate)
     {
-        var searches = LyricsMatcher.SearchTerms(query);
+        var searches = LyricsMatcher.SearchTerms(query, out var scriptFallback);
         var attempted = new HashSet<string>(StringComparer.Ordinal);
         var remaining = LyricsCandidateRequests.MaximumCandidates;
         var requests = new LyricsCandidateRequests();
@@ -30,7 +30,7 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
         var catalogue = false;
         foreach (var terms in searches)
         {
-            if (remaining == 0) break;
+            if (remaining == 0 || terms == scriptFallback && original.HasSynchronizedTiming) break;
             LyricsRequestTrace.Active?.Write("search", new { provider = "NetEase", terms, remaining });
             var parameters = $"?s={Escape(terms)}&type=1&offset=0&total=true&limit=30";
             using var search = await SearchAsync(parameters).ConfigureAwait(false);

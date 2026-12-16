@@ -115,8 +115,12 @@ public sealed partial class QuickRetrievalView : UserControl
     { if (_viewModel is { } view) view.SelectedItem = null; FocusSearch(); }
     private void OnResultClick(object sender, ItemClickEventArgs args)
     {
-        if (ReferenceEquals(args.ClickedItem, _pressedSelection))
-            DispatcherQueue.TryEnqueue(() => { if (!_dragging && _viewModel is { } view) view.SelectedItem = null; });
+        if (args.ClickedItem is ItemCardViewModel clicked && ReferenceEquals(clicked, _pressedSelection))
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (_active && !_dragging && _viewModel is { } view && ReferenceEquals(view.SelectedItem, clicked))
+                    view.SelectedItem = null;
+            });
         _pressedSelection = null;
     }
     private void OnBackgroundTapped(object sender, TappedRoutedEventArgs args)

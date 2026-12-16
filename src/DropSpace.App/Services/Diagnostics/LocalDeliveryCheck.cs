@@ -46,6 +46,7 @@ internal static partial class LocalDeliveryCheck
             var settings = BetaUiDiagnosticFixture.Settings with
             {
                 Language = AppLanguagePreference.SimplifiedChinese, QuickPanelHotkey = "Ctrl+Alt+F11",
+                OverlayMotion = OverlayMotionPreference.Full,
                 CaptureFiles = false, CaptureImages = false, ClipboardPaused = true,
             };
             await services.GetRequiredService<ISettingsService>().SaveAsync(settings);
