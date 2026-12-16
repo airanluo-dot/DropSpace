@@ -99,7 +99,7 @@ jobs:
         shell: pwsh
         run: |
           $failures = @()
-          foreach($scenario in 'en-US') {
+          foreach($scenario in 'en-US','zh-CN','island-edges','batch-selection','local') {
             $path = "$PWD/receipts/$scenario"
             if ($scenario.StartsWith('settings-')) { $path = "$PWD/receipts/settings" }
             $env:DROPSPACE_TEST_DATA_ROOT = $null
@@ -161,6 +161,15 @@ jobs:
           }
           if ($failures.Count) {throw "Review failures: $failures"}
 
+      - name: Inspect native mixed states and the main cover readback
+        if: always()
+        shell: pwsh
+        run: |
+          dotnet restore scripts/HostedSession --locked-mode
+          if($LASTEXITCODE){throw 'Publisher restore'}
+          dotnet publish scripts/HostedSession -c Release --no-restore -o "$PWD/.local/player"
+          if($LASTEXITCODE){throw 'Publisher build'}
+          ./scripts/Check-HostedSession.ps1 -Candidate "$PWD/.local/app/DropSpace.exe"
       - name: Keep fixture captures only
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
