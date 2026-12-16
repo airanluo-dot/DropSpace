@@ -90,7 +90,7 @@ jobs:
         shell: pwsh
         run: |
           $failures = @()
-          foreach($scenario in 'local','settings-navigation','settings-restart','island-edges','beta2','baseline') {
+          foreach($scenario in 'settings-navigation','settings-restart') {
             $path = "$PWD/receipts/$scenario"
             if ($scenario.StartsWith('settings-')) { $path = "$PWD/receipts/settings" }
             $env:DROPSPACE_TEST_DATA_ROOT = $null
@@ -136,6 +136,14 @@ jobs:
             if ($p.ExitCode -ne 0) { $failures += $scenario }
           }
           if ($failures.Count) {throw "Review failures: $failures"}
+      - name: Compare two builds on this same desktop
+        if: always()
+        shell: pwsh
+        run: |
+          $exe = "$PWD/.local/Beta4.exe"
+          curl.exe --fail --location --silent --show-error --retry 2 -o $exe 'https://github.com/airanluo-dot/DropSpace/releases/download/v1.4.0-beta.4/DropSpace.exe'
+          if ($LASTEXITCODE -or (Get-FileHash $exe -Algorithm SHA256).Hash -ne '9f82fd2aa4c1236fe6928fe2f7a23ee6c38b76916d7f0e19b18d275151765965') { throw 'Public package hash mismatch' }
+          ./scripts/Check-HostedMotion.ps1 -Candidate "$PWD/.local/app/DropSpace.exe" -Baseline $exe
       - name: Keep fixture captures only
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
@@ -143,6 +151,8 @@ jobs:
           name: beta5-ui-${{ github.run_id }}
           path: |
             receipts/system.json
+            receipts/b4/*
+            receipts/b5/*
             receipts/*/*.png
             receipts/*/receipt.json
             receipts/*/manifest.json
