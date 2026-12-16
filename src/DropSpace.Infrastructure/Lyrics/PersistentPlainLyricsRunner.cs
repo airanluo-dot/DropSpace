@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Encodings.Web;
 using DropSpace.Core.Lyrics;
 using DropSpace.Core.Models;
+using DropSpace.Infrastructure.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -104,6 +105,7 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
     // Optional diagnostic notification after the actual pipe write/flush. No prompt or lyric data.
     public event Action? SelectionRequestSent;
     internal event Action? TranslationRequestSent;
+    internal bool VerifiesModelFile => _embedded is not null;
     internal int? ActiveProcessId => Volatile.Read(ref _session)?.Child.Process.Id;
     internal JsonElement? ActiveDevice => Volatile.Read(ref _session)?.Device;
     /// <summary>Observed from a completed, protocol-validated response, not a requested preference.</summary>
@@ -200,6 +202,7 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
             !_lifetime.IsCancellationRequested && deadline.IsCancellationRequested)
         { throw new TimeoutException("The resident translation operation queue exceeded its deadline.", error); }
         finally { Interlocked.Decrement(ref _translationWaiters); }
+        FileStream? pendingWeights = null;
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -218,7 +221,22 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
                         _session.ModelSha256 != model.Sha256 || _session.Child.Process.HasExited))
                         await StopSessionAsync().ConfigureAwait(false);
                     BeginExecution(model.Sha256, "translation");
-                    if (_session is null) await StartSessionAsync(modelPath, model, gpu, deadline.Token).ConfigureAwait(false);
+                    if (_session is null)
+                    {
+                        if (VerifiesModelFile)
+                        {
+                            // Keep the same verified, non-writable file through a failed
+                            // GPU attempt and its CPU fallback. Never trust size/mtime.
+                            pendingWeights ??= await VerifyWeightsAsync(modelPath, model, deadline.Token).ConfigureAwait(false);
+                        }
+                        await StartSessionAsync(modelPath, model, gpu, deadline.Token).ConfigureAwait(false);
+                        _session!.WeightLease = pendingWeights;
+                        pendingWeights = null;
+                        // Readiness and generation are independently bounded. A cold
+                        // load must not consume the first line's generation budget.
+                        deadline.Token.ThrowIfCancellationRequested();
+                        deadline.CancelAfter(_requestTimeout);
+                    }
                     else PlainLyricsMetrics.Count(PlainLyricsMetrics.Event.ResidentReuse);
                     var session = _session!;
                     MarkExecuting(session, "translation");
@@ -289,8 +307,12 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
             // can retain already validated progressive output after native cleanup.
             throw new TimeoutException("The resident translation request exceeded its deadline.", error);
         }
-        finally { EndExecution(); _operation.Release(); }
+        finally { pendingWeights?.Dispose(); EndExecution(); _operation.Release(); }
     }
+
+    private static async Task<FileStream> VerifyWeightsAsync(string path, AiLyricsModelDescriptor model, CancellationToken token) =>
+        await FileFingerprint.OpenVerifiedAsync(path, model.Bytes, Convert.FromHexString(model.Sha256), token).ConfigureAwait(false)
+        ?? throw new InvalidDataException("Model SHA256 mismatch.");
 
     public async Task<bool> PrepareSelectionAsync(string verifiedModelPath, string modelHash, CancellationToken token)
     {
@@ -299,6 +321,7 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
         stop.CancelAfter(TimeSpan.FromSeconds(60));
         Volatile.Write(ref _preparation, stop);
+        FileStream? pendingWeights = null;
         try
         {
             if (_disposed || Volatile.Read(ref _translationWaiters) != 0 || !_cleanup.IsCompletedSuccessfully) return false;
@@ -321,6 +344,8 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
             {
                 ObserveGpuSetting();
                 var gpu = ShouldUseGpu(model.Sha256);
+                if (VerifiesModelFile)
+                    pendingWeights = await VerifyWeightsAsync(verifiedModelPath, model, stop.Token).ConfigureAwait(false);
                 try { await StartSessionAsync(verifiedModelPath, model, gpu, stop.Token, nonblocking: true).ConfigureAwait(false); }
                 catch (Exception error) when (gpu && !stop.IsCancellationRequested &&
                     error is not (OutOfMemoryException or InvalidDataException or JsonException or KeyNotFoundException))
@@ -335,6 +360,8 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
                     _gpuFailedModels[model.Sha256] = Stopwatch.GetTimestamp();
                     await StartSessionAsync(verifiedModelPath, model, false, stop.Token, nonblocking: true).ConfigureAwait(false);
                 }
+                _session!.WeightLease = pendingWeights;
+                pendingWeights = null;
             }
             stop.Token.ThrowIfCancellationRequested();
             if (_session is not { } ready || !CanSelect(ready, modelHash))
@@ -344,7 +371,7 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         { await StopSessionAsync().ConfigureAwait(false); return false; }
-        finally { Volatile.Write(ref _preparation, null); _operation.Release(); }
+        finally { pendingWeights?.Dispose(); Volatile.Write(ref _preparation, null); _operation.Release(); }
     }
 
     private void ObserveGpuSetting()
@@ -640,6 +667,7 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
     {
         await session.Child.CompleteAsync(session.Errors, session.Memory).ConfigureAwait(false);
         session.ComponentLease?.Dispose();
+        session.WeightLease?.Dispose();
     }
 
     private static async Task WaitForGateAsync(SemaphoreSlim gate, CancellationToken token, PlainLyricsMetrics.Stage stage)
@@ -719,6 +747,7 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
     {
         internal JsonElement? Device { get; set; }
         internal LyricsComponentLease? ComponentLease { get; init; }
+        internal FileStream? WeightLease { get; set; }
         internal Session(LocalInferenceProcess child, string model, string modelSha256, long memoryBudget, bool gpu)
         {
             Child = child; Model = model; ModelSha256 = modelSha256; Gpu = gpu;

@@ -2,10 +2,14 @@ using DropSpace.Core.Lyrics;
 
 namespace DropSpace.Infrastructure.Lyrics;
 
-/// <summary>A verified, local-only backend input. CT2 carries an immutable reviewed route.</summary>
+/// <summary>A local-only backend input. Resident workers check the actual
+/// model file through an exclusive read lease before starting the process.</summary>
 public sealed record AiLyricsResolvedPackage(string BackendId, string CacheIdentity,
     string ModelPath, string RuntimePath, string? TokenizerPath, Ct2ResolvedRoute? Ct2Route = null, long? CacheGeneration = null,
-    string? RequestIdentity = null, string? ModelId = null, string? VerifiedModelSha256 = null);
+    string? RequestIdentity = null, string? ModelId = null, string? VerifiedModelSha256 = null)
+{
+    internal bool VerifyAtResidentStartup { get; init; }
+}
 
 public interface IAiLyricsPackageResolver
 {
