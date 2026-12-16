@@ -56,7 +56,16 @@ public sealed class LyricsRequestTrace : IDisposable
     public void Write(string stage, object data)
     {
         if (Events is null || Interlocked.Decrement(ref _remaining) < 0) return;
-        try { Events.Writer.TryWrite(JsonSerializer.Serialize(new { time = DateTimeOffset.UtcNow, request = _id, stage, data })); }
+        Enqueue(_id, stage, data);
+    }
+
+    // Playback outlives the lookup's AsyncLocal scope. Use the same bounded
+    // opt-in sink and file limit, without creating a new request for each tick.
+    public static void RecordPlayback(object sample) => Enqueue("playback", "frame", sample);
+
+    private static void Enqueue(string request, string stage, object data)
+    {
+        try { Events?.Writer.TryWrite(JsonSerializer.Serialize(new { time = DateTimeOffset.UtcNow, request, stage, data })); }
         catch (Exception error) when (error is not OutOfMemoryException) { }
     }
 

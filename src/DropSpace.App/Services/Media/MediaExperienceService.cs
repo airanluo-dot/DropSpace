@@ -38,6 +38,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
     public QqMusicLoginService QqMusicLogin { get; }
     private readonly LyricsTimelineEngine _timeline = new();
     private readonly MediaPlaybackClock _clock = new();
+    private readonly PlaybackTrace? _playbackTrace = LyricsRequestTrace.Enabled ? new() : null;
     private readonly Channel<bool> _changes = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { SingleReader = true, FullMode = BoundedChannelFullMode.DropOldest });
     private readonly CancellationTokenSource _stop = new();
     private readonly SemaphoreSlim _lyricsMaintenance = new(1, 1);
@@ -450,7 +451,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
                             session.PlaybackState == MediaPlaybackState.Playing,
                             settings.IslandActivity.EnableMediaActivity, settings.IslandAppearance.HideDelayMilliseconds,
                             contentIdentity: session.TrackIdentity);
-                        RenderFrame(); UpdateFrameTimer();
+                        RenderFrame(snapshot: true); UpdateFrameTimer();
                         return Task.CompletedTask;
                     }).WaitAsync(token).ConfigureAwait(false);
                     if (reloadRequest != Interlocked.Read(ref _reloadRequest) ||
@@ -797,7 +798,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
         if (_observingSeek) _seekObservation.Stop();
         _observingSeek = _clock.IsAwaitingSeek;
         if (_observingSeek) _seekObservation.Start();
-        RenderFrame();
+        RenderFrame(seek: true);
     }
     private void OnVisualPreferencesChanged(object? sender, EventArgs args) => ApplyVisualPreferences();
     private void ApplyVisualPreferences()
@@ -805,7 +806,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
         _view.IsReducedMotion = _visualPreferences.IsReducedMotion(_view.Settings.OverlayMotion);
         _view.SetHighContrast(_visualPreferences.Current.HighContrast);
     }
-    private void RenderFrame()
+    private void RenderFrame(bool snapshot = false, bool seek = false)
     {
         _view.Position = _clock.Position;
         _view.SeekEstimate = _clock.IsSeekEstimate;
@@ -822,6 +823,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
             TimeSpan.FromMilliseconds(Math.Clamp(_view.Settings.Lyrics.DelayMilliseconds, -30_000, 30_000))).Ticks);
         var frame = _timeline.GetFrame(_document, lyricPosition, _view.Settings.Lyrics.DelayMilliseconds, out var lineIndex);
         _view.SetLyricFrame(frame, lineIndex);
+        _playbackTrace?.Observe(_view, lyricPosition, lineIndex, frame.WordIndex, snapshot, seek, _observingSeek);
         var observation = Volatile.Read(ref _spectrum);
         _view.Spectrum = SpectrumFreshnessPolicy.Apply(observation.Frame, Stopwatch.GetElapsedTime(observation.Timestamp),
             _view.Spectrum);
