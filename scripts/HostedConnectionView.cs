@@ -6,6 +6,8 @@ using DropSpace.App.Services.Media;
 using DropSpace.App.Views.Music;
 using DropSpace.Core.Abstractions;
 using DropSpace.Core.Models;
+using DropSpace.Core.Lyrics;
+using DropSpace.Infrastructure.Lyrics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -89,6 +91,7 @@ internal static partial class AgentIntegrationCheck
                 await stream.WriteAsync(bytes, token);
             }
         }, token);
+        await CheckMaintenanceAsync(service, check);
         foreach (var source in new[]{ LyricsTranslationSource.LocalService, LyricsTranslationSource.CloudApi })
         {
             var cloud = source == LyricsTranslationSource.CloudApi;
@@ -159,6 +162,77 @@ internal static partial class AgentIntegrationCheck
             var accepted = await display;
             check(accepted?.Connection.Model == "test-dialog" && !accepted.HasKey, "Native submit returns selected local configuration");
             await Task.Delay(180);
+        }
+    }
+
+    private static async Task CheckMaintenanceAsync(AiLyricsService service, Action<bool,string> check)
+    {
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(22));
+        var token = budget.Token;
+        using var peer = new TcpListener(IPAddress.Loopback,0);
+        peer.Start();
+        var profile = new TranslationConnection(Guid.NewGuid(), LyricsTranslationSource.LocalService,
+            "Native cancellation check", "custom", $"http://127.0.0.1:{((IPEndPoint)peer.LocalEndpoint).Port}/v1","test-fixture")
+            {BatchSize=1,ContextLines=0,Concurrency=1,TimeoutSeconds=10};
+        var config=new LyricsSettings {Enabled=true, AiTranslationEnabled=true,TranslationSource=profile.Source,LocalTranslationProfile=profile.Id};
+        var query=new LyricsQuery("Fixture", "Synthetic", "Test",TimeSpan.FromSeconds(130));
+        var settings=new LyricsSettings();
+        LyricsDocument Prepare(string text)=>LyricsLanguagePolicy.Prepare(new LyricsDocument(
+            new[]{new LyricsLine(TimeSpan.FromSeconds(5),TimeSpan.FromSeconds(18),text,null,[])},
+            LyricsProviderKind.LocalLrc),"zh",new("__label__en",.99));
+        var first=Prepare("I will carry the sunlight across the open water.");
+        var second=Prepare("And every morning I will wait for you to come back home.");
+        Task<AiLyricsPublication> Request(LyricsDocument document)=>service.TranslateForPublicationAsync(query, document,config,"zh", token);
+        async Task<TcpClient> Receive()
+        {
+            var socket=await peer.AcceptTcpClientAsync(token);
+            using var input = new StreamReader(socket.GetStream(),Encoding.UTF8,false,4096,true);
+            var head=await input.ReadLineAsync(token);
+            if(head is null || !head.StartsWith("POST /v1/chat/completions "))throw new InvalidOperationException("Only the configured local translation URL is allowed");
+            var length=0;
+            while(await input.ReadLineAsync(token) is {Length:>0} field)
+                if(field.StartsWith("Content-Length:",StringComparison.OrdinalIgnoreCase))length=int.Parse(field.Split(':')[1]);
+            await input.ReadBlockAsync(new char[length],token);
+            return socket;
+        }
+        async Task Answer(TcpClient socket)
+        {
+            var body=Encoding.UTF8.GetBytes("{\"choices\":[{\"message\":{\"content\":\"我会带着阳光渡过这片水域。\"},\"finish_reason\":\"stop\"}]}");
+            var head=Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {body.Length}\r\n\r\n");
+            await socket.GetStream().WriteAsync(head,token);
+            await socket.GetStream().WriteAsync(body,token);
+        }
+        await service.Profiles.SaveAsync(new(profile,null),token);
+        try
+        {
+            service.ObserveSettingsChange(settings,config);
+            var pending=Request(first);
+            using(var connection=await Receive())
+            {
+                await service.DeleteModelAsync(AiLyricsModelCatalog.PreviousPlain.Id,token);
+                check(!pending.IsCompleted,"Unrelated package maintenance leaves the external POST live");
+                await Answer(connection);
+                var result=await pending;
+                check(result.IsCurrent && result.Document.Lines[0].Secondary?.Contains("阳光")==true,"A live external request publishes after native package maintenance");
+            }
+            var cached=await Request(first);
+            check(!peer.Pending() && cached.Document.Lines[0].Secondary?.Contains("阳光")==true,"Repeated song uses the same service cache without another request");
+            var obsolete=Request(second);
+            using (var connection=await Receive())
+            {
+                service.ObserveSettingsChange(config,settings);
+                var old=await obsolete.WaitAsync(TimeSpan.FromSeconds(4));
+                check(!old.IsCurrent, "Switching to built-in cancels the in-flight service response");
+            }
+            service.ObserveSettingsChange(settings,config);
+            var restored=await Request(first);
+            check(restored.IsCurrent && !peer.Pending() && restored.Document.Lines[0].Secondary?.Contains("阳光")==true,
+                "Return to a service restores the right cache after cancellation");
+        }
+        finally
+        {
+            service.ObserveSettingsChange(config,settings);
+            await service.Profiles.DeleteAsync(profile.Id,default);
         }
     }
 }
