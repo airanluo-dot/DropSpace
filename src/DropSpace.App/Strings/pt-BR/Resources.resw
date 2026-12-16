@@ -56,6 +56,7 @@
   <data name="ItemCannotOpen" xml:space="preserve"><value>Este item não pode ser aberto.</value></data>
   <data name="ItemCannotShowInFolder" xml:space="preserve"><value>Este item não pode ser mostrado em sua pasta.</value></data>
   <data name="ItemCopied" xml:space="preserve"><value>Copiado.</value></data>
+  <data name="ItemCountOne" xml:space="preserve"><value>{0} item</value></data>
   <data name="ItemCount" xml:space="preserve"><value>{0} itens</value></data>
   <data name="ItemCreatedDateFormat" xml:space="preserve"><value>d MMM, HH:mm</value></data>
   <data name="ItemCreatedTodayFormat" xml:space="preserve"><value>HH:mm</value></data>
@@ -457,8 +458,10 @@ Nenhum conteúdo será aberto automaticamente.</value></data>
   <data name="UndoRemovedItem" xml:space="preserve"><value>Item removido. Desfazer fica disponível por 8 segundos.</value></data>
   <data name="UndoRemovedItems" xml:space="preserve"><value>{0} itens removidos. Desfazer fica disponível por 8 segundos.</value></data>
   <data name="UndoClearedItems" xml:space="preserve"><value>{0} Itens da área de transferência apagados. Desfazer fica disponível por 8 segundos.</value></data>
-  <data name="UndoPinned" xml:space="preserve"><value>{0} itens fixados. Desfazer fica disponível por 8 segundos.</value></data>
-  <data name="UndoUnpinned" xml:space="preserve"><value>{0} item(s) liberado(s). Desfazer fica disponível por 8 segundos.</value></data>
+  <data name="UndoPinnedOne" xml:space="preserve"><value>Item fixado. Você tem 8 segundos para desfazer.</value></data>
+  <data name="UndoPinned" xml:space="preserve"><value>{0} itens fixados. Você tem 8 segundos para desfazer.</value></data>
+  <data name="UndoUnpinnedOne" xml:space="preserve"><value>Item desafixado. Você tem 8 segundos para desfazer.</value></data>
+  <data name="UndoUnpinned" xml:space="preserve"><value>{0} itens desafixados. Você tem 8 segundos para desfazer.</value></data>
   <data name="UndoCompleted" xml:space="preserve"><value>Desfazer concluído.</value></data>
   <data name="ShellIntakeAdded" xml:space="preserve"><value>Adicionado ao DropSpace</value></data>
   <data name="ShellIntakeAddedCount" xml:space="preserve"><value>Adicionados itens {0} ao DropSpace</value></data>

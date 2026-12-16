@@ -596,6 +596,10 @@ internal static partial class BetaUiDiagnostics
         await WaitAtStageAsync(receipt, "filtered-unpin", () => GroupButton("UnpinBatch") is not null, token);
         Require((await repository.QueryDropBatchSelectionAsync(batch, token)).AllPinned,
             "The group action failed to pin members hidden by search.");
+        Require(!main.Items[0].CanExpandBatch && main.ItemCountText == strings.Format("ItemCountOne", 1) &&
+            !Descendants(list).OfType<Button>().Any(button => ReferenceEquals(button.Tag, main.Items[0]) &&
+                button.Content as string == main.Items[0].BatchToggleLabel && button.Visibility == Visibility.Visible),
+            "A one-row search must not offer an empty disclosure.");
         await CaptureAsync(page, "batch-filtered-pinned", receipt, token);
         Invoke(GroupButton("UnpinBatch")!);
         await WaitAtStageAsync(receipt, "filtered-pin-again", () => GroupButton("PinBatchButton.Content") is not null, token);

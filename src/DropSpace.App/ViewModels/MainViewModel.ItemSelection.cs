@@ -195,6 +195,7 @@ public sealed partial class MainViewModel
             var header = group.FirstOrDefault(item => item.BatchMetadata?.ItemIndex == 0)
                 ?? group.MinBy(item => item.BatchMetadata?.ItemIndex ?? int.MaxValue);
             var expanded = _batchExpansion.GetValueOrDefault(id);
+            if (header is not null) header.CanExpandBatch = group.Count > 1;
             ReserveSlots(group, header, expanded);
             foreach (var card in group)
             {

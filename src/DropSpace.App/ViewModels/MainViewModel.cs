@@ -239,6 +239,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     {
         null => string.Empty,
         { MessageResourceKey: "UndoRemovedItem" } => _strings.Get("UndoRemovedItem"),
+        { MessageResourceKey: "UndoPinned", ItemCount: 1 } => _strings.Get("UndoPinnedOne"),
+        { MessageResourceKey: "UndoUnpinned", ItemCount: 1 } => _strings.Get("UndoUnpinnedOne"),
         { MessageResourceKey: var key } state => _strings.Format(key, state.ItemCount),
     };
 
@@ -303,7 +305,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
 
     // An unconfirmed first page must not flash a zero count.
     public string ItemCountText => ItemCount == 0 && (IsBusy || !IsEmpty)
-        ? string.Empty : _strings.Format("ItemCount", ItemCount);
+        ? string.Empty : _strings.Format(ItemCount == 1 ? "ItemCountOne" : "ItemCount", ItemCount);
 
     public int SpaceItemCount
     {

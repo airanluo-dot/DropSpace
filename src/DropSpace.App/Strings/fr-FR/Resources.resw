@@ -56,7 +56,8 @@
   <data name="ItemCannotOpen" xml:space="preserve"><value>Cet élément ne peut pas être ouvert.</value></data>
   <data name="ItemCannotShowInFolder" xml:space="preserve"><value>Cet élément ne peut pas être affiché dans son dossier.</value></data>
   <data name="ItemCopied" xml:space="preserve"><value>Copié.</value></data>
-  <data name="ItemCount" xml:space="preserve"><value>{0} élément(s)</value></data>
+  <data name="ItemCountOne" xml:space="preserve"><value>{0} élément</value></data>
+  <data name="ItemCount" xml:space="preserve"><value>{0} éléments</value></data>
   <data name="ItemCreatedDateFormat" xml:space="preserve"><value>d MMM HH:mm</value></data>
   <data name="ItemCreatedTodayFormat" xml:space="preserve"><value>HH:mm</value></data>
   <data name="ItemKindCode" xml:space="preserve"><value>Code</value></data>
@@ -89,7 +90,7 @@
   <data name="OverlayDragSubtitle" xml:space="preserve"><value>Les fichiers originaux ne seront ni déplacés ni supprimés</value></data>
   <data name="OverlayDropSubtitle" xml:space="preserve"><value>Relâchez pour déposer des fichiers ou des dossiers</value></data>
   <data name="OverlayDropTitle" xml:space="preserve"><value>Déposer sur DropSpace</value></data>
-  <data name="OverlayItemCount" xml:space="preserve"><value>{0} élément(s)</value></data>
+  <data name="OverlayItemCount" xml:space="preserve"><value>{0} éléments</value></data>
   <data name="OverlaySmartDragTitle" xml:space="preserve"><value>Faites glisser vers le DropSpace qui apparaît.</value></data>
   <data name="OverlayTitle" xml:space="preserve"><value>DropSpace</value></data>
   <data name="PageDescriptionClipboard" xml:space="preserve"><value>Enregistre automatiquement le texte, les images, les fichiers et les références de dossiers copiés.</value></data>
@@ -457,8 +458,10 @@ Aucun contenu ne sera ouvert automatiquement.</value></data>
   <data name="UndoRemovedItem" xml:space="preserve"><value>Article supprimé. L'annulation est disponible pendant 8 secondes.</value></data>
   <data name="UndoRemovedItems" xml:space="preserve"><value>{0} éléments supprimés. L'annulation est disponible pendant 8 secondes.</value></data>
   <data name="UndoClearedItems" xml:space="preserve"><value>{0} Éléments du Presse-papiers effacés. L'annulation est disponible pendant 8 secondes.</value></data>
-  <data name="UndoPinned" xml:space="preserve"><value>{0} élément(s) épinglé(s). L'annulation est disponible pendant 8 secondes.</value></data>
-  <data name="UndoUnpinned" xml:space="preserve"><value>{0} élément(s) non épinglés. L'annulation est disponible pendant 8 secondes.</value></data>
+  <data name="UndoPinnedOne" xml:space="preserve"><value>Élément épinglé. Vous avez 8 secondes pour annuler.</value></data>
+  <data name="UndoPinned" xml:space="preserve"><value>{0} éléments épinglés. Vous avez 8 secondes pour annuler.</value></data>
+  <data name="UndoUnpinnedOne" xml:space="preserve"><value>Élément désépinglé. Vous avez 8 secondes pour annuler.</value></data>
+  <data name="UndoUnpinned" xml:space="preserve"><value>{0} éléments désépinglés. Vous avez 8 secondes pour annuler.</value></data>
   <data name="UndoCompleted" xml:space="preserve"><value>Annulation terminée.</value></data>
   <data name="ShellIntakeAdded" xml:space="preserve"><value>Ajouté à DropSpace</value></data>
   <data name="ShellIntakeAddedCount" xml:space="preserve"><value>Ajout d'éléments {0} à DropSpace</value></data>

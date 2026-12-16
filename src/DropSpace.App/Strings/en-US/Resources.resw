@@ -56,7 +56,8 @@
   <data name="ItemCannotOpen" xml:space="preserve"><value>This item cannot be opened.</value></data>
   <data name="ItemCannotShowInFolder" xml:space="preserve"><value>This item cannot be shown in its folder.</value></data>
   <data name="ItemCopied" xml:space="preserve"><value>Copied.</value></data>
-  <data name="ItemCount" xml:space="preserve"><value>{0} item(s)</value></data>
+  <data name="ItemCountOne" xml:space="preserve"><value>{0} item</value></data>
+  <data name="ItemCount" xml:space="preserve"><value>{0} items</value></data>
   <data name="ItemCreatedDateFormat" xml:space="preserve"><value>MMM d, HH:mm</value></data>
   <data name="ItemCreatedTodayFormat" xml:space="preserve"><value>HH:mm</value></data>
   <data name="ItemKindCode" xml:space="preserve"><value>Code</value></data>
@@ -89,7 +90,7 @@
   <data name="OverlayDragSubtitle" xml:space="preserve"><value>Original files will not be moved or deleted</value></data>
   <data name="OverlayDropSubtitle" xml:space="preserve"><value>Release to drop files or folders</value></data>
   <data name="OverlayDropTitle" xml:space="preserve"><value>Drop on DropSpace</value></data>
-  <data name="OverlayItemCount" xml:space="preserve"><value>{0} item(s)</value></data>
+  <data name="OverlayItemCount" xml:space="preserve"><value>{0} items</value></data>
   <data name="OverlaySmartDragTitle" xml:space="preserve"><value>Drag to the appearing DropSpace</value></data>
   <data name="OverlayTitle" xml:space="preserve"><value>DropSpace</value></data>
   <data name="PageDescriptionClipboard" xml:space="preserve"><value>Automatically records copied text, images, files, and folder references.</value></data>
@@ -459,8 +460,10 @@ Nothing will be opened automatically.</value></data>
   <data name="UndoRemovedItem" xml:space="preserve"><value>Item removed. Undo is available for 8 seconds.</value></data>
   <data name="UndoRemovedItems" xml:space="preserve"><value>{0} items removed. Undo is available for 8 seconds.</value></data>
   <data name="UndoClearedItems" xml:space="preserve"><value>{0} Clipboard items cleared. Undo is available for 8 seconds.</value></data>
-  <data name="UndoPinned" xml:space="preserve"><value>{0} item(s) pinned. Undo is available for 8 seconds.</value></data>
-  <data name="UndoUnpinned" xml:space="preserve"><value>{0} item(s) unpinned. Undo is available for 8 seconds.</value></data>
+  <data name="UndoPinnedOne" xml:space="preserve"><value>Item pinned. You can undo this for 8 seconds.</value></data>
+  <data name="UndoPinned" xml:space="preserve"><value>{0} items pinned. You can undo this for 8 seconds.</value></data>
+  <data name="UndoUnpinnedOne" xml:space="preserve"><value>Item unpinned. You can undo this for 8 seconds.</value></data>
+  <data name="UndoUnpinned" xml:space="preserve"><value>{0} items unpinned. You can undo this for 8 seconds.</value></data>
   <data name="UndoCompleted" xml:space="preserve"><value>Undo completed.</value></data>
   <data name="ShellIntakeAdded" xml:space="preserve"><value>Added to DropSpace</value></data>
   <data name="ShellIntakeAddedCount" xml:space="preserve"><value>Added {0} items to DropSpace</value></data>

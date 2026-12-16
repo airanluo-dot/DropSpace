@@ -56,7 +56,8 @@
   <data name="ItemCannotOpen" xml:space="preserve"><value>Этот элемент невозможно открыть.</value></data>
   <data name="ItemCannotShowInFolder" xml:space="preserve"><value>Этот элемент не может быть показан в своей папке.</value></data>
   <data name="ItemCopied" xml:space="preserve"><value>Скопировано.</value></data>
-  <data name="ItemCount" xml:space="preserve"><value>{0} элемент(ы)</value></data>
+  <data name="ItemCountOne" xml:space="preserve"><value>{0} элемент</value></data>
+  <data name="ItemCount" xml:space="preserve"><value>Всего {0}</value></data>
   <data name="ItemCreatedDateFormat" xml:space="preserve"><value>d MMM, HH:mm</value></data>
   <data name="ItemCreatedTodayFormat" xml:space="preserve"><value>HH:mm</value></data>
   <data name="ItemKindCode" xml:space="preserve"><value>Код</value></data>
@@ -89,7 +90,7 @@
   <data name="OverlayDragSubtitle" xml:space="preserve"><value>Исходные файлы не будут перемещены или удалены.</value></data>
   <data name="OverlayDropSubtitle" xml:space="preserve"><value>Отпустите, чтобы добавить файлы или папки</value></data>
   <data name="OverlayDropTitle" xml:space="preserve"><value>Падение на DropSpace</value></data>
-  <data name="OverlayItemCount" xml:space="preserve"><value>{0} элемент(ы)</value></data>
+  <data name="OverlayItemCount" xml:space="preserve"><value>Всего {0}</value></data>
   <data name="OverlaySmartDragTitle" xml:space="preserve"><value>Перетащите на появившийся DropSpace</value></data>
   <data name="OverlayTitle" xml:space="preserve"><value>DropSpace</value></data>
   <data name="PageDescriptionClipboard" xml:space="preserve"><value>Автоматически записывает скопированный текст, изображения, файлы и ссылки на папки.</value></data>
@@ -457,8 +458,10 @@
   <data name="UndoRemovedItem" xml:space="preserve"><value>Товар удален. Отмена доступна в течение 8 секунд.</value></data>
   <data name="UndoRemovedItems" xml:space="preserve"><value>{0} элементы удалены. Отмена доступна в течение 8 секунд.</value></data>
   <data name="UndoClearedItems" xml:space="preserve"><value>{0} Элементы буфера обмена очищены. Отмена доступна в течение 8 секунд.</value></data>
-  <data name="UndoPinned" xml:space="preserve"><value>{0} элемент(ы) закреплен. Отмена доступна в течение 8 секунд.</value></data>
-  <data name="UndoUnpinned" xml:space="preserve"><value>{0} элемент(ы) откреплён. Отмена доступна в течение 8 секунд.</value></data>
+  <data name="UndoPinnedOne" xml:space="preserve"><value>Элемент закреплён. Отменить действие можно в течение 8 секунд.</value></data>
+  <data name="UndoPinned" xml:space="preserve"><value>Закреплено элементов — {0}. Отменить действие можно в течение 8 секунд.</value></data>
+  <data name="UndoUnpinnedOne" xml:space="preserve"><value>Элемент откреплён. Отменить действие можно в течение 8 секунд.</value></data>
+  <data name="UndoUnpinned" xml:space="preserve"><value>Откреплено элементов — {0}. Отменить действие можно в течение 8 секунд.</value></data>
   <data name="UndoCompleted" xml:space="preserve"><value>Отмена завершена.</value></data>
   <data name="ShellIntakeAdded" xml:space="preserve"><value>Добавлено в DropSpace</value></data>
   <data name="ShellIntakeAddedCount" xml:space="preserve"><value>Добавлены элементы {0} в DropSpace</value></data>
