@@ -36,9 +36,9 @@ internal static partial class BetaUiDiagnostics
             await overlay.WaitForMotionSettledAsync().WaitAsync(TimeSpan.FromSeconds(4));
             await Task.Delay(100);
             var bounds = SampleArea(compact);
-            ValidateDesktopTarget(ObserveDesktopTarget(hwnd, null, new(), bounds), true);
+            ValidateDesktopTarget(ObserveDesktopTarget(hwnd, null, new(), bounds));
             var pixels = await Task.Run(() => ReadDesktopPixels(bounds)).WaitAsync(TimeSpan.FromSeconds(5));
-            ValidateDesktopTarget(ObserveDesktopTarget(hwnd, null, new(), bounds), true);
+            ValidateDesktopTarget(ObserveDesktopTarget(hwnd, null, new(), bounds));
             if (bounds != SampleArea(compact)) throw new InvalidOperationException("Glass moved during readback.");
             return (bounds, pixels);
         }
