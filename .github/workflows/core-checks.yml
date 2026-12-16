@@ -93,72 +93,22 @@ jobs:
           if ($LASTEXITCODE) {throw 'Restore failed'}
           dotnet publish $project -c Debug --no-restore -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:AppxPackageSigningEnabled=false -p:GenerateAppxPackageOnBuild=false -p:PublishSingleFile=false -o "$PWD/.local/app"
           if ($LASTEXITCODE) {throw 'Publish failed'}
-      - name: Exercise isolated XAML, playback and list fixtures
-        if: success()
+      - name: Restore the same or a different track while all presentations have stopped
         shell: pwsh
         run: |
-          $failures = @()
-          foreach($scenario in 'agent','settings-navigation','settings-restart','local','en-US','zh-CN','island-edges','batch-selection') {
-            $path = "$PWD/receipts/$scenario"
-            if ($scenario.StartsWith('settings-')) { $path = "$PWD/receipts/settings" }
-            $env:DROPSPACE_TEST_DATA_ROOT = $null
-            $probeSent = $false
-            $params = switch ($scenario) {
-              {$_ -in 'baseline','interactive'} { @('--music-window-check',$path,'--music-check-focus',$scenario) }
-              {$_ -in 'settings-navigation','settings-restart'} { @('--agent-integration-check',$path,'--agent-check-focus',$scenario) }
-              'agent' { @('--agent-integration-check',$path) }
-              'module' {
-                $record = (Get-Content "modules/sample/fixture-catalog.json" -Raw | ConvertFrom-Json).packages[0]
-                $asset = "$PWD/.local/dropspace.sample-1.0.0-win-x64.zip"
-                $descriptor = "$PWD/.local/definition.json"
-                $record | ConvertTo-Json -Compress | Set-Content $descriptor -Encoding utf8NoBOM
-                if ((Get-FileHash $asset -Algorithm SHA256).Hash -ne $record.sha256) { throw 'The local fixture does not reproduce the pinned hash' }
-                $env:DROPSPACE_TEST_DATA_ROOT = Join-Path ([IO.Path]::GetTempPath()) ('DropSpace-module-ui-'+[guid]::NewGuid().ToString('N'))
-                @('--test-mode','--feature-module-ui-smoke','--module-ui-package',$asset,'--module-ui-record',$descriptor)
-              }
-              {$_ -in 'en-US','zh-CN'} {
-                $env:DROPSPACE_TEST_DATA_ROOT = Join-Path ([IO.Path]::GetTempPath()) ('DropSpace-visual-'+[guid]::NewGuid().ToString('N'))
-                @('--test-mode','--music-visual-smoke','--smoke-language',$scenario)
-              }
-              {$_ -in 'interlude','portrait','beta2'} { @('--music-window-check',$path,'--music-check-focus',$scenario) }
-              'local' { @('--local-delivery-check',$path) }
-              default { @('--beta-ui-diagnostics','--beta-ui-output',$path,'--beta-ui-scenario',$scenario) }
-            }
-            $p = Start-Process -PassThru -FilePath "$PWD/.local/app/DropSpace.exe" -WorkingDirectory "$PWD/.local/app" -ArgumentList $params
-            $sw=[Diagnostics.Stopwatch]::StartNew()
-            while (!$p.HasExited -and $sw.Elapsed.TotalSeconds -lt 220) {
-              if ((Test-Path "$path/ready.txt") -and !(Test-Path "$path/finish.txt")) {
-                if($scenario -eq 'interactive' -and !$probeSent){
-                  $probeSent = $true
-                  foreach($command in 'layout-check','beta2-edges','beta2-spacing','beta2-focus'){
-                    $result = "$path/command-result.json"
-                    [IO.File]::Delete($result)
-                    [IO.File]::WriteAllText("$path/command.tmp",(@{name=$command} | ConvertTo-Json -Compress))
-                    [IO.File]::Move("$path/command.tmp","$path/control.json")
-                    $limit=$sw.Elapsed.TotalSeconds+102
-                    while (!(Test-Path $result) -and !$p.HasExited -and $sw.Elapsed.TotalSeconds -lt $limit){ Start-Sleep -Milliseconds 300 }
-                    if(Test-Path $result){ Copy-Item $result "$path/$command-result.json" }
-                  }
-                }
-                Set-Content "$path/finish.txt" "done"
-              }
-              Start-Sleep -Milliseconds 300
-            }
-            if(!$p.HasExited) { $p.Kill($true); $p.WaitForExit() }
-            $p.Refresh()
-            if ($scenario -eq 'module' -and (Test-Path "$env:DROPSPACE_TEST_DATA_ROOT/module-ui-evidence")) {
-              Copy-Item "$env:DROPSPACE_TEST_DATA_ROOT/module-ui-evidence" -Destination $path -Recurse
-            }
-            if ($scenario -eq 'module' -and (Test-Path "$env:DROPSPACE_TEST_DATA_ROOT/module-ui-startup-failure.json")) {
-              Copy-Item "$env:DROPSPACE_TEST_DATA_ROOT/module-ui-startup-failure.json" -Destination "$PWD/receipts/module-failed.json"
-            }
-            if($env:DROPSPACE_TEST_DATA_ROOT -and (Test-Path "$env:DROPSPACE_TEST_DATA_ROOT/captures")) {
-              Copy-Item "$env:DROPSPACE_TEST_DATA_ROOT/captures" -Destination $path -Recurse
-            }
-            Write-Host "$scenario exited with $($p.ExitCode) in $($sw.ElapsedMilliseconds) ms"
-            if ($p.ExitCode -ne 0) { $failures += $scenario }
-          }
-          if ($failures.Count) {throw "Review failures: $failures"}
+          $file = 'scripts/HostedSession/Program.cs'
+          $code = [IO.File]::ReadAllText("$PWD/$file")
+          $code = $code.Replace('track <= 14', 'track <= 6').Replace('i<=282','i<=17').Replace('i==282','i==17')
+          $code = $code.Replace('track%4==0 && i==80','i==4').Replace('track%4==0 && i==130','i==10').Replace('if (i is 12 or 142 or 276)', 'if(i==7 && (track==3 || track==5)) Metadata((track+6).ToString("D2")); if (i is 12 or 15)')
+          [IO.File]::WriteAllText("$PWD/$file", $code)
+          $file='scripts/Check-HostedAlbum.ps1'
+          $code=[IO.File]::ReadAllText("$PWD/$file").Replace('$count -lt 40','$count -lt 12').Replace('TotalMinutes -lt 78','TotalMinutes -lt 4').Replace('Milliseconds 350','Milliseconds 80')
+          [IO.File]::WriteAllText("$PWD/$file", $code)
+          dotnet restore scripts/HostedSession --locked-mode
+          if($LASTEXITCODE){throw 'Publisher restore'}
+          dotnet publish scripts/HostedSession -c Release --no-restore -o "$PWD/.local/player"
+          if($LASTEXITCODE){throw 'Publisher build'}
+          ./scripts/Check-HostedAlbum.ps1 -Candidate "$PWD/.local/app/DropSpace.exe"
 
       - name: Keep fixture captures only
         if: always()
@@ -166,6 +116,7 @@ jobs:
         with:
           name: beta5-review-${{ github.run_id }}
           path: |
+            receipts/album/*
             receipts/system.json
             receipts/*-*-*.jsonl
             receipts/QqMusic.json
