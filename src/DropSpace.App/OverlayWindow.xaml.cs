@@ -1832,7 +1832,8 @@ public sealed partial class OverlayWindow : Window
         var heightDips = geometry.HeightDips;
         if (previous?.WidthDips != widthDips) Surface.Width = widthDips;
         if (previous?.HeightDips != heightDips) Surface.Height = heightDips;
-        FitVerticalMusicToFrame(geometry);
+        if (previous?.WidthDips != widthDips || previous?.HeightDips != heightDips)
+            FitCompactMusicToFrame(geometry);
         if (previous?.TopRadiusDips != geometry.TopRadiusDips ||
             previous?.BottomRadiusDips != geometry.BottomRadiusDips ||
             previous?.DpiScale != geometry.DpiScale || previous?.SurfaceScale != geometry.SurfaceScale)
@@ -1979,12 +1980,15 @@ public sealed partial class OverlayWindow : Window
         {
             // The rounded region is placed flush to the client's left/bottom.
             // Clamp its transformed extent directly, including at fractional DPI.
+            var slot = _taskbarAnchor.Value;
+            var inSlot = slot.InTaskbar && _presentedState == OverlayState.Compact &&
+                values.DragContent <= 0 && values.ExpandedContent <= 0;
+            var slotWidth = inSlot && !slot.Vertical ? Math.Min(HostWidth, slot.AvailableWidthPixels / _monitor.Scale) : HostWidth;
+            var slotHeight = inSlot && slot.Vertical ? Math.Min(HostHeight, slot.CompactHeightPixels / _monitor.Scale) : HostHeight;
             return (values with
             {
-                Width = Math.Min(values.Width, HostWidth / scale),
-                Height = Math.Min(values.Height, (_taskbarAnchor is { Vertical: true, InTaskbar: true } slot &&
-                    _presentedState == OverlayState.Compact && values.DragContent <= 0 && values.ExpandedContent <= 0
-                        ? Math.Min(HostHeight, slot.CompactHeightPixels / _monitor.Scale) : HostHeight) / scale),
+                Width = Math.Min(values.Width, slotWidth / scale),
+                Height = Math.Min(values.Height, slotHeight / scale),
                 TopOffset = 0,
                 DropTargetScale = scale,
             }).ProjectToSafeRange();
