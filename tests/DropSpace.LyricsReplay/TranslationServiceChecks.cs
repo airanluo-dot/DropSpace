@@ -39,6 +39,17 @@ internal static class TranslationServiceChecks
             check(normalized.AiModelId == AiLyricsModelCatalog.UpgradeSelection(previous.Id) &&
                 normalized with { AiModelId = old.AiModelId } == old, "Model tier retains GPU preferences " + previous.Name);
         }
+        var native = new LyricsSettings { Enabled = true, AiTranslationEnabled = true, AiLyricsGpuAccelerationEnabled = true };
+        check(LyricsReloadPolicy.UsesNativeResource(native, AiLyricsModelCatalog.PreviousPlain.Id) &&
+            !LyricsReloadPolicy.UsesNativeResource(native, AiLyricsModelCatalog.ExperimentalLargePlain.Id) &&
+            !LyricsReloadPolicy.UsesNativeResource(native with { AiLyricsGpuBackend = LyricsGpuBackend.Vulkan }, null),
+            "Reload only for the selected model tier or relevant accelerator");
+        foreach (var origin in new[] { LyricsTranslationSource.LocalService, LyricsTranslationSource.CloudApi })
+        {
+            var connected = native with { TranslationSource = origin };
+            check(!LyricsReloadPolicy.UsesNativeResource(connected, native.AiModelId) &&
+                !LyricsReloadPolicy.UsesNativeResource(connected, null), "DLC changes never resubmit to " + origin);
+        }
         var selection = new AppSettings { Lyrics = new() { LocalTranslationProfile = connection.Id,
             CloudTranslationProfile = Guid.NewGuid(), TranslationSource = LyricsTranslationSource.LocalService } };
         var json = JsonSerializer.Serialize(selection);

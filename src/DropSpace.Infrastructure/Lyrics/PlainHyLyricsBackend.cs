@@ -18,11 +18,11 @@ public sealed class PlainHyLyricsPackageResolver(AiModelPackageService models, A
     CudaLyricsRuntimePackage? cuda = null)
     : IAiLyricsPackageResolver
 {
-    private readonly Action<AiLyricsModelDescriptor>? _checkColdMemory;
+    private readonly PersistentPlainLyricsRunner? _resident;
 
     public PlainHyLyricsPackageResolver(AiModelPackageService models, AiLyricsRuntimePackage runtime,
         CudaLyricsRuntimePackage? cuda, PersistentPlainLyricsRunner resident) : this(models, runtime, cuda) =>
-        _checkColdMemory = resident.CheckColdCpuMemory;
+        _resident = resident;
 
     public async Task<AiLyricsResolvedPackage?> ResolveAsync(string selectionId, LyricsQuery query,
         LyricsDocument source, string targetLanguage, CancellationToken token)
@@ -32,10 +32,20 @@ public sealed class PlainHyLyricsPackageResolver(AiModelPackageService models, A
         if (descriptor is null) return null;
         source = LyricsLanguagePolicy.IdentifyProviderTranslations(source);
         if (LyricsLanguagePolicy.EligibleIndices(source, targetLanguage).Length == 0) return null;
-        var model = await models.GetInstalledPathAsync(selectionId, token, _checkColdMemory).ConfigureAwait(false);
+        if (_resident is { VerifiesModelFile: true })
+        {
+            var path = models.GetResidentCandidate(descriptor, token);
+            if (path is null) return null;
+            _resident.CheckColdCpuMemory(descriptor);
+            // The already running worker owns a verified, locked file. On a
+            // cold start it verifies the file before launch. No completion CLI.
+            return new(PlainHyLyricsBackend.BackendId, PlainHyRuntimeIdentity.For(runtime, cuda, descriptor.Sha256),
+                path, string.Empty, null, ModelId: descriptor.Id) { VerifyAtResidentStartup = true };
+        }
+        Action<AiLyricsModelDescriptor>? check = _resident is null ? null : _resident.CheckColdCpuMemory;
+        var model = await models.GetInstalledPathAsync(selectionId, token, check).ConfigureAwait(false);
         if (model is null) return null;
         var executable = await runtime.EnsureExecutableAsync(token).ConfigureAwait(false);
-        // Plain generation uses exactly the evaluated template; no JSON or token-count subprocess.
         return new(PlainHyLyricsBackend.BackendId, PlainHyRuntimeIdentity.For(runtime, cuda, descriptor.Sha256),
             model, executable, null, ModelId: descriptor.Id, VerifiedModelSha256: descriptor.Sha256);
     }
@@ -427,7 +437,10 @@ public sealed class PlainHyLyricsBackend(PlainHyLyricsCoordinator coordinator, I
             ? AiLyricsModelCatalog.ExperimentalPlain : AiLyricsModelCatalog.FindRunnable(package.ModelId ?? string.Empty);
         if (model is null || (package.VerifiedModelSha256 is not null &&
                 !string.Equals(package.VerifiedModelSha256, model.Sha256, StringComparison.OrdinalIgnoreCase)) ||
-            (package.ModelId is not null && package.VerifiedModelSha256 is null) ||
+            (package.VerifyAtResidentStartup
+                ? runner is not PersistentPlainLyricsRunner { VerifiesModelFile: true } || package.ModelId is null ||
+                    package.VerifiedModelSha256 is not null || package.RuntimePath.Length != 0
+                : package.ModelId is not null && package.VerifiedModelSha256 is null) ||
             package.BackendId != Id || package.Ct2Route is not null ||
             package.CacheIdentity != PlainHyRuntimeIdentity.For(runtime, cuda, model.Sha256))
             throw new InvalidDataException("Resolved model/runtime does not belong to the plaintext Beta profile.");

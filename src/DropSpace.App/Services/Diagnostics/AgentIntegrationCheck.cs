@@ -150,6 +150,11 @@ internal static partial class AgentIntegrationCheck
                         !raw.Contains("translationProfile", StringComparison.OrdinalIgnoreCase),
                         "Full Agent response excludes translation connections and credentials");
                 }
+                foreach (var command in new[] { "ai.resume", "ai.retry_gpu" })
+                {
+                    var blocked = await ClientAsync("Execute", JsonSerializer.Serialize(new { command, arguments = new { } }));
+                    Check(blocked.ExitCode != 0, "Local runtime commands cannot restart external service work");
+                }
                 foreach (var field in new[] { "apiKey", "translationSource", "cloudTranslationProfile", "localTranslationProfile" })
                 {
                     var nested = new Dictionary<string, string> { [field] = "invalid" };
