@@ -285,8 +285,8 @@ begin
   CleanInstallApproved := False;
   if CanChooseCleanInstall and WizardIsTaskSelected('cleaninstall') then
   begin
-    CleanInstallApproved := TaskDialogMsgBox(CustomMessage('CleanInstallTitle'),
-      CustomMessage('CleanInstallWarning'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2, [CustomMessage('CleanInstallProceed'), SetupMessage(msgButtonCancel)], 0) = IDYES;
+    CleanInstallApproved := MsgBox(CustomMessage('CleanInstallTitle') + #13#10#13#10 +
+      CustomMessage('CleanInstallWarning'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
     Result := CleanInstallApproved;
   end;
 end;
