@@ -78,7 +78,11 @@ jobs:
           if ($LASTEXITCODE) {throw 'Lyrics restore'}
           dotnet run --project tests/DropSpace.LyricsReplay -c Release --no-restore
           if ($LASTEXITCODE) {throw 'Lyrics assertions'}
+      - name: Stage the exact offline language identifier
+        shell: pwsh
+        run: ./scripts/Stage-LyricsLanguageModel.ps1
       - name: Build the self-contained isolated Windows app
+        if: always()
         shell: pwsh
         run: |
           $project = 'src/DropSpace.App/DropSpace.App.csproj'
@@ -87,13 +91,20 @@ jobs:
           dotnet publish $project -c Debug --no-restore -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:AppxPackageSigningEnabled=false -p:GenerateAppxPackageOnBuild=false -p:PublishSingleFile=false -o "$PWD/.local/app"
           if ($LASTEXITCODE) {throw 'Publish failed'}
       - name: Exercise a manual SMTC publisher through real Windows subscription
+        if: always()
         shell: pwsh
         run: |
           dotnet restore scripts/HostedSession --locked-mode
           if ($LASTEXITCODE) { throw 'Test-only publisher restore' }
           dotnet publish scripts/HostedSession -c Release --no-restore -o "$PWD/.local/player"
           if ($LASTEXITCODE) { throw 'Test-only publisher publish' }
-          ./scripts/Check-HostedSession.ps1 -Candidate "$PWD/.local/app/DropSpace.exe"
+          $app="$PWD/.local/app/DropSpace.exe"
+          $failed=@()
+          try { ./scripts/Check-HostedSession.ps1 -Candidate $app } catch {Write-Warning $_; $failed+='timeline'}
+          foreach ($source in 'QqMusic','NetEase') {
+            try { ./scripts/Check-HostedSources.ps1 -App $app -Source $source } catch {Write-Warning $_; $failed+=$source}
+          }
+          if($failed.Count -gt 0){throw "Inspect $failed"}
       - name: Keep fixture captures only
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
@@ -101,6 +112,8 @@ jobs:
           name: beta5-ui-${{ github.run_id }}
           path: |
             receipts/system.json
+            receipts/QqMusic.json
+            receipts/NetEase.json
             receipts/module-failed.json
             receipts/smtc/??*.jsonl
             receipts/smtc/timing.json

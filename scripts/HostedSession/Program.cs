@@ -8,7 +8,7 @@ using Windows.Media.Control;
 using Windows.Media.Playback;
 
 if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" ||
-    Environment.GetEnvironmentVariable("RUNNER_OS") != "Windows" || args.Length != 1)
+    Environment.GetEnvironmentVariable("RUNNER_OS") != "Windows" || args.Length is < 1 or > 2)
     return 1;
 var path = Path.GetFullPath(args[0]);
 Directory.CreateDirectory(path);
@@ -56,6 +56,43 @@ try
     {
         controls.PlaybackStatus = state;
         Emit(new { state = state.ToString() });
+    }
+    if (args.Length == 2 && args[1] == "public")
+    {
+        int index = 0;
+        foreach (var (title, artist, album, duration) in new (string,string,string,double)[] {
+            ("又是艷陽天","郭靜","陪著我的時候想著她",282.32),
+            ("Rolling in the Deep","Adele","21",228.093),
+            ("...Baby One More Time","Britney Spears","...Baby One More Time",211.069),
+            ("晴天","周杰伦","叶惠美",269),
+            ("불장난","BLACKPINK","SQUARE TWO",197.288),
+            ("Hotel California (Live on MTV, 1994)","Eagles","Hell Freezes Over",432.04) })
+        {
+            var updater = controls.DisplayUpdater;
+            updater.Type = MediaPlaybackType.Music;
+            updater.MusicProperties.Artist = artist;
+            updater.MusicProperties.AlbumTitle = album;
+            updater.MusicProperties.Title = title;
+            updater.Update();
+            var end = TimeSpan.FromSeconds(duration);
+            controls.UpdateTimelineProperties(new SystemMediaTransportControlsTimelineProperties
+            {
+                StartTime = TimeSpan.Zero, MinSeekTime = TimeSpan.Zero, EndTime = end, MaxSeekTime = end, Position = TimeSpan.FromSeconds(30)
+            });
+            controls.PlaybackStatus = MediaPlaybackStatus.Playing;
+            if (index++ == 0)
+            {
+                File.WriteAllText(Path.Combine(path,"ready.txt"),"Public metadata, no audio");
+                var start = Stopwatch.StartNew();
+                while (!File.Exists(Path.Combine(path,"start.txt")) && start.Elapsed.TotalSeconds < 70)
+                    await Task.Delay(50);
+                if (!File.Exists(Path.Combine(path,"start.txt"))) return 4;
+            }
+            await Task.Delay(12500);
+        }
+        controls.PlaybackStatus = MediaPlaybackStatus.Stopped;
+        controls.IsEnabled = false;
+        return 0;
     }
     Metadata("A");
     Position(30);
