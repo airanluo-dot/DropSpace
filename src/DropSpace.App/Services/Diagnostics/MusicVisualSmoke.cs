@@ -765,7 +765,7 @@ internal static class MusicVisualSmoke
                 Select(index);
                 await WaitForLayoutAsync(root);
                 var row = rows.TryGetElement(index) as StackPanel;
-                var pos = row?.TransformToVisual(viewer).TransformPoint(new Point()).Y;
+                var pos = row?.TransformToVisual(viewer).TransformPoint(new Point()).Y - viewer.Padding.Top;
                 var realized = VisualTreeHelper.GetChildrenCount(rows);
                 var secondary = row?.Children.Count > 1 ? (TextBlock)row.Children[1] : null;
                 var translation = secondary?.Visibility == Visibility.Visible ? secondary.Text : null;
