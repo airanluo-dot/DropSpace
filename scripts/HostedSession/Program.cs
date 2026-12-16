@@ -57,6 +57,71 @@ try
         controls.PlaybackStatus = state;
         Emit(new { state = state.ToString() });
     }
+    if (args.Length == 2 && args[1] == "album")
+    {
+        Metadata("01");
+        Position(0);
+        Status(MediaPlaybackStatus.Playing);
+        await Task.Delay(250);
+        Status(MediaPlaybackStatus.Paused);
+        Position(0);
+        File.WriteAllText(Path.Combine(path, "ready.txt"), "Clock ready");
+        var start = Stopwatch.StartNew();
+        while (!File.Exists(Path.Combine(path, "start.txt")) && start.Elapsed.TotalSeconds < 120)
+            await Task.Delay(80);
+        if (!File.Exists(Path.Combine(path,"start.txt"))) return 4;
+
+        void Signal(int track, int seconds, string action)
+        {
+            File.WriteAllText(Path.Combine(path,"request.tmp"),
+                JsonSerializer.Serialize(new { track, seconds, action, time=DateTimeOffset.UtcNow }));
+            File.Move(Path.Combine(path,"request.tmp"),Path.Combine(path,"sample.json"),true);
+        }
+
+        for (int track = 1; track <= 14; track++)
+        {
+            if (track != 1) Metadata(track.ToString("D2"));
+            Status(MediaPlaybackStatus.Playing);
+            Position(0);
+            var trackTime = Stopwatch.StartNew();
+            Emit(new { track, begin = true });
+            for(int i=1;i<=282;i++)
+            {
+                if (i==1)
+                    for (int q=1;q<=3;q++)
+                    {
+                        await Task.Delay(Math.Max(0, q*250-(int)trackTime.ElapsedMilliseconds));
+                        Position(0);
+                    }
+                await Task.Delay(Math.Max(0,i*1000-(int)trackTime.ElapsedMilliseconds));
+                if(i==282) break;
+                if ((i is 1 or 2 or 3 or 8 || i>=10 && i % 5 == 0) && !(track is 5 or 11 && i is >=181 and <205))
+                    Position(i);
+                if(track%3==0 && i==55)
+                {
+                    trackTime.Stop();
+                    Status(MediaPlaybackStatus.Paused);
+                    Position(i);
+                    await Task.Delay(4000);
+                    Status(MediaPlaybackStatus.Playing);
+                    Position(i);
+                    trackTime.Start();
+                }
+                if (track%4==0 && i==80) Signal(track,i,"hide");
+                if (track%4==0 && i==130) Signal(track,i,"restore");
+                if (i is 12 or 142 or 276) Signal(track,i,"capture");
+                if (track is 5 or 11 && i is >=181 and <205)
+                {
+                    if (i is 181 or 185 or 190 or 195 or 200) Position(i-13);
+                }
+            }
+            Emit(new { track, end = true, elapsedMs=trackTime.Elapsed.TotalMilliseconds });
+        }
+        Status(MediaPlaybackStatus.Stopped);
+        controls.IsEnabled=false;
+        Emit(new { complete = true });
+        return 0;
+    }
     if (args.Length == 2 && args[1] is "public" or "combined")
     {
         int index = 0;
