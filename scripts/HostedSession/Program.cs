@@ -57,7 +57,7 @@ try
         controls.PlaybackStatus = state;
         Emit(new { state = state.ToString() });
     }
-    if (args.Length == 2 && args[1] == "public")
+    if (args.Length == 2 && args[1] is "public" or "combined")
     {
         int index = 0;
         foreach (var (title, artist, album, duration) in new (string,string,string,double)[] {
@@ -88,7 +88,7 @@ try
                     await Task.Delay(50);
                 if (!File.Exists(Path.Combine(path,"start.txt"))) return 4;
             }
-            await Task.Delay(12500);
+            await Task.Delay(args[1] == "combined" ? 20000 : 12500);
         }
         controls.PlaybackStatus = MediaPlaybackStatus.Stopped;
         controls.IsEnabled = false;

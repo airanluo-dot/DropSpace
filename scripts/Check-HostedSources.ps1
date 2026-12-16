@@ -1,17 +1,23 @@
-param([string]$App,[ValidateSet('QqMusic','NetEase')][string]$Source)
+param([string]$App,[ValidateSet('QqMusic','NetEase','Combined')][string]$Source)
 $ErrorActionPreference="Stop"
 if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows'){throw 'Use the hosted disposable desktop'}
 $settings=@{
  Version=15;PrivacyChoicesCompleted=$true;StartWithWindows=$false;LaunchPage='Music';ClipboardPaused=$true;CaptureFiles=$false;CaptureImages=$false
  CloseBehavior=1;CloseExplanationShown=$true;EnableDeviceHandoff=$false;EnableCrossDeviceClipboard=$false;EnableNearbySharing=$false;EnableInternetSharing=$false
- AutoCheckForUpdates=$false;Lyrics=@{Enabled=$true;Mode=0;Provider=[int]($Source -eq 'QqMusic');SearchRemainingProviders=$false;AiTranslationEnabled=$false}
+ AutoCheckForUpdates=$false;Lyrics=@{Enabled=$true;Mode=0;Provider=[int]($Source -eq 'QqMusic');SearchRemainingProviders=($Source -eq 'Combined');AiTranslationEnabled=$false}
  IslandAppearance=@{Resident=$false;MaterialStyle=0;CompactScale=1;ExpandedScale=1}
  IslandActivity=@{EnableMediaActivity=$true;ShowSpectrum=$false;ShowProgress=$true;ShowLyricsInCompact=$true}
 }
 $root=Join-Path ([IO.Path]::GetTempPath()) ('DropSpace-public-'+[guid]::NewGuid().ToString('N'))
 $null=New-Item -ItemType Directory "$root/data","$root/input"
 $settings | ConvertTo-Json -Depth 6 | Set-Content "$root/data/settings.json" -Encoding utf8NoBOM
-$p=Start-Process -PassThru -FilePath "$PWD/.local/player/HostedSession.exe" -ArgumentList @("$root/input","public")
+$mode=if($Source -eq 'Combined'){'combined'}else{'public'}
+# A disposable, invalid legacy file should have no effect and remain untouched.
+$legacy="$root/data/QqMusic/session.bin"
+$null=New-Item -ItemType Directory "$root/data/QqMusic"
+[IO.File]::WriteAllBytes($legacy,[byte[]]@(31,9,73,0))
+$old=(Get-FileHash -LiteralPath $legacy).Hash
+$p=Start-Process -PassThru -FilePath "$PWD/.local/player/HostedSession.exe" -ArgumentList @("$root/input",$mode)
 $appProcess=$null
 $trace="$root/probe.jsonl"
 try{
@@ -29,7 +35,7 @@ try{
    Start-Sleep -Milliseconds 130
  }
  Set-Content "$root/input/start.txt" 'Begin'
- if(!$p.WaitForExit(100000) -or $p.ExitCode -ne 0){throw 'Publisher failed'}
+ if(!$p.WaitForExit(155000) -or $p.ExitCode -ne 0){throw 'Publisher failed'}
  Start-Sleep -Milliseconds 440
 } finally {
  if($appProcess -and !$appProcess.HasExited){
@@ -69,6 +75,8 @@ try{
      'search-filtered' {[ordered]@{case=$key;time=$entry.time;stage=$entry.stage;filter=$d.filter}}
     }
    }
+   if((Get-FileHash -LiteralPath $legacy).Hash -ne $old){throw 'Legacy file changed'}
+   Write-Host "Unmodified legacy sentinel $Source"
    $summaries|ConvertTo-Json -Depth 4|Set-Content "$PWD/receipts/$Source.json"
    if ($requestIds.Count -lt 6 -or $appProcess.ExitCode -ne 0) { throw "Missing $Source report" }
  }
