@@ -9,6 +9,8 @@
 - The registered `WindowsMediaSessionService` feeds one `MediaPlaybackClock`
   in `MediaExperienceService`. Inspect `RenderFrame`, `MediaViewModel` and
   the view that owns presentation. The production lookup selects Rules.
+  `Views/Music/LyricsRowCollection.cs` manages the virtualized rows in
+  `MusicPage` and `MusicWindow`. The separate player owns word fill, blur and interludes.
   [Playback and provider checks](../../../../docs/dev/1.4-beta5-verification.md)
   distinguish session timing, recording identity, translation and visible output.
 - `AiLyricsSettingsCard.Connections.cs` and `TranslationProfileEditor.cs` own

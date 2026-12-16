@@ -73,7 +73,9 @@ internal sealed class TranslationProfileEditor
                 _status.StartBringIntoView();
             }
         };
-        var body = new StackPanel { Spacing = 10 };
+        // WinUI draws keyboard focus outside the control. Keep its outline
+        // inside the scroll presenter even when a row fills the dialog width.
+        var body = new StackPanel { Spacing = 10, Padding = new Thickness(4) };
         body.Children.Add(new TextBlock
         {
             Text = strings.Get(cloud ? "TranslationCloudWarning" : "TranslationLocalWarning"),
@@ -172,7 +174,7 @@ internal sealed class TranslationProfileEditor
         {
             Content = body, VerticalScrollMode = ScrollMode.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Padding = new Thickness(0, 0, 12, 0),
+            Padding = new Thickness(0, 0, 8, 0),
         };
     }
 

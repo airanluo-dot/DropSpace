@@ -10,6 +10,14 @@
         <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
         <ResourceDictionary Source="Views/DesignTokens.xaml" />
       </ResourceDictionary.MergedDictionaries>
+      <DataTemplate x:Key="MusicWindowLyricsRow">
+        <StackPanel Spacing="26" />
+      </DataTemplate>
+      <DataTemplate x:Key="MusicPageLyricsRow">
+        <StackPanel Spacing="2" Opacity="0.58">
+          <TextBlock TextWrapping="Wrap" />
+        </StackPanel>
+      </DataTemplate>
       <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter" />
       <converters:BoolToVisibilityConverter x:Key="InverseBoolToVisibilityConverter" Invert="True" />
       <converters:NullToVisibilityConverter x:Key="NullToVisibilityConverter" />

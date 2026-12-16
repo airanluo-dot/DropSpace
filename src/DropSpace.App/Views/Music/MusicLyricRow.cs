@@ -379,6 +379,19 @@ internal sealed class MusicLyricRow : Grid
         target.StartAnimation(property, animation);
     }
 
+    internal void Recycle()
+    {
+        Highlight(LyricsHighlightFrame.Empty, false, false);
+        ReleaseEffect();
+        var visual = ElementCompositionPreview.GetElementVisual(this);
+        visual.StopAnimation("Opacity");
+        visual.Opacity = 1;
+        _emphasis = -1;
+        _line = null;
+        _words = null;
+        _layoutDirty = true;
+    }
+
     internal void ReleaseEffect()
     {
         if (_surface is null && _sprite is null) return;

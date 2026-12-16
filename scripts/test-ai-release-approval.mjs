@@ -210,6 +210,7 @@ export const sourcePaths = Object.freeze([
   'src/DropSpace.Core/Island/IslandPresencePolicy.cs',
   'src/DropSpace.App/ViewModels/MainViewModel.cs',
   'src/DropSpace.App/ViewModels/NativeSettingsEditor.cs',
+  'src/DropSpace.App/App.xaml',
   'src/DropSpace.App/Views/Music/MusicPage.cs',
   'src/DropSpace.App/Views/Settings/SettingsEditBehavior.cs',
   'src/DropSpace.App/Views/Settings/SettingsValueSlider.cs',

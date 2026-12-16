@@ -22,7 +22,6 @@ namespace DropSpace.App.Views.Music;
 
 public sealed class MusicPage : UserControl
 {
-    private const int MaximumDisplayedLyricsLines = 2_000;
     private readonly NativeSettingsEditor _editor;
     private readonly MediaViewModel _media;
     private readonly WindowsMediaSessionService _sessions;
@@ -73,7 +72,7 @@ public sealed class MusicPage : UserControl
     }
     private readonly StackPanel _applications = new() { Spacing = 8 };
     private readonly TextBlock _folder = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly StackPanel _lyricsRows = new() { Spacing = 8 };
+    private readonly LyricsRowCollection<StackPanel> _lyricsRows;
     private readonly ScrollViewer _lyricsScroll;
     private readonly TextBlock _lyricsStatus = new() { TextWrapping = TextWrapping.Wrap, Opacity = 0.72 };
     private readonly MediaExpandedView _nowPlaying;
@@ -89,11 +88,9 @@ public sealed class MusicPage : UserControl
     private SourceList? _sourceList;
     private sealed record SourceList(IReadOnlyList<string> Available, string[] Allowed, bool Restricted,
         string Language, string[] Displayed);
-    private readonly LyricsRowCollection<StackPanel> _lyricRowCache;
     private readonly MediaRenderQueue _refreshQueue;
     private bool _presentationActive;
     private long _lyricsTrackRevision = -1;
-    private int _firstLyric;
     private int _lastHighlightedLyric = -1;
     private int _lastCenteredLyric = -1;
     public MusicPage(NativeSettingsEditor editor, MediaViewModel media, WindowsMediaSessionService sessions,
@@ -103,7 +100,6 @@ public sealed class MusicPage : UserControl
         _refreshQueue = new(() => CanRefresh, Refresh);
         _editor = editor; _media = media; _sessions = sessions; _icons = icons; _strings = strings;
         _experience = experience;
-        _lyricRowCache = new(MaximumDisplayedLyricsLines, CreateLyricRow, UpdateLyricRow);
         _nowPlaying = new MediaExpandedView { ViewModel = media, MinHeight = 280, Height = 380 };
         _nowPlaying.SetActive(false);
         // This action belongs only to the main Music page, never the shared island player.
@@ -157,9 +153,10 @@ public sealed class MusicPage : UserControl
         playbackSurface.Children.Add(_nowPlaying); playbackSurface.Children.Add(_emptyPlayback);
         playback.Children.Add(playbackSurface);
         _body.Children.Add(CreateCard(playback, new Thickness(0)));
+        _lyricsRows = new("MusicPageLyricsRow", 8, slot => slot, UpdateLyricRow);
         _lyricsScroll = new ScrollViewer
         {
-            Content = _lyricsRows,
+            Content = _lyricsRows.View,
             MaxHeight = 360,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
@@ -516,47 +513,34 @@ public sealed class MusicPage : UserControl
 
         var trackChanged = _lyricsTrackRevision != _media.TrackRevision;
         var current = _media.CurrentLyricIndex;
-        // Keep the last page through instrumental gaps. A long track must still
-        // highlight and follow lines beyond the first 2,000 without retaining more rows.
-        var first = current >= 0 && current < lines.Count
-            ? current / MaximumDisplayedLyricsLines * MaximumDisplayedLyricsLines
-            : trackChanged || _firstLyric >= lines.Count ? 0 : _firstLyric;
-        var structureChanged = _lyricRowCache.Update(lines, _media.TrackRevision, LyricsRowOptions.From(_media.Settings), first);
-        if (structureChanged)
-        {
-            _lastCenteredLyric = -1;
-            if (trackChanged || first != _firstLyric) _lyricsRows.Children.Clear();
-            while (_lyricsRows.Children.Count > _lyricRowCache.Count)
-                _lyricsRows.Children.RemoveAt(_lyricsRows.Children.Count - 1);
-            for (var index = 0; index < _lyricRowCache.Count; index++)
-            {
-                var row = _lyricRowCache[index];
-                if (index == _lyricsRows.Children.Count) _lyricsRows.Children.Add(row);
-                else if (!ReferenceEquals(_lyricsRows.Children[index], row)) _lyricsRows.Children[index] = row;
-            }
-        }
+        var previous = _lastHighlightedLyric;
+        _lastHighlightedLyric = current;
+        var countChanged = lines.Count != _lyricsRows.Count;
         _lyricsTrackRevision = _media.TrackRevision;
-        _firstLyric = first;
-        current = current < first ? -1 : current - first;
-        if (current != _lastHighlightedLyric || structureChanged)
+        var changed = _lyricsRows.Update(lines, _media.TrackRevision, LyricsRowOptions.From(_media.Settings));
+        if (previous != current)
         {
-            SetLyricActive(_lastHighlightedLyric, false);
-            SetLyricActive(current, true);
-            _lastHighlightedLyric = current;
+            if (_lyricsRows[previous] is { } oldRow) SetLyricActive(oldRow, false);
+            if (_lyricsRows[current] is { } newRow) SetLyricActive(newRow, true);
         }
-
-        if (current < 0 || current >= _lyricsRows.Children.Count || current == _lastCenteredLyric || !_lyricsScroll.IsLoaded)
+        if (trackChanged || countChanged || current < 0 || (changed && _lyricsRows[current] is not null))
+            _lastCenteredLyric = -1;
+        if (_lyricsScroll.Visibility != Visibility.Visible || !_lyricsScroll.IsLoaded) return;
+        if (current < 0 || current >= lines.Count)
         {
+            if (trackChanged || countChanged) _lyricsScroll.ChangeView(null, 0, null, true);
             return;
         }
+        if (current == _lastCenteredLyric || _lyricsScroll.ViewportHeight <= 0) return;
 
         try
         {
-            if (_lyricsRows.Children[current] is not FrameworkElement row || row.ActualHeight <= 0 || _lyricsScroll.ViewportHeight <= 0) return;
+            if (_lyricsRows.ArrangeAt(current) is not { ActualHeight: > 0 } row) return;
             var point = row.TransformToVisual(_lyricsScroll).TransformPoint(new Point(0, 0));
-            var target = Math.Max(0, _lyricsScroll.VerticalOffset + point.Y -
+            var target = Math.Max(0, _lyricsScroll.VerticalOffset + point.Y - _lyricsScroll.Padding.Top -
                 Math.Max(0, (_lyricsScroll.ViewportHeight - row.ActualHeight) / 2));
-            _lyricsScroll.ChangeView(null, target, null, _media.IsReducedMotion);
+            if (Math.Abs(target - _lyricsScroll.VerticalOffset) > 0.25)
+                _lyricsScroll.ChangeView(null, target, null, _media.IsReducedMotion);
             _lastCenteredLyric = current;
         }
         catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
@@ -570,17 +554,9 @@ public sealed class MusicPage : UserControl
         RequestRefresh();
     }
 
-    private StackPanel CreateLyricRow(LyricsLine line)
+    private void UpdateLyricRow(int index, StackPanel row, LyricsLine line)
     {
-        var row = new StackPanel { Spacing = 2, Opacity = 0.58 };
-        row.SizeChanged += OnLyricLayoutChanged;
-        row.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap });
-        UpdateLyricRow(row, line);
-        return row;
-    }
-
-    private void UpdateLyricRow(StackPanel row, LyricsLine line)
-    {
+        SetLyricActive(row, index == _lastHighlightedLyric);
         var original = (TextBlock)row.Children[0];
         if (original.Text != line.Text) original.Text = line.Text;
         if (original.FontSize != _media.Settings.Lyrics.OriginalFontSize)
@@ -600,10 +576,9 @@ public sealed class MusicPage : UserControl
         }
     }
 
-    private void SetLyricActive(int index, bool active)
+    private static void SetLyricActive(StackPanel row, bool active)
     {
-        if (index < 0 || index >= _lyricRowCache.Count) return;
-        var row = _lyricRowCache[index];
+        if (row.Opacity == (active ? 1 : 0.58)) return;
         ((TextBlock)row.Children[0]).FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
         row.Opacity = active ? 1 : 0.58;
     }

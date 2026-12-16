@@ -73,15 +73,13 @@ public sealed partial class MusicWindow : Window
     private readonly ToggleButton _translation = new() { HorizontalAlignment = HorizontalAlignment.Right, Foreground = new SolidColorBrush(Colors.White), Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0), Padding = new Thickness(12, 6, 12, 6) };
     private readonly ToggleButton _lyricsToggle = new() { IsChecked = true, Foreground = new SolidColorBrush(Colors.White), Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0), Padding = new Thickness(12, 8, 12, 8), HorizontalAlignment = HorizontalAlignment.Right };
     private readonly ScrollViewer _lyricsScroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
-    private readonly StackPanel _lyricsRows = new() { Spacing = 26, Padding = new Thickness(0, 80, 12, 100) };
     private readonly StackPanel _lyricsEmpty = new() { Spacing = 16, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _lyricsStatus = new() { FontSize = 26, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Opacity = 0.75 };
     private readonly TextBlock _translationStatus = new() { FontSize = 13, TextWrapping = TextWrapping.Wrap, Opacity = 0.65 };
     private readonly LyricInterludeDots _interlude = new() { Width = 44, Height = 8, Margin = new Thickness(8, 8, 0, 8), HorizontalAlignment = HorizontalAlignment.Left, Foreground = new SolidColorBrush(Colors.White) };
     private readonly TextBlock _nextLyric = new() { Opacity = .72, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1 };
-    private const int LyricPageSize = 2_000;
-    private int _firstLyric, _interludeIndex = -1;
-    private int _firstFocusedLyric, _pastFocusedLyric;
+    private int _interludeIndex = -1;
+    private bool _interludeBefore;
     private float _lyricRevealInset;
     private readonly LyricsRowCollection<MusicLyricRow> _rows;
     private Microsoft.UI.Composition.CompositionEffectFactory? _lyricBlurFactory;
@@ -137,7 +135,8 @@ public sealed partial class MusicWindow : Window
         // Submit native press feedback before arranging the hidden reader.
         _lyricsPressQueue = new(() => CanRender, () => DispatcherQueue.TryEnqueue(PrepareLyricsForPress));
         _media = media; _editor = editor; _strings = strings; _volume = volume; _logger = logger;
-        _rows = new(LyricPageSize, CreateLyricRow, UpdateLyricRow);
+        _rows = new("MusicWindowLyricsRow", 26, PrepareLyricRow, UpdateLyricRow, RecycleLyricRow);
+        _rows.View.Margin = new Thickness(0, 80, 12, 100);
         _seekCommit = Timer(120, OnSeekCommit);
         _volumeCommit = Timer(100, (_, _) => { if (!_volumeWriting && _queuedVolume is not null) _ = WriteVolumeAsync(); });
         _manualFollowTimer = Timer(5_000, (_, _) => CompleteManualScroll());
@@ -181,7 +180,7 @@ public sealed partial class MusicWindow : Window
         _lyricsScroll.SizeChanged += (_, _) =>
         {
             var padding = Math.Max(80, _lyricsScroll.ActualHeight / 2);
-            _lyricsRows.Padding = new Thickness(0, padding, 12, padding);
+            _rows.View.Margin = new Thickness(0, padding, 12, padding);
             _lastCentered = -1; _lyricFocusDirty = true; RequestRender();
         };
         _root.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(OnPointerActivity), true);
@@ -281,7 +280,7 @@ public sealed partial class MusicWindow : Window
         Grid.SetRow(_error, 7); _controls.Children.Add(_error); _body.Children.Add(_controls);
         _lyricsPanel.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
         _lyricsPanel.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        _lyricsScroll.Content = _lyricsRows; _lyricsPanel.Children.Add(_lyricsScroll);
+        _lyricsScroll.Content = _rows.View; _lyricsPanel.Children.Add(_lyricsScroll);
         _lyricsEmpty.Children.Add(_lyricsStatus); _lyricsPanel.Children.Add(_lyricsEmpty);
         var lyricFooter = new StackPanel { Spacing = 4 };
         lyricFooter.Children.Add(_nextLyric); lyricFooter.Children.Add(_translationStatus);
@@ -310,7 +309,7 @@ public sealed partial class MusicWindow : Window
         _background.FrameCount, _background.PresentedFrameCount, _background.IsRendering, _background.LastFault,
         _portrait, _controlsVisible, _transitionRunning, _transitionGeneration, _transitionProgress,
         _lyricsPanel.Opacity, _controls.Opacity, _media.Spectrum.CaptureMode.ToString(), _audioResponse.Energy,
-        _background.AudioPulse, _activeLyric >= 0 && _activeLyric < _rows.Count ? _rows[_activeLyric].HighlightedCharacters : 0,
+        _background.AudioPulse, _rows[_activeLyric]?.HighlightedCharacters ?? 0,
         _lyricsIdle);
 
     public MusicFlowBackground Background => _background;
@@ -319,6 +318,7 @@ public sealed partial class MusicWindow : Window
         get
         {
             _root.UpdateLayout();
+            FrameworkElement? anchor = _interludeIndex >= 0 ? _interlude : _rows[_activeLyric];
             return new
             {
                 RootWidth = _root.ActualWidth, RootHeight = _root.ActualHeight,
@@ -327,19 +327,23 @@ public sealed partial class MusicWindow : Window
                 LyricsHitTestVisible = _lyricsPanel.IsHitTestVisible, LyricsTabStop = _lyricsScroll.IsTabStop,
                 ArtworkDisplayed = _artworkSlot.Visibility == Visibility.Visible && _artwork.Source is not null, LyricRows = _rows.Count,
                 InterludeDisplayed = _interlude.IsLoaded && _interlude.Visibility == Visibility.Visible,
-                LyricAnchor = _activeLyric >= 0 ? _firstLyric + _activeLyric : -1,
+                LyricAnchor = _activeLyric,
                 NextLyric = _nextLyric.Text,
-                ActiveTranslationDisplayed = _activeLyric >= 0 && _activeLyric < _rows.Count && _rows[_activeLyric].TranslationVisible,
+                ActiveTranslationDisplayed = _rows[_activeLyric]?.TranslationVisible == true,
                 EmptyLyricStatus = _lyricsEmpty.Visibility == Visibility.Visible ? _lyricsStatus.Text : string.Empty,
-                TranslationDisplayed = _rows.Count > 0 && _rows[0].TranslationVisible,
+                TranslationDisplayed = _rows[0]?.TranslationVisible == true,
                 LyricsIdle = _lyricsIdle,
                 ActivePointers = _interactingPointers.Count, ManualPointers = _manualScrollPointers.Count,
                 IdleTimerRunning = _idleTimer.IsRunning, KeyboardControlsIntent = _keyboardControlsIntent,
                 LyricViewportHeight = _lyricsScroll.ViewportHeight, LyricScrollOffset = _lyricsScroll.VerticalOffset,
                 LyricScrollableHeight = _lyricsScroll.ScrollableHeight,
-                ActiveHighlightedCharacters = _activeLyric >= 0 && _activeLyric < _rows.Count ? _rows[_activeLyric].HighlightedCharacters : 0,
-                LyricEffects = Enumerable.Range(0, _rows.Count).Where(i => _rows[i].EffectReady).Select(i => new { Index = i, _rows[i].BlurAmount }).ToArray(),
-                LyricEffectFailures = Enumerable.Range(0, _rows.Count).Select(i => _rows[i].EffectFailure).Where(value => value is not null).Distinct().ToArray(),
+                ActiveHighlightedCharacters = _rows[_activeLyric]?.HighlightedCharacters ?? 0,
+                RealizedLyricRows = _rows.Realized.Count,
+                LyricAnchorCenter = anchor is { IsLoaded: true } ?
+                    anchor.TransformToVisual(_lyricsScroll).TransformPoint(new Point(0, anchor.ActualHeight / 2)).Y : -1,
+                LyricEffects = _rows.Realized.Where(r => r.Value.EffectReady)
+                    .Select(r => new { Index = r.Key, r.Value.BlurAmount }).OrderBy(r => r.Index).ToArray(),
+                LyricEffectFailures = _rows.Realized.Values.Select(row => row.EffectFailure).Where(value => value is not null).Distinct().ToArray(),
                 VolumeEnabled = _volumeSlider.IsEnabled, VolumeValue = _volumeSlider.Value,
                 Portrait = _portrait, ControlsVisible = _controlsVisible, TransitionRunning = _transitionRunning,
                 TransitionGeneration = _transitionGeneration, TransitionProgress = _transitionProgress,
@@ -567,9 +571,7 @@ public sealed partial class MusicWindow : Window
         if (_lyricRevealInset != revealInset)
         {
             _lyricRevealInset = revealInset;
-            var end = Math.Min(_pastFocusedLyric, _rows.Count);
-            for (var index = _firstFocusedLyric; index < end; index++)
-                _rows[index].SetRevealInset(revealInset);
+            foreach (var row in _rows.Realized.Values) row.SetRevealInset(revealInset);
         }
         Place(_translation, frame.Translation, previous?.Translation);
         Place(_lyricsToggle, frame.Footer, previous?.Footer);
@@ -835,8 +837,7 @@ public sealed partial class MusicWindow : Window
         {
             if (_trackRevision != _media.TrackRevision)
             {
-                if (_activeLyric >= 0 && _activeLyric < _rows.Count)
-                    _rows[_activeLyric].Highlight(LyricsHighlightFrame.Empty, false, false);
+                _rows[_activeLyric]?.Highlight(LyricsHighlightFrame.Empty, false, false);
                 _trackRevision = _media.TrackRevision; CancelSeek(); _activeLyric = _lastCentered = -1;
                 _audioResponse.Reset(); _audioResponseTick = 0;
                 _manualFollowTimer.Stop(); _manualScrollPending = _manualScrollPointers.Count > 0; _manualScrollInertia = false;
@@ -890,11 +891,9 @@ public sealed partial class MusicWindow : Window
             UpdateSpectrum();
             if (!PresentsLyrics) return;
             var presentation = _media.LyricPresentation;
-            var page = Math.Max(0, presentation.LineIndex) / LyricPageSize * LyricPageSize;
-            if (_lyricsDirty || page != _firstLyric)
+            if (_lyricsDirty)
             {
                 _lyricsDirty = false;
-                _firstLyric = page;
                 RefreshLyrics();
             }
             PresentCurrentLyric(presentation);
@@ -980,15 +979,8 @@ public sealed partial class MusicWindow : Window
         var target = LyricsTranslationTargetPolicy.ToLanguageTag(_media.Settings.LyricsTranslationTarget);
         var options = LyricsRowOptions.From(_media.Settings);
         if (_lyricsOptions != options) { _lyricsOptions = options; _lastCentered = -1; }
-        if (_rows.Update(lines, _media.TrackRevision, options, _firstLyric))
-        {
-            if (_activeLyric >= 0 && _activeLyric < _rows.Count)
-                _rows[_activeLyric].Highlight(LyricsHighlightFrame.Empty, false, false);
-            _lyricsRows.Children.Clear();
-            _interludeIndex = -1;
-            for (var i = 0; i < _rows.Count; i++) _lyricsRows.Children.Add(_rows[i]);
-            _activeLyric = -1; _lastCentered = -1;
-        }
+        if (_rows.Update(lines, _media.TrackRevision, options))
+            _lastCentered = -1;
         _lyricFocusDirty = true;
         var noTranslation = hasLyrics && _media.Settings.Lyrics.SecondaryLyrics && _media.CanReportMissingTranslation(target)
             && !lines.Any(line => !string.IsNullOrWhiteSpace(LyricsDisplayPolicy.SecondaryPresentation(line, target, true, _media.Settings.Lyrics.ShowAiLyricsLabel)));
@@ -1001,29 +993,29 @@ public sealed partial class MusicWindow : Window
     private void PresentCurrentLyric(LyricsPresentation presentation)
     {
         var enabled = _media.Settings.Lyrics.Enabled;
-        var row = enabled && presentation.HasLyrics ? presentation.LineIndex - _firstLyric : -1;
+        var row = enabled && presentation.HasLyrics ? presentation.LineIndex : -1;
         if (row != _activeLyric)
         {
-            if (_activeLyric >= 0 && _activeLyric < _rows.Count)
-                _rows[_activeLyric].Highlight(LyricsHighlightFrame.Empty, false, false);
+            _rows[_activeLyric]?.Highlight(LyricsHighlightFrame.Empty, false, false);
             _activeLyric = row;
             _lyricFocusDirty = true;
         }
 
-        var showDots = enabled && presentation.IsInterlude;
-        var insertAt = showDots ? row + (presentation.BeforeLine ? 0 : 1) : -1;
-        if (_interludeIndex != insertAt)
+        // Dots belong to the adjacent lyric, so the virtual indices always
+        // address original lines, even while scrolling through an interlude.
+        var owner = enabled && presentation.IsInterlude ? row : -1;
+        if (_interludeIndex != owner || owner >= 0 && _interludeBefore != presentation.BeforeLine)
         {
-            if (_interludeIndex >= 0) _lyricsRows.Children.Remove(_interlude);
-            if (insertAt >= 0) _lyricsRows.Children.Insert(insertAt, _interlude);
-            _interludeIndex = insertAt;
+            if (_interlude.Parent is StackPanel previous) previous.Children.Remove(_interlude);
+            _interludeIndex = owner;
+            _interludeBefore = presentation.BeforeLine;
+            if (_rows[owner] is { } anchor) AttachInterlude(anchor);
             _lastCentered = -1;
             _lyricFocusDirty = true;
         }
-        _interlude.Present(_media, showDots);
-        if (row >= 0 && row < _rows.Count)
-            _rows[row].Highlight(_media.Lyrics, !presentation.IsWaiting,
-                _media.Settings.Lyrics.WordSyncedHighlighting, presentation.BeforeLine);
+        _interlude.Present(_media, owner >= 0);
+        _rows[row]?.Highlight(_media.Lyrics, !presentation.IsWaiting,
+            _media.Settings.Lyrics.WordSyncedHighlighting, presentation.BeforeLine);
         var next = _media.Settings.Lyrics.ShowMusicWindowNextLyric ? _media.NextLyricText : null;
         var label = string.IsNullOrWhiteSpace(next) ? null : _media.NextLyricLabel;
         if (_displayedNext is { } displayed && displayed.Text == next && displayed.Label == label) return;
@@ -1042,14 +1034,33 @@ public sealed partial class MusicWindow : Window
         return _lyricBlurFactory.CreateBrush();
     }
 
-    private MusicLyricRow CreateLyricRow(LyricsLine line)
+    private MusicLyricRow PrepareLyricRow(StackPanel slot)
     {
+        _lyricFocusDirty = true;
+        RequestRender();
+        if (slot.Children.Count != 0) return (MusicLyricRow)slot.Children[0];
         var row = new MusicLyricRow(CreateLyricBlur);
         row.SizeChanged += (_, _) => { _lastCentered = -1; _lyricFocusDirty = true; RequestRender(); };
-        UpdateLyricRow(row, line); return row;
+        slot.Children.Add(row);
+        return row;
     }
-    private void UpdateLyricRow(MusicLyricRow row, LyricsLine line)
+
+    private void RecycleLyricRow(MusicLyricRow row)
     {
+        if (_interlude.Parent is StackPanel parent && ReferenceEquals(row.Parent, parent))
+            parent.Children.Remove(_interlude);
+        row.Recycle();
+    }
+
+    private void AttachInterlude(MusicLyricRow row)
+    {
+        if (_interlude.Parent is null && row.Parent is StackPanel parent)
+            parent.Children.Insert(_interludeBefore ? 0 : 1, _interlude);
+    }
+
+    private void UpdateLyricRow(int index, MusicLyricRow row, LyricsLine line)
+    {
+        if (index == _interludeIndex) AttachInterlude(row);
         var secondary = LyricsDisplayPolicy.SecondaryPresentation(line,
             LyricsTranslationTargetPolicy.ToLanguageTag(_media.Settings.LyricsTranslationTarget),
             _media.Settings.Lyrics.Enabled && _media.Settings.Lyrics.SecondaryLyrics, _media.Settings.Lyrics.ShowAiLyricsLabel);
@@ -1064,41 +1075,19 @@ public sealed partial class MusicWindow : Window
         var height = _lyricsScroll.ViewportHeight;
         // ActualOffset is the arranged slot, which can differ from the
         // displayed row during resize or inertia. Keep the real transform.
-        double Top(int index) => _rows[index].TransformToVisual(_lyricsScroll).TransformPoint(new Point()).Y;
-
-        // Most frames keep the same first row. Check its predecessor and
-        // try that row first. Long jumps still use a binary search.
-        var first = 0;
-        var past = _rows.Count;
-        if (_firstFocusedLyric > 0 && _firstFocusedLyric <= past)
+        foreach (var (index, row) in _rows.Realized)
         {
-            var preceding = _firstFocusedLyric - 1;
-            if (Top(preceding) + _rows[preceding].ActualHeight <= -margin) first = _firstFocusedLyric;
-        }
-        var firstTop = 0d;
-        while (first < past)
-        {
-            var middle = first == _firstFocusedLyric ? first : first + (past - first) / 2;
-            var y = Top(middle);
-            if (y + _rows[middle].ActualHeight <= -margin) first = middle + 1;
-            else { past = middle; firstTop = y; }
-        }
-        for (past = first; past < _rows.Count; past++)
-        {
-            var top = past == first ? firstTop : Top(past);
-            if (top >= height + margin) break;
-            _rows[past].Focus(_activeLyric < 0 || _interludeIndex >= 0 ? 1 : Math.Abs(past - _activeLyric), _lyricsIdle,
+            var top = row.TransformToVisual(_lyricsScroll).TransformPoint(new Point()).Y;
+            if (top + row.ActualHeight <= -margin || top >= height + margin)
+            {
+                row.ReleaseEffect();
+                continue;
+            }
+            row.Focus(_activeLyric < 0 || _interludeIndex >= 0 ? 1 : Math.Abs(index - _activeLyric), _lyricsIdle,
                 top, height, _media.IsReducedMotion, _lyricRevealInset);
         }
-
-        // Rows leaving the band drop their native surfaces. Replaced rows
-        // release on Unloaded, including when a new page has fewer entries.
-        var oldEnd = Math.Min(_pastFocusedLyric, _rows.Count);
-        for (var index = _firstFocusedLyric; index < oldEnd; index++)
-            if (index < first || index >= past) _rows[index].ReleaseEffect();
-        _firstFocusedLyric = first;
-        _pastFocusedLyric = past;
     }
+
     private void CenterCurrentLyric()
     {
         var index = _activeLyric;
@@ -1108,8 +1097,9 @@ public sealed partial class MusicWindow : Window
             _manualScrollPointers.Count > 0 || index < 0 || index >= _rows.Count || index == _lastCentered || !_lyricsScroll.IsLoaded) return;
         try
         {
-            FrameworkElement row = _interludeIndex >= 0 ? _interlude : _rows[index];
-            if (row.ActualHeight <= 0 || _lyricsScroll.ViewportHeight <= 0) return;
+            if (_lyricsScroll.ViewportHeight <= 0 || _rows.ArrangeAt(index) is not { } active) return;
+            FrameworkElement row = _interludeIndex >= 0 ? _interlude : active;
+            if (row.ActualHeight <= 0) return;
             var point = row.TransformToVisual(_lyricsScroll).TransformPoint(new Point());
             var offset = Math.Max(0, _lyricsScroll.VerticalOffset + point.Y - Math.Max(0, (_lyricsScroll.ViewportHeight - row.ActualHeight) / 2));
             if (Math.Abs(_lyricsScroll.VerticalOffset - offset) > .25)
@@ -1269,7 +1259,7 @@ public sealed partial class MusicWindow : Window
         _media.PropertyChanged -= OnMediaChanged; _volume.SnapshotChanged -= OnVolumeChanged;
         AppWindow.Changed -= OnAppWindowChanged; _background.Faulted -= OnBackgroundFaulted;
         _stop.Cancel(); _background.Dispose(); _artwork.Source = null; _backgroundArtwork = null;
-        _lyricsRows.Children.Clear();
+        _rows.View.ItemsSource = null;
         _coverClip.Dispose();
         _lyricBlurFactory?.Dispose(); _lyricBlurFactory = null;
         _pressMotion?.Dispose(); _hoverMotion?.Dispose(); _releaseMotion?.Dispose();
