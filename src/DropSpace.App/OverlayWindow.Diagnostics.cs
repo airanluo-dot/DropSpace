@@ -73,7 +73,8 @@ public sealed partial class OverlayWindow
             for (var current = top as DependencyObject; current is not null; current = VisualTreeHelper.GetParent(current))
                 if (ReferenceEquals(current, button)) { belongsToButton = true; break; }
             return new { bounds.X, bounds.Y, bounds.Width, bounds.Height,
-                Visible = button.Visibility == Visibility.Visible && ExpandedToolbar.Visibility == Visibility.Visible,
+                Visible = ExpandedPages.Visibility == Visibility.Visible && button.Visibility == Visibility.Visible &&
+                    ExpandedToolbar.Visibility == Visibility.Visible,
                 Name = AutomationProperties.GetName(button), HitTestReachesButton = belongsToButton };
         }
         FrameworkElement content = _experience.Current.Page switch

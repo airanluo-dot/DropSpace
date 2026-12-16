@@ -33,6 +33,7 @@ internal static partial class LocalDeliveryCheck
         Check(overlay.TryActivateQuickPanel(retrieval: true, workWindow), "Actual island opens its retrieval controls from explicit activation");
         var view = overlay.DiagnosticRetrievalView;
         await UntilAsync(() => viewModel.Items.Count > 1, "retrieval initial items");
+        await BetaUiDiagnostics.CheckSearchHandoffAsync(overlay, checks);
         Check(view.DiagnosticSearchBox.FocusState != FocusState.Unfocused && experience.Current.Page == pageBefore,
             "Retrieval focuses its real search TextBox without selecting a different island page");
 
