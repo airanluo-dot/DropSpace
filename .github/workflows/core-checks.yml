@@ -76,6 +76,11 @@ jobs:
           if(!$s.Contains($marker)){throw 'Lost test hook'}
           [IO.File]::WriteAllText($target,$s.Replace($marker,'        await overlay.CaptureAnchors(receipt.Output, token);'+[Environment]::NewLine+$marker))
           Copy-Item scripts/Beta7DockProbe.txt src/DropSpace.App/Beta7DockProbe.cs
+          Copy-Item scripts/Beta7Widgets.txt src/DropSpace.App/Services/Diagnostics/Beta7Widgets.cs
+          $diag="$PWD/src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.cs"
+          $orig=[IO.File]::ReadAllText($diag)
+          $hook='                    if (selection.Name == "island-edges")'
+          [IO.File]::WriteAllText($diag,$orig.Replace($hook,'                    await InspectWidgets(diagnosticOverlay, main, overlayView, island, settings, receipt, token);'+[Environment]::NewLine+$hook))
           $fixture="$PWD/src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.Fixture.cs"
           $s=[IO.File]::ReadAllText($fixture)
           [IO.File]::WriteAllText($fixture,$s.Replace('PrivacyChoicesCompleted = true,','OverlayMotion = OverlayMotionPreference.Full, PrivacyChoicesCompleted = true,'))
@@ -104,6 +109,7 @@ jobs:
           name: beta7-ui-${{ github.run_id }}
           path: |
             receipts/edges/anchors.json
+            receipts/edges/widgets.json
             receipts/edges/receipt.json
             receipts/edges/stage.json
             receipts/edges/*-desktop.png

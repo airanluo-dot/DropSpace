@@ -51,12 +51,12 @@ public sealed partial class OverlayWindow
             Collect(null, EventArgs.Empty);
         }
         try{
-            foreach(var pair in new[]{("leading",TaskbarEdge.Bottom),("trailing",TaskbarEdge.Bottom),("centered",TaskbarEdge.Bottom),("top",TaskbarEdge.Top),("side",TaskbarEdge.Left)})
+            foreach(var pair in new[]{("leading",TaskbarEdge.Bottom),("trailing",TaskbarEdge.Bottom),("centered",TaskbarEdge.Bottom),("top",TaskbarEdge.Top),("side",TaskbarEdge.Left),("right",TaskbarEdge.Right),("reverseSide",TaskbarEdge.Right)})
             {
                 rowId=pair.Item1;
                 var bar=TaskbarBand.Work(pair.Item2,_monitor);
                 var band=bar with {Inner=bar.Outer-48};
-                var left=rowId=="trailing" ? bar.Start+(bar.End-bar.Start)/2+5:bar.Start+44;
+                var left=rowId is "trailing" or "reverseSide" ? bar.Start+(bar.End-bar.Start)/2+5:bar.Start+44;
                 var layout=new TaskbarLayoutSnapshot(_monitor,pair.Item2,band,true,false,new(left,bar.End-44,null),36,4,4)
                 {ButtonsLeftAligned=rowId=="centered",ControlsMeasured=true};
                 UpdateTaskbarLayout(layout);

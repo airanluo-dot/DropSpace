@@ -1,0 +1,45 @@
+using DropSpace.App.ViewModels;
+using DropSpace.Core.Models;
+using DropSpace.Core.Widgets;
+using DropSpace.Core.Overlay;
+using DropSpace.Core.Island;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+namespace DropSpace.App.Services.Diagnostics;
+internal static partial class BetaUiDiagnostics
+{
+    private static async Task InspectWidgets(OverlayWindow overlay,MainViewModel main,OverlayViewModel overlayView,
+        IslandExperienceCoordinator island, AppSettings settings,BetaUiDiagnosticReceipt receipt,CancellationToken token)
+    {
+        var results=new List<object>();
+        var ids=Enum.GetValues<NativeWidgetId>();
+        async Task Inspect(string tag,WidgetLayout layout)
+        {
+            main.ApplyBetaUiDiagnosticSettings(settings with {Widgets=new(){ Enabled=true,Layout=layout }});
+            island.Open(IslandPage.Widgets);
+            overlay.ApplySnapshot(overlayView.Snapshot with { State=OverlayState.Expanded },
+                true,true,overlayView.FileDragWakeMode,overlayView.GetOverlayPlacement(overlay.MonitorId));
+            await WaitForTimerPresentationAsync(overlay,"widgets-"+tag,receipt,token);
+            await Task.Delay(tag=="home"?1200:180,token);
+            var observed=overlay.ObserveModuleOverlay().Widgets;
+            if(observed.Tiles.Length!=layout.Expanded.Count) throw new Exception($"Missing tiles at {tag}");
+            results.Add(new {tag,observed.Tiles});
+            await CaptureDesktopAsync(overlay,null,"widgets-"+tag,receipt,token);
+        }
+        await Inspect("home",WidgetLayout.Default);
+        foreach(var size in WidgetCatalog.Sizes(NativeWidgetId.Clock))
+        {
+            var nx=WidgetLayoutPolicy.Columns/size.Columns;
+            var max=nx*WidgetLayoutPolicy.Rows/size.Rows;
+            int n=0;
+            foreach(var chunk in ids.Chunk(max)){
+                var items=chunk.Select((id,i)=>new WidgetPlacement(id,i%nx*size.Columns,i/nx*size.Rows,size.Columns,size.Rows)).ToArray();
+                await Inspect($"{size.Columns}x{size.Rows}-{++n}",new WidgetLayout(items,new(null,null,null)));
+            }
+        }
+        await File.WriteAllTextAsync(Path.Combine(receipt.Output,"widgets.json"),System.Text.Json.JsonSerializer.Serialize(results));
+        main.ApplyBetaUiDiagnosticSettings(settings);
+        island.Collapse();
+    }
+}
