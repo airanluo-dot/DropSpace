@@ -90,7 +90,7 @@ jobs:
         shell: pwsh
         run: |
           $failures = @()
-          foreach($scenario in 'batch-selection','timers','baseline','interactive','settings-navigation','settings-restart','agent') {
+          foreach($scenario in 'local','settings-navigation','settings-restart','island-edges','beta2','baseline') {
             $path = "$PWD/receipts/$scenario"
             if ($scenario.StartsWith('settings-')) { $path = "$PWD/receipts/settings" }
             $env:DROPSPACE_TEST_DATA_ROOT = $null
