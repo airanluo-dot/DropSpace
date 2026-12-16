@@ -84,7 +84,14 @@ function Wait-Receipt([string]$path, $process, [int]$seconds=50) {
  }
 }
 function Send-InputCommand($run,$command,$result) {
- [IO.File]::Delete($result)
+ $deadline=[Diagnostics.Stopwatch]::StartNew()
+ while ($true) {
+   try { [IO.File]::Delete($result); break }
+   catch [IO.IOException] {
+     if ($deadline.Elapsed.TotalSeconds -gt 3) { throw }
+     Start-Sleep -Milliseconds 16
+   }
+ }
  [IO.File]::WriteAllText("$run/control.tmp",(@{name=$command}|ConvertTo-Json -Compress))
  [IO.File]::Move("$run/control.tmp","$run/control.json")
 }
@@ -140,6 +147,8 @@ function Measure-Acrylic($exe,$name) {
       $samples.Add(@($cycle,[math]::Round($sw.Elapsed.TotalMilliseconds,2),$native[2],$line[2],$line[0],$line[1],$line[3],$line[4],$line[5],$native[0],$native[1],$native[3],$native[4],$native[5],$native[6],$prior[0],$prior[1],$prior[2],$prior[6]))
       if($sw.Elapsed.TotalSeconds -gt 7) {throw 'No contraction acknowledgement'}
     }while(!(Test-Path $receipt))
+    # File creation precedes the completion of the app's write.
+    Wait-Receipt $receipt $p
   }
   $report=@{ wide=$initial;small=$small;columns='cycle ms regionWidth observedWidth left right r g b kind error height visible retryKind retryWidth priorKind priorError priorWidth priorRetryWidth';samples=$samples }
   $report | ConvertTo-Json -Depth 6 -Compress | Set-Content "$dest/widths.json"
