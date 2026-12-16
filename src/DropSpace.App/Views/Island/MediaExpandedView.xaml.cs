@@ -1,3 +1,4 @@
+using DropSpace.App.Views.Music;
 using System.ComponentModel;
 using DropSpace.App.ViewModels;
 using DropSpace.Core.Media;
@@ -34,6 +35,7 @@ public sealed partial class MediaExpandedView : UserControl
     {
         _renderQueue = new(() => CanRender, Render);
         InitializeComponent();
+        MusicWindowGlyphs.AddArtworkFallback(ArtworkHost, 42);
         _seekCommitTimer = DispatcherQueue.CreateTimer();
         _seekCommitTimer.Interval = TimeSpan.FromMilliseconds(120);
         _seekCommitTimer.IsRepeating = false;

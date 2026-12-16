@@ -1,3 +1,4 @@
+using DropSpace.App.Views.Music;
 using System.ComponentModel;
 using DropSpace.App.ViewModels;
 using DropSpace.Core.Lyrics;
@@ -63,6 +64,7 @@ public sealed partial class ExpandedIslandMusicView : UserControl
     {
         _renderQueue = new(() => CanRender, Render);
         InitializeComponent();
+        MusicWindowGlyphs.AddArtworkFallback(ArtworkHost, 32);
         LayoutRoot.SizeChanged += (_, _) => UpdateAdaptiveLayout();
         OriginalLyric.SizeChanged += (_, _) => UpdateAdaptiveLayout();
         TranslatedLyric.SizeChanged += (_, _) => UpdateAdaptiveLayout();
