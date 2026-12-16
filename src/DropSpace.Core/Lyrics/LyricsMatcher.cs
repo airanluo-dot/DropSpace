@@ -85,6 +85,18 @@ public static partial class LyricsMatcher
 
     public static string NormalizeTitle(string value) => ArtistCreditOrthography.FoldTitle(value);
 
+    // Some catalogues expose a short name and a decorated display title.
+    // Keep real recording labels and performer credits in the identity.
+    // Ordinary translated display text is only a possible search alias.
+    public static string RecordingTitle(string name, string display)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return display;
+        if (display.Length <= name.Length || !display.StartsWith(name, StringComparison.OrdinalIgnoreCase)) return name;
+        return HasVersionConflict(name, display) || HasFeaturedArtistCredit(display) ||
+            Edition(display, contentRating: true).Length > 0 || Edition(display, contentRating: false).Length > 0
+            ? display : name;
+    }
+
     public static string SearchTitle(string value)
     {
         var title = WithoutPlayerSuffix(Limit(value));

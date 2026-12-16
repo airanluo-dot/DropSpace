@@ -61,6 +61,18 @@ public sealed class LyricsRecordingTests
     }
 
     [TestMethod]
+    public void FullDisplayTitleRetainsTheQualifierMissingFromTheShortName()
+    {
+        foreach (var label in new[] { "Live", "Remix", "Explicit", "English Version", "feat. Singer", "现场版" })
+        {
+            var title = $"晴天 ({label})";
+            Assert.AreEqual(title, LyricsMatcher.RecordingTitle("晴天", title));
+            Assert.AreEqual(title, LyricsMatcher.RecordingTitle(title, "晴天"));
+        }
+        Assert.AreEqual("밤편지", LyricsMatcher.RecordingTitle("밤편지", "밤편지 (夜信)"));
+    }
+
+    [TestMethod]
     public void OnlyAppleRepeatedDisplayCreditCanRestoreAMissingAlbum()
     {
         var s = MediaSessionSnapshot.Empty with { TrackTitle = "Rolling in the Deep",
