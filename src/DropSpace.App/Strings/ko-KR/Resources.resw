@@ -791,7 +791,7 @@
   <data name="AiLyricsTranslating" xml:space="preserve"><value>로컬로 번역하는 중… 첫 번째 전체 번역에는 몇 분 정도 걸릴 수 있습니다. 완성된 번역은 한 줄씩 표시됩니다. 끝나지 않은 줄은 원래 가사를 유지합니다.</value></data>
   <data name="AiLyricsTemporarilyUnavailable" xml:space="preserve"><value>AI 일시적으로 번역을 사용할 수 없습니다. 원본 가사는 변경되지 않았습니다.</value></data>
   <data name="AiLyricsTranslationComplete" xml:space="preserve"><value>AI 번역이 준비되었습니다.</value></data>
-  <data name="LyricsOnlinePrivacyHelp" xml:space="preserve"><value>온라인 가사는 현재 곡의 제목, 아티스트, 앨범, 재생 시간을 활성화한 가사 제공자에게 전송합니다. 새로 설치하면 NetEase를 먼저 사용하며, 대체 가사 제공자는 설정되지 않고 다른 제공자 검색은 활성화됩니다. 가사를 끄거나 제공자를 변경할 수 있으며, 오프라인으로 읽으려면 “로컬 LRC”를 선택하세요. AI 번역은 항상 이 기기에서 실행됩니다.</value></data>
+  <data name="LyricsOnlinePrivacyHelp" xml:space="preserve"><value>온라인 가사는 현재 곡의 제목, 아티스트, 앨범, 재생 시간을 활성화한 가사 제공자에게 전송합니다. 새로 설치하면 NetEase를 먼저 사용하며, 대체 가사 제공자는 설정되지 않고 다른 제공자 검색은 활성화됩니다. 가사를 끄거나 제공자를 변경할 수 있으며, 오프라인으로 읽으려면 “로컬 LRC”를 선택하세요. 내장 모델은 이 기기에서 번역합니다. 외부 서비스나 클라우드 API를 선택하면 가사가 해당 서비스로 전송됩니다.</value></data>
   <data name="AiLyricsClearingCache" xml:space="preserve"><value>가사 캐시 지우는 중…</value></data>
   <data name="FirstRunPrivacyTitle" xml:space="preserve"><value>백그라운드에서 실행되는 항목 선택</value></data>
   <data name="FirstRunPrivacyBody" xml:space="preserve"><value>임시 공간은 클립보드 기록을 켜지 않아도 사용할 수 있습니다. 기록을 켜면 DropSpace는 복사한 텍스트, 이미지, 파일 참조를 로컬에 저장하며, 창을 닫아 트레이로 숨긴 동안에도 기록을 계속합니다. 클립보드와 설정에서 기록을 일시 중지하고, 내역을 지우고, 보존 설정을 바꿀 수 있습니다. 트레이로 숨기는 것은 종료가 아닙니다. DropSpace를 중지하려면 종료를 선택하세요. 이 선택 사항은 나중에 변경할 수 있습니다.</value></data>

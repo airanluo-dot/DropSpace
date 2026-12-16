@@ -2668,8 +2668,8 @@
       "a853044de22ffe83e2df8a0cdfe05e8d57158e5b781a06fb3b0715b64260076b"
     ],
     "LyricsOnlinePrivacyHelp": [
-      "e5d2563c419d2e3b8fee0a59c3bdf301c0ee3d232599af7557e763a870003a16",
-      "ffc4d082831853d77857367fa136f6b8c5d33530698b333657a6f81074e3348c"
+      "3c11a893421976e550667eb8841ff750e6804d085bb99a792f7b6c33cc3c4ba9",
+      "8c8790e9f63544866f672a944f7f3d9ba20e4c3721bcbcf9c82dffa5c202478d"
     ],
     "AiLyricsClearingCache": [
       "3b8ed8fe41a1f3328861729f626ae2c66cf4e1e8c5ac86de661b44b8e81d4abd",
@@ -4604,17 +4604,18 @@
       "2f0bc7a0adcaa416ff8b837f7afeb223754a6d2f7a054721d8632e87ff4a3abf"
     ]
   },
-  "reviewedBy": "Codex, pt-BR lyric seeking, translation visibility and model availability",
-  "reviewedAt": "2026-12-16T22:53:15.168Z",
+  "reviewedBy": "Codex, pt-BR lyric seeking, translation visibility, provider privacy and model availability",
+  "reviewedAt": "2026-12-16T22:59:35.384Z",
   "initialReviewMethod": "app_resources: initial machine-assisted UI translations with regional/context/high-risk review; authored installer custom UI; no automatic semantic certification",
   "latestReviewScope": {
     "ids": [
       "LyricsSecondaryHint",
       "AiLyricsNeedsDownload",
       "AiLyricsInstalledAlternative",
-      "MusicWindowSeekLine"
+      "MusicWindowSeekLine",
+      "LyricsOnlinePrivacyHelp"
     ],
-    "reviewedBy": "Codex, pt-BR lyric seeking, translation visibility and model availability",
-    "reviewedAt": "2026-12-16T22:53:15.168Z"
+    "reviewedBy": "Codex, pt-BR lyric seeking, translation visibility, provider privacy and model availability",
+    "reviewedAt": "2026-12-16T22:59:35.384Z"
   }
 }

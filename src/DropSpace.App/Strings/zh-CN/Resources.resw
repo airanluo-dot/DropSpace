@@ -793,7 +793,7 @@
   <data name="AiLyricsTranslating" xml:space="preserve"><value>正在本地翻译，首次完成整首歌词翻译可能需要几分钟。已完成的译文会逐行显示，未完成的部分继续显示原歌词。</value></data>
   <data name="AiLyricsTemporarilyUnavailable" xml:space="preserve"><value>暂时无法进行 AI 翻译，原歌词不受影响。</value></data>
   <data name="AiLyricsTranslationComplete" xml:space="preserve"><value>AI 译文已就绪。</value></data>
-  <data name="LyricsOnlinePrivacyHelp" xml:space="preserve"><value>在线歌词会将当前歌曲的标题、歌手、专辑和时长发送至你允许的歌词源（默认优先使用网易云音乐，不设备用源并允许搜索其余来源）。你可以随时关闭歌词或切换来源，也可选择“本地 LRC”完全离线读取。AI 歌词翻译全程在本机完成。</value></data>
+  <data name="LyricsOnlinePrivacyHelp" xml:space="preserve"><value>在线歌词会将当前歌曲的标题、歌手、专辑和时长发送至你允许的歌词源（默认优先使用网易云音乐，不设备用源并允许搜索其余来源）。你可以随时关闭歌词或切换来源，也可选择“本地 LRC”完全离线读取。内置模型在本机翻译。选择外部服务或云端 API 后，歌词会发送至该服务。</value></data>
   <data name="AiLyricsClearingCache" xml:space="preserve"><value>正在清理歌词缓存…</value></data>
   <data name="FirstRunPrivacyTitle" xml:space="preserve"><value>选择后台功能</value></data>
   <data name="FirstRunPrivacyBody" xml:space="preserve"><value>无需开启剪贴板记录，也能使用临时空间。开启后，DropSpace 会在本地保存复制的文本、图片和文件引用，窗口关闭到托盘后仍会记录。你可以在剪贴板和设置中暂停、清理记录或修改保留期限。关闭到托盘不等于退出；选择“退出”才会停止 DropSpace。这些选项之后都能修改。</value></data>
