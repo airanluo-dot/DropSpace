@@ -89,18 +89,45 @@ public static class OverlayPlacementPolicy
                 false);
         }
 
-        var workWidthDips = request.WorkWidthPixels / request.Scale;
-        var workHeightDips = request.WorkHeightPixels / request.Scale;
-        var halfSurface = Math.Min(request.SurfaceWidthDips > 0 ? request.SurfaceWidthDips : MaximumSurfaceWidthDips * contentScale, workWidthDips) / 2;
-        var clampedCenterX = Math.Clamp(placement.X, halfSurface, Math.Max(halfSurface, workWidthDips - halfSurface));
-        var maxTop = Math.Max(0, workHeightDips - (request.SurfaceHeightDips > 0 ? request.SurfaceHeightDips : MaximumSurfaceHeightDips * contentScale));
-        var clampedTop = Math.Clamp(placement.Y, 0, maxTop);
-        var hostLeftDips = clampedCenterX - hostWidth / 2;
-        return new OverlayResolvedPlacement(
-            request.WorkLeftPixels + (int)Math.Round(hostLeftDips * request.Scale),
-            request.WorkTopPixels + (int)Math.Round(clampedTop * request.Scale),
-            0,
-            clampedCenterX != placement.X || clampedTop != placement.Y);
+        // A saved point identifies the center of the top edge of the
+        // collapsed island. Only its footprint limits the placement gesture.
+        var workWidth = request.WorkWidthPixels;
+        var workHeight = request.WorkHeightPixels;
+        var hostPixels = Math.Clamp(ToPixels(hostWidth, request.Scale), 1, workWidth);
+        var hostHeight = Math.Clamp(ToPixels(request.HostHeightDips > 0 ? request.HostHeightDips :
+            GetMinimumHostHeightDips(request.Scale, contentScale), request.Scale), 1, workHeight);
+        var compactWidth = Math.Clamp(ToPixels(request.SurfaceWidthDips > 0 ? request.SurfaceWidthDips :
+            Island.IslandGeometry.EmptyCompact.Width * contentScale, request.Scale), 1, hostPixels);
+        var compactHeight = Math.Clamp(ToPixels(request.SurfaceHeightDips > 0 ? request.SurfaceHeightDips :
+            Island.IslandGeometry.EmptyCompact.Height * contentScale, request.Scale), 1, hostHeight);
+        var expandedWidth = Math.Clamp(ToPixels(request.ExpandedWidthDips > 0 ? request.ExpandedWidthDips :
+            MaximumSurfaceWidthDips * contentScale, request.Scale), 1, hostPixels);
+        var expandedHeight = Math.Clamp(ToPixels(request.ExpandedHeightDips > 0 ? request.ExpandedHeightDips :
+            MaximumSurfaceHeightDips * contentScale, request.Scale), 1, hostHeight);
+
+        var requestedLeft = placement.X * request.Scale - compactWidth / 2d;
+        var requestedTop = placement.Y * request.Scale;
+        var left = (int)Math.Round(Math.Clamp(requestedLeft, 0, workWidth - compactWidth));
+        var top = (int)Math.Round(Math.Clamp(requestedTop, 0, workHeight - compactHeight));
+        var center = left + compactWidth / 2;
+        // Choose the pivot once, before the first spring frame. If neither
+        // direction fits (small work area), the final projection slides only
+        // as far as necessary to keep the body on this monitor.
+        var normalLeft = center - expandedWidth / 2;
+        var centered = normalLeft >= 0 && normalLeft + expandedWidth <= workWidth;
+        var right = normalLeft + expandedWidth > workWidth;
+        var bottom = top + expandedHeight > workHeight;
+        var x = centered ? center : right ? left + compactWidth : left;
+        var y = bottom ? top + compactHeight : top;
+        var hostLeft = Math.Clamp(x - (centered ? hostPixels / 2 : right ? hostPixels : 0), 0, workWidth - hostPixels);
+        var hostTop = Math.Clamp(y - (bottom ? hostHeight : 0), 0, workHeight - hostHeight);
+        var clamped = requestedLeft < 0 || requestedLeft > workWidth - compactWidth ||
+            requestedTop < 0 || requestedTop > workHeight - compactHeight;
+        return new(request.WorkLeftPixels + hostLeft, request.WorkTopPixels + hostTop, 0, clamped)
+        {
+            Anchor = new(x - hostLeft, y - hostTop, hostPixels, hostHeight, centered, right, bottom),
+            CompactPosition = new((left + compactWidth / 2d) / request.Scale, top / request.Scale),
+        };
     }
 
     public static OverlayResolvedPlacement Resolve(
@@ -126,7 +153,7 @@ public static class OverlayPlacementPolicy
             throw new ArgumentOutOfRangeException(nameof(scale));
         }
 
-        return new OverlayCustomPlacement(
+        return resolved.CompactPosition ?? new OverlayCustomPlacement(
             (resolved.HostLeftPixels - workLeftPixels) / scale + (hostWidthDips > 0 ? hostWidthDips : HostWidthDips * NormalizeContentScale(contentScale)) / 2,
             (resolved.HostTopPixels - workTopPixels) / scale + resolved.SurfaceTopOffsetDips);
     }
@@ -145,10 +172,23 @@ public readonly record struct OverlayPlacementRequest(
     int WorkHeightPixels,
     double Scale,
     FileDragWakeMode WakeMode,
-    double ContentScale = 1, double HostWidthDips = 0, double SurfaceWidthDips = 0, double SurfaceHeightDips = 0);
+    double ContentScale = 1, double HostWidthDips = 0, double SurfaceWidthDips = 0, double SurfaceHeightDips = 0,
+    double HostHeightDips = 0, double ExpandedWidthDips = 0, double ExpandedHeightDips = 0);
 
 public readonly record struct OverlayResolvedPlacement(
     int HostLeftPixels,
     int HostTopPixels,
     double SurfaceTopOffsetDips,
-    bool WasClamped);
+    bool WasClamped)
+{
+    public OverlayFrameAnchor? Anchor { get; init; }
+    public OverlayCustomPlacement? CompactPosition { get; init; }
+}
+
+/// <summary>A fixed point in the host's client area, in physical pixels.</summary>
+public readonly record struct OverlayFrameAnchor(
+    int X, int Y, int Width, int Height, bool Centered, bool FromRight, bool FromBottom)
+{
+    public int Left(int width) => Math.Clamp(X - (Centered ? width / 2 : FromRight ? width : 0), 0, Math.Max(0, Width - width));
+    public int Top(int height) => Math.Clamp(Y - (FromBottom ? height : 0), 0, Math.Max(0, Height - height));
+}

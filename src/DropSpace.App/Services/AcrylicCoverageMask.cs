@@ -7,7 +7,7 @@ namespace DropSpace.App.Services;
 /// <summary>The physical mask and the point the host holds still during a morph.</summary>
 internal readonly record struct AcrylicFrame(OverlayRegionSignature Region, float PixelsPerDip, Vector2 Anchor)
 {
-    internal static AcrylicFrame Create(OverlayFrameGeometry geometry, TaskbarDockSlot? slot)
+    internal static AcrylicFrame Create(OverlayFrameGeometry geometry, OverlayFrameAnchor? slot)
     {
         var x = slot is { Centered: false } dock ? (dock.FromRight ? 1f : 0f) : 0.5f;
         var y = slot is { FromBottom: true } ? 1f : 0f;

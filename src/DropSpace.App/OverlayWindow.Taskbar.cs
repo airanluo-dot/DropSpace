@@ -2,6 +2,8 @@ using DropSpace.App.Services;
 using DropSpace.Core.Compatibility;
 using DropSpace.Core.Models;
 using DropSpace.Core.Overlay;
+using Microsoft.UI.Xaml;
+using Windows.Foundation;
 
 namespace DropSpace.App;
 
@@ -86,22 +88,41 @@ public sealed partial class OverlayWindow
             _lastResolvedLayout = layout;
             _centerPreference = center;
         }
-        SetTaskbarAnchor(TaskbarPlacementEnabled ? _measuredSlot : null);
+        _taskbarAnchor = TaskbarPlacementEnabled ? _measuredSlot : null;
     }
 
-    private void SetTaskbarAnchor(TaskbarDockSlot? anchor)
+    private void SetPlacement(OverlayResolvedPlacement placement)
     {
-        var previousEdge = _taskbarAnchor?.Edge;
-        _taskbarAnchor = anchor;
-        if (previousEdge != anchor?.Edge) ApplyDockEdge();
+        var before = _resolvedPlacement.Anchor;
+        var anchor = placement.Anchor;
+        _resolvedPlacement = placement;
+        _compositionAnimator.Anchor = anchor;
+        if (before?.Centered != anchor?.Centered || before?.FromRight != anchor?.FromRight ||
+            before?.FromBottom != anchor?.FromBottom)
+        {
+            // Align the XAML layout itself, not a centered surface plus a
+            // width-dependent translation that may arrive one frame later.
+            var horizontal = anchor is not { Centered: false } side ? HorizontalAlignment.Center :
+                side.FromRight ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            var vertical = anchor is { FromBottom: true } ? VerticalAlignment.Bottom : VerticalAlignment.Top;
+            Surface.HorizontalAlignment = CompactPanel.HorizontalContentAlignment = horizontal;
+            Surface.VerticalAlignment = vertical;
+            CompactPanel.VerticalContentAlignment = anchor.HasValue ? vertical : VerticalAlignment.Center;
+            Surface.RenderTransformOrigin = new Point(
+                horizontal == HorizontalAlignment.Center ? .5 : horizontal == HorizontalAlignment.Right ? 1 : 0,
+                !anchor.HasValue ? .5 : vertical == VerticalAlignment.Bottom ? 1 : 0);
+        }
+        if (_glow.DockEdge != ExpansionEdge) ApplyDockEdge();
     }
+
+    private TaskbarEdge ExpansionEdge => _taskbarAnchor?.Edge ??
+        (_resolvedPlacement.Anchor is { FromBottom: true } ? TaskbarEdge.Bottom : TaskbarEdge.Top);
 
     private void ApplyDockEdge()
     {
-        // Floating placements grow down from their top edge. ReverseAlong only
-        // changes which end of a taskbar slot is fixed, never its inward normal.
-        var edge = _taskbarAnchor?.Edge ?? TaskbarEdge.Top;
+        var edge = ExpansionEdge;
         _glow.DockEdge = edge;
+        _compositionAnimator.Edge = edge;
         (CollapseChevron.SymbolKey, FileChevron.SymbolKey) = edge switch
         {
             TaskbarEdge.Bottom => ("chevron.down", "chevron.up"),
@@ -112,18 +133,21 @@ public sealed partial class OverlayWindow
     }
 
     private OverlayResolvedPlacement ResolvePresentationPlacement(FileDragWakeMode wakeMode,
-        OverlayMonitorPlacement placement) =>
-        _taskbarAnchor is { } slot
-            ? new(slot.AnchorX - (slot.Centered ? ToPixels(HostWidth) / 2 : slot.FromRight ? ToPixels(HostWidth) : 0),
-                slot.AnchorY - (slot.FromBottom ? ToPixels(HostHeight) : 0), 0, false)
-            : ResolvePlacement(wakeMode, placement);
+        OverlayMonitorPlacement placement)
+    {
+        if (_taskbarAnchor is not { } slot) return ResolvePlacement(wakeMode, placement);
+        var width = ToPixels(HostWidth);
+        var height = ToPixels(HostHeight);
+        var x = slot.Centered ? width / 2 : slot.FromRight ? width : 0;
+        var y = slot.FromBottom ? height : 0;
+        return new(slot.AnchorX - x, slot.AnchorY - y, 0, false)
+        {
+            Anchor = new(x, y, width, height, slot.Centered, slot.FromRight, slot.FromBottom),
+        };
+    }
 
     private OverlayFrameGeometry ProjectFrame(OverlayMotionValues values) =>
-        _taskbarAnchor is { } slot
-            ? OverlayFrameGeometry.CreateAnchored(values, HostWidth, _monitor.Scale,
-                slot.AnchorX - _resolvedPlacement.HostLeftPixels, slot.AnchorY - _resolvedPlacement.HostTopPixels,
-                slot.FromRight, slot.FromBottom, slot.Centered)
-            : OverlayFrameGeometry.Create(values, HostWidth, _monitor.Scale);
+        OverlayFrameGeometry.Create(values, HostWidth, _monitor.Scale, _resolvedPlacement.Anchor);
 
     private OverlayRegionSignature CurrentSurfaceRegion() =>
         ProjectFrame(ProjectMotionToHostSurface(_motion.Current.ProjectToSafeRange())).Region;

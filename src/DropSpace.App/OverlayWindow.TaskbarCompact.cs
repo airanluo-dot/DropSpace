@@ -131,12 +131,6 @@ public sealed partial class OverlayWindow
             CompactPanel.ClearValue(FrameworkElement.MinHeightProperty);
         }
         CompactPanel.Padding = new Thickness(0);
-        CompactPanel.HorizontalContentAlignment = _taskbarAnchor is { Centered: false } edge
-            ? edge.FromRight ? HorizontalAlignment.Right : HorizontalAlignment.Left
-            : HorizontalAlignment.Center;
-        CompactPanel.VerticalContentAlignment = _taskbarAnchor is { } dock
-            ? dock.FromBottom ? VerticalAlignment.Bottom : VerticalAlignment.Top
-            : VerticalAlignment.Center;
         // Preserve fractional glyph advances and apply only the selected content scale in the slot.
         CompactContentRoot.UseLayoutRounding = !mediaCompact;
         CompactContentScaleHost.UseLayoutRounding = !mediaCompact;
