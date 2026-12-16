@@ -13,6 +13,41 @@ public sealed class LyricsRecordingTests
     private const string Release = "陪着我的时候想着她";
 
     [TestMethod]
+    public void RestoredLyricsNeedTheExactRecordingAndCurrentUserChoices()
+    {
+        var saved = MediaSessionSnapshot.Empty with
+        {
+            SourceAppUserModelId = "Player", TrackTitle = Lead.Title, Artist = Lead.Artist, AlbumTitle = Lead.Album,
+            SessionId = "old", PlaybackState = MediaPlaybackState.Playing, TrackNumber = 7,
+            Timeline = new(TimeSpan.FromSeconds(80), TimeSpan.Zero, Lead.Duration, 1, DateTimeOffset.UtcNow),
+        };
+        var source = new LyricsDocument([new LyricsLine(TimeSpan.FromSeconds(5), Lead.Duration, "test", null, [])],
+            LyricsProviderKind.LocalLrc).Bind(LyricsQuery.FromSession(saved), Lead.Title, Lead.Artist, Lead.Album, 0, 9);
+        var settings = new AppSettings { Lyrics = new LyricsSettings { Enabled = true, Mode = LyricsMode.LocalLrc } };
+        var resume = new LyricsResumePreview();
+        var next = saved with { SessionId = "reconnected", Timeline = saved.Timeline with { Position = TimeSpan.FromSeconds(130) } };
+        resume.Capture(saved, source, settings, 7);
+        Assert.AreSame(source, resume.Take(next, settings, 7));
+        Assert.IsNull(resume.Take(next, settings, 7));
+        foreach (var changed in new[] { next with { Artist = "Other" }, next with { AlbumTitle = "Live" },
+            next with { TrackTitle = "Re-recording" }, next with { SourceAppUserModelId = "Other" },
+            next with { TrackNumber = 8 }, next with { PlaybackState = MediaPlaybackState.Stopped },
+            next with { Timeline = saved.Timeline with { End = Lead.Duration.Add(TimeSpan.FromMilliseconds(1)) } },
+            next with { Timeline = saved.Timeline with { BoundsFromPreviousSnapshot = true } } })
+        {
+            resume.Capture(saved, source, settings, 7);
+            Assert.IsNull(resume.Take(changed, settings, 7));
+            Assert.IsNull(resume.Take(next, settings, 7));
+        }
+        resume.Capture(saved, source, settings, 7);
+        Assert.IsNull(resume.Take(next, settings with { Lyrics = settings.Lyrics with { LocalLrcDirectory = "Other" } }, 7));
+        resume.Capture(saved, source, settings, 7);
+        Assert.IsNull(resume.Take(next, settings, 8));
+        resume.Capture(saved, source with { Lines = [source.Lines[0] with { TranslationOrigin = LyricsTranslationOrigin.LocalAi }] }, settings, 7);
+        Assert.IsNull(resume.Take(next, settings, 7));
+    }
+
+    [TestMethod]
     public void CatalogueSpellingSurvivesSearchAdmissionAndCacheValidation()
     {
         var terms = LyricsMatcher.SearchTerms(Lead);
