@@ -128,7 +128,7 @@ function Wiz-Dialog([string]$Tag,[int]$Answer){
     $btn=Wiz-Button $w '^(Delete and install|Yes)$'
     if($btn -eq [IntPtr]::Zero){continue}
     Wiz-Image $w "$Tag-confirm"
-    Write-Host "$Tag default $([UserWizard]::Send($w,1024,0,0) -band 65535)"
+    if(([UserWizard]::Send($w,1024,0,0) -band 65535) -ne 7){throw 'Destructive default'}
     if($Answer -eq 7){$btn=Wiz-Button $w '^(Cancel|No)$'}
     Wiz-Click $btn
     return
@@ -207,6 +207,35 @@ try{
  Wiz-Ready 'again' $false
  Wiz-Finish 'again'
  Verify (Test-Path "$root/data/marker.txt") 'Clean is not inherited on another interactive install'
+ $lock=[IO.File]::Open("$root/data/marker.txt",[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+ [IO.File]::WriteAllText("$root/data/check.txt",'still here')
+ try{
+   Wiz-Start 'in-use' @()
+   Wiz-Ready 'in-use' $true
+   Wiz-Dialog 'in-use' 6
+   Start-Sleep -Milliseconds 700
+   Wiz-Image $form 'blocked'
+   Verify ((Test-Path "$root/data/check.txt") -and !(Wiz-Button $form '^Finish$').ToInt64() -and (Wiz-Button $form 'Back').ToInt64() -gt 0) 'The file lock blocks the operation before deleting data'
+ }finally{$lock.Dispose()}
+ Wiz-Click (Wiz-Button $form 'Back')
+ Wiz-Click (Wiz-Button $form '^Install$')
+ Wiz-Dialog 'retry' 6
+ Wiz-Finish 'retry'
+ Verify (!(Test-Path $root)) 'Retry requires confirmation and completes after unlock'
+ Wiz-Start 'empty' @()
+ Wiz-Ready 'empty' $true
+ Wiz-Dialog 'empty' 6
+ Wiz-Finish 'empty'
+ Verify (!(Test-Path $root)) 'Fresh clean install is idempotent'
+ $null=New-Item -ItemType Directory "$root/data"
+ [IO.File]::WriteAllText("$root/data/mustremain.txt","test")
+ $remover=(Get-ChildItem "$dest/uninstall" -Filter 'unins*.exe'|Select-Object -First 1).FullName
+ $r=Start-Process -PassThru $remover -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART')
+ Verify ($r.WaitForExit(45000) -and !$r.ExitCode -and (Test-Path "$root/data/mustremain.txt")) 'Normal uninstall still preserves the data folder'
+ [IO.File]::WriteAllText("$root/data/marker.txt","keep")
+ Install-Silent @('/TASKS=')
+ $r=Start-Process -PassThru $remover -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/PURGEDATA=1')
+ Verify ($r.WaitForExit(45000) -and !$r.ExitCode -and !(Test-Path $root) -and (Test-Path "$outside/keep.txt")) 'Full uninstall uses the same boundary'
 } catch {
  foreach($w in [UserWizard]::Visible([IntPtr]::Zero,$script:owner)){
    if($script:owner -eq 0){break}
