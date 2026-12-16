@@ -224,8 +224,8 @@
       "c21d4c9a9d650442c2c57394d1b8d1d6091a10a804b9e0ba69e8280718dac4c2"
     ],
     "ItemCount": [
-      "63498d55b73f7c673e98f32858a0d287b38047eb448af43fef883c4348b21a02",
-      "40986bf3c74822950cc35711fc2662189fd7d790434e39e54491cb0d2c27180f"
+      "07726fb3dc76bd394304e4b5e6a98809c81a9b9970fe09e58a25fee8bafda21c",
+      "28906d7a19b02f46df2064a24fc17cdcdc4ee2a287738e3ec01f98f096df7186"
     ],
     "ItemCreatedDateFormat": [
       "dd97f8b69881928fe2706c8a9200e7a93aff2b2697c083264e6f743f0974a94b",
@@ -356,8 +356,8 @@
       "3febbb715fd1157b7b9a2b7554b0613d434b11640d2fd09e1efc29ae9e6862f8"
     ],
     "OverlayItemCount": [
-      "63498d55b73f7c673e98f32858a0d287b38047eb448af43fef883c4348b21a02",
-      "40986bf3c74822950cc35711fc2662189fd7d790434e39e54491cb0d2c27180f"
+      "07726fb3dc76bd394304e4b5e6a98809c81a9b9970fe09e58a25fee8bafda21c",
+      "28906d7a19b02f46df2064a24fc17cdcdc4ee2a287738e3ec01f98f096df7186"
     ],
     "OverlaySmartDragTitle": [
       "33677dfa5b371aadb2d5b268d1d5baa176997456db64527b57363fbc5391c872",
@@ -1664,12 +1664,12 @@
       "f6ec5698dbcc2a9f08ac524354736a0ffe4e7cbb82ee2f2e6934d630e2a9840a"
     ],
     "UndoPinned": [
-      "d711e1e835ddcb0af345b981b64cfcbf893f9d6dfccf04e63b2b08cf315467e6",
-      "0186050ab96721a52607b252f5e50a8dd52869d1d9a36c134c808f8cd6bed9e3"
+      "769de1b4850a093693609d68eb6b6b11740c10fad8b54826b7d6300566ae178e",
+      "f19ac330aae35c10aa4dfca029af86d1aa70f402fe887d079102ec2995cc34da"
     ],
     "UndoUnpinned": [
-      "a9b0ff617e38dd58a7e3db77c1dc77834f484b544b7c68e1e5ffefa85877f8ac",
-      "5e4f5ddeca84fb4ce0e1aef0472099db675964fb3904d53d135a30b224e27eb6"
+      "6e379d7fa5cd1e5297bc34f68ce92d9a22d0c0c197aeb796fa515d67d9f461a4",
+      "4b0a286085beda2f4d9bb63d30e15b7f94624b884782815239a02832451f46fb"
     ],
     "UndoCompleted": [
       "fe79310c1e66fd300a6367222aeaa0f9d6fc2400746a735bbc4d1e135804745e",
@@ -4394,16 +4394,35 @@
     "UnpinBatch": [
       "757ed4d5ddb0d8d5a795232a206b7e6db2a19ed62c5966ee84b5fee94454bf68",
       "a33c4ec99247d0f2e8edc8be102918d513f84c8a0e2fe219da039c80e2c11fb2"
+    ],
+    "ItemCountOne": [
+      "4fa845e54b3b5e5156c37e35ff349d7216e9ded2d00b818bd898cf236d4bfd0e",
+      "2a1736b776404e68b697200b837d41b397be6c6e47459bfe0622aa2f3242c248"
+    ],
+    "UndoPinnedOne": [
+      "b7107e9ff702a4a0d52bdfab78b28970f611e59cede24b3dfbab9054a0663639",
+      "3c7ea1a16a7f4ec8407b0b034048ef7b599e19fc9673a132b5a487c33e533f62"
+    ],
+    "UndoUnpinnedOne": [
+      "cc01ced685983de33558f17c67a8715914931daf16b8fa2e5c0bc968b647ce07",
+      "9ef097840ecebebe7de74f7e7149abe864533699d462ed32fc22fd5f2fc7ab41"
     ]
   },
-  "reviewedBy": "Codex, Windows 1.4 Beta 5 group unpin action",
-  "reviewedAt": "2026-12-16T15:07:07.724Z",
+  "reviewedBy": "Codex, group action, counts and pin undo messages",
+  "reviewedAt": "2026-12-16T15:19:09.066Z",
   "initialReviewMethod": "app_resources: initial machine-assisted UI translations with regional/context/high-risk review; authored installer custom UI; no automatic semantic certification",
   "latestReviewScope": {
     "ids": [
-      "UnpinBatch"
+      "UnpinBatch",
+      "ItemCount",
+      "ItemCountOne",
+      "OverlayItemCount",
+      "UndoPinnedOne",
+      "UndoUnpinnedOne",
+      "UndoPinned",
+      "UndoUnpinned"
     ],
-    "reviewedBy": "Codex, Windows 1.4 Beta 5 group unpin action",
-    "reviewedAt": "2026-12-16T15:07:07.724Z"
+    "reviewedBy": "Codex, group action, counts and pin undo messages",
+    "reviewedAt": "2026-12-16T15:19:09.066Z"
   }
 }

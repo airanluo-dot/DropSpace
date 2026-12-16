@@ -56,7 +56,8 @@
   <data name="ItemCannotOpen" xml:space="preserve"><value>Este artículo no se puede abrir.</value></data>
   <data name="ItemCannotShowInFolder" xml:space="preserve"><value>Este elemento no se puede mostrar en su carpeta.</value></data>
   <data name="ItemCopied" xml:space="preserve"><value>Copiado.</value></data>
-  <data name="ItemCount" xml:space="preserve"><value>{0} elemento(s)</value></data>
+  <data name="ItemCountOne" xml:space="preserve"><value>{0} elemento</value></data>
+  <data name="ItemCount" xml:space="preserve"><value>{0} elementos</value></data>
   <data name="ItemCreatedDateFormat" xml:space="preserve"><value>d MMM, HH:mm</value></data>
   <data name="ItemCreatedTodayFormat" xml:space="preserve"><value>HH:mm</value></data>
   <data name="ItemKindCode" xml:space="preserve"><value>Código</value></data>
@@ -89,7 +90,7 @@
   <data name="OverlayDragSubtitle" xml:space="preserve"><value>Los archivos originales no se moverán ni eliminarán</value></data>
   <data name="OverlayDropSubtitle" xml:space="preserve"><value>Suelta para añadir archivos o carpetas</value></data>
   <data name="OverlayDropTitle" xml:space="preserve"><value>Soltar en DropSpace</value></data>
-  <data name="OverlayItemCount" xml:space="preserve"><value>{0} elemento(s)</value></data>
+  <data name="OverlayItemCount" xml:space="preserve"><value>{0} elementos</value></data>
   <data name="OverlaySmartDragTitle" xml:space="preserve"><value>Arrastre hasta el DropSpace que aparece</value></data>
   <data name="OverlayTitle" xml:space="preserve"><value>DropSpace</value></data>
   <data name="PageDescriptionClipboard" xml:space="preserve"><value>Registra automáticamente texto, imágenes, archivos y referencias de carpetas copiados.</value></data>
@@ -457,8 +458,10 @@ No se abrirá ningún contenido automáticamente.</value></data>
   <data name="UndoRemovedItem" xml:space="preserve"><value>Artículo eliminado. Deshacer está disponible durante 8 segundos.</value></data>
   <data name="UndoRemovedItems" xml:space="preserve"><value>{0} elementos eliminados. Deshacer está disponible durante 8 segundos.</value></data>
   <data name="UndoClearedItems" xml:space="preserve"><value>{0} Elementos del portapapeles borrados. Deshacer está disponible durante 8 segundos.</value></data>
-  <data name="UndoPinned" xml:space="preserve"><value>{0} elementos fijados. Deshacer está disponible durante 8 segundos.</value></data>
-  <data name="UndoUnpinned" xml:space="preserve"><value>{0} elementos desanclados. Deshacer está disponible durante 8 segundos.</value></data>
+  <data name="UndoPinnedOne" xml:space="preserve"><value>Elemento fijado. Tienes 8 segundos para deshacer la acción.</value></data>
+  <data name="UndoPinned" xml:space="preserve"><value>{0} elementos fijados. Tienes 8 segundos para deshacer la acción.</value></data>
+  <data name="UndoUnpinnedOne" xml:space="preserve"><value>Elemento desanclado. Tienes 8 segundos para deshacer la acción.</value></data>
+  <data name="UndoUnpinned" xml:space="preserve"><value>{0} elementos desanclados. Tienes 8 segundos para deshacer la acción.</value></data>
   <data name="UndoCompleted" xml:space="preserve"><value>Deshacer completado.</value></data>
   <data name="ShellIntakeAdded" xml:space="preserve"><value>Agregado a DropSpace</value></data>
   <data name="ShellIntakeAddedCount" xml:space="preserve"><value>Se agregaron elementos {0} a DropSpace</value></data>

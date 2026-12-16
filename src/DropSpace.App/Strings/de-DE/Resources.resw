@@ -56,6 +56,7 @@
   <data name="ItemCannotOpen" xml:space="preserve"><value>Dieser Artikel kann nicht geöffnet werden.</value></data>
   <data name="ItemCannotShowInFolder" xml:space="preserve"><value>Dieses Element kann nicht in seinem Ordner angezeigt werden.</value></data>
   <data name="ItemCopied" xml:space="preserve"><value>Kopiert.</value></data>
+  <data name="ItemCountOne" xml:space="preserve"><value>{0} Element</value></data>
   <data name="ItemCount" xml:space="preserve"><value>{0} Elemente</value></data>
   <data name="ItemCreatedDateFormat" xml:space="preserve"><value>d. MMM, HH:mm</value></data>
   <data name="ItemCreatedTodayFormat" xml:space="preserve"><value>HH:mm</value></data>
@@ -457,8 +458,10 @@ Es wird nichts automatisch geöffnet.</value></data>
   <data name="UndoRemovedItem" xml:space="preserve"><value>Artikel entfernt. Das Rückgängigmachen ist 8 Sekunden lang möglich.</value></data>
   <data name="UndoRemovedItems" xml:space="preserve"><value>{0} Elemente entfernt. Das Rückgängigmachen ist 8 Sekunden lang möglich.</value></data>
   <data name="UndoClearedItems" xml:space="preserve"><value>{0} Zwischenablageelemente gelöscht. Das Rückgängigmachen ist 8 Sekunden lang möglich.</value></data>
-  <data name="UndoPinned" xml:space="preserve"><value>{0} Artikel angeheftet. Das Rückgängigmachen ist 8 Sekunden lang möglich.</value></data>
-  <data name="UndoUnpinned" xml:space="preserve"><value>{0} Elemente gelöst. Rückgängig machen ist 8 Sekunden lang möglich.</value></data>
+  <data name="UndoPinnedOne" xml:space="preserve"><value>Element angeheftet. Sie können dies 8 Sekunden lang rückgängig machen.</value></data>
+  <data name="UndoPinned" xml:space="preserve"><value>{0} Elemente angeheftet. Sie können dies 8 Sekunden lang rückgängig machen.</value></data>
+  <data name="UndoUnpinnedOne" xml:space="preserve"><value>Element gelöst. Sie können dies 8 Sekunden lang rückgängig machen.</value></data>
+  <data name="UndoUnpinned" xml:space="preserve"><value>{0} Elemente gelöst. Sie können dies 8 Sekunden lang rückgängig machen.</value></data>
   <data name="UndoCompleted" xml:space="preserve"><value>Rückgängigmachen abgeschlossen.</value></data>
   <data name="ShellIntakeAdded" xml:space="preserve"><value>Hinzugefügt zu DropSpace</value></data>
   <data name="ShellIntakeAddedCount" xml:space="preserve"><value>{0} Elemente zu DropSpace hinzugefügt</value></data>

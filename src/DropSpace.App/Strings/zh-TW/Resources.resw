@@ -56,6 +56,7 @@
   <data name="ItemCannotOpen" xml:space="preserve"><value>該專案無法開啟。</value></data>
   <data name="ItemCannotShowInFolder" xml:space="preserve"><value>該專案無法顯示在其資料夾中。</value></data>
   <data name="ItemCopied" xml:space="preserve"><value>已複製。</value></data>
+  <data name="ItemCountOne" xml:space="preserve"><value>{0} 個項目</value></data>
   <data name="ItemCount" xml:space="preserve"><value>{0} 個項目</value></data>
   <data name="ItemCreatedDateFormat" xml:space="preserve"><value>M月d日 HH:mm</value></data>
   <data name="ItemCreatedTodayFormat" xml:space="preserve"><value>HH:mm</value></data>
@@ -457,8 +458,10 @@
   <data name="UndoRemovedItem" xml:space="preserve"><value>專案已移除。復原操作的時間為 8 秒。</value></data>
   <data name="UndoRemovedItems" xml:space="preserve"><value>{0} 專案已刪除。復原操作的時間為 8 秒。</value></data>
   <data name="UndoClearedItems" xml:space="preserve"><value>{0} 剪貼簿專案已清除。復原操作的時間為 8 秒。</value></data>
-  <data name="UndoPinned" xml:space="preserve"><value>已固定 {0} 項。復原操作的時間為 8 秒。</value></data>
-  <data name="UndoUnpinned" xml:space="preserve"><value>{0} 項已取消固定。復原操作的時間為 8 秒。</value></data>
+  <data name="UndoPinnedOne" xml:space="preserve"><value>已固定 1 個項目，可在 8 秒內復原。</value></data>
+  <data name="UndoPinned" xml:space="preserve"><value>已固定 {0} 個項目，可在 8 秒內復原。</value></data>
+  <data name="UndoUnpinnedOne" xml:space="preserve"><value>已取消固定 1 個項目，可在 8 秒內復原。</value></data>
+  <data name="UndoUnpinned" xml:space="preserve"><value>已取消固定 {0} 個項目，可在 8 秒內復原。</value></data>
   <data name="UndoCompleted" xml:space="preserve"><value>復原已完成。</value></data>
   <data name="ShellIntakeAdded" xml:space="preserve"><value>加到 DropSpace</value></data>
   <data name="ShellIntakeAddedCount" xml:space="preserve"><value>將 {0} 專案加入 DropSpace</value></data>

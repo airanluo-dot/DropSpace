@@ -299,6 +299,10 @@ internal static class MusicVisualSmoke
         progress.Value += 10;
         if (!expanded.HasPendingSeekWork) failures.Add("The visible seek fixture did not create pending work.");
         var original = media.Session;
+        media.Position = original.Timeline.End - TimeSpan.FromMilliseconds(350);
+        if (media.ElapsedText != "2:59" || media.RemainingText != "-0:01")
+            failures.Add("The final second disappeared from the playback labels.");
+        media.Position = original.Timeline.Position;
         var version = media.TrackRevision;
         media.Session = original with { Timeline = original.Timeline with { End = original.Timeline.End + TimeSpan.FromSeconds(1) } };
         if (media.TrackRevision != version || media.LyricsLines.Count == 0)

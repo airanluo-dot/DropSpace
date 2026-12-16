@@ -38,7 +38,7 @@ internal sealed class MediaTimeline
             if (_held == seconds && _previewMaximum == maximum) return;
             _previewMaximum = maximum;
             current = MediaViewModel.FormatSeconds((long)Math.Max(0, seconds));
-            left = MediaViewModel.FormatSeconds((long)Math.Max(0, maximum - seconds), previewMinus);
+            left = MediaViewModel.FormatSeconds(MediaViewModel.RemainingSeconds(maximum, seconds), previewMinus);
         }
         else
         {

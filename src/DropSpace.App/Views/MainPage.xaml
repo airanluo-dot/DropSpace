@@ -325,7 +325,7 @@
                   <StackPanel Grid.Column="1" Grid.ColumnSpan="2" VerticalAlignment="Center" Spacing="6">
                     <settings:DownloadActionPanel Visibility="{Binding IsBatchHeader, Converter={StaticResource BoolToVisibilityConverter}}">
                       <TextBlock VerticalAlignment="Center" FontSize="11" FontWeight="SemiBold" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Text="{Binding BatchLabel}" />
-                      <Button Padding="6,1" Background="Transparent" BorderThickness="0" Content="{Binding BatchToggleLabel}" Click="OnToggleBatchClicked" Tag="{Binding}" />
+                      <Button Padding="6,1" Background="Transparent" BorderThickness="0" Content="{Binding BatchToggleLabel}" Visibility="{Binding CanExpandBatch, Converter={StaticResource BoolToVisibilityConverter}}" Click="OnToggleBatchClicked" Tag="{Binding}" />
                       <Button AutomationProperties.AutomationId="PinGroup" Content="{Binding BatchPinActionLabel}" IsEnabled="{Binding BatchPinReady}" Click="OnPinBatchClicked" Style="{StaticResource DropSpaceItemButtonStyle}" Tag="{Binding}" />
                       <Button services:XamlResourceOverride.Uid="RemoveBatchButton" Click="OnRemoveBatchClicked" Style="{StaticResource DropSpaceItemButtonStyle}" Tag="{Binding}" />
                     </settings:DownloadActionPanel>

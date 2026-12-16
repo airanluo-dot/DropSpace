@@ -116,6 +116,34 @@ public sealed class PlaybackReplayTests
     }
 
     [TestMethod]
+    public void UndatedPositionsCanMoveWithoutTurningEstimatesIntoSeekableTimelines()
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        var epoch = DateTimeOffset.FromFileTime(0);
+        MediaSessionSnapshot Undated(double at)
+        {
+            var sample = time.Read(at);
+            return sample with { Timeline = sample.Timeline with { LastUpdated = epoch } };
+        }
+        clock.Update(Undated(12));
+        time.At = 1;
+        clock.Update(Undated(78));
+        Assert.AreEqual(78, clock.Position.TotalSeconds, .0001);
+        Assert.IsTrue(clock.IsEstimated);
+        time.At = 2;
+        clock.Update(Undated(12));
+        Assert.AreEqual(12, clock.Position.TotalSeconds, .0001);
+        time.At = 2.25;
+        clock.Update(Undated(0) with { Timeline = Undated(0).Timeline with { BoundsFromPreviousSnapshot = true } });
+        Assert.AreEqual(12.25, clock.Position.TotalSeconds, .0001);
+        time.At = 3;
+        clock.Update(time.Read(26));
+        Assert.AreEqual(26, clock.Position.TotalSeconds, .0001);
+        Assert.IsFalse(clock.IsEstimated);
+    }
+
+    [TestMethod]
     public void NewTitleCannotBorrowTheLastNativeSampleOfThePreviousSong()
     {
         // Observed on Windows 26100. The metadata event won by one UI frame.
@@ -145,6 +173,41 @@ public sealed class PlaybackReplayTests
         Assert.AreEqual(27.2, clock.Position.TotalSeconds, .0001);
         clock.Update(time.Read(27) with { TrackTitle = "D" });
         Assert.AreEqual(27, clock.Position.TotalSeconds, .0001);
+    }
+
+    [TestMethod]
+    public void ForwardReportJitterReconcilesWithoutReversingOrAccumulatingDelay()
+    {
+        var time = new Replay(CloudMusic);
+        var clock = new MediaPlaybackClock(time);
+        clock.Update(time.Read(6.9));
+        time.At = 1.004;
+        var shown = clock.Position;
+        time.At = 1.008;
+        clock.Update(time.Read(7.9));
+        Assert.IsTrue(clock.Position >= shown);
+        time.At += .005;
+        var step = clock.Position;
+        Assert.IsTrue(step > shown);
+        clock.Update(time.Read(7.9));
+        time.At += .25;
+        Assert.AreEqual(8.155, clock.Position.TotalSeconds, .0001);
+
+        var a = time.Read(14.05);
+        clock.Update(a);
+        time.At += .3;
+        var b = a with { TrackTitle = "B", LastUpdated = time.GetUtcNow() };
+        clock.Update(b);
+        time.At += .025;
+        shown = clock.Position;
+        time.At += .015;
+        clock.Update(time.Read(0) with { TrackTitle = "B" });
+        Assert.IsTrue(clock.Position >= shown);
+        time.At += .45;
+        Assert.AreEqual(.45, clock.Position.TotalSeconds, .0001);
+        clock.Update(time.Read(.45) with { TrackTitle = "B" });
+        clock.Update(time.Read(.42) with { TrackTitle = "B" });
+        Assert.AreEqual(.42, clock.Position.TotalSeconds, .0001);
     }
 
     [TestMethod]

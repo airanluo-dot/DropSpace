@@ -56,6 +56,7 @@
   <data name="ItemCannotOpen" xml:space="preserve"><value>此项目无法打开。</value></data>
   <data name="ItemCannotShowInFolder" xml:space="preserve"><value>无法在文件夹中显示此项目。</value></data>
   <data name="ItemCopied" xml:space="preserve"><value>已复制。</value></data>
+  <data name="ItemCountOne" xml:space="preserve"><value>{0} 项</value></data>
   <data name="ItemCount" xml:space="preserve"><value>{0} 项</value></data>
   <data name="ItemCreatedDateFormat" xml:space="preserve"><value>M月d日 HH:mm</value></data>
   <data name="ItemCreatedTodayFormat" xml:space="preserve"><value>HH:mm</value></data>
@@ -459,7 +460,9 @@
   <data name="UndoRemovedItem" xml:space="preserve"><value>项目已移除，可在 8 秒内撤销。</value></data>
   <data name="UndoRemovedItems" xml:space="preserve"><value>已移除 {0} 项，可在 8 秒内撤销。</value></data>
   <data name="UndoClearedItems" xml:space="preserve"><value>已清除 {0} 项剪贴板内容，可在 8 秒内撤销。</value></data>
+  <data name="UndoPinnedOne" xml:space="preserve"><value>已固定 1 项，可在 8 秒内撤销。</value></data>
   <data name="UndoPinned" xml:space="preserve"><value>已固定 {0} 项，可在 8 秒内撤销。</value></data>
+  <data name="UndoUnpinnedOne" xml:space="preserve"><value>已取消固定 1 项，可在 8 秒内撤销。</value></data>
   <data name="UndoUnpinned" xml:space="preserve"><value>已取消固定 {0} 项，可在 8 秒内撤销。</value></data>
   <data name="UndoCompleted" xml:space="preserve"><value>撤销已完成。</value></data>
   <data name="ShellIntakeAdded" xml:space="preserve"><value>已添加到 DropSpace</value></data>

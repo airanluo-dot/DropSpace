@@ -128,6 +128,7 @@ public sealed class OverlayViewModel : ObservableObject, IDisposable, IAsyncDisp
     {
         0 => _strings.Get("OverlayTitle"),
         1 when RecentItems.FirstOrDefault() is { } item => item.Title,
+        1 => _strings.Format("ItemCountOne", 1),
         _ => _strings.Format("OverlayItemCount", Snapshot.TemporaryItemCount),
     });
 
