@@ -1,29 +1,81 @@
-name: Model resource staging
+name: Component verification
 on:
   workflow_dispatch:
     inputs:
       platform:
         type: choice
         required: true
-        options: [model-resources]
+        options: [cuda-split, hosted-worker]
 permissions:
   contents: read
+  actions: read
 jobs:
-  stage:
-    if: inputs.platform == 'model-resources' && github.repository == 'airanluo-dot/DropSpace' && github.ref == 'refs/heads/build/windows-beta5-hy-mt3'
+  freeze:
+    if: inputs.platform == 'cuda-split' && github.repository == 'airanluo-dot/DropSpace' && github.ref == 'refs/heads/build/windows-beta5-hy-mt3'
     permissions:
       contents: write
+      actions: read
     runs-on: windows-2025
-    timeout-minutes: 90
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Resolve exact upstream revision and all SHA-256 values
-        shell: pwsh
-        run: python scripts/StageModel/restore.py
-      - name: Attach verified files to the selected draft only
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49862454439
+          artifact-ids: 17035733484
+          merge-multiple: true
+          path: cuda
+      - name: Check the producer and split the unmodified library files
+        run: python scripts/StageCuda/prepare.py
+      - name: Stage all five immutable assets in the selected draft only
         env:
           GH_TOKEN: ${{ github.token }}
+        run: python scripts/StageCuda/attach.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: native-split-inventory-${{ github.run_id }}
+          path: review/*
+          if-no-files-found: error
+  load:
+    if: inputs.platform == 'hosted-worker' && github.repository == 'airanluo-dot/DropSpace' && github.ref == 'refs/heads/build/windows-beta5-hy-mt3'
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        tier: [small, 7b]
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49866994415
+          artifact-ids: 17033919812
+          merge-multiple: true
+          path: runtime
+      - name: Verify all binary hashes and assemble official weights
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/HostedWorker/weights.py ${{ matrix.tier }}
+      - name: Exercise protocol, worker locks, process cleanup and memory refusal
         shell: pwsh
-        run: python scripts/StageModel/attach.py
+        run: |
+          ./scripts/Test-AiLyricsRuntime.ps1 -RuntimeDirectory runtime
+          dotnet restore scripts/HostedWorker --locked-mode
+          if($LASTEXITCODE){throw 'Restore failed'}
+          dotnet run -c Release --no-restore --project scripts/HostedWorker -- "$PWD/runtime" ${{ matrix.tier }}
+          if($LASTEXITCODE){throw 'Worker validation failed'}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: native-${{ matrix.tier }}-status-${{ github.run_id }}
+          path: observation.json
+          if-no-files-found: error
