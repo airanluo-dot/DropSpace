@@ -79,6 +79,7 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl,localization\ru-R
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 Name: "explorercontext"; Description: "{cm:ExplorerContextTask}"; GroupDescription: "{cm:IntegrationGroup}"
 Name: "sendtointegration"; Description: "{cm:SendToTask}"; GroupDescription: "{cm:IntegrationGroup}"
+Name: "cleaninstall"; Description: "{cm:CleanInstallTask}"; GroupDescription: "{cm:CleanInstallGroup}"; Flags: unchecked checkedonce; Check: CanChooseCleanInstall
 
 [Files]
 Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "DropSpace.exe"; Flags: ignoreversion
@@ -106,7 +107,7 @@ Root: HKCU64; Subkey: "Software\Classes\AllFileSystemObjects\shell\DropSpace.Sen
 #ifdef IdentityPackage
 Filename: "{sysnative}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\DropSpace.Identity.ps1"" -Action Register -PackagePath ""{app}\DropSpace.Identity.msix"" -ExternalLocation ""{app}"""; StatusMsg: "{cm:RegisterIdentity}"; Flags: runhidden waituntilterminated
 #endif
-Filename: "{app}\DropSpace.exe"; Description: "{cm:LaunchProgram,DropSpace}"; Flags: nowait postinstall skipifsilent; Check: not IsUpdateMode
+Filename: "{app}\DropSpace.exe"; Description: "{cm:LaunchProgram,DropSpace}"; Flags: nowait postinstall skipifsilent; Check: ShouldOfferLaunch
 Filename: "{app}\DropSpace.exe"; Parameters: "--startup --updated {#AppVersion}"; WorkingDir: "{app}"; Flags: nowait; Check: IsUpdateMode
 
 #ifdef IdentityPackage
@@ -116,7 +117,6 @@ Filename: "{sysnative}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoL
 
 [UninstallDelete]
 Type: files; Name: "{app}\install.version"
-Type: filesandordirs; Name: "{localappdata}\DropSpace"; Check: ShouldPurgeData
 ; UninstallFilesDir is a dedicated child directory. Remove it and the selected
 ; install root only when they are empty; never recurse through a custom path.
 Type: dirifempty; Name: "{app}\uninstall"
@@ -124,6 +124,12 @@ Type: dirifempty; Name: "{app}"
 
 [Code]
 const
+  { FILE_FLAG_OPEN_REPARSE_POINT + FILE_FLAG_BACKUP_SEMANTICS }
+  ProbePathFlags = $02200000;
+  DeleteAccess = $00010000;
+  DirectoryAndReparse = $410;
+  TranslationPrefix = 'DropSpace/Translation/';
+  StartupKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
   EventModifyState = $0002;
   SynchronizeAccess = $00100000;
   QueryLimitedInformation = $1000;
@@ -137,6 +143,7 @@ var
   DeleteDataCheckBox: TNewCheckBox;
   DeleteDataDescription: TNewStaticText;
   PurgeDataRequested: Boolean;
+  CleanInstallApproved, CleanInstallFailed: Boolean;
 
 function OpenEvent(DesiredAccess: DWORD; InheritHandle: BOOL; Name: String): HANDLE;
 external 'OpenEventW@kernel32.dll stdcall';
@@ -268,6 +275,215 @@ begin
   Result := HasParameter('/UPDATE');
 end;
 
+{ The interactive task is never restored and is unavailable to silent installs
+  and the updater. Re-entering the Ready page requires a fresh decision. }
+function CanChooseCleanInstall: Boolean;
+begin
+  Result := not WizardSilent and not IsUpdateMode;
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if CurPageID <> wpReady then Exit;
+  CleanInstallApproved := False;
+  if CanChooseCleanInstall and WizardIsTaskSelected('cleaninstall') then
+  begin
+    CleanInstallApproved := MsgBox(CustomMessage('CleanInstallTitle') + #13#10#13#10 +
+      CustomMessage('CleanInstallWarning'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+    Result := CleanInstallApproved;
+  end;
+end;
+
+function ShouldOfferLaunch: Boolean;
+begin
+  Result := not IsUpdateMode and not CleanInstallFailed;
+end;
+
+function GetCustomSetupExitCode: Integer;
+begin
+  if CleanInstallFailed then Result := 9 else Result := 0;
+end;
+
+function OpenDataPath(Name: String; Access, Share: DWORD; Security: NativeUInt;
+  Disposition, Flags: DWORD; Template: HANDLE): HANDLE;
+external 'CreateFileW@kernel32.dll stdcall';
+
+function FinalPath(FileHandle: HANDLE; Path: String; Count, Flags: DWORD): DWORD;
+external 'GetFinalPathNameByHandleW@kernel32.dll stdcall';
+
+function PathAttributes(Name: String): DWORD;
+external 'GetFileAttributesW@kernel32.dll stdcall';
+
+function ResolveDirectory(const Path: String; var Resolved: String): Boolean;
+var
+  Dir: HANDLE;
+  Count: DWORD;
+begin
+  Result := False;
+  Dir := OpenDataPath(Path, 0, 7, 0, 3, $02000000, 0);
+  if Dir = HANDLE(-1) then Exit;
+  try
+    SetLength(Resolved, 32768);
+    Count := FinalPath(Dir, Resolved, 32768, 0);
+    if (Count = 0) or (Count >= 32768) then Exit;
+    SetLength(Resolved, Count);
+    Result := True;
+  finally
+    CloseKernelHandle(Dir);
+  end;
+end;
+
+function WithinData(const Path, Data: String): Boolean;
+begin
+  Result := CompareText(Copy(AddBackslash(Path), 1, Length(AddBackslash(Data))),
+    AddBackslash(Data)) = 0;
+end;
+
+{ Detect in-use files before changing anything. Do not descend through
+  junctions or symbolic links. DELETE access here only probes sharing. }
+function CanRemoveDataTree(const Directory: String): Boolean;
+var
+  Item: TFindRec;
+  Name: String;
+  Probe: HANDLE;
+begin
+  Result := False;
+  Probe := OpenDataPath(Directory, DeleteAccess, 7, 0, 3, ProbePathFlags, 0);
+  if Probe = HANDLE(-1) then Exit;
+  CloseKernelHandle(Probe);
+  if not FindFirst(AddBackslash(Directory) + '*', Item) then
+  begin
+    Result := DLLGetLastError = 2;
+    Exit;
+  end;
+  try
+    repeat
+      if (Item.Name <> '.') and (Item.Name <> '..') then
+      begin
+        Name := AddBackslash(Directory) + Item.Name;
+        if (Item.Attributes and DirectoryAndReparse) = $10 then
+        begin
+          if not CanRemoveDataTree(Name) then Exit;
+        end
+        else
+        begin
+          Probe := OpenDataPath(Name, DeleteAccess, 7, 0, 3, ProbePathFlags, 0);
+          if Probe = HANDLE(-1) then Exit;
+          CloseKernelHandle(Probe);
+        end;
+      end;
+    until not FindNext(Item);
+    Result := True;
+  finally
+    FindClose(Item);
+  end;
+end;
+
+function SafeDataRoot(const Data: String): Boolean;
+var
+  App, ActualApp, ActualData: String;
+  Attributes, ErrorCode: DWORD;
+begin
+  Result := False;
+  if CheckForMutexes('Local\DropSpace.Running.v1') then Exit;
+  App := ExpandFileName(ExpandConstant('{app}'));
+  if WithinData(App, Data) then Exit;
+  Attributes := PathAttributes(Data);
+  if Attributes = $FFFFFFFF then
+  begin
+    ErrorCode := DLLGetLastError;
+    Result := (ErrorCode = 2) or (ErrorCode = 3);
+    Exit;
+  end;
+  if (Attributes and DirectoryAndReparse) <> $10 then Exit;
+  if not ResolveDirectory(Data, ActualData) then Exit;
+  if DirExists(App) then
+  begin
+    if not ResolveDirectory(App, ActualApp) then Exit;
+    if WithinData(ActualApp, ActualData) then Exit;
+  end;
+  Result := CanRemoveDataTree(Data);
+end;
+
+function EnumerateTranslationTargets(Filter: String; Flags: DWORD;
+  var Count: DWORD; var Entries: NativeUInt): BOOL;
+external 'CredEnumerateW@advapi32.dll stdcall';
+
+procedure FreeTranslationTargets(Entries: NativeUInt);
+external 'CredFree@advapi32.dll stdcall';
+
+function RemoveTranslationTarget(Name: String; Kind, Flags: DWORD): BOOL;
+external 'CredDeleteW@advapi32.dll stdcall';
+
+procedure ReadPointer(var Target: NativeUInt; Source, Size: NativeUInt);
+external 'RtlMoveMemory@kernel32.dll stdcall';
+
+function CopyTargetName(Buffer: String; Source: NativeUInt; Size: Integer): NativeUInt;
+external 'lstrcpynW@kernel32.dll stdcall';
+
+function OwnedTarget(const Name: String): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  if (Length(Name) <> Length(TranslationPrefix) + 32) or
+     (Copy(Name, 1, Length(TranslationPrefix)) <> TranslationPrefix) then Exit;
+  for I := Length(TranslationPrefix) + 1 to Length(Name) do
+    if Pos(Name[I], '0123456789abcdefABCDEF') = 0 then Exit;
+  Result := True;
+end;
+
+{ Include orphaned profile IDs. Inspect only TargetName, never the credential
+  blob. Generic targets use TranslationCredentials.Target's exact GUID form. }
+function ClearTranslationKeys: Boolean;
+var
+  Entries, Entry, NamePtr: NativeUInt;
+  Count, I: DWORD;
+  Name: String;
+begin
+  Result := False;
+  if not EnumerateTranslationTargets(TranslationPrefix + '*', 0, Count, Entries) then
+  begin
+    Result := DLLGetLastError = 1168;
+    Exit;
+  end;
+  try
+    I := 0;
+    while I < Count do
+    begin
+      ReadPointer(Entry, Entries + I * SizeOf(Entry), SizeOf(Entry));
+      { CREDENTIALW starts with two DWORD fields followed by TargetName. }
+      ReadPointer(NamePtr, Entry + 8, SizeOf(NamePtr));
+      SetLength(Name, Length(TranslationPrefix) + 34);
+      if CopyTargetName(Name, NamePtr, Length(Name)) = 0 then Exit;
+      SetLength(Name, Pos(#0, Name) - 1);
+      if OwnedTarget(Name) then
+        if not RemoveTranslationTarget(Name, 1, 0) then
+          if DLLGetLastError <> 1168 then Exit;
+      I := I + 1;
+    end;
+    Result := True;
+  finally
+    FreeTranslationTargets(Entries);
+  end;
+end;
+
+function ClearLocalData: Boolean;
+var
+  Data: String;
+begin
+  Result := False;
+  Data := ExpandConstant('{localappdata}\DropSpace');
+  if not SafeDataRoot(Data) then Exit;
+  if not ClearTranslationKeys then Exit;
+  if RegValueExists(HKCU, StartupKey, 'DropSpace') then
+    if not RegDeleteValue(HKCU, StartupKey, 'DropSpace') then Exit;
+  { The pinned Inno 7 DelTree never descends into a directory reparse point.
+    The database and user-configured paths are never read as deletion targets. }
+  Result := not DirExists(Data) or DelTree(Data, True, True, True);
+end;
+
 function InitializeSetup: Boolean;
 var
   InstalledVersionCode: Cardinal;
@@ -324,7 +540,17 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
   if not RequestMaintenanceShutdown() then
+  begin
     Result := CustomMessage('InstallCloseBlocked');
+    Exit;
+  end;
+  if CleanInstallApproved then
+  begin
+    if CheckForMutexes('Local\DropSpace.Running.v1') then
+      Result := CustomMessage('InstallCloseBlocked')
+    else if not SafeDataRoot(ExpandConstant('{localappdata}\DropSpace')) then
+      Result := CustomMessage('CleanInstallBlocked');
+  end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -343,6 +569,15 @@ begin
   else if CurStep = ssPostInstall then
   begin
     SaveStringToFile(ExpandConstant('{app}\install.version'), '{#AppVersion}', False);
+    { Only a successful interactive installation can commit the reset. }
+    if CleanInstallApproved and CanChooseCleanInstall and WizardIsTaskSelected('cleaninstall') then
+    begin
+      CleanInstallFailed := True;
+      if ClearLocalData() then
+        CleanInstallFailed := False
+      else
+        MsgBox(CustomMessage('CleanInstallFailed'), mbError, MB_OK);
+    end;
   end;
 end;
 
@@ -389,29 +624,20 @@ begin
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-var
-  DataRoot: String;
 begin
   if CurUninstallStep <> usUninstall then
     Exit;
 
   { The application owns its per-user startup preference. Always remove only
     DropSpace's value; never touch other programs in the Run key. }
-  RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'DropSpace');
+  RegDeleteValue(HKCU, StartupKey, 'DropSpace');
 
   { Capture the interactive choice while its control is still alive. }
   if (DeleteDataCheckBox <> nil) and DeleteDataCheckBox.Checked then
     PurgeDataRequested := True;
 
-  if not PurgeDataRequested then
-    Exit;
+  if not ShouldPurgeData() then Exit;
 
-  { DelTree is deliberately constrained to DropSpace's owned LocalAppData
-    root.  It never reads the database and therefore cannot follow or delete
-    external file references stored by Temporary Space.  [UninstallDelete]
-    remains as a final idempotent cleanup pass. }
-  DataRoot := ExpandConstant('{localappdata}\DropSpace');
-  Log('Complete uninstall: removing DropSpace-owned data root ' + DataRoot);
-  if DirExists(DataRoot) and not DelTree(DataRoot, True, True, True) then
+  if not ClearLocalData() then
     RaiseException(CustomMessage('DeleteDataFailed'));
 end;

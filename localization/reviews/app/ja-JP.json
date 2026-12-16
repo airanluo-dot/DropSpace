@@ -4566,18 +4566,45 @@
     "DlcCudaReuse": [
       "b8695fdc259be6f9dad7b6e287e4347e0536ee1ca7a55157faa836002a92e402",
       "c03aa2d8729106ad543540776acb558b0fa846de32f05975d3ca6b11fc81e201"
+    ],
+    "Installer.CustomMessages.CleanInstallGroup": [
+      "2d3d7c0e4a9614ee14c01df3a1166989f4c5bbc1b100e000afa5496e43876dc1",
+      "b3993b8ba3c95cd7e8e721c0facd9448aee5d344af935607bd95ac796af80bd4"
+    ],
+    "Installer.CustomMessages.CleanInstallTask": [
+      "bf596372be4c31ec06f8d9d214e3b667bcadf1f314107e3a2cfe67908432eb5c",
+      "24f13ab336e850a7cd58f1e415ed9a49bf48acc87f22457e19e752ef5cdaa8cf"
+    ],
+    "Installer.CustomMessages.CleanInstallWarning": [
+      "fc1d520bbdb462db06e6de2cc6c4d5309b9cb26dd6fdf33749f57e88799d5ce4",
+      "af60d45f179501f31fe30ef71c3c009acb9162ba080327d335b3d1a0a5783416"
+    ],
+    "Installer.CustomMessages.CleanInstallFailed": [
+      "cf8e601e496e017723f20253fa26ceee5267a9c03d1316d0f1c2d01887a8d96e",
+      "459282fc8c08b8ba2430bc267b7d1ca9fb166162a001afe421241290e256d5b9"
+    ],
+    "Installer.CustomMessages.CleanInstallTitle": [
+      "3ce760dd9a8a268ae3dacb031882b63aa3961ac5eae8603b629a64d3439e0dee",
+      "b8ce847513e9ae15785e77fc72c0e3ceab2bcec8628923b20aa85016c51279d8"
+    ],
+    "Installer.CustomMessages.CleanInstallBlocked": [
+      "24426606056867f2a43f7ef7ef543756c4ca7f2f58e319143bc737ce35d4a63e",
+      "7b5ef830dc3a1cf09d5326041c37e34e912dab0c942ea5e5665d4a6c84e9af53"
     ]
   },
-  "reviewedBy": "Codex, ja-JP CUDA worker update, verified library reuse and full repair sizes",
-  "reviewedAt": "2026-12-16T19:09:11.561Z",
+  "reviewedBy": "Codex, ja-JP installer opt-in, shared-data warning, explicit confirmation and recovery messages",
+  "reviewedAt": "2026-12-16T21:01:36.868Z",
   "initialReviewMethod": "app_resources: initial machine-assisted UI translations with regional/context/high-risk review; authored installer custom UI; no automatic semantic certification",
   "latestReviewScope": {
     "ids": [
-      "DlcUpdateWorker",
-      "DlcUpdateAvailable",
-      "DlcCudaReuse"
+      "Installer.CustomMessages.CleanInstallGroup",
+      "Installer.CustomMessages.CleanInstallTask",
+      "Installer.CustomMessages.CleanInstallWarning",
+      "Installer.CustomMessages.CleanInstallFailed",
+      "Installer.CustomMessages.CleanInstallTitle",
+      "Installer.CustomMessages.CleanInstallBlocked"
     ],
-    "reviewedBy": "Codex, ja-JP CUDA worker update, verified library reuse and full repair sizes",
-    "reviewedAt": "2026-12-16T19:09:11.561Z"
+    "reviewedBy": "Codex, ja-JP installer opt-in, shared-data warning, explicit confirmation and recovery messages",
+    "reviewedAt": "2026-12-16T21:01:36.868Z"
   }
 }
