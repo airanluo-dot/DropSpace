@@ -78,7 +78,10 @@ public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>
             else if (rejected) _health.Failed(provider, stage);
             else _health.Succeeded(provider, stage, healthRevision);
             LyricsRequestTrace.Active?.Write("http", new { provider = provider.ToString(), endpoint = uri.GetLeftPart(UriPartial.Path), status, code, rejected });
+            var malformed = provider == DropSpace.Core.Models.LyricsProviderKind.NetEase &&
+                stage == LyricsDiagnosticStage.Search && NetEaseLyricsProvider.OpaqueSearchResult(document.RootElement);
             LyricsDiagnostics.Report(diagnostic, new(provider, stage,
+                malformed ? LyricsDiagnosticOutcome.Malformed :
                 rejected && (code == 429 || provider == DropSpace.Core.Models.LyricsProviderKind.NetEase && code == 405)
                     ? LyricsDiagnosticOutcome.RateLimited :
                 rejected ? LyricsDiagnosticOutcome.Rejected : LyricsDiagnosticOutcome.Found,
@@ -93,7 +96,9 @@ public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>
             else if (!token.IsCancellationRequested && error is HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound })
                 _health.Succeeded(provider, stage, healthRevision);
             var requestError = error as HttpRequestException;
-            var outcome = LyricsDiagnostics.Classify(error, token.IsCancellationRequested);
+            var outcome = provider == DropSpace.Core.Models.LyricsProviderKind.Lrclib && uri.AbsolutePath == "/api/get" &&
+                requestError?.StatusCode == System.Net.HttpStatusCode.NotFound
+                ? LyricsDiagnosticOutcome.NoMatch : LyricsDiagnostics.Classify(error, token.IsCancellationRequested);
             var networkError = outcome == LyricsDiagnosticOutcome.TransportFailure && requestError?.StatusCode is null
                 ? requestError?.HttpRequestError : null;
             LyricsRequestTrace.Active?.Write("http-failure", new { provider = provider.ToString(), endpoint = uri.GetLeftPart(UriPartial.Path),

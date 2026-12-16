@@ -6,15 +6,46 @@ namespace DropSpace.Core.Lyrics;
 internal static class ArtistCreditOrthography
 {
     private static readonly Lazy<FrozenDictionary<Rune, Rune>> TraditionalToSimplified = new(Load);
+    // A reverse spelling is useful for recall only. Some simplified characters
+    // have multiple originals, so never use this projection for admission.
+    private static readonly Lazy<FrozenDictionary<Rune, Rune>> SearchVariants = new(() =>
+        TraditionalToSimplified.Value.GroupBy(pair => pair.Value)
+            .ToFrozenDictionary(group => group.Key, group => group.Min(pair => pair.Key)));
 
     // Whole metadata strings only (artist credits and comparable titles).
     // Ambiguous dictionary mappings are deliberately not guessed.
     internal static string Fold(string credit) => FoldNormalized(LyricsMatcher.Normalize(credit));
 
-    internal static string FoldNormalized(string normalized)
+    internal static string FoldNormalized(string normalized) =>
+        Ascii.IsValid(normalized) ? normalized : Convert(normalized, TraditionalToSimplified.Value);
+
+    internal static string FoldTitle(string value) => FoldParticle(Fold(value));
+
+    internal static string AlternateSearchTitle(string title)
     {
-        if (Ascii.IsValid(normalized)) return normalized;
-        var map = TraditionalToSimplified.Value;
+        if (!title.AsSpan().ContainsAnyInRange('\u3400', '\u9fff') ||
+            title.AsSpan().ContainsAnyInRange('\u3040', '\u30ff')) return title;
+        var simplified = FoldParticle(FoldNormalized(title));
+        return simplified != title ? simplified : Convert(title, SearchVariants.Value);
+    }
+
+    // Taiwan uses 著 for the aspect particle 着. Keep lexical uses such as
+    // 著作 and 名著 distinct. Never apply this to a performer's name.
+    private static string FoldParticle(string text)
+    {
+        if (!text.Contains('著') || text.AsSpan().ContainsAnyInRange('\u3040', '\u30ff')) return text;
+        char[]? folded = null;
+        for (var i = 1; i < text.Length; i++)
+        {
+            if (text[i] != '著' || text[i - 1] is < '\u3400' or > '\u9fff' or '合' or '名' or '巨' or '钜' or '昭' or '显' ||
+                i + 1 < text.Length && "作名式志于於书白称者述录".Contains(text[i + 1])) continue;
+            (folded ??= text.ToCharArray())[i] = '着';
+        }
+        return folded is null ? text : new string(folded);
+    }
+
+    private static string Convert(string normalized, FrozenDictionary<Rune, Rune> map)
+    {
         StringBuilder? result = null;
         var start = 0;
         var position = 0;

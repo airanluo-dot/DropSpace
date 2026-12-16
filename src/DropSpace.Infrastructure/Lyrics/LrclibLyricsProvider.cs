@@ -40,27 +40,17 @@ public sealed partial class LrclibLyricsProvider(LyricsHttpClient http) : IProgr
                     {
                         try
                         {
-                            using var exact = await http.GetAsync($"https://lrclib.net/api/get?track_name={Escape(query.Title)}&artist_name={Escape(artist)}&album_name={Escape(query.Album)}&duration={(long)query.Duration.TotalSeconds}", cancellationToken);
+                            using var exact = await http.GetAsync($"https://lrclib.net/api/get?track_name={Escape(query.Title)}&artist_name={Escape(artist)}&album_name={Escape(query.Album)}&duration={(long)Math.Round(query.Duration.TotalSeconds, MidpointRounding.AwayFromZero)}", cancellationToken);
                             if (exact.RootElement.ValueKind != JsonValueKind.Object ||
                                 string.IsNullOrWhiteSpace(Text(exact.RootElement, "id")) ||
                                 !exact.RootElement.TryGetProperty("trackName", out var titleField) || titleField.ValueKind != JsonValueKind.String)
                                 throw new InvalidDataException("Unsupported LRCLIB exact response.");
-                            var exactTitle = Text(exact.RootElement, "trackName");
-                            var exactArtist = Text(exact.RootElement, "artistName");
-                            var exactAlbum = Text(exact.RootElement, "albumName");
-                            var exactDuration = Number(exact.RootElement, "duration");
-                            var exactText = Text(exact.RootElement, "syncedLyrics");
-                            if (string.IsNullOrWhiteSpace(exactText)) exactText = Text(exact.RootElement, "plainLyrics");
+                            var match = MatchRow(query, exact.RootElement);
+                            if (match.Score < 4) return LyricsDocument.Empty;
                             cancellationToken.ThrowIfCancellationRequested();
-                            var parsed = ParseBody(exact.RootElement, exactText);
+                            var parsed = RowBody(exact.RootElement);
                             cancellationToken.ThrowIfCancellationRequested();
-                            var exactId = Text(exact.RootElement, "id");
-                            if (!string.IsNullOrWhiteSpace(exactId))
-                            {
-                                var score = LyricsMatcher.CandidateScore(query, exactTitle, exactArtist, exactAlbum, exactDuration);
-                                if (score >= 4) return parsed.Bind(query, exactTitle, exactArtist, exactAlbum, exactDuration, score, exactId);
-                            }
-                            return LyricsDocument.Empty;
+                            return BindRow(parsed, query, match);
                         }
                         catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.BadRequest)
                         { return LyricsDocument.Empty; }
@@ -89,10 +79,15 @@ public sealed partial class LrclibLyricsProvider(LyricsHttpClient http) : IProgr
                 catch (HttpRequestException exception) when (exception.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.BadRequest) { }
             }
         }
-        foreach (var terms in LyricsMatcher.SearchTerms(query))
+        // /get can return plain text even when the same release has a timed
+        // copy outside the first page of broad results. Stay within three searches.
+        var searches = LyricsMatcher.SearchTerms(query).Select(terms => "q=" + Escape(terms));
+        if (checkRelease && original.Lines.Count > 0 && !original.HasSynchronizedTiming)
+            searches = searches.Prepend($"track_name={Escape(query.Title)}&artist_name={Escape(query.ArtistCandidates[0])}&album_name={Escape(query.Album)}");
+        foreach (var terms in searches.Take(3))
         {
             if (remaining == 0) break;
-            using var search = await http.GetAsync($"https://lrclib.net/api/search?q={Escape(terms)}", cancellationToken);
+            using var search = await http.GetAsync($"https://lrclib.net/api/search?{terms}", cancellationToken);
             if (search.RootElement.ValueKind != JsonValueKind.Array) throw new InvalidDataException("Unsupported LRCLIB search response.");
             LyricsRequestTrace.Active?.Write("search-result", new { provider = "Lrclib", terms, count = search.RootElement.GetArrayLength() });
             var corroborated = await CheckAlternateOriginalAsync(query, search.RootElement, cancellationToken).ConfigureAwait(false);
@@ -104,28 +99,22 @@ public sealed partial class LrclibLyricsProvider(LyricsHttpClient http) : IProgr
             var candidates = Array(search.RootElement)
                 .Where(item => !string.IsNullOrWhiteSpace(Text(item, "syncedLyrics")) || !string.IsNullOrWhiteSpace(Text(item, "plainLyrics")) ||
                     item.TryGetProperty("instrumental", out var flag) && flag.ValueKind == JsonValueKind.True)
-                .Select(item => new
-                { Item = item, Score = LyricsMatcher.CandidateScore(query, Text(item, "trackName"), Text(item, "artistName"), Text(item, "albumName"), Number(item, "duration")) })
-                .Where(candidate => candidate.Score >= 4 && !string.IsNullOrWhiteSpace(Text(candidate.Item, "id")));
-            foreach (var best in LyricsCandidateRequests.OrderCatalogue(candidates, query, value =>
-                new(Text(value.Item, "trackName"), Text(value.Item, "artistName"), Text(value.Item, "albumName"),
-                    Number(value.Item, "duration"), value.Score)))
+                .Select(item => (Item: item, Match: MatchRow(query, item)))
+                .Where(candidate => candidate.Match.Score >= 4 && !string.IsNullOrWhiteSpace(candidate.Match.CandidateId));
+            foreach (var best in LyricsCandidateRequests.OrderCatalogue(candidates, query, value => value.Match))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var bestId = Text(best.Item, "id");
+                var bestId = best.Match.CandidateId!;
                 if (remaining == 0) break;
                 if (!attempted.Add(bestId)) continue;
                 remaining--;
                 var parsed = await requests.TryAsync(() =>
                 {
-                    var text = Text(best.Item, "syncedLyrics");
-                    if (string.IsNullOrWhiteSpace(text)) text = Text(best.Item, "plainLyrics");
-                    var body = ParseBody(best.Item, text);
+                    var body = RowBody(best.Item);
                     cancellationToken.ThrowIfCancellationRequested();
                     return Task.FromResult(body);
                 });
-                var document = parsed.Bind(query, Text(best.Item, "trackName"), Text(best.Item, "artistName"),
-                    Text(best.Item, "albumName"), Number(best.Item, "duration"), best.Score, bestId);
+                var document = BindRow(parsed, query, best.Match);
                 LyricsRequestTrace.Active?.Write("provider-body", LyricsRequestTrace.Describe(document));
                 if (parsed.Lines.Count > 0)
                 {
@@ -147,6 +136,29 @@ public sealed partial class LrclibLyricsProvider(LyricsHttpClient http) : IProgr
         if (LyricsCandidateRequests.NeedsMoreSearch(query, original, target)) requests.ThrowIfFailed();
         return original;
     }
+
+    private static LyricsMatchInfo MatchRow(LyricsQuery query, JsonElement item)
+    {
+        var title = Text(item, "trackName");
+        var artist = Text(item, "artistName");
+        var album = Text(item, "albumName");
+        var duration = Number(item, "duration");
+        // Retain the same row's bilingual names through ordinary admission
+        // and cache validation, not just the conflicting-original check.
+        var (name, alternate) = NamePair(title);
+        string[] aliases = DifferentScripts(name, alternate) &&
+            LyricsCandidateRules.SameReleaseTitle(query.Album, album) &&
+            LyricsMatcher.DurationError(query, duration) <= 1 &&
+            !LyricsMatcher.HasFeaturedArtistCredit(title)
+                ? [name, alternate] : [];
+        var score = LyricsMatcher.CandidateScore(query, title, artist, album, duration, null, aliases);
+        return new(title, artist, album, duration, score, Text(item, "id"), query.TrackIdentity)
+            { TitleAliases = aliases };
+    }
+
+    private static LyricsDocument BindRow(LyricsDocument body, LyricsQuery query, LyricsMatchInfo match) =>
+        body.Bind(query, match.Title, match.Artist, match.Album, match.DurationSeconds, match.Score, match.CandidateId)
+            with { Match = match };
 
     private LyricsDocument ParseBody(JsonElement response, string text)
     {
