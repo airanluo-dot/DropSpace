@@ -1,0 +1,122 @@
+{
+  "schemaVersion": 1,
+  "releaseTag": "models-hy-mt3-q8-v1",
+  "releaseUrl": "https://github.com/airanluo-dot/DropSpace/releases/tag/models-hy-mt3-q8-v1",
+  "manifestUrl": "https://github.com/airanluo-dot/DropSpace/releases/download/models-hy-mt3-q8-v1/manifest.json",
+  "kind": "official-model-byte-mirror",
+  "transportOnly": true,
+  "models": [
+    {
+      "modelId": "hy-mt3-18-q8-plain-beta",
+      "name": "Hy-MT3 1.8B Q8_0",
+      "upstream": {
+        "repo": "tencent/Hy-MT3-1.8B-GGUF",
+        "revision": "02969629feae5b30a9c084179517a5de188f8862",
+        "url": "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/02969629feae5b30a9c084179517a5de188f8862/Hy-MT3-1.8B-Q8_0.gguf"
+      },
+      "fullsize": 1908528448,
+      "fullsha": "03e246991a57d31fe01ac203331e032eabd327ffd0098e570411b811f6119af8",
+      "parts": [
+        {
+          "order": 1,
+          "name": "Hy-MT3-1.8B-Q8_0.gguf",
+          "bytes": 1908528448,
+          "sha256": "03e246991a57d31fe01ac203331e032eabd327ffd0098e570411b811f6119af8",
+          "url": "https://github.com/airanluo-dot/DropSpace/releases/download/models-hy-mt3-q8-v1/Hy-MT3-1.8B-Q8_0.gguf"
+        }
+      ],
+      "licenseFiles": [
+        "Hy-MT3-1.8B-GGUF-LICENSE.txt"
+      ],
+      "noticePresent": false,
+      "assembly": {
+        "method": "concatenate parts in order, without separators",
+        "outputFilename": "Hy-MT3-1.8B-Q8_0.gguf",
+        "byteIdenticalToUpstream": true
+      },
+      "licenseUrls": [
+        "https://github.com/airanluo-dot/DropSpace/releases/download/models-hy-mt3-q8-v1/Hy-MT3-1.8B-GGUF-LICENSE.txt"
+      ]
+    },
+    {
+      "modelId": "hy-mt3-7b-q8-plain-beta",
+      "name": "Hy-MT3 7B Q8_0",
+      "upstream": {
+        "repo": "tencent/Hy-MT3-7B-GGUF",
+        "revision": "4447cb3fa166b0a9b7219fe942a7fa979ac46423",
+        "url": "https://huggingface.co/tencent/Hy-MT3-7B-GGUF/resolve/4447cb3fa166b0a9b7219fe942a7fa979ac46423/Hy-MT3-7B-Q8_0.gguf"
+      },
+      "fullsize": 8725748608,
+      "fullsha": "f116ef733c802630375183ba5f6c8f92506f2d354ed708f5b2b9efb7cf621849",
+      "parts": [
+        {
+          "order": 1,
+          "name": "Hy-MT3-7B-Q8_0.gguf.part001",
+          "bytes": 2000000000,
+          "sha256": "0e1933723f4569eb86314af501a3d8ded0896e477085681d312e4f6dc194962f",
+          "url": "https://github.com/airanluo-dot/DropSpace/releases/download/models-hy-mt3-q8-v1/Hy-MT3-7B-Q8_0.gguf.part001"
+        },
+        {
+          "order": 2,
+          "name": "Hy-MT3-7B-Q8_0.gguf.part002",
+          "bytes": 2000000000,
+          "sha256": "1096fae02b5b674601d8926d6579c07057fbb3a20b9d721ecb491c12ac6fae19",
+          "url": "https://github.com/airanluo-dot/DropSpace/releases/download/models-hy-mt3-q8-v1/Hy-MT3-7B-Q8_0.gguf.part002"
+        },
+        {
+          "order": 3,
+          "name": "Hy-MT3-7B-Q8_0.gguf.part003",
+          "bytes": 2000000000,
+          "sha256": "e6d23bf976e1bc418864b03e60db9fbb35b6ca90cb45a0362b3bb379a6f24115",
+          "url": "https://github.com/airanluo-dot/DropSpace/releases/download/models-hy-mt3-q8-v1/Hy-MT3-7B-Q8_0.gguf.part003"
+        },
+        {
+          "order": 4,
+          "name": "Hy-MT3-7B-Q8_0.gguf.part004",
+          "bytes": 2000000000,
+          "sha256": "a82f87fdeec1604342fbdb51ee08230b309f6a18bd65a67c5d86fd14bb21e5d7",
+          "url": "https://github.com/airanluo-dot/DropSpace/releases/download/models-hy-mt3-q8-v1/Hy-MT3-7B-Q8_0.gguf.part004"
+        },
+        {
+          "order": 5,
+          "name": "Hy-MT3-7B-Q8_0.gguf.part005",
+          "bytes": 725748608,
+          "sha256": "10d4cb604bc7575e07af2a5e9c044f5853aecd10dd68a48b8f817d79af233e35",
+          "url": "https://github.com/airanluo-dot/DropSpace/releases/download/models-hy-mt3-q8-v1/Hy-MT3-7B-Q8_0.gguf.part005"
+        }
+      ],
+      "licenseFiles": [
+        "Hy-MT3-7B-GGUF-LICENSE.txt"
+      ],
+      "noticePresent": false,
+      "assembly": {
+        "method": "concatenate parts in order, without separators",
+        "outputFilename": "Hy-MT3-7B-Q8_0.gguf",
+        "byteIdenticalToUpstream": true
+      },
+      "licenseUrls": [
+        "https://github.com/airanluo-dot/DropSpace/releases/download/models-hy-mt3-q8-v1/Hy-MT3-7B-GGUF-LICENSE.txt"
+      ]
+    }
+  ],
+  "supportingAssets": [
+    {
+      "name": "Hy-MT3-1.8B-GGUF-LICENSE.txt",
+      "bytes": 9673,
+      "sha256": "974b62424d5627567283a4808181293e3ea53894cea7e75341d8e9f5f1b874cc",
+      "url": "https://github.com/airanluo-dot/DropSpace/releases/download/models-hy-mt3-q8-v1/Hy-MT3-1.8B-GGUF-LICENSE.txt"
+    },
+    {
+      "name": "Hy-MT3-7B-GGUF-LICENSE.txt",
+      "bytes": 9673,
+      "sha256": "974b62424d5627567283a4808181293e3ea53894cea7e75341d8e9f5f1b874cc",
+      "url": "https://github.com/airanluo-dot/DropSpace/releases/download/models-hy-mt3-q8-v1/Hy-MT3-7B-GGUF-LICENSE.txt"
+    },
+    {
+      "name": "README-model-assets.md",
+      "bytes": 739,
+      "sha256": "a8741ef2dd1a4718f9a653a6da533af94625faefb96b1756002793b663310a64",
+      "url": "https://github.com/airanluo-dot/DropSpace/releases/download/models-hy-mt3-q8-v1/README-model-assets.md"
+    }
+  ]
+}

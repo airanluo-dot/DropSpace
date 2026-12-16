@@ -33,6 +33,7 @@ $githubPrefix = "gh" + "p_"
 $slackPrefix = "xox"
 $awsPrefix = "A" + "KIA"
 $patterns = [ordered]@{
+    "service-key" = [regex]::new("\b" + "sk" + "-(?:proj-|svcacct-|or-v1-)?[a-zA-Z0-9_-]{40,}\b")
     "github-token" = [regex]::new([regex]::Escape($githubPrefix) + "[A-Za-z0-9_]{30,}")
     "slack-token" = [regex]::new([regex]::Escape($slackPrefix) + "[baprs]-[A-Za-z0-9-]{20,}")
     "aws-access-key" = [regex]::new([regex]::Escape($awsPrefix) + "[A-Z0-9]{16}")
@@ -42,7 +43,7 @@ $patterns = [ordered]@{
 }
 function Find-SecretMatches {
     param(
-        [Parameter(Mandatory = $true)][string]$Text,
+        [Parameter(Mandatory = $true)][AllowEmptyString()][string]$Text,
         [Parameter(Mandatory = $true)][System.Collections.IDictionary]$Signatures
     )
 

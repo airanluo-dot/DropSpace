@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Encodings.Web;
 using DropSpace.Core.Lyrics;
 using DropSpace.Core.Models;
+using DropSpace.Infrastructure.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -50,7 +51,8 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
     private readonly AiLyricsRuntimeOptions _options;
     private string _gpuBackend;
     private CudaLyricsRuntimePackage? _automaticCuda;
-    private readonly Func<CancellationToken, Task<CudaLyricsComponentLease>>? _openCudaLease;
+    private readonly AiLyricsRuntimePackage? _embedded;
+    private readonly CudaLyricsRuntimePackage? _explicitCuda;
     private readonly SemaphoreSlim _operation = new(1, 1);
     private int _translationWaiters;
     private CancellationTokenSource? _preparation;
@@ -103,6 +105,7 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
     // Optional diagnostic notification after the actual pipe write/flush. No prompt or lyric data.
     public event Action? SelectionRequestSent;
     internal event Action? TranslationRequestSent;
+    internal bool VerifiesModelFile => _embedded is not null;
     internal int? ActiveProcessId => Volatile.Read(ref _session)?.Child.Process.Id;
     internal JsonElement? ActiveDevice => Volatile.Read(ref _session)?.Device;
     /// <summary>Observed from a completed, protocol-validated response, not a requested preference.</summary>
@@ -118,7 +121,7 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
     public bool LastExecutionUsedCpuFallback => LastExecutionStatus?.UsedCpuFallback == true;
 
     public PersistentPlainLyricsRunner(AiLyricsRuntimePackage runtime, AiLyricsRuntimeOptions options)
-        : this((gpu, token) => runtime.EnsureResidentWorkerAsync(gpu, token), options, TimeSpan.FromSeconds(60)) { }
+        : this((gpu, token) => runtime.EnsureResidentWorkerAsync(gpu, token), options, TimeSpan.FromSeconds(60)) { _embedded = runtime; }
 
     /// <summary>Opt-in CUDA component; fallback resolves only the separately trusted shipping CPU worker.
     /// Each runner owns its backend/model failure state. Selected automatically by shipping DI on compatible NVIDIA drivers.</summary>
@@ -126,7 +129,7 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
         AiLyricsRuntimeOptions options)
         : this((gpu, token) => gpu ? cuda.EnsureWorkerAsync(token) : runtime.EnsureResidentWorkerAsync(false, token),
             options, TimeSpan.FromSeconds(60), gpuBackend: "cuda")
-    { _openCudaLease = cuda.OpenWorkerLeaseAsync; }
+    { _embedded = runtime; _explicitCuda = cuda; }
 
     internal PersistentPlainLyricsRunner(Func<bool, CancellationToken, Task<string>> resolve,
         AiLyricsRuntimeOptions options, TimeSpan idleTimeout, Func<CpuMemorySnapshot?>? readMemorySnapshot = null,
@@ -164,13 +167,20 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
     internal static IReadOnlyList<string> BuildArguments(string modelPath, bool gpu, string verifiedModelSha256, string gpuBackend)
     {
         if (gpuBackend is not ("vulkan" or "cuda")) throw new ArgumentOutOfRangeException(nameof(gpuBackend));
-        var model = AiLyricsModelCatalog.FindSelectableByHash(verifiedModelSha256) ??
+        var model = AiLyricsModelCatalog.FindRunnableByHash(verifiedModelSha256) ??
             throw new InvalidDataException("The resident plaintext runtime requires a pinned model.");
         var arguments = new List<string> { "--model", Path.GetFullPath(modelPath), "--mode", gpu ? gpuBackend : "cpu" };
-        if (model == AiLyricsModelCatalog.ExperimentalLargePlain)
-            arguments.AddRange(["--model-profile", "hy-mt2-7b-q8"]);
+        if (model != AiLyricsModelCatalog.ExperimentalPlain)
+            arguments.AddRange(["--model-profile", WorkerProfile(model)]);
         return arguments.AsReadOnly();
     }
+
+    private static string WorkerProfile(AiLyricsModelDescriptor model) =>
+        model == AiLyricsModelCatalog.ExperimentalPlain ? "hy-mt3-1.8b-q8" :
+        model == AiLyricsModelCatalog.ExperimentalLargePlain ? "hy-mt3-7b-q8" :
+        model == AiLyricsModelCatalog.PreviousPlain ? "hy-mt2-1.8b-q8" :
+        model == AiLyricsModelCatalog.PreviousLargePlain ? "hy-mt2-7b-q8" :
+        throw new InvalidDataException("Unknown resident model.");
 
     public async Task<string> RunPlainAsync(string executablePath, string modelPath, string prompt, string stagingDirectory,
         CancellationToken cancellationToken, string verifiedModelSha256)
@@ -178,7 +188,7 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(modelPath);
         ArgumentNullException.ThrowIfNull(prompt);
-        var model = AiLyricsModelCatalog.FindSelectableByHash(verifiedModelSha256) ??
+        var model = AiLyricsModelCatalog.FindRunnableByHash(verifiedModelSha256) ??
             throw new InvalidDataException("The resident plaintext runtime requires a verified Hy Q8 model.");
         if (Encoding.UTF8.GetByteCount(prompt) is 0 or > PlainHyLyricsProtocol.MaximumPromptBytes)
             throw new InvalidDataException("Prompt exceeds the resident runtime budget.");
@@ -192,6 +202,7 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
             !_lifetime.IsCancellationRequested && deadline.IsCancellationRequested)
         { throw new TimeoutException("The resident translation operation queue exceeded its deadline.", error); }
         finally { Interlocked.Decrement(ref _translationWaiters); }
+        FileStream? pendingWeights = null;
         try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -210,7 +221,22 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
                         _session.ModelSha256 != model.Sha256 || _session.Child.Process.HasExited))
                         await StopSessionAsync().ConfigureAwait(false);
                     BeginExecution(model.Sha256, "translation");
-                    if (_session is null) await StartSessionAsync(modelPath, model, gpu, deadline.Token).ConfigureAwait(false);
+                    if (_session is null)
+                    {
+                        if (VerifiesModelFile)
+                        {
+                            // Keep the same verified, non-writable file through a failed
+                            // GPU attempt and its CPU fallback. Never trust size/mtime.
+                            pendingWeights ??= await VerifyWeightsAsync(modelPath, model, deadline.Token).ConfigureAwait(false);
+                        }
+                        await StartSessionAsync(modelPath, model, gpu, deadline.Token).ConfigureAwait(false);
+                        _session!.WeightLease = pendingWeights;
+                        pendingWeights = null;
+                        // Readiness and generation are independently bounded. A cold
+                        // load must not consume the first line's generation budget.
+                        deadline.Token.ThrowIfCancellationRequested();
+                        deadline.CancelAfter(_requestTimeout);
+                    }
                     else PlainLyricsMetrics.Count(PlainLyricsMetrics.Event.ResidentReuse);
                     var session = _session!;
                     MarkExecuting(session, "translation");
@@ -281,8 +307,12 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
             // can retain already validated progressive output after native cleanup.
             throw new TimeoutException("The resident translation request exceeded its deadline.", error);
         }
-        finally { EndExecution(); _operation.Release(); }
+        finally { pendingWeights?.Dispose(); EndExecution(); _operation.Release(); }
     }
+
+    private static async Task<FileStream> VerifyWeightsAsync(string path, AiLyricsModelDescriptor model, CancellationToken token) =>
+        await FileFingerprint.OpenVerifiedAsync(path, model.Bytes, Convert.FromHexString(model.Sha256), token).ConfigureAwait(false)
+        ?? throw new InvalidDataException("Model SHA256 mismatch.");
 
     public async Task<bool> PrepareSelectionAsync(string verifiedModelPath, string modelHash, CancellationToken token)
     {
@@ -291,6 +321,7 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
         stop.CancelAfter(TimeSpan.FromSeconds(60));
         Volatile.Write(ref _preparation, stop);
+        FileStream? pendingWeights = null;
         try
         {
             if (_disposed || Volatile.Read(ref _translationWaiters) != 0 || !_cleanup.IsCompletedSuccessfully) return false;
@@ -313,6 +344,8 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
             {
                 ObserveGpuSetting();
                 var gpu = ShouldUseGpu(model.Sha256);
+                if (VerifiesModelFile)
+                    pendingWeights = await VerifyWeightsAsync(verifiedModelPath, model, stop.Token).ConfigureAwait(false);
                 try { await StartSessionAsync(verifiedModelPath, model, gpu, stop.Token, nonblocking: true).ConfigureAwait(false); }
                 catch (Exception error) when (gpu && !stop.IsCancellationRequested &&
                     error is not (OutOfMemoryException or InvalidDataException or JsonException or KeyNotFoundException))
@@ -327,6 +360,8 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
                     _gpuFailedModels[model.Sha256] = Stopwatch.GetTimestamp();
                     await StartSessionAsync(verifiedModelPath, model, false, stop.Token, nonblocking: true).ConfigureAwait(false);
                 }
+                _session!.WeightLease = pendingWeights;
+                pendingWeights = null;
             }
             stop.Token.ThrowIfCancellationRequested();
             if (_session is not { } ready || !CanSelect(ready, modelHash))
@@ -336,7 +371,7 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         { await StopSessionAsync().ConfigureAwait(false); return false; }
-        finally { Volatile.Write(ref _preparation, null); _operation.Release(); }
+        finally { pendingWeights?.Dispose(); Volatile.Write(ref _preparation, null); _operation.Release(); }
     }
 
     private void ObserveGpuSetting()
@@ -346,6 +381,22 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
         _gpuFailedModels.Clear();
         _lastGpuSetting = _options.GpuEnabled;
         _lastGpuSettingGeneration = generation;
+    }
+
+    // A cold CPU-only launch that cannot fit should not read gigabytes of
+    // weights on every track. A resident worker already owns that memory.
+    // Busy queues, GPU requests and retiring workers defer to final admission.
+    internal void CheckColdCpuMemory(AiLyricsModelDescriptor model)
+    {
+        if (_options.GpuEnabled || _disposed || !_operation.Wait(0)) return;
+        try
+        {
+            if (_session is not null || !_cleanup.IsCompletedSuccessfully || _options.GpuEnabled ||
+                LocalInferenceProcess.InferenceGate.CurrentCount == 0) return;
+            CpuInferenceMemoryPolicy.EnsureAvailable(ResidentInferenceMemoryPolicy.MaximumBytes(model.Sha256, "cpu"),
+                _readMemorySnapshot);
+        }
+        finally { _operation.Release(); }
     }
 
     private bool ShouldUseGpu(string modelHash) => _options.GpuEnabled &&
@@ -431,24 +482,22 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
         {
             var preferCuda = _options.Backend != LyricsGpuBackend.Vulkan;
             bool? compatibleDriver = preferCuda ? CudaDriverAvailability.IsCompatible() : null;
-            bool? cudaInstalled = preferCuda ? _automaticCuda.HasInstalledFiles : null;
+            bool? cudaInstalled = preferCuda ? _automaticCuda.HasCompatibleFiles(model.Sha256) : null;
             _gpuBackend = compatibleDriver == true && cudaInstalled == true ? "cuda" : "vulkan";
             _logger.LogInformation("Local lyrics runtime selected: preference={Preference}; backend={Backend}; compatibleNvidiaDriver={CompatibleDriver}; cudaInstalled={CudaInstalled}.",
                 _options.Backend, _gpuBackend, compatibleDriver, cudaInstalled);
         }
-        CudaLyricsComponentLease? componentLease = null;
+        LyricsComponentLease? componentLease = null;
         try
         {
         string executable;
         using (var resolve = PlainLyricsMetrics.Measure(PlainLyricsMetrics.Stage.RuntimeResolve, token))
         {
-            if (gpu && _gpuBackend == "cuda" && (_openCudaLease is not null || _automaticCuda is not null))
-            {
-                componentLease = await (_automaticCuda is not null
-                    ? _automaticCuda.OpenWorkerLeaseAsync(token) : _openCudaLease!(token)).ConfigureAwait(false);
-                executable = componentLease.ExecutablePath;
-            }
-            else executable = await _resolve(gpu, token).ConfigureAwait(false);
+            if (gpu && _gpuBackend == "cuda" && (_automaticCuda ?? _explicitCuda) is { } cuda)
+                componentLease = await cuda.OpenWorkerLeaseAsync(model.Sha256, token).ConfigureAwait(false);
+            else if (_embedded is not null)
+                componentLease = await _embedded.OpenResidentLeaseAsync(gpu, token).ConfigureAwait(false);
+            executable = componentLease?.ExecutablePath ?? await _resolve(gpu, token).ConfigureAwait(false);
             resolve.Complete();
         }
         if (nonblocking)
@@ -481,7 +530,7 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
             // The old worker has fully exited and this owner holds the global gate.
             // GPU fallback gets a fresh reading here; an existing resident is reused
             // without pretending that its already allocated weights are still free RAM.
-            if (!gpu || actualBackend == "cuda" && model == AiLyricsModelCatalog.ExperimentalPlain)
+            if (!gpu || actualBackend == "cuda" && !AiLyricsModelCatalog.IsLarge(model))
                 CpuInferenceMemoryPolicy.EnsureAvailable(memoryBudget, _readMemorySnapshot);
             token.ThrowIfCancellationRequested();
             _logger.LogInformation("Local lyrics worker launch: backend={Backend}; model={ModelId}; hostMemoryLimitBytes={Limit}; systemReserveBytes={Reserve}.",
@@ -495,16 +544,15 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
             using var stop = token.Register(() =>
             { starting.MarkCancelled(); _ = child.TerminateAndWaitForExitAsync(); });
             using var ready = await ReadFrameAsync(child.StandardOutput, token).ConfigureAwait(false);
-            if (ready.RootElement.GetProperty("protocol").GetInt32() != 1 || !ready.RootElement.GetProperty("ready").GetBoolean() ||
+            if (ready.RootElement.GetProperty("protocol").GetInt32() != ProtocolVersion || !ready.RootElement.GetProperty("ready").GetBoolean() ||
                 ready.RootElement.GetProperty("backend").GetString() != (gpu ? _gpuBackend : "cpu"))
                 throw new InvalidDataException("Unexpected resident runtime handshake.");
             if (gpu && _gpuBackend == "cuda" &&
                 (!ready.RootElement.TryGetProperty("componentId", out var component) ||
-                    component.GetString() != CudaLyricsRuntimePackage.RuntimeId))
+                    component.ValueKind != JsonValueKind.String || component.GetString() != starting.ComponentLease?.ComponentId))
                 throw new InvalidDataException("Unexpected CUDA component handshake.");
-            if (model == AiLyricsModelCatalog.ExperimentalLargePlain &&
-                (!ready.RootElement.TryGetProperty("modelProfile", out var profile) || profile.GetString() != "hy-mt2-7b-q8"))
-                throw new InvalidDataException("The resident worker did not confirm the selected 7B resource profile.");
+            if (!ready.RootElement.TryGetProperty("modelProfile", out var profile) || profile.GetString() != WorkerProfile(model))
+                throw new InvalidDataException("The resident worker did not confirm the selected model profile.");
             _session.Device = ready.RootElement.TryGetProperty("device", out var device) ? device.Clone() : null;
             _session.IsReady = true;
             _logger.LogInformation("Local lyrics runtime ready: backend={Backend}; model={ModelId}; protocol={Protocol}.",
@@ -531,7 +579,7 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
             Volatile.Write(ref _lastFailure, null);
         }
         _logger.LogInformation("Local lyrics inference completed: operation={Operation}; backend={Backend}; model={ModelId}; cpuFallback={CpuFallback}; preferenceGeneration={Generation}.",
-            operation, observed.Backend, AiLyricsModelCatalog.FindSelectableByHash(observed.ModelSha256)?.Id,
+            operation, observed.Backend, AiLyricsModelCatalog.FindRunnableByHash(observed.ModelSha256)?.Id,
             observed.UsedCpuFallback, observed.PreferenceGeneration);
         ExecutionStatusChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -575,7 +623,7 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
         // Preserve the original GPU cause when the CPU fallback also fails.
         if (gpu || LastFailure is null) Volatile.Write(ref _lastFailure, failure);
         _logger.LogWarning("Local lyrics runtime failed: requested={Requested}; attempted={Attempted}; model={ModelId}; utc={Time}; phase={Phase}; reason={Reason}; hresult={HResult}; exitCode={ExitCode}; hostTerminated={HostTerminated}; cpuFallback={CpuFallback}; generation={Generation}.",
-            failure.RequestedBackend, failure.AttemptedBackend, AiLyricsModelCatalog.FindSelectableByHash(modelHash)?.Id,
+            failure.RequestedBackend, failure.AttemptedBackend, AiLyricsModelCatalog.FindRunnableByHash(modelHash)?.Id,
             failure.OccurredAt, session?.IsReady == true ? "inference" : "startup", reason, error.HResult,
             exitCode, hostStopped, fallback, failure.PreferenceGeneration);
         ExecutionStatusChanged?.Invoke(this, EventArgs.Empty);
@@ -619,6 +667,7 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
     {
         await session.Child.CompleteAsync(session.Errors, session.Memory).ConfigureAwait(false);
         session.ComponentLease?.Dispose();
+        session.WeightLease?.Dispose();
     }
 
     private static async Task WaitForGateAsync(SemaphoreSlim gate, CancellationToken token, PlainLyricsMetrics.Stage stage)
@@ -697,7 +746,8 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
     private sealed class Session
     {
         internal JsonElement? Device { get; set; }
-        internal CudaLyricsComponentLease? ComponentLease { get; init; }
+        internal LyricsComponentLease? ComponentLease { get; init; }
+        internal FileStream? WeightLease { get; set; }
         internal Session(LocalInferenceProcess child, string model, string modelSha256, long memoryBudget, bool gpu)
         {
             Child = child; Model = model; ModelSha256 = modelSha256; Gpu = gpu;

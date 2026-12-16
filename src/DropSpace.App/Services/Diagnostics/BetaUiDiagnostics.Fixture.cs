@@ -18,7 +18,7 @@ namespace DropSpace.App.Services.Diagnostics
             {
                 "all" => new(selected, ["timer-menu-retirement", "batch-collapse-selection"],
                     ["timers-initial.png", "timer-menu-FocusTimer.png", "timer-menu-Countdown.png", "timers-reopened.png",
-                        "batch-expanded-selected.png", "batch-collapsed-selection.png", "batch-filtered-pinned.png"]),
+                        "batch-expanded-selected.png", "batch-collapsed-selection.png", "search-empty.png", "batch-filtered-pinned.png"]),
                 "timers" => new(selected, ["timer-menu-retirement"],
                     ["timers-initial.png", "timer-menu-FocusTimer.png", "timer-menu-Countdown.png", "timers-reopened.png"]),
                 "timer-visual" => new(selected, ["timer-first-frame-and-popup-retirement"],
@@ -28,7 +28,7 @@ namespace DropSpace.App.Services.Diagnostics
                 "overlay-lifecycle" => new(selected, ["overlay-first-frame-and-system-close"],
                     ["timers-initial.png", "timers-reopened.png"]),
                 "batch-selection" => new(selected, ["batch-collapse-selection"],
-                    ["batch-expanded-selected.png", "batch-collapsed-selection.png", "batch-filtered-pinned.png"]),
+                    ["batch-expanded-selected.png", "batch-collapsed-selection.png", "search-empty.png", "batch-filtered-pinned.png"]),
                 _ => throw new ArgumentException("--beta-ui-scenario must be all, timers, timer-visual, island-edges, overlay-lifecycle, or batch-selection."),
             };
         }

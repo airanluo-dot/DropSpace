@@ -30,7 +30,7 @@ internal static partial class BetaUiDiagnostics
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromSeconds(10));
             var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(overlay);
-            boundsProbe.Source = boundsAfterProbe.Source = popup is null ? "overlay-hwnd-client-rect-to-screen" : "popup-peer-client-dips-to-screen";
+            boundsProbe.Source = boundsAfterProbe.Source = popup is null ? "overlay-window-region-to-screen" : "popup-peer-client-dips-to-screen";
             var peer = popup is null ? null : FrameworkElementAutomationPeer.CreatePeerForElement(popup)
                 ?? throw new DesktopCaptureBlockedException("The real popup has no automation peer; no substitute bounds were used.");
             boundsProbe.PeerType = boundsAfterProbe.PeerType = peer?.GetType().FullName;
@@ -43,7 +43,8 @@ internal static partial class BetaUiDiagnostics
             // The worker owns every GDI resource, including after a caller timeout.
             // A synchronous native call cannot be forcibly interrupted in-process.
             // The launcher supplies the ultimate process deadline in that case.
-            var nativeRead = Task.Run(() => ReadDesktopPixels(before.Bounds), CancellationToken.None);
+            var clipWindow = popup is null ? hwnd : 0;
+            var nativeRead = Task.Run(() => ReadDesktopPixels(before.Bounds, clipWindow), CancellationToken.None);
             byte[] pixels;
             try { pixels = await nativeRead.WaitAsync(TimeSpan.FromSeconds(5), deadline.Token); }
             catch
@@ -81,7 +82,7 @@ internal static partial class BetaUiDiagnostics
                 before.Bounds.Height, sourceHash, before.Bounds, after.Bounds, before.OverlayHwnd,
                 before.OwnedHwnd, before, after,
                 new { processId = Environment.ProcessId, before.Dpi, before.VirtualScreen,
-                    boundsSource = popup is null ? "overlay-hwnd-client-rect-to-screen" : "popup-peer-client-dips-to-screen",
+                    boundsSource = popup is null ? "overlay-window-region-to-screen" : "popup-peer-client-dips-to-screen",
                     peerType = peer?.GetType().FullName, elapsedMilliseconds = watch.ElapsedMilliseconds }));
         }
         catch (Exception error) when (error is not OutOfMemoryException)
@@ -172,12 +173,15 @@ internal static partial class BetaUiDiagnostics
             return new(popupOrigin.X, popupOrigin.Y, checked((int)Math.Ceiling(rectangle.Right * scale) - left),
                 checked((int)Math.Ceiling(rectangle.Bottom * scale) - top));
         }
-        if (!DesktopNative.GetClientRect(overlay, out var client)) throw DesktopError("GetClientRect");
-        var origin = new DesktopNative.Point { X = client.Left, Y = client.Top };
-        if (!DesktopNative.ClientToScreen(overlay, ref origin)) throw DesktopError("ClientToScreen");
-        probe.RawBounds = new { x = origin.X, y = origin.Y, width = (long)client.Right - client.Left,
-            height = (long)client.Bottom - client.Top };
-        return new(origin.X, origin.Y, checked(client.Right - client.Left), checked(client.Bottom - client.Top));
+        // The backing HWND can span most of the monitor. Its transparent
+        // client area is not part of the Island and may contain unrelated apps.
+        if (!DesktopNative.GetWindowRect(overlay, out var window)) throw DesktopError("GetWindowRect");
+        if (LifecycleNative.GetWindowRgnBox(overlay, out var region) < 2)
+            throw new DesktopCaptureBlockedException("No visible Island region.");
+        var bounds = new BetaUiDesktopBounds(checked(window.Left + region.Left), checked(window.Top + region.Top),
+            checked(region.Right - region.Left), checked(region.Bottom - region.Top));
+        probe.RawBounds = bounds;
+        return bounds;
     }
 
     private static object RawScreenBounds(Windows.Foundation.Rect rectangle)
@@ -198,7 +202,7 @@ internal static partial class BetaUiDiagnostics
             throw new DesktopCaptureBlockedException("The complete target ROI is not within the virtual screen; no substitute crop was used.");
     }
 
-    private static void ValidateDesktopTarget(BetaUiDesktopSnapshot snapshot, bool allPoints = false, bool requirePopup = false)
+    private static void ValidateDesktopTarget(BetaUiDesktopSnapshot snapshot, bool requirePopup = false)
     {
         if (!snapshot.IsWindow || !snapshot.IsVisible || snapshot.IsIconic ||
             snapshot.ProcessId != Environment.ProcessId || snapshot.CloakResult != 0 || snapshot.Cloaked != 0 || snapshot.Dpi == 0)
@@ -206,13 +210,13 @@ internal static partial class BetaUiDiagnostics
         if (requirePopup && (snapshot.Samples[4].RootHwnd == snapshot.OverlayHwnd ||
             snapshot.Samples.Any(sample => sample.RootHwnd != snapshot.Samples[4].RootHwnd)))
             throw new DesktopCaptureBlockedException("Popup bounds hit the Island itself or multiple native windows.");
-        if (!snapshot.Samples[4].OwnedByOverlay || ((allPoints || requirePopup) && snapshot.Samples.Any(sample => !sample.OwnedByOverlay)))
-            throw new DesktopCaptureBlockedException("WindowFromPoint could not prove the ROI center (and every popup sample) belongs to this Overlay owner chain.");
+        if (snapshot.Samples.Any(sample => !sample.OwnedByOverlay))
+            throw new DesktopCaptureBlockedException("WindowFromPoint could not verify every sample in the Overlay owner chain.");
     }
 
-    private static byte[] ReadDesktopPixels(BetaUiDesktopBounds bounds)
+    private static byte[] ReadDesktopPixels(BetaUiDesktopBounds bounds, nint clipWindow = 0)
     {
-        nint desktopDc = 0, memoryDc = 0, bitmap = 0, previous = 0;
+        nint desktopDc = 0, memoryDc = 0, bitmap = 0, previous = 0, clip = 0;
         var cleanupFailures = new List<string>();
         byte[]? pixels = null;
         Exception? readFailure = null;
@@ -236,10 +240,23 @@ internal static partial class BetaUiDiagnostics
             if (bitmap == 0 || bits == 0) throw DesktopError("CreateDIBSection");
             previous = DesktopNative.SelectObject(memoryDc, bitmap);
             if (previous == 0 || previous == -1) throw DesktopError("SelectObject");
+            pixels = new byte[checked(bounds.Width * bounds.Height * 4)];
+            if (clipWindow != 0)
+            {
+                // Clip the destination before copying, including the rounded
+                // corners. No fallback to an unclipped desktop capture.
+                clip = DesktopNative.CreateRectRgn(0, 0, 0, 0);
+                if (clip == 0) throw DesktopError("CreateRectRgn");
+                if (!DesktopNative.GetWindowRect(clipWindow, out var window) ||
+                    DesktopNative.GetWindowRgn(clipWindow, clip) < 2 ||
+                    DesktopNative.OffsetRgn(clip, checked(window.Left - bounds.X), checked(window.Top - bounds.Y)) < 2 ||
+                    DesktopNative.SelectClipRgn(memoryDc, clip) < 2)
+                    throw new DesktopCaptureBlockedException("The visible Island region could not be applied to the readback.");
+                Marshal.Copy(pixels, 0, bits, pixels.Length);
+            }
             if (!DesktopNative.BitBlt(memoryDc, 0, 0, bounds.Width, bounds.Height, desktopDc,
                     bounds.X, bounds.Y, 0x00CC0020 | 0x40000000)) throw DesktopError("BitBlt(SRCCOPY|CAPTUREBLT)");
             if (!DesktopNative.GdiFlush()) throw DesktopError("GdiFlush");
-            pixels = new byte[checked(bounds.Width * bounds.Height * 4)];
             Marshal.Copy(bits, pixels, 0, pixels.Length);
         }
         catch (Exception error) { readFailure = error; }
@@ -250,6 +267,7 @@ internal static partial class BetaUiDiagnostics
                 var restored = DesktopNative.SelectObject(memoryDc, previous);
                 if (restored == 0 || restored == -1) cleanupFailures.Add("SelectObject(restore)");
             }
+            if (clip != 0 && !DesktopNative.DeleteObject(clip)) cleanupFailures.Add("DeleteObject(clip)");
             if (memoryDc != 0 && !DesktopNative.DeleteDC(memoryDc)) cleanupFailures.Add("DeleteDC");
             if (bitmap != 0 && !DesktopNative.DeleteObject(bitmap)) cleanupFailures.Add("DeleteObject(bitmap)");
             if (desktopDc != 0 && DesktopNative.ReleaseDC(0, desktopDc) == 0) cleanupFailures.Add("ReleaseDC(desktop)");
@@ -286,7 +304,11 @@ internal static partial class BetaUiDiagnostics
         [DllImport("user32.dll")] internal static extern nint WindowFromPoint(Point point);
         [DllImport("user32.dll")] internal static extern nint GetAncestor(nint hwnd, uint flags);
         [DllImport("user32.dll")] internal static extern nint GetWindow(nint hwnd, uint command);
-        [DllImport("user32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool GetClientRect(nint hwnd, out Rect rect);
+        [DllImport("user32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool GetWindowRect(nint hwnd, out Rect rect);
+        [DllImport("user32.dll")] internal static extern int GetWindowRgn(nint hwnd, nint region);
+        [DllImport("gdi32.dll", SetLastError = true)] internal static extern nint CreateRectRgn(int left, int top, int right, int bottom);
+        [DllImport("gdi32.dll")] internal static extern int OffsetRgn(nint region, int x, int y);
+        [DllImport("gdi32.dll")] internal static extern int SelectClipRgn(nint dc, nint region);
         [DllImport("user32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool ClientToScreen(nint hwnd, ref Point point);
         [DllImport("user32.dll", SetLastError = true)] internal static extern nint GetDC(nint hwnd);
         [DllImport("user32.dll")] internal static extern int ReleaseDC(nint hwnd, nint dc);

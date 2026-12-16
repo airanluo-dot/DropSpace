@@ -658,15 +658,75 @@
   <data name="LyricsOriginalFontPreview" xml:space="preserve"><value>The song goes on through the quiet night.</value></data>
   <data name="LyricsTranslationFontPreview" xml:space="preserve"><value>번역된 가사 미리보기</value></data>
   <data name="LyricsResetFonts" xml:space="preserve"><value>가사 크기 재설정</value></data>
+  <data name="TranslationSource" xml:space="preserve"><value>번역 소스</value></data>
+  <data name="TranslationBuiltIn" xml:space="preserve"><value>내장 로컬 모델</value></data>
+  <data name="TranslationLocal" xml:space="preserve"><value>외부 로컬 서비스</value></data>
+  <data name="TranslationCloud" xml:space="preserve"><value>클라우드 API</value></data>
+  <data name="TranslationProfile" xml:space="preserve"><value>연결 프로필</value></data>
+  <data name="TranslationChoose" xml:space="preserve"><value>연결 선택</value></data>
+  <data name="TranslationAdd" xml:space="preserve"><value>연결 추가</value></data>
+  <data name="TranslationEdit" xml:space="preserve"><value>연결 편집</value></data>
+  <data name="TranslationDelete" xml:space="preserve"><value>연결 삭제</value></data>
+  <data name="TranslationDeleteConfirm" xml:space="preserve"><value>이 연결과 저장된 API 키를 삭제할까요? 다른 연결을 선택할 때까지 번역이 중지됩니다.</value></data>
+  <data name="TranslationUse" xml:space="preserve"><value>저장 후 사용</value></data>
+  <data name="TranslationContinue" xml:space="preserve"><value>계속</value></data>
+  <data name="TranslationService" xml:space="preserve"><value>서비스</value></data>
+  <data name="TranslationCustom" xml:space="preserve"><value>사용자 지정</value></data>
+  <data name="TranslationProfileName" xml:space="preserve"><value>연결 이름</value></data>
+  <data name="TranslationAddress" xml:space="preserve"><value>기본 URL</value></data>
+  <data name="TranslationApiKey" xml:space="preserve"><value>API 키</value></data>
+  <data name="TranslationOptionalKey" xml:space="preserve"><value>API 키(선택 사항)</value></data>
+  <data name="TranslationShowKey" xml:space="preserve"><value>키 표시</value></data>
+  <data name="TranslationRemoveKey" xml:space="preserve"><value>키 지우기</value></data>
+  <data name="TranslationRemoveKeyHint" xml:space="preserve"><value>저장하면 이 기기에서 키가 삭제됩니다.</value></data>
+  <data name="TranslationKeyCleared" xml:space="preserve"><value>주소가 변경되었습니다. 해당 서비스의 키를 입력하세요.</value></data>
+  <data name="TranslationModelId" xml:space="preserve"><value>모델 ID</value></data>
+  <data name="TranslationModelHint" xml:space="preserve"><value>모델 선택 또는 ID 입력</value></data>
+  <data name="TranslationCheck" xml:space="preserve"><value>연결 테스트</value></data>
+  <data name="TranslationTest" xml:space="preserve"><value>번역 테스트</value></data>
+  <data name="TranslationConnecting" xml:space="preserve"><value>서비스 연결 중…</value></data>
+  <data name="TranslationConnected" xml:space="preserve"><value>연결됨 · 모델 {0}개</value></data>
+  <data name="TranslationTrialResult" xml:space="preserve"><value>번역 예시 · {0}</value></data>
+  <data name="TranslationAdvanced" xml:space="preserve"><value>고급 옵션</value></data>
+  <data name="TranslationTimeout" xml:space="preserve"><value>시간 제한(초)</value></data>
+  <data name="TranslationRetries" xml:space="preserve"><value>재시도 횟수</value></data>
+  <data name="TranslationConcurrency" xml:space="preserve"><value>동시 요청 수</value></data>
+  <data name="TranslationBatch" xml:space="preserve"><value>요청당 줄 수</value></data>
+  <data name="TranslationContext" xml:space="preserve"><value>참고할 이전 줄 수</value></data>
+  <data name="TranslationTemperature" xml:space="preserve"><value>샘플링 온도</value></data>
+  <data name="TranslationMaxTokens" xml:space="preserve"><value>최대 출력 토큰 수</value></data>
+  <data name="TranslationDefault" xml:space="preserve"><value>기본값</value></data>
+  <data name="TranslationCloudWarning" xml:space="preserve"><value>가사와 문맥이 선택한 서비스에 직접 전송됩니다. 번역 및 테스트 시 요금이 발생할 수 있습니다.</value></data>
+  <data name="TranslationLocalWarning" xml:space="preserve"><value>지정한 기기로 가사를 전송합니다. HTTP에서는 가사와 키가 암호화되지 않습니다. 공유 네트워크에서는 HTTPS를 사용하세요.</value></data>
+  <data name="TranslationRetryHint" xml:space="preserve"><value>명시적인 요청 제한 시에만 번역을 재시도합니다. 시간 초과 시 다시 보내지 않습니다.</value></data>
+  <data name="TranslationUsage" xml:space="preserve"><value>세션 토큰 · 입력 {0} · 출력 {1} · 합계 {2}</value></data>
+  <data name="TranslationPreviousTier" xml:space="preserve"><value>{1}을 다운로드할 때까지 설치된 {0}을 사용합니다.</value></data>
+  <data name="TranslationPreviousPurpose" xml:space="preserve"><value>새 모델을 설치할 때까지 오프라인으로 사용할 수 있습니다.</value></data>
+  <data name="TranslationNotConfigured" xml:space="preserve"><value>연결을 선택하거나 추가하세요.</value></data>
+  <data name="TranslationInvalidAddress" xml:space="preserve"><value>주소를 확인하세요. 로컬 서비스는 이 기기 또는 LAN 주소만, 클라우드는 HTTPS만 지원합니다.</value></data>
+  <data name="TranslationInvalidOptions" xml:space="preserve"><value>모델 ID와 연결 설정을 확인하세요.</value></data>
+  <data name="TranslationMissingKey" xml:space="preserve"><value>이 서비스의 API 키를 입력하세요.</value></data>
+  <data name="TranslationStorageError" xml:space="preserve"><value>보호된 연결에 접근할 수 없습니다. 현재 Windows 계정에서 다시 만드세요.</value></data>
+  <data name="TranslationAccessDenied" xml:space="preserve"><value>접근이 거부되었습니다. 키와 권한을 확인하세요.</value></data>
+  <data name="TranslationModelUnavailable" xml:space="preserve"><value>모델을 사용할 수 없습니다. 모델 ID와 API 경로를 확인하세요.</value></data>
+  <data name="TranslationRateLimited" xml:space="preserve"><value>요청 한도에 도달했습니다. 나중에 다시 시도하세요.</value></data>
+  <data name="TranslationInsufficientBalance" xml:space="preserve"><value>잔액 또는 할당량이 부족합니다.</value></data>
+  <data name="TranslationTimedOut" xml:space="preserve"><value>시간이 초과되어 번역을 다시 보내지 않았습니다.</value></data>
+  <data name="TranslationUnreachable" xml:space="preserve"><value>연결할 수 없습니다. 주소와 서비스 실행 상태를 확인하세요.</value></data>
+  <data name="TranslationInvalidResponse" xml:space="preserve"><value>응답 형식이 잘못되었습니다. 번역은 한 번에 1줄, 이전 문맥은 0줄로 설정해 보세요.</value></data>
+  <data name="TranslationRequestRejected" xml:space="preserve"><value>요청이 거부되었습니다. API 경로와 설정을 확인하세요.</value></data>
+  <data name="TranslationRedirect" xml:space="preserve"><value>리디렉션이 차단되었습니다. 최종 주소를 입력하세요.</value></data>
+  <data name="TranslationUnavailable" xml:space="preserve"><value>번역 서비스를 일시적으로 사용할 수 없습니다.</value></data>
   <data name="AiLyricsTitle" xml:space="preserve"><value>AI 가사</value></data>
   <data name="AiLyricsEnabled" xml:space="preserve"><value>AI 가사 번역 사용</value></data>
   <data name="AiLyricsGpuAcceleration" xml:space="preserve"><value>GPU 가속도</value></data>
   <data name="AiLyricsGpuAccelerationHelp" xml:space="preserve"><value>AI 번역에는 호환되는 GPU을 선호합니다. GPU 가속을 사용할 수 없거나 실패하는 경우 앱은 대신 CPU을 사용합니다. CPU만 사용하려면 이 기능을 끄세요. 이 기본 설정을 변경해도 AI가 켜지거나 모델이 다운로드되지 않습니다.</value></data>
+  <data name="AiLyricsCpuMemoryHint" xml:space="preserve"><value>CPU 번역을 시작하려면 사용 가능한 물리 메모리와 남은 커밋 한도가 각각 {0} GiB 이상이어야 합니다.</value></data>
   <data name="AiLyricsModel" xml:space="preserve"><value>번역 모델</value></data>
   <data name="AiLyricsStandardModel" xml:space="preserve"><value>기존 표준 모델(Q4)</value></data>
   <data name="AiLyricsSmallerModel" xml:space="preserve"><value>이전 컴팩트 모델 (IQ3)</value></data>
-  <data name="AiLyricsPlainBetaModel" xml:space="preserve"><value>Hy-MT2 1.8B Q8_0</value></data>
-  <data name="AiLyricsLargePlainBetaModel" xml:space="preserve"><value>Hy-MT2 7B Q8_0</value></data>
+  <data name="AiLyricsPlainBetaModel" xml:space="preserve"><value>Hy-MT3 1.8B Q8_0</value></data>
+  <data name="AiLyricsLargePlainBetaModel" xml:space="preserve"><value>Hy-MT3 7B Q8_0</value></data>
   <data name="AiLyricsLargePlainBetaHelp" xml:space="preserve"><value>더 큰 모델; 더 많은 메모리와 GPU 메모리가 필요합니다.</value></data>
   <data name="AiLyricsPlainBetaHelp" xml:space="preserve"><value>로컬 번역 모델.</value></data>
   <data name="AiLyricsLegacyModels" xml:space="preserve"><value>이전 모델 파일</value></data>
@@ -825,6 +885,9 @@
   <data name="DlcPackageProgress" xml:space="preserve"><value>{0} 다운로드 진행</value></data>
   <data name="DlcPackageAction" xml:space="preserve"><value>{0}: {1}</value></data>
   <data name="DlcOperationFailed" xml:space="preserve"><value>이 작업을 완료하지 못했습니다. 다시 시도하세요.</value></data>
+  <data name="DlcUpdateWorker" xml:space="preserve"><value>업데이트</value></data>
+  <data name="DlcUpdateAvailable" xml:space="preserve"><value>업데이트 가능</value></data>
+  <data name="DlcCudaReuse" xml:space="preserve"><value>설치된 NVIDIA 라이브러리가 검증을 통과하면 CUDA 추론 프로그램({0} MiB)만 다운로드합니다. 전체 복구 시 최대 {1} MiB를 다운로드합니다.</value></data>
   <data name="DlcCudaPurpose" xml:space="preserve"><value>호환되는 NVIDIA GPU에서 오프라인 AI 가사 가속; 설치된 모델을 재사용합니다.</value></data>
   <data name="DlcCudaUnsupported" xml:space="preserve"><value>호환되는 NVIDIA 드라이버가 필요합니다.</value></data>
   <data name="DownloadCustom" xml:space="preserve"><value>사용자 정의 파일 다운로드</value></data>

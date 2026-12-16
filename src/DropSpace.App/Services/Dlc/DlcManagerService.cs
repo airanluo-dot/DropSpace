@@ -1,4 +1,6 @@
 using DropSpace.Core.Downloads;
+using DropSpace.Core.Models;
+using DropSpace.Core.Lyrics;
 using DropSpace.Core.Abstractions;
 using Microsoft.Extensions.Logging;
 using DropSpace.Infrastructure.Storage;
@@ -82,10 +84,24 @@ public sealed class DlcManagerService : IAsyncDisposable
     {
         get
         {
-            lock (_sync) return _snapshots.Values.Where(item => item.Package.CanDownload ||
+            lock (_sync) return _snapshots.Values.Where(item => item.Package.CanDownload && !item.Package.ResumeOnly ||
                 item.Installation?.HasArtifacts == true).ToArray();
         }
     }
+
+    public string? InstalledModelFor(string selected)
+    {
+        lock (_sync)
+        {
+            bool Installed(string key) => _snapshots.TryGetValue(key, out var current) && current.Installation?.IsInstalled == true;
+            if (Installed(selected)) return selected;
+            return AiLyricsModelCatalog.PreviousFor(selected) is { } previous && Installed(previous.Id) ? previous.Id : null;
+        }
+    }
+
+    public bool IsActiveModel(string id, LyricsSettings lyrics) =>
+        lyrics.Enabled && lyrics.AiTranslationEnabled && lyrics.TranslationSource == LyricsTranslationSource.BuiltIn &&
+        InstalledModelFor(lyrics.AiModelId) == id;
 
     private void Publish(DlcPackageSnapshot snapshot)
     {
@@ -205,7 +221,9 @@ public sealed class DlcManagerService : IAsyncDisposable
                 _activeId = packageId;
             }
             provider = _providers.Single(p => p.Packages.Any(item => item.Id == packageId));
-            if (action == DlcPackageAction.Download && (!consent || !snapshot.Package.CanDownload || snapshot.Installation?.CanDownload == false))
+            if (action == DlcPackageAction.Download && (!consent || !snapshot.Package.CanDownload ||
+                snapshot.Installation?.CanDownload == false ||
+                snapshot.Package.ResumeOnly && snapshot.Installation is not { HasArtifacts: true, IsInstalled: false }))
                 throw new InvalidOperationException("Package download is unavailable or consent is missing.");
             if (action == DlcPackageAction.Delete && snapshot.Installation?.CanDelete == false)
                 throw new InvalidOperationException("This package is not owned by DropSpace.");

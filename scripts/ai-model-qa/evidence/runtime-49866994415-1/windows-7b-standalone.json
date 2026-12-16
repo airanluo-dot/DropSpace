@@ -1,0 +1,20 @@
+[
+  {
+    "kind": "standalone-abi-only",
+    "name": "plain-lyrics-worker.exe",
+    "readyMs": 15895,
+    "generatedMs": 58806,
+    "elapsedMs": 75575,
+    "replyChars": 11,
+    "exited": true
+  },
+  {
+    "kind": "standalone-abi-only",
+    "name": "plain-lyrics-worker-avx2.exe",
+    "readyMs": 22283,
+    "generatedMs": 6000,
+    "elapsedMs": 28933,
+    "replyChars": 11,
+    "exited": true
+  }
+]

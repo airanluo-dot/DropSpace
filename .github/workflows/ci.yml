@@ -602,11 +602,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: ./scripts/Get-ReviewedAiRuntime.ps1
 
-      - name: Stage exact reviewed CUDA metadata for this App checkout
+      - name: Stage exact reviewed CUDA metadata
         if: ${{ steps.reviewed-beta11.outputs.reuse != 'true' && steps.reviewed-beta12.outputs.reuse != 'true' && steps.reviewed-beta13.outputs.reuse != 'true' && steps.reviewed-beta14.outputs.reuse != 'true' && steps.reviewed-beta15.outputs.reuse != 'true' && steps.reviewed-beta16.outputs.reuse != 'true' }}
         shell: pwsh
         run: |
-          python scripts/stage-reviewed-cuda-metadata.py --app-commit $env:GITHUB_SHA
+          python scripts/stage-reviewed-cuda-metadata.py
           if ($LASTEXITCODE -ne 0) { throw 'Trusted CUDA metadata staging failed; App Release compilation is blocked.' }
 
       - name: Build WinUI application
@@ -823,8 +823,8 @@ jobs:
       - name: Reuse verified language bytes from cache, the reviewed PR build, or the pinned release
         shell: pwsh
         run: ./scripts/Reuse-BundledLyricsLanguageModel.ps1 -PrAssetDirectory "artifacts/next-beta-pr-validation"
-      - name: Bind existing independent CUDA component metadata to this checkout
-        run: python scripts/stage-reviewed-cuda-metadata.py --app-commit ${{ github.sha }}
+      - name: Stage the independent CUDA component manifest and descriptor
+        run: python scripts/stage-reviewed-cuda-metadata.py
       - name: Compile full Windows App and XAML without PR tests
         if: github.event_name == 'pull_request'
         shell: pwsh

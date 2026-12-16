@@ -39,3 +39,8 @@ src/DropSpace.Core/Lyrics/Data/*.txt -text
 # Bundled upstream licenses retain exact bytes.
 docs/licenses/framework7-icons-MIT.txt -text
 src/DropSpace.MusicBackground/ThirdParty/Lyricify/LICENSE.txt -text
+
+# The CUDA manifest and Windows captures keep producer bytes.
+scripts/ai-model-qa/evidence/cuda13-v2/** -text whitespace=cr-at-eol
+scripts/ai-model-qa/evidence/runtime-49866994415-1/** -text whitespace=cr-at-eol
+docs/licenses/tencent-hy-mt3-gguf-LICENSE.txt -text

@@ -1,12 +1,18 @@
 using System.Runtime.InteropServices;
+using DropSpace.Core.Lyrics;
 
 namespace DropSpace.Infrastructure.Lyrics;
 
 internal readonly record struct CpuMemorySnapshot(long AvailablePhysicalBytes, long AvailableCommitBytes);
 
 /// <summary>Conservative startup admission; the job cap and watchdog still enforce runtime limits.</summary>
-internal static class CpuInferenceMemoryPolicy
+public static class CpuInferenceMemoryPolicy
 {
+    // Surface the same startup threshold that the worker uses. This does
+    // not probe the user's hardware or predict a GPU allocation.
+    public static long RequiredForModel(AiLyricsModelDescriptor model) =>
+        RequiredAvailableBytes(ResidentInferenceMemoryPolicy.MaximumBytes(model.Sha256, "cpu"));
+
     internal const long SystemReserveBytes = 1024L * 1024 * 1024;
 
     internal static long RequiredAvailableBytes(long processMaximumBytes)

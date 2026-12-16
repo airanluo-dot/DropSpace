@@ -26,7 +26,7 @@
      </Grid>
     </DataTemplate></ListView.ItemTemplate>
    </ListView>
-   <TextBlock services:XamlResourceOverride.Uid="ClipboardIslandEmpty" Visibility="{Binding Empty, Converter={StaticResource BoolToVisibilityConverter}}" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+   <TextBlock x:Name="ClipboardEmptyHint" Text="{Binding EmptyMessage}" IsHitTestVisible="False" TextAlignment="Center" Visibility="{Binding Empty, Converter={StaticResource BoolToVisibilityConverter}}" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center"/>
   </Grid>
   <Grid Grid.Row="2" ColumnSpacing="10"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <TextBlock Text="{Binding Error}" FontSize="11" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>

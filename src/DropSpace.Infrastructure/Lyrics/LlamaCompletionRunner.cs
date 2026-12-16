@@ -293,7 +293,7 @@ public sealed class LlamaCompletionRunner : IPlainLyricsRunner
     internal static long MemoryBudgetFor(string? modelSha256) =>
         string.Equals(modelSha256, DropSpace.Core.Lyrics.AiLyricsModelCatalog.Compact.Sha256, StringComparison.OrdinalIgnoreCase)
             ? 1536L * 1024 * 1024
-            : string.Equals(modelSha256, DropSpace.Core.Lyrics.AiLyricsModelCatalog.ExperimentalLargePlain.Sha256, StringComparison.OrdinalIgnoreCase)
+            : DropSpace.Core.Lyrics.AiLyricsModelCatalog.IsLargeHash(modelSha256)
                 ? WindowsInferenceProcess.Hy7BMaximumMemoryBytes : WindowsInferenceProcess.MaximumMemoryBytes;
 
     internal static IReadOnlyList<string> ModelCompatibilityArguments(string? verifiedModelSha256) =>

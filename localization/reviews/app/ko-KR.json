@@ -2440,12 +2440,12 @@
       "3adddcca4bf52bfc802a359aa8180f0044db8f20e728ca144e40d7aae7bbfe90"
     ],
     "AiLyricsPlainBetaModel": [
-      "e1703bfe9a29525773034893ca987bf3e0f2c813a511dc13c60dcbf22a055752",
-      "e1703bfe9a29525773034893ca987bf3e0f2c813a511dc13c60dcbf22a055752"
+      "b3a5b9ddc4beeb6084c5d298619d86bbcbbd7a94b2caaa2f45ec130db41f8708",
+      "b3a5b9ddc4beeb6084c5d298619d86bbcbbd7a94b2caaa2f45ec130db41f8708"
     ],
     "AiLyricsLargePlainBetaModel": [
-      "a3a850a5018f22e33b7b4f505e6c7716dc6c74c3131af6c1102ed305ece49451",
-      "a3a850a5018f22e33b7b4f505e6c7716dc6c74c3131af6c1102ed305ece49451"
+      "64d069f168644398d8f0f97047cb591ee07c848870644a2ee9ea1c5dd713ffda",
+      "64d069f168644398d8f0f97047cb591ee07c848870644a2ee9ea1c5dd713ffda"
     ],
     "AiLyricsLargePlainBetaHelp": [
       "0f02a620b3d93a5f43e4ee45ffa6e6584b6f1618f13707f2e1a83c9d1e65678a",
@@ -4314,23 +4314,270 @@
     "UndoUnpinnedOne": [
       "cc01ced685983de33558f17c67a8715914931daf16b8fa2e5c0bc968b647ce07",
       "b936f5bc4a694673975380a57e20ac838bb5dd7c00c28fe6ffb829a231646418"
+    ],
+    "AiLyricsCpuMemoryHint": [
+      "5fc8df112d3e7bca9e0f65187adfe29929e2c8af0dc3c39319795d2e7a552772",
+      "dd02a6f2d1c1b5be8941cf1a02e20d4b8ec78a21d11d289535e83a03f342970d"
+    ],
+    "TranslationSource": [
+      "4ba5c6645965bf2d8200b9ab891d7c3ec7fac40e3e860d823a085c2b5b03dbc8",
+      "3e43c4297bc8c473558efead17d9d1d49bb74e8dd49ca8f8a2cc3cee646a34ff"
+    ],
+    "TranslationBuiltIn": [
+      "8fe5db25748cde127e9581f18c6aeeb9df09787727057aa86766864d4e8a843c",
+      "e2e18a2a7c04f982ec9998f9e74957fd29e2c7974a0db1c05e57fb6a552e9e24"
+    ],
+    "TranslationLocal": [
+      "bb57a619ad4ccc876d32bfa83a2333129f20f2802f8d1b1277110b7f7530aa17",
+      "d0f9a32948f5ea8906ebda45a8a1d5f49e336fdb395da9abf81e1f953e6b3105"
+    ],
+    "TranslationCloud": [
+      "76397ee48c77b04d0e34ee1813543c76f5ae2bdd7b8e8a276782da5f9b41fa8e",
+      "e27f0f40bafbe67332b21c22c5608e7bd35c79bd760b925e856d903490c1f24e"
+    ],
+    "TranslationProfile": [
+      "639a40e82b9a96f0cbeed5f006cf5634c8d1b990b3c83753c00a910fc268d2a6",
+      "6a563b4f402d004095f802c56b9106bce5f5a983d640b4b0aab7cf4374994a2b"
+    ],
+    "TranslationChoose": [
+      "5d554ff71ee5e4ffaa430f026a206263e19eb522a2d684496e81d1b848b5af46",
+      "fa0345b07a5ac3d2d3ef360e27234d91f577c9c7e2b09cf44cf0c9e6f8db0bc8"
+    ],
+    "TranslationAdd": [
+      "685f88ae3db24ee15edd7e342447d933e018a46d99e8878c21ce3065d93c21a9",
+      "9752f9237ef5d32f0a41ab18a3af010f28e7ca877fc2ccd5e07bb5aaac5644ab"
+    ],
+    "TranslationEdit": [
+      "047f9f951500f20a8d702bce4867ee54fc3e18ee43aa903b2fed06b9e163855f",
+      "352cc48f5540a48eacb3e880577d6cbfbf994e60352aba5680485da9d5945ed5"
+    ],
+    "TranslationDelete": [
+      "e960651babb1d7478b4be3995517dfe400a637964866472e175a9b71983776b1",
+      "94e1090193a77be12a9cd587a77e13e257ca066ca8532b989c3a63a6e3feea24"
+    ],
+    "TranslationDeleteConfirm": [
+      "9b174516d7af3f35d10c7d334bd81832184a2616c4f91217c72ffcc267663a83",
+      "75e65320558e78102db83fe7a3c172bfa0f935658b001a511d724875654d533c"
+    ],
+    "TranslationUse": [
+      "bf9278b9872a1294dc4ce7a5a7bfc0c433565a868f1710c57273fb6bf54e25c0",
+      "fb52934601bdfc967c2f5723ae7f56525bf4034e6d37db43c4d0fb4ed8232858"
+    ],
+    "TranslationContinue": [
+      "31fbef162594de01bab0cd525c51f74de7bcb15063029fa1a54b2cf5944c80d8",
+      "23a9f0224cc40ec08adbcb959e34e7dca175fbfa6b79e8a24adc18ce7d8bb608"
+    ],
+    "TranslationService": [
+      "d677190e0a9990e7d5fa9e4c1bbde44271fb8959c4acb6d43e02ed991128b4bf",
+      "06aff97f69dc060dd759b48f8b9d9c989562ff38dc9e2937feb21d41b7415560"
+    ],
+    "TranslationCustom": [
+      "494ca78f7374e46fb2de9ad9f2dbd4aaae89b50b2ca044177a1566a59e06627e",
+      "e1f51d662031b68d602f8339be7c402a80acb89ebeb065087d726d50079bacfc"
+    ],
+    "TranslationProfileName": [
+      "686d4d5d8ecd1a794780995589b9ff883f601e3b208c45979ac509ce7d7bcdd1",
+      "c770a5b777181266918ede09710011637637aa13b4b62d77d05e600492a3bb93"
+    ],
+    "TranslationAddress": [
+      "70589413a3c9793339fcf764276727ac652fa7dfe2f15fb5671251303a52ca49",
+      "be29653fe8aed198fc11c6a82c9434aedfadc4f655bf40217de53b047de8c987"
+    ],
+    "TranslationApiKey": [
+      "16f0ee47f993d6270c9059450473eea493ca8ae037f8877782ae2bc176f24d18",
+      "c0099f474b9d429bdeaae8c677287927577192467b31a64bce5b5a3dcc09a941"
+    ],
+    "TranslationOptionalKey": [
+      "c52dc612ce3ab0e23a66015c9c339c1af521bf71d2f0077327d1cc87c4bd4d8a",
+      "e6685123350cec648fa72f4dd57269dfc30f8eea3838950ef64217b7c1b80b34"
+    ],
+    "TranslationShowKey": [
+      "9a663fdd41daac8517c4eb7665e10d8f2a64a78add2969ce8ed60131e5160d8b",
+      "362f4c8765099bb0606fe88688fd456465a71fa3ebdbce16b875020503a90650"
+    ],
+    "TranslationRemoveKey": [
+      "ad512afde49e22a0220534d1369f0c462abca295eb6d18b054c5b9d444fcbebd",
+      "47933cbeca93434dd4f5816b9c8391cf657d14a22a55c4b6856386f0f5190268"
+    ],
+    "TranslationRemoveKeyHint": [
+      "2f0602338dc9ffdcf2152b23efb12e77c6b26e270f6770fd2b3714b0cc54e921",
+      "8f6f3291bdb77a5d0feb6d83f264cb23268916f90109ccc11ac1479bfc8512dd"
+    ],
+    "TranslationKeyCleared": [
+      "7a9a40647a1fa0a036ba8cc1243095b34f4046c966a2df050cc7f9fe5f60ee2a",
+      "f494d9eeb54abbe81a96c369b23f47237706ec1922d4266e99f4aa54eada1aef"
+    ],
+    "TranslationModelId": [
+      "089ef2b6dbb34fa9bb82acd6a7a001bf8859980102e4b39463bc39a9a0819491",
+      "f84b0001ab9fb614c8d598e9e3d541e3e6a665313b387444872aa21cc35f58ad"
+    ],
+    "TranslationModelHint": [
+      "4afd94eddd164113689e66e0717d84e8dc17ab3e17e864ff1315acd1eeb1a2cd",
+      "d48139c493deeb0e00e20252ace65ca31f62aaaae9bc4f3c33b2d5c3b0076f20"
+    ],
+    "TranslationCheck": [
+      "5bcf311b19d80c5645ce05f5fd36fc449412a6571ceb229fd483e9c415865912",
+      "4b39bb1b291b0b3ad50d771fce49e694f1cdf211367b6f634358de165d4f8b90"
+    ],
+    "TranslationTest": [
+      "b69b2cc0b904cfd034d0804b3a87b37b336f71f7fc515293d2a32cd52ddf48d3",
+      "2074e01552f8f8d459dee24c7b5a70319bf82220cd41d2a0953e0a09239a0c0b"
+    ],
+    "TranslationConnecting": [
+      "a03c8567adb21d351de2f63236119eb4a7bc8ade9f05c276b58441a79d7641d1",
+      "0fa4ebddbf65468a08065474dbf415ef52641c60465d92ac808b306e935d6cde"
+    ],
+    "TranslationConnected": [
+      "c12fe0af0528daf5f4728ca7362122c28f59bf5d566718afe80a1242ae7cae7a",
+      "6d1348ca76f30c4cd954c5e54673f4a0c9657e9585f39eb46de45877d168afaf"
+    ],
+    "TranslationTrialResult": [
+      "d6a9af462222d98f4002d91a12ebc965c1d9c91f1e957e1d60ffb5a7b258b101",
+      "035f2d4a2b62d7b2eefa659b8fb2494d341a62bc747211addcb5f87092387251"
+    ],
+    "TranslationAdvanced": [
+      "9443ff69463ef46b44b157857314868717154d30db2cac7ba70fc75b0225785c",
+      "a62b9519c860ed6b64ce89ebc86a0faa0fce36713e1cae3e7640661cd89afaec"
+    ],
+    "TranslationTimeout": [
+      "1f966032d11151c8753c9620f155e055f2c45ce4107d8b0f47f839953a441df7",
+      "0aa9c49b7166b55d1f313ae307ec9c712776f8de09d2ac7e1177d86d735568ec"
+    ],
+    "TranslationRetries": [
+      "cf8b5b9e77cfa9e4d611134ef1f97a7aae353607bce363e79522374d3d0f626d",
+      "a9fe2d7ad8e171856bf94e339a5ebfb55538275e559c83c8a4c59fcf4f14a3e0"
+    ],
+    "TranslationConcurrency": [
+      "1f1af42529f268c8e8a3cd6b37d16a8fa5e0dda63ad048264e077f2257242c43",
+      "7df804b09171169d3a36a006638422e69c5105b652522a02a0255ef25c7d4829"
+    ],
+    "TranslationBatch": [
+      "751bedc0d04072d090d3a0cbcbc9d4c1fcd6a2356d5f9895ec368d22ff2bf322",
+      "64b1dd078c2d208313a1726b41b2537b15f4b45c502982ae8b5f80d853e97d5e"
+    ],
+    "TranslationContext": [
+      "de4194d38893aac34567245287df8f97656173117e8ff7973e52aa0c9bb11bbf",
+      "5535a7f3a0120d7492e30d8f6df9e82cf23ccb39192636e01feb293beb5d3fc6"
+    ],
+    "TranslationTemperature": [
+      "b958ce8b871ab36b3ceee0e0f012b6182962b2db7926be0a670149f9fbd00b84",
+      "a192368d48d1468a0e8f8062ccb88cf5b7f6b125f98d2a74b744c3e232d8f2d5"
+    ],
+    "TranslationMaxTokens": [
+      "a60466e65d46ea6725d57c7883c7c7380f154a4c12d20497fa13a7b7664e0616",
+      "8ce916c912732c5490f0e33b2f157ae573890fd374fbea9d9101421b88272e40"
+    ],
+    "TranslationDefault": [
+      "21b111cbfe6e8fca2d181c43f53ad548b22e38aca955b9824706a504b0a07a2d",
+      "10ccf42a824aaa496258cd6a6c2518ef04a58f5c280557cfaa4ce4e684f7d162"
+    ],
+    "TranslationCloudWarning": [
+      "731cb2ffcb6300b59e27d2167615cb069c0f84ee87796821f8e26132a5643e67",
+      "79233e33dbb4eea48a3db3ff2cb5a993f5acffbab0ce5de650d5d53694c2a853"
+    ],
+    "TranslationLocalWarning": [
+      "737a5a588c0d13ace4013ff31bb3e1e3c419562397873d769ce11ae9bfed098b",
+      "87e9a1cf26e5fcf2df52b0c97ce22bf1b5159e6642f3f622803d32b861c17fb1"
+    ],
+    "TranslationRetryHint": [
+      "bc3350ac243cb8b1662a0268b95f9c25faa0cf6c1f58ed9dc3d9859503cb8693",
+      "04bd31e2ec976c38710330d7519ee1e337c0ce053333c4c2821b1930128ab399"
+    ],
+    "TranslationUsage": [
+      "2e5c6debe8168e889641b58d11f3e14a8ee2687e34bed942e47384a2572357b0",
+      "504db23cbcbe3e70667ed57f198f8c84d123f69e2be3df2a632c42026adfe395"
+    ],
+    "TranslationPreviousTier": [
+      "39cde5035a84556e9c776d57f6332cf2980412fa3b18af233b1404fb9b09c259",
+      "7ac9bf3260e661e779b5710609acb8814afb680a9b5a6926c7116fee77d74f62"
+    ],
+    "TranslationPreviousPurpose": [
+      "00d1686fa32e7e3441dee824a7e4910eed3f4961dc052d672d893e7644b13443",
+      "864fb781f01c7e6344083e1bead0c7883e5893734cf934da2349582c93aa27b3"
+    ],
+    "TranslationNotConfigured": [
+      "cc9ce5d6aabe305e6f92ded0ad7419f920cf14c4f3b51f7469053250b4481c76",
+      "0d583ba7d2e3b44ec7a186c60fefceea67acc6039030c9f6e86e6e5bcc4b4ca0"
+    ],
+    "TranslationInvalidAddress": [
+      "69f5550411934dae2ff5ba74319eba015275108ba8663a9230d57f5bf6edca48",
+      "01fbaf5c27067eb8c196aa6a333417ecf62edeb7bf98131f44c133b53fe2c1c9"
+    ],
+    "TranslationInvalidOptions": [
+      "4f4980a84397dc832b83b98e736908b4c48203cb9030b4e908356d6e6c60842e",
+      "f4f28d3fd2bab7395fa8d3bf0f04202e9a2d43ee45401ade9ef0d19369560702"
+    ],
+    "TranslationMissingKey": [
+      "4d997d8ccba3bbb7c2e0375c6ad2561b3834eb78b22677dfae8c8d7047714bfc",
+      "e78deaeb70e5a423b0ee274853ae2a924bf93cc6fd1d41cb6d78680712ce89a4"
+    ],
+    "TranslationStorageError": [
+      "39e130e007f3688cd1a76c3924dc94d01bf1f2bbe266bfad8425d848ec9ff3c8",
+      "4b30f80136fdcf753ea894f6b5c1d6dc799f3e23868bbc3b020831e855408110"
+    ],
+    "TranslationAccessDenied": [
+      "af0c4a27915552989df4cee45ced9925ed788fd28a25190ef3efc40e14833c5d",
+      "3f98b15dd1820c8a3a5f628c1b2b1ff5b46ec5aed4452f905c5640dcd00b92c0"
+    ],
+    "TranslationModelUnavailable": [
+      "508f57da593e2defbfd4951ddaad71253247d5daa4146f9ed7859b499d21c324",
+      "530574d00c7b53c1c8656436b7989c9d2ef64102871f050eec9ad504d44ca87d"
+    ],
+    "TranslationRateLimited": [
+      "f60c7fbca145f531b2e628c1ea252011975db962bc019450bfa994c6080c06b0",
+      "17322aefde114e3ac6447b32c2975f17886000c4475c566f700cebfc9af3fce0"
+    ],
+    "TranslationInsufficientBalance": [
+      "eeff2b8091ddd2fd30129c645c2ff74d2e250098f2af79acd1dca6ec467ababc",
+      "a5c3bdadb0a6e5ad5a21d47a036696555a9d2fe6cd45c423af90722109d353a6"
+    ],
+    "TranslationTimedOut": [
+      "dd67513f611bd3b97bb42a47dc564381cf9bee975b0348ded5efa7d0d86f0d5a",
+      "51e0f1d3bf029609a5b2a888d8717e725d8291cc91634323168633868b03634b"
+    ],
+    "TranslationUnreachable": [
+      "540fab40bcdbb351ca2a2c71825c59e789c93322b61b1fcc204c9d4a4dd449f7",
+      "fe22ec281274a0ce0d0c3fbc4020486165d8055014746ea5676e939bfa712554"
+    ],
+    "TranslationInvalidResponse": [
+      "51e3103e38aab30a9f46b1887c2629cf27d3853c563a657433acd940bcee9100",
+      "bfb8134c58b24eacbb2a66aa86ea20abf51389753e4e18a3c6cd3da986cb3950"
+    ],
+    "TranslationRequestRejected": [
+      "d686f97baa2bc0c2b4341ebe770565349e34044cab8c20c39dba8fa8c0f91bd2",
+      "1b65b3b0fa72c544a44be1327b6625e0e7855683ea07c828ae142b9f34639fc4"
+    ],
+    "TranslationRedirect": [
+      "31030120e997cf0868e6cbf3ce8873c5bed3c4db3f76b12960727997a0be3cab",
+      "777c46b4374d2b7663919de72679afc38427c4a2c433745db9b9d1c388ec2762"
+    ],
+    "TranslationUnavailable": [
+      "8256482a9ba88166b3d531c0f6310df984ef9ac1f113c90e1861d730b60718fb",
+      "4eeb6dbb379b5ef18b40a6ae1047bbde115ffa4134929e5faca6c9d352702849"
+    ],
+    "DlcUpdateWorker": [
+      "c1c1009d3f37ec058070a62e22caf9ac9dae2169d452487c5c271a8bcf57a291",
+      "9ea9bd59e20c2e511d024bdc666763e474a32f680bde8ff3852ff362c25b8b48"
+    ],
+    "DlcUpdateAvailable": [
+      "ff8b555d818f0b25bbdd1bec8b479660bac7fc276acbe993e759bf67fed32c34",
+      "f3896a51b4f6612e41fffe175775dfd5596928db28f6b8ff9b0dd618931461a0"
+    ],
+    "DlcCudaReuse": [
+      "b8695fdc259be6f9dad7b6e287e4347e0536ee1ca7a55157faa836002a92e402",
+      "a9724589770aeafea5174dc45d0491362618c752590cc2e59ffbbffc8f3dedae"
     ]
   },
-  "reviewedBy": "Codex, group actions, counts and pin undo messages",
-  "reviewedAt": "2026-12-16T15:40:29.150Z",
+  "reviewedBy": "Codex, ko-KR CUDA worker update, verified library reuse and full repair sizes",
+  "reviewedAt": "2026-12-16T19:09:12.745Z",
   "initialReviewMethod": "app_resources: initial machine-assisted UI translations with regional/context/high-risk review; authored installer custom UI; no automatic semantic certification",
   "latestReviewScope": {
     "ids": [
-      "UnpinBatch",
-      "ItemCount",
-      "ItemCountOne",
-      "OverlayItemCount",
-      "UndoPinnedOne",
-      "UndoUnpinnedOne",
-      "UndoPinned",
-      "UndoUnpinned"
+      "DlcUpdateWorker",
+      "DlcUpdateAvailable",
+      "DlcCudaReuse"
     ],
-    "reviewedBy": "Codex, group actions, counts and pin undo messages",
-    "reviewedAt": "2026-12-16T15:40:29.150Z"
+    "reviewedBy": "Codex, ko-KR CUDA worker update, verified library reuse and full repair sizes",
+    "reviewedAt": "2026-12-16T19:09:12.745Z"
   }
 }

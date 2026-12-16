@@ -1,0 +1,47 @@
+{
+  "checks": [
+    "Historical CUDA archive hash",
+    "Reviewed independent CUDA v2",
+    "Only the worker is expected on a valid v1 installation",
+    "Previous Q8 weights can use an existing v1 worker",
+    "New Q8 weights cannot be sent to the retired worker",
+    "Consent required CUDA",
+    "Consent required Model",
+    "Cancel an in-progress CUDA worker download",
+    "Cancellation retains old working installation",
+    "Upgrade traffic was worker only",
+    "CUDA inventory complete",
+    "Reopen installed CUDA with all libraries verified",
+    "Worker locked under lease",
+    "A modified dependency cannot activate and can be repaired",
+    "Local validated v1 libraries repair a v2 dependency without any network or worker replacement",
+    "Remove only CUDA-owned files",
+    "Cold install uses both split archives and verifies all DLLs",
+    "Cancel an in-progress model download",
+    "No partial model published",
+    "Recover model with full digest",
+    "Verified model survives offline restart without another network request",
+    "Reject modified model with unchanged length and write time",
+    "Delete only selected package"
+  ],
+  "outcomes": [
+    {
+      "type": "worker",
+      "ms": 2839,
+      "bytes": 682164960,
+      "requests": 2,
+      "libraries": 0
+    },
+    {
+      "type": "cold",
+      "ms": 9827,
+      "requests": 3,
+      "libraries": 1
+    },
+    {
+      "type": "small",
+      "ms": 21685,
+      "bytes": 1908528448
+    }
+  ]
+}

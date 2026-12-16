@@ -1,0 +1,115 @@
+[
+  {
+    "Id": "hy-mt3-18-q8-plain-beta",
+    "Bytes": 1908528448,
+    "Sha256": "03e246991a57d31fe01ac203331e032eabd327ffd0098e570411b811f6119af8",
+    "snapshot": {
+      "AvailablePhysicalBytes": 13903740928,
+      "AvailableCommitBytes": 17660829696
+    }
+  },
+  {
+    "variant": "avx2",
+    "locked": true,
+    "corrected": true
+  },
+  {
+    "variant": "avx2",
+    "modelReplacementRejected": true,
+    "noChild": true
+  },
+  {
+    "variant": "avx2",
+    "pass": 0,
+    "denied": true,
+    "backend": "cpu",
+    "LastExecutionUsedCpuFallback": false,
+    "ms": 4865,
+    "replyChars": 11,
+    "PeakWorkingSet64": 2234597376,
+    "PrivateMemorySize64": 2540314624
+  },
+  {
+    "variant": "avx2",
+    "pass": 1,
+    "denied": true,
+    "backend": "cpu",
+    "LastExecutionUsedCpuFallback": false,
+    "ms": 1563,
+    "replyChars": 6,
+    "PeakWorkingSet64": 2234609664,
+    "PrivateMemorySize64": 2540318720
+  },
+  {
+    "variant": "avx2",
+    "interrupted": true,
+    "stopped": true,
+    "unlocked": true
+  },
+  {
+    "variant": "cpu",
+    "locked": true,
+    "corrected": true
+  },
+  {
+    "variant": "cpu",
+    "pass": 0,
+    "denied": true,
+    "backend": "cpu",
+    "LastExecutionUsedCpuFallback": false,
+    "ms": 16092,
+    "replyChars": 11,
+    "PeakWorkingSet64": 2234789888,
+    "PrivateMemorySize64": 2540187648
+  },
+  {
+    "variant": "cpu",
+    "pass": 1,
+    "denied": true,
+    "backend": "cpu",
+    "LastExecutionUsedCpuFallback": false,
+    "ms": 10470,
+    "replyChars": 6,
+    "PeakWorkingSet64": 2234802176,
+    "PrivateMemorySize64": 2540187648
+  },
+  {
+    "variant": "cpu",
+    "interrupted": true,
+    "stopped": true,
+    "unlocked": true
+  },
+  {
+    "variant": "vulkan",
+    "locked": true,
+    "corrected": true
+  },
+  {
+    "variant": "vulkan",
+    "pass": 0,
+    "denied": true,
+    "backend": "cpu",
+    "LastExecutionUsedCpuFallback": true,
+    "ms": 5254,
+    "replyChars": 11,
+    "PeakWorkingSet64": 2233659392,
+    "PrivateMemorySize64": 2539671552
+  },
+  {
+    "variant": "vulkan",
+    "pass": 1,
+    "denied": true,
+    "backend": "cpu",
+    "LastExecutionUsedCpuFallback": true,
+    "ms": 1615,
+    "replyChars": 6,
+    "PeakWorkingSet64": 2233659392,
+    "PrivateMemorySize64": 2539671552
+  },
+  {
+    "variant": "vulkan",
+    "interrupted": true,
+    "stopped": true,
+    "unlocked": true
+  }
+]

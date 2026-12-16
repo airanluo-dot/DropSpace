@@ -1,3 +1,4 @@
+import {verifyCudaComponent} from './cuda-component.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -19,6 +20,7 @@ export const modelDeliverySourcePaths = Object.freeze([
   'src/DropSpace.Infrastructure/Lyrics/AiModelDeliveryManifest.cs',
   'src/DropSpace.Infrastructure/DropSpace.Infrastructure.csproj',
   'src/DropSpace.Infrastructure/Lyrics/Manifests/models-hy-mt2-q8-v1.json',
+  'src/DropSpace.Infrastructure/Lyrics/Manifests/models-hy-mt3-q8-v1.json',
 ]);
 export const languageIdentificationSourcePaths = Object.freeze([
   'src/DropSpace.Core/Lyrics/LyricsWholeTrackAdmission.cs',
@@ -87,6 +89,30 @@ export const sourcePaths = Object.freeze([
   'src/DropSpace.Infrastructure/Lyrics/LyricsTranslationProgress.cs',
   'src/DropSpace.Infrastructure/Lyrics/PersistentPlainLyricsRunner.cs',
   'src/DropSpace.App/Services/Media/AiLyricsService.cs',
+  // The external service boundary and independent native producer inputs.
+  'src/DropSpace.App/Services/ClipboardCaptureService.cs',
+  'src/DropSpace.App/Views/Music/AiLyricsSettingsCard.Connections.cs',
+  'src/DropSpace.App/Views/Music/TranslationProfileEditor.cs',
+  'src/DropSpace.Core/Lyrics/TranslationConnection.cs',
+  'src/DropSpace.Core/Policies/ClipboardPrivacyPolicy.cs',
+  'src/DropSpace.Infrastructure/Lyrics/ChatTranslationClient.cs',
+  'src/DropSpace.Infrastructure/Lyrics/LyricsTranslationProvider.cs',
+  'src/DropSpace.Infrastructure/Lyrics/TranslationCredentials.cs',
+  'src/DropSpace.Infrastructure/Lyrics/TranslationProfileStore.cs',
+  'scripts/Build-CudaDistribution.ps1',
+  'scripts/ai-model-qa/evidence/cuda13-v2/producer.json',
+  'scripts/ai-model-qa/evidence/cuda13-v2/cuda-runtime-manifest.json',
+  'scripts/ai-model-qa/evidence/cuda13-v2/cuda-runtime-component.json',
+  'src/DropSpace.App/Services/Dlc/DlcProgressPresentation.cs',
+  'src/DropSpace.App/Services/Agent/PackagesAgentDomain.cs',
+  'docs/licenses/tencent-hy-mt3-gguf-LICENSE.txt',
+  'scripts/record-cuda-distribution.py',
+  'scripts/cuda-component.mjs',
+  'scripts/build-dependencies/cuda/windows-13.4.1.json',
+  'scripts/Build-ResidentDistribution.ps1',
+  'scripts/ai-model-qa/evidence/runtime-49866994415-1/build-dependencies.json',
+  'scripts/ai-model-qa/evidence/runtime-49866994415-1/runtime-manifest.json',
+  'localization/policy.json',
   // CUDA download/ownership and shared DLC management are production inputs.
   'src/DropSpace.Core/Abstractions/IDlcPackageProvider.cs',
   'src/DropSpace.Infrastructure/Lyrics/CudaDriverAvailability.cs',
@@ -419,6 +445,7 @@ export const sourcePaths = Object.freeze([
   'src/DropSpace.Infrastructure/Lyrics/LrclibLyricsProvider.Originals.cs',
   'src/DropSpace.Infrastructure/Lyrics/QqMusicLyricsProvider.Catalogue.cs',
   'src/DropSpace.App/Services/Diagnostics/AgentIntegrationCheck.cs',
+  'src/DropSpace.App/ViewModels/ClipboardIslandViewModel.cs',
   ...residentSourcePaths,
 ]);
 export const productionPromptProfile = 'production-plain-hy';
@@ -482,7 +509,24 @@ export function readSourceFingerprint(root) {
   const embeddedPaths = [...manifests, ...moduleIntegrationSourcePaths.filter(name => name.endsWith('.json'))];
   assert.deepEqual(embeddedJson.map(resource => resource.path).sort(), [...embeddedPaths].sort(), 'Reviewed delivery/catalog JSON must actually be embedded exactly once');
   const delivery = readText(root, 'src/DropSpace.Infrastructure/Lyrics/AiModelDeliveryManifest.cs');
-  const resourceNames = [...delivery.matchAll(/GetManifestResourceStream\(\s*"([^"]+)"\)/g)].map(match => match[1]);
+  const prefix = singleMatch(delivery, /GetManifestResourceStream\(\s*"([^"]+)" \+ name\)/g, 'Model resource prefix');
+  const resourceNames = [...delivery.matchAll(/ReadInto\(result, "([^"]+)", (\d+), (\w+), (\w+)\);/g)].map(([,name,bytes,key,origin]) => {
+    const data = fs.readFileSync(path.join(root, 'src/DropSpace.Infrastructure/Lyrics/Manifests', name));
+    assert.equal(data.length, Number(bytes), 'Delivery manifest length');
+    const value = field => singleMatch(delivery, new RegExp('const string ' + field + ' = "([^"]+)";','g'),field);
+    assert.equal(sha256(data), value(key), 'Delivery manifest SHA256');
+    const manifest = JSON.parse(data);
+    assert.equal(value(origin), 'https://github.com/airanluo-dot/DropSpace/releases/download/' + manifest.releaseTag + '/');
+    for (const model of manifest.models) {
+      assert.equal(model.parts.reduce((total,part) => total + part.bytes, 0), model.fullsize);
+      for (const [index, part] of model.parts.entries()) {
+        assert.equal(part.order,index + 1);
+        assert.equal(part.url,value(origin) + part.name);
+        assert.match(part.sha256, hashPattern);
+      }
+    }
+    return prefix + name;
+  });
   assert.deepEqual(resourceNames.sort(), embeddedJson.filter(resource => modelDeliverySourcePaths.includes(resource.path)).map(resource => resource.logicalName).sort(), 'Model delivery resource binding does not match the production reader');
   const languageReader = readText(root, 'src/DropSpace.Infrastructure/Lyrics/FastTextLanguageIdentifier.cs');
   const languageManifestName = singleMatch(languageReader, /private const string ManifestResource = "([^"]+)";/g, 'Language model manifest resource');
@@ -506,6 +550,8 @@ export function readSourceFingerprint(root) {
   // A BOM or CRLF changes the checked embedded resource identity. Normalize
   // source text only; hash manifest resources exactly as they are packaged.
   const files = sourcePaths.map(name => ({ path: name, sha256: sha256((embeddedPaths.includes(name)
+    || name.startsWith('scripts/ai-model-qa/evidence/cuda13-v2/')
+    || name === 'docs/licenses/tencent-hy-mt3-gguf-LICENSE.txt'
     || name === 'src/DropSpace.Core/Lyrics/Data/RecordingNameAliases.json')
     ? fs.readFileSync(path.join(root, name)) : readText(root, name)) }));
   return { algorithm: 'sha256-source-lf-embedded-bytes-v2', files, sha256: sha256(JSON.stringify(files)) };
@@ -538,14 +584,18 @@ export function readScope(root) {
   // Check the actual worker launch builder and parse the compiled helper's frozen
   // sampler flags. A legacy one-shot launch is no longer production evidence.
   assert.match(runner, /BuildArguments\(string modelPath, bool gpu\) =>\s*BuildArguments\(modelPath, gpu, AiLyricsModelCatalog\.ExperimentalPlain\.Sha256\);/, 'Unrecognized default resident startup arguments');
-  assert.match(runner, /var model = AiLyricsModelCatalog\.FindSelectableByHash\(verifiedModelSha256\) \?\?\s*throw new InvalidDataException/, 'Resident model arguments require a verified selectable identity');
-  assert.match(runner, /var arguments = new List<string> \{ "--model", Path\.GetFullPath\(modelPath\), "--mode", gpu \? gpuBackend : "cpu" \};\s*if \(model == AiLyricsModelCatalog\.ExperimentalLargePlain\)\s*arguments\.AddRange\(\["--model-profile", "hy-mt2-7b-q8"\]\);\s*return arguments\.AsReadOnly\(\);/, 'Unrecognized model-specific resident startup arguments');
+  assert.match(runner, /var model = AiLyricsModelCatalog\.FindRunnableByHash\(verifiedModelSha256\) \?\?\s*throw new InvalidDataException/, 'Resident model arguments require a verified runnable Q8 identity');
+  assert.match(runner, /var arguments = new List<string> \{ "--model", Path\.GetFullPath\(modelPath\), "--mode", gpu \? gpuBackend : "cpu" \};\s*if \(model != AiLyricsModelCatalog\.ExperimentalPlain\)\s*arguments\.AddRange\(\["--model-profile", WorkerProfile\(model\)\]\);\s*return arguments\.AsReadOnly\(\);/, 'Unrecognized model-specific resident startup arguments');
+  const profileMappings = [...runner.matchAll(/model == AiLyricsModelCatalog\.(\w+) \? "([^"]+)" :/g)].map(match => match.slice(1));
+  assert.deepEqual(profileMappings, [['ExperimentalPlain','hy-mt3-1.8b-q8'],['ExperimentalLargePlain','hy-mt3-7b-q8'],
+    ['PreviousPlain','hy-mt2-1.8b-q8'],['PreviousLargePlain','hy-mt2-7b-q8']]);
+  assert.match(runner, /profile\.GetString\(\) != WorkerProfile\(model\)/, 'Model profile handshake is required');
   assert.match(runner, /return BuildArguments\(modelPath, gpu, verifiedModelSha256, "vulkan"\);/, 'Default GPU routing must preserve Vulkan');
   assert.match(runner, /if \(gpuBackend is not \("vulkan" or "cuda"\)\) throw new ArgumentOutOfRangeException\(nameof\(gpuBackend\)\);/, 'Resident GPU routing requires the validated CUDA/Vulkan allowlist');
   const nativeArguments = ['--model', '$MODEL', '--mode', 'cpu'];
   const windowsProcess = readText(root, 'src/DropSpace.Infrastructure/Lyrics/WindowsInferenceProcess.cs');
   const memoryMiB = name => Number(singleMatch(windowsProcess, new RegExp(`internal const long ${name} = ([0-9]+)L \\* 1024 \\* 1024 \\* 1024;`, 'g'), `Production ${name}`)) * 1024;
-  assert.match(legacyRunner, /ExperimentalLargePlain\.Sha256, StringComparison\.OrdinalIgnoreCase\)\s*\? WindowsInferenceProcess\.Hy7BMaximumMemoryBytes : WindowsInferenceProcess\.MaximumMemoryBytes;/, 'Unrecognized model-specific process memory budgets');
+  assert.match(legacyRunner, /AiLyricsModelCatalog\.IsLargeHash\(modelSha256\)\s*\? WindowsInferenceProcess\.Hy7BMaximumMemoryBytes : WindowsInferenceProcess\.MaximumMemoryBytes;/, 'Unrecognized model-specific process memory budgets');
   const perLineSeconds = Number(singleMatch(runner, /_requestTimeout = requestTimeout \?\? TimeSpan\.FromSeconds\((\d+)\);/g, 'Production per-line deadline'));
   assert.match(runner, /private readonly TimeSpan _requestTimeout;/, 'Resident request deadline must be privately owned');
   assert.match(runner, /internal PersistentPlainLyricsRunner\([\s\S]*?TimeSpan\? requestTimeout = null\)/, 'Test deadline injection must remain internal');
@@ -553,6 +603,7 @@ export function readScope(root) {
   assert.match(runner, /ObjectDisposedException\.ThrowIf\(_disposed, this\);\s*deadline\.CancelAfter\(_requestTimeout\);/, 'Production request must use the reviewed deadline');
   const executionLimits = {
     wholeSongSeconds: integerConstant('WholeSongSeconds'),
+    coldStartSeconds: perLineSeconds,
     perLineSeconds,
     memoryMiB: memoryMiB('MaximumMemoryBytes'),
     maximumPromptBytes: integerConstant('MaximumPromptBytes'), maximumOutputBytes: integerConstant('MaximumOutputBytes'),
@@ -564,7 +615,7 @@ export function readScope(root) {
     assert.ok([ordinaryModelId, largeModelId].includes(model.id), 'Unrecognized shipping model resource profile');
     const large = model.id === largeModelId;
     return [model.id, {
-      nativeArguments: large ? [...nativeArguments, '--model-profile', 'hy-mt2-7b-q8'] : nativeArguments,
+      nativeArguments: large ? [...nativeArguments, '--model-profile', 'hy-mt3-7b-q8'] : nativeArguments,
       cpuMemoryAdmission: { minimumAvailableBytes: (memoryMiB(large ? 'Hy7BMaximumMemoryBytes' : 'MaximumMemoryBytes') + 1024) * 1024 * 1024, policy: 'process-cap-plus-1GiB-reserve' },
       executionLimits: { ...executionLimits, memoryMiB: memoryMiB(large ? 'Hy7BMaximumMemoryBytes' : 'MaximumMemoryBytes') },
     }];
@@ -578,17 +629,16 @@ export function readScope(root) {
     return JSON.parse(value);
   });
   assert.ok(!samplerArguments.includes('-j'), 'Plain production evidence cannot use a JSON grammar');
-  // Beta11 reuses the original reviewed CPU/Vulkan bytes. Never relabel those
-  // binaries as compiled from the newer optional research/CUDA helper source.
-  // This pin is code-owned; an approval record cannot choose a different runtime.
-  const reusedManifestBytes = fs.readFileSync(path.join(root, 'scripts/ai-model-qa/evidence/runtime-37095011004-1/runtime-manifest.json'));
-  assert.equal(sha256(reusedManifestBytes), 'b492e2f0413449d69e0e37536b941e9e30c2b31c692732a5385ae8c9c6f9deab', 'Reused native runtime manifest changed');
-  const reusedManifest = JSON.parse(reusedManifestBytes.toString('utf8').replace(/^\uFEFF/, ''));
+  const runtimeBytes = fs.readFileSync(path.join(root, 'scripts/ai-model-qa/evidence/runtime-49866994415-1/runtime-manifest.json'));
+  assert.equal(sha256(runtimeBytes), '0f16729e8fb45f917d4b7f22c591b6e2943bde4d464351ba9f67431d8836b51b', 'Reviewed native runtime manifest changed');
+  const compiled = JSON.parse(runtimeBytes);
   const currentNativeWorkerSourceSha256 = sha256(residentSourcePaths.map(name => readText(root, name)).join('\n'));
+  assert.equal(compiled.resident.sourceSha256, currentNativeWorkerSourceSha256, 'Reviewed worker was built from a different native source');
+  assert.match(helper, /auto model_profile = dropspace::model_profile::hy_mt3_1_8b_q8;/);
   const resident = {
     protocol: Number(singleMatch(runner, /public const int ProtocolVersion = (\d+);/g, 'Resident protocol version')),
     profile: singleMatch(runner, /public const string ResidentProfileId = "([^"]+)";/g, 'Resident profile identity'),
-    sourceSha256: reusedManifest.resident.sourceSha256,
+    sourceSha256: compiled.resident.sourceSha256,
   };
   const admission = readJson(root, admissionPath);
   const fixtureBytes = fs.readFileSync(path.join(root, fixturePath));
@@ -920,11 +970,92 @@ function timestamp(value, label) {
   return parsed;
 }
 
+// This decision covers exactly two new official weights in this Beta. It
+// cannot reuse a host-only review, certify semantics or authorize a Stable.
+const modelUpgradeStatus = 'owner-directed-experimental-model-upgrade';
+function validateModelUpgrade(root, report, scope) {
+  const release = 'v1.4.0-beta.5';
+  assert.equal(scope.releaseVersion, release);
+  assert.equal(report.publicationAuthorization?.releaseVersion, release);
+  assert.equal(report.publicationAuthorization?.reference, report.ownerDecision?.path);
+  assert.equal(report.userAcceptance?.reference, report.ownerDecision?.path);
+  const request = readEvidence(root, report.ownerDecision, 'Model upgrade instruction').toString('utf8');
+  assert.ok(request.includes(release) && request.includes('Hy-MT3 1.8B') && request.includes('7B Q8_0'));
+  assert.equal(report.semanticApproved, false);
+  assert.equal(report.physicalCudaVerified, false);
+  assert.equal(report.physicalVulkanVerified, false);
+  const models = readJson(root, 'src/DropSpace.Infrastructure/Lyrics/Manifests/models-hy-mt3-q8-v1.json').models;
+  assert.deepEqual(models.map(model => model.modelId), ['hy-mt3-18-q8-plain-beta','hy-mt3-7b-q8-plain-beta']);
+  assert.deepEqual(scope.shippingModels, models.map(model => ({id:model.modelId, bytes:model.fullsize, sha256:model.fullsha})));
+  assert.deepEqual(report.upstream, models.map(model => model.upstream));
+  const catalog = readText(root, sourcePaths[0]);
+  for (const model of models) {
+    assert.ok(catalog.includes('new Uri("' + model.upstream.url + '")'));
+    assert.match(model.upstream.url, /^https:\/\/huggingface\.co\/tencent\/Hy-MT3-(?:1\.8B|7B)-GGUF\/resolve\/[a-f0-9]{40}\/Hy-MT3-(?:1\.8B|7B)-Q8_0\.gguf$/);
+  }
+  assert.equal(scope.currentNativeWorkerSourceSha256, scope.runtime.resident.sourceSha256);
+  assert.match(readText(root, 'src/DropSpace.Core/Models/NativeIslandSettings.cs'),
+    /enum LyricsTranslationSource \{ BuiltIn, LocalService, CloudApi \}/);
+  const observed = JSON.parse(readEvidence(root, report.comparison, 'Separate synthetic line reviews'));
+  assert.equal(observed.semanticApproved, false);
+  assert.deepEqual(observed.rows.map(({tier, setSize}) => [tier, setSize]), [['1.8B',60],['7B',60],['1.8B',64],['7B',64]]);
+  for (const row of observed.rows) {
+    for (const group of [row.previous, row.current]) {
+      assert.equal(Object.values(group).reduce((a,b) => a+b, 0), row.setSize);
+    }
+    assert.equal(row.currentMajor.length, row.current.major);
+    assert.equal(row.previousMajor.length, row.previous.major);
+    assert.deepEqual(row.newMajor, row.currentMajor.filter(id => !row.previousMajor.includes(id)));
+  }
+  // These receipts are functional IPC probes and memory admission results,
+  // separate from the standardized whole-song review matrix below.
+  assert.equal(report.workerChecks.runId, 49876322162);
+  for (const [index, key] of ['small','large'].entries()) {
+    const [input,...observations] = JSON.parse(readEvidence(root,report.workerChecks[key],'Windows worker observation'));
+    assert.deepEqual({id:input.Id,bytes:input.Bytes,sha256:input.Sha256},scope.shippingModels[index]);
+    for (const variant of ['cpu','avx2']) {
+      const rows = observations.filter(entry => entry.variant === variant);
+      assert.ok(rows.some(entry => entry.locked && entry.corrected));
+      if (index === 0) {
+        assert.ok(rows.some(entry => entry.interrupted && entry.stopped));
+        assert.equal(rows.filter(entry => entry.backend === 'cpu' && entry.replyChars > 0).length,2);
+      } else {
+        assert.ok(rows.some(entry => entry.resourceDenied === true), 'Retain original constrained-host observation');
+      }
+    }
+  }
+  for (const [index, key] of ['small', 'large'].entries()) {
+    const [identity,...rows] = JSON.parse(readEvidence(root, report.recheck[key], 'Worker lock and cancellation'));
+    assert.equal(identity.Sha256, scope.shippingModels[index].sha256);
+    for (const variant of ['cpu','avx2']) {
+      const observations = rows.filter(row => row.variant === variant);
+      assert.ok(observations.some(row => row.interrupted && row.stopped && row.unlocked));
+      assert.deepEqual(observations.filter(row => row.backend === 'cpu' && row.denied && row.replyChars > 0)
+        .map(row => row.pass), [0,1], 'A cold and warm CPU reply with denied writes is required');
+    }
+    if (index === 0) {
+      assert.ok(rows.some(row => row.modelReplacementRejected && row.noChild));
+      assert.ok(rows.some(row => row.variant === 'vulkan' && row.backend === 'cpu' && row.LastExecutionUsedCpuFallback));
+    }
+  }
+  const dlc = JSON.parse(readEvidence(root, report.recheck.components, 'Split resource installation'));
+  assert.ok(dlc.outcomes.some(row => row.type === 'worker' && row.requests > 0 && row.libraries === 0));
+  assert.ok(dlc.outcomes.some(row => row.type === 'cold' && row.libraries > 0));
+  assert.ok(dlc.outcomes.some(row => row.type === 'small' && row.bytes === scope.shippingModels[0].bytes));
+  assert.equal(scope.executionLimits.perLineSeconds,60);
+  assert.equal(scope.executionLimits.coldStartSeconds,60);
+  verifyCudaComponent(
+    readEvidence(root, report.cudaComponent, 'Reviewed split CUDA descriptor'),
+    readEvidence(root, report.cudaManifest, 'Reviewed CUDA worker manifest'));
+}
+
 function validateExperimentalBeta(root, report, scope, reviewedAt) {
   const stableHost = report.kind === stableHostExperimentalModelsStatus;
   const betaHost = report.kind === betaHostExperimentalModelsStatus;
   const authorizedHost = stableHost || betaHost;
-  const authorizedVersion = stableHost ? stableHostExperimentalModelsVersion : betaHost ? betaHostExperimentalModelsVersion : experimentalBetaVersion;
+  const upgrade = report.kind === modelUpgradeStatus;
+  if (upgrade) validateModelUpgrade(root, report, scope);
+  const authorizedVersion = upgrade ? 'v1.4.0-beta.5' : stableHost ? stableHostExperimentalModelsVersion : betaHost ? betaHostExperimentalModelsVersion : experimentalBetaVersion;
   assert.equal(scope.releaseVersion, authorizedVersion, 'Experimental model authorization is release-specific');
   if (authorizedHost) {
     assert.equal(report.publicationAuthorization?.releaseVersion, authorizedVersion);
@@ -943,10 +1074,10 @@ function validateExperimentalBeta(root, report, scope, reviewedAt) {
   }
   assert.equal(report.semanticApproved, false, 'Experimental Beta must not claim semantic approval');
   assert.equal(scope.executionLimits.wholeSongSeconds, 600, 'Owner acceptance covers the 600-second processing ceiling');
-  assert.equal(report.userAcceptance?.releaseVersion, experimentalBetaVersion, 'Owner acceptance must name this exact Beta');
+  assert.equal(report.userAcceptance?.releaseVersion, upgrade ? authorizedVersion : experimentalBetaVersion, 'Owner acceptance must name this exact Beta');
   assert.equal(report.userAcceptance?.acceptsIncompleteModelValidation, true, 'Explicit acceptance of incomplete model validation is required');
   assert.ok(report.acceptedLimitations.length > 0, 'Experimental Beta needs disclosed limitations');
-  assert.deepEqual(scope.shippingModels.map(model => model.id), ['hy-mt2-18-q8-plain-beta', 'hy-mt2-7b-q8-plain-beta'], 'Owner acceptance covers only the existing Q8 models');
+  if (!upgrade) assert.deepEqual(scope.shippingModels.map(model => model.id), ['hy-mt2-18-q8-plain-beta', 'hy-mt2-7b-q8-plain-beta'], 'Owner acceptance covers only the existing Q8 models');
   assert.match(readText(root, 'src/DropSpace.Core/Models/NativeIslandSettings.cs'), /public bool AiTranslationEnabled \{ get; init; \}\s*\n/, 'AI must remain off by default');
   assert.deepEqual(report.models?.map(({ id, sha256, bytes }) => ({ id, sha256, bytes })), scope.shippingModels, 'Every shipping model needs an honest validation record');
   for (const model of report.models) {
@@ -998,7 +1129,7 @@ export function validateApproval(root, { now = Date.now(), runtimeManifestPath, 
   assert.equal(approval.schemaVersion, 1, 'Unsupported AI approval schema');
   const stableHost = approval.status === stableHostExperimentalModelsStatus;
   const betaHost = approval.status === betaHostExperimentalModelsStatus;
-  const experimental = approval.status === experimentalBetaStatus || stableHost || betaHost;
+  const experimental = approval.status === experimentalBetaStatus || stableHost || betaHost || approval.status === modelUpgradeStatus;
   assert.ok(approval.status === 'approved' || experimental, 'AI semantic release approval is pending or absent; structural success is not approval');
   const candidate = readText(root, 'RELEASE_VERSION').trim();
   assert.equal(approval.scope?.releaseVersion, candidate,

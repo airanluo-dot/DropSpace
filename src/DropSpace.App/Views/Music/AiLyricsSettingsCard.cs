@@ -16,7 +16,7 @@ using Microsoft.UI.Xaml.Controls;
 namespace DropSpace.App.Views.Music;
 
 /// <summary>AI preferences and appearance. Package management belongs to settings DLC.</summary>
-public sealed class AiLyricsSettingsCard : UserControl
+public sealed partial class AiLyricsSettingsCard : UserControl
 {
     private readonly NativeSettingsEditor _editor;
     private readonly AiLyricsService _service;
@@ -46,7 +46,7 @@ public sealed class AiLyricsSettingsCard : UserControl
     private bool _savingGlow;
     private int _generation;
     private bool _syncing, _busy;
-    private bool _inspecting => _dlc.IsBusy;
+    private bool _inspecting => IsBuiltIn && _dlc.IsBusy;
     private string _errorMessage = string.Empty;
 
     public AiLyricsSettingsCard(NativeSettingsEditor editor, AiLyricsService service, IAppStringLocalizer strings, DlcManagerService dlc, Action openDlc)
@@ -67,6 +67,9 @@ public sealed class AiLyricsSettingsCard : UserControl
         AutomationProperties.SetAutomationId(_enabled, "AiLyricsEnabled");
         _enabled.Toggled += OnEnabled;
         Option("AiLyricsEnabled", _enabled);
+        CreateConnectionControls(body);
+        var common = body;
+        body = _builtIn;
         AutomationProperties.SetName(_gpuAcceleration, strings.Get("AiLyricsGpuAcceleration"));
         AutomationProperties.SetAutomationId(_gpuAcceleration, "AiLyricsGpuAcceleration");
         AutomationProperties.SetHelpText(_gpuAcceleration, strings.Get("AiLyricsGpuAccelerationHelp"));
@@ -93,7 +96,7 @@ public sealed class AiLyricsSettingsCard : UserControl
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_error, AutomationLiveSetting.Polite);
         body.Children.Add(_status);
-        body.Children.Add(_error);
+        common.Children.Add(_error);
         var actions = new StackPanel { Spacing = 8, HorizontalAlignment = HorizontalAlignment.Left };
         _download = new Button { Content = strings.Get("DlcManage") };
         AutomationProperties.SetName(_download, strings.Get("DlcManage"));
@@ -119,7 +122,7 @@ public sealed class AiLyricsSettingsCard : UserControl
         AutomationProperties.SetAutomationId(simplifiedGlow, "LyricsSimplifiedGlow");
         AutomationProperties.SetHelpText(simplifiedGlow, strings.Get("LyricsSimplifiedGlowHelp"));
         section.Children.Add(glowAppearance);
-        Options = SettingsLayout.Details(strings.Get("AiLyricsTitle"), body);
+        Options = SettingsLayout.Details(strings.Get("AiLyricsTitle"), common);
         section.Children.Add(Options);
         Content = section;
         Loaded += OnLoaded;
@@ -135,10 +138,12 @@ public sealed class AiLyricsSettingsCard : UserControl
         _editor.PropertyChanged += OnSettings;
         _dlc.Changed += OnDlcChanged;
         _service.TranslationStateChanged += OnTranslationStateChanged;
+        _service.Connections.UsageChanged += OnUsage;
+        BeginLoadProfiles(_editor.Settings.Lyrics.TranslationSource);
         // This card can be constructed before startup loads persisted settings, or unloaded
         // while settings change. Restore controls immediately, before any package inspection.
         Refresh();
-        _ = _dlc.RefreshAsync();
+        if (IsBuiltIn) _ = _dlc.RefreshAsync();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs args)
@@ -146,6 +151,8 @@ public sealed class AiLyricsSettingsCard : UserControl
         _editor.PropertyChanged -= OnSettings;
         _dlc.Changed -= OnDlcChanged;
         _service.TranslationStateChanged -= OnTranslationStateChanged;
+        _service.Connections.UsageChanged -= OnUsage;
+        ++_listRevision;
         var lifetime = _lifetime;
         _lifetime = null;
         ++_generation;
@@ -211,11 +218,25 @@ public sealed class AiLyricsSettingsCard : UserControl
                 };
                 if (await ContentDialogLifetime.ShowAsync(consent, token) != ContentDialogResult.Primary || !IsCurrent(generation)) return;
             }
-            if (enable && !await EnsureInstalledAsync(model, generation, token)) return;
+            if (enable && !IsBuiltIn)
+            {
+                var lyrics = _editor.Settings.Lyrics;
+                if (lyrics.ActiveTranslationProfile == Guid.Empty)
+                {
+                    await EditProfileAsync(false, generation, token);
+                    if (!IsCurrent(generation) || _editor.Settings.Lyrics.ActiveTranslationProfile == Guid.Empty) return;
+                }
+                else
+                {
+                    var saved = await _service.Profiles.OpenAsync(lyrics.ActiveTranslationProfile, lyrics.TranslationSource, token);
+                    if (!await ConfirmSourceAsync(lyrics.TranslationSource, saved.Connection.BaseUrl, token)) return;
+                }
+            }
+            if (enable && IsBuiltIn && !await EnsureInstalledAsync(model, generation, token)) return;
             if (enable && ShouldOfferCuda()) await OfferCudaAsync(generation, token);
             await SaveAsync(generation, settings => settings with
             {
-                Lyrics = settings.Lyrics with { Enabled = enable || settings.Lyrics.Enabled, AiModelId = model.Id, AiTranslationEnabled = enable, SecondaryLyrics = enable || settings.Lyrics.SecondaryLyrics, GlowMode = LyricsGlowPolicy.OnAiEnabledChanged(enable) },
+                Lyrics = settings.Lyrics with { Enabled = enable || settings.Lyrics.Enabled, AiModelId = IsBuiltIn ? model.Id : settings.Lyrics.AiModelId, AiTranslationEnabled = enable, SecondaryLyrics = enable || settings.Lyrics.SecondaryLyrics, GlowMode = LyricsGlowPolicy.OnAiEnabledChanged(enable) },
             });
         });
     }
@@ -252,10 +273,13 @@ public sealed class AiLyricsSettingsCard : UserControl
     {
         if (!ShouldOfferCuda() || !IsCurrent(generation)) return;
         _cudaPromptShown = true;
+        var package = _dlc.Packages.First(item => item.Package.Id == CudaId);
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot, Title = _strings.Get("AiLyricsCudaTitle"),
-            Content = _strings.Format("AiLyricsCudaDownloadBody", (_dlc.Packages.First(item => item.Package.Id == CudaId).Package.DownloadBytes.GetValueOrDefault() / 1_048_576d).ToString("0.0", _strings.Culture)),
+            Content = package.Installation?.UpdateDownloadBytes is not null
+                ? DlcProgressPresentation.ReuseHint(_strings, package)
+                : _strings.Format("AiLyricsCudaDownloadBody", (package.Package.DownloadBytes.GetValueOrDefault() / 1_048_576d).ToString("0.0", _strings.Culture)),
             PrimaryButtonText = _strings.Get("AiLyricsCudaComponents"), CloseButtonText = _strings.Get("AiLyricsNotNow"),
             DefaultButton = ContentDialogButton.Close,
         };
@@ -263,11 +287,14 @@ public sealed class AiLyricsSettingsCard : UserControl
             _openDlc();
     }
 
-    private const string CudaId = "llama-cpp-v0.5.0-cuda13-win-x64-v1";
+    private const string CudaId = DropSpace.Infrastructure.Lyrics.CudaLyricsRuntimePackage.PackageId;
     private bool CudaAvailable => _dlc.Packages.Any(item => item.Package.Id == CudaId && item.Installation?.CanDownload == true);
-    private bool ShouldOfferCuda() => CudaAvailable && _editor.Settings.Lyrics.AiLyricsGpuAccelerationEnabled &&
+    private bool ShouldOfferCuda() => IsBuiltIn && CudaAvailable && _editor.Settings.Lyrics.AiLyricsGpuAccelerationEnabled &&
         _editor.Settings.Lyrics.AiLyricsGpuBackend != LyricsGpuBackend.Vulkan &&
-        _dlc.Packages.Any(item => item.Package.Id == CudaId && item.State == DlcPackageState.Available && item.Package.CanDownload);
+        _dlc.Packages.Any(item => item.Package.Id == CudaId && item.State == DlcPackageState.Available && item.Package.CanDownload &&
+            (item.Installation?.UpdateDownloadBytes is null ||
+                _dlc.Packages.Any(model => model.Package.Id == _editor.Settings.Lyrics.AiModelId &&
+                    model.State == DlcPackageState.Installed)));
 
     private void OnModelSelected(object sender, SelectionChangedEventArgs args)
     {
@@ -316,9 +343,9 @@ public sealed class AiLyricsSettingsCard : UserControl
         }
     }
 
-    private void StartOperation(Func<int, CancellationToken, Task> action)
+    private void StartOperation(Func<int, CancellationToken, Task> action, bool independentOfDownloads = false)
     {
-        if (_lifetime is null || _busy || _inspecting) { Refresh(); return; }
+        if (_lifetime is null || _busy || (!independentOfDownloads && _inspecting)) { Refresh(); return; }
         _operationTask = RunOperationAsync(action, _generation, _lifetime.Token);
     }
 
@@ -335,6 +362,10 @@ public sealed class AiLyricsSettingsCard : UserControl
             await action(generation, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (TranslationServiceException error)
+        {
+            if (IsCurrent(generation)) _errorMessage = _strings.Get(TranslationError.Key(error.Failure));
+        }
         catch (Exception exception)
         {
             if (IsCurrent(generation)) ShowError(exception, "AiLyricsOperationFailed");
@@ -349,8 +380,7 @@ public sealed class AiLyricsSettingsCard : UserControl
     {
         token.ThrowIfCancellationRequested();
         if (!IsCurrent(generation)) return Task.FromResult(false);
-        if (_dlc.Packages.Any(item => item.Package.Id == model.Id && item.State == DlcPackageState.Installed))
-            return Task.FromResult(true);
+        if (_dlc.InstalledModelFor(model.Id) is not null) return Task.FromResult(true);
         _openDlc();
         return Task.FromResult(false);
     }
@@ -397,6 +427,16 @@ public sealed class AiLyricsSettingsCard : UserControl
         {
             var settings = _editor.Settings.Lyrics;
             _enabled.IsOn = settings.AiTranslationEnabled;
+            RefreshSource(settings);
+            if (!IsBuiltIn)
+            {
+                _enabled.IsEnabled = !_busy;
+                _error.Text = _errorMessage;
+                _error.Visibility = _errorMessage.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+                _glow.Mode = _desiredGlow ?? settings.GlowMode;
+                _glow.IsEnabled = !_busy;
+                return;
+            }
             _gpuAcceleration.IsOn = settings.AiLyricsGpuAccelerationEnabled;
             foreach (var option in _gpuBackend.Items.OfType<ComboBoxItem>().Where(item => item.Tag is LyricsGpuBackend.Cuda))
                 option.IsEnabled = CudaAvailable;
@@ -430,7 +470,15 @@ public sealed class AiLyricsSettingsCard : UserControl
             var selected = SelectedModel();
             var package = _dlc.Packages.FirstOrDefault(item => item.Package.Id == selected.Id);
             var installed = package?.State == DlcPackageState.Installed;
-            _details.Text = _strings.Format("AiLyricsModelDetails", selected.Name, SizeLabel(selected), SourceLabel(selected)) + "\n" + ModelHelp(selected);
+            var details = _strings.Format("AiLyricsModelDetails", selected.Name, SizeLabel(selected), SourceLabel(selected)) + "\n" + ModelHelp(selected);
+            if (AiModelDlcProvider.CpuMemoryHint(selected.Id, _strings) is { } memoryHint) details += "\n" + memoryHint;
+            if (!installed && AiLyricsModelCatalog.PreviousFor(selected.Id) is { } previous &&
+                _dlc.Packages.Any(item => item.Package.Id == previous.Id && item.State == DlcPackageState.Installed))
+            {
+                installed = true;
+                details += "\n" + _strings.Format("TranslationPreviousTier", previous.Name, selected.Name);
+            }
+            _details.Text = details;
             _status.Text = package?.State is DlcPackageState.Downloading or DlcPackageState.Canceling or DlcPackageState.Removing or DlcPackageState.Failed
                 ? _strings.Get(package.State switch
                 {

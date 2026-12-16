@@ -246,6 +246,13 @@ uses local control labels. Enter selects the first match, opens its group and mo
 the setting. If an option depends on a different mode, expose its controlling choice
 without switching modes. The search shortcut in Settings stays on that page.
 
+Music keeps AI translation under its existing expander. Show one source selector.
+Built-in mode exposes model and acceleration choices. Connected modes show a saved
+profile selector, connection state, usage and profile actions. Open the profile editor
+in a native dialog. Keep advanced parameters folded and the key masked by default.
+Confirm the destination before activating a connected service. Cancel preserves the
+previous choice. Search leads to the controlling setting without changing the source.
+
 Space and Pinned link to Quick Actions, Clipboard links to recording preferences,
 and Music offers a menu of sections in the current page. Keep the existing shortcuts,
 optional page visibility, native actions and save behavior.

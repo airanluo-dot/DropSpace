@@ -199,3 +199,7 @@ bounds during interruptions. Check focus while the lyric list is moving.
 For a background mesh change compare the final BGRA8 output over the same
 blurred texture, with and without the full underlay. Include the last portrait
 preset, whose lower boundary crosses the viewport.
+
+## Optional Island readbacks
+
+The backing window can be much larger than the visible Island. The Windows UI diagnostic reads the window-relative region in screen coordinates, verifies the nine owner samples before and after capture, and clips its destination DC to the native region before copying desktop pixels. Rounded corners outside the region stay black. A missing region blocks this supplemental capture. Popup captures use their own automation peer bounds and owner checks. Control readbacks are separate evidence. Review any desktop image locally before sharing it, including translucent backgrounds.

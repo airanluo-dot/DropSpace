@@ -1,0 +1,3461 @@
+{
+  "schemaVersion": 1,
+  "kind": "owner-directed-experimental-model-upgrade",
+  "verdict": "owner-directed-experimental-model-upgrade",
+  "scope": {
+    "releaseVersion": "v1.4.0-beta.5",
+    "shippingModels": [
+      {
+        "id": "hy-mt3-18-q8-plain-beta",
+        "sha256": "03e246991a57d31fe01ac203331e032eabd327ffd0098e570411b811f6119af8",
+        "bytes": 1908528448
+      },
+      {
+        "id": "hy-mt3-7b-q8-plain-beta",
+        "sha256": "f116ef733c802630375183ba5f6c8f92506f2d354ed708f5b2b9efb7cf621849",
+        "bytes": 8725748608
+      }
+    ],
+    "runtime": {
+      "id": "llama-cpp-v0.5.0-cpu-win-x64",
+      "sourceCommit": "7fe450e19305b828c199d602c23a8337aaa1f03b",
+      "resident": {
+        "protocol": 1,
+        "profile": "hy-q8-plain-resident-v1",
+        "sourceSha256": "51fc9b485ace62033b983862ed9f38e48048517c0e111a6a8232ac5e9f2d6684"
+      }
+    },
+    "currentNativeWorkerSourceSha256": "51fc9b485ace62033b983862ed9f38e48048517c0e111a6a8232ac5e9f2d6684",
+    "promptProfile": "production-plain-hy",
+    "outputSchema": "host-mapped-id-text-v1",
+    "promptVersion": "official-plain-per-line-v1",
+    "backendId": "hy-q8-plain-beta-v1",
+    "acceptanceVersion": "unknown-copy-neutral-complete-song-v1",
+    "samplerIdentity": "seed42-temp0.1-topk20-topp0.8-minp0.05-repeat1-frequency0-presence0-t4-tb4-c4096-n2048",
+    "captureMethod": "PlainHyLyricsBackend+PlainHyLyricsCoordinator+PersistentPlainLyricsRunner.RunPlainAsync",
+    "nativeArguments": [
+      "--model",
+      "$MODEL",
+      "--mode",
+      "cpu"
+    ],
+    "samplerArguments": [
+      "plain-lyrics-worker",
+      "-m",
+      "$MODEL",
+      "--offline",
+      "--perf",
+      "--no-escape",
+      "--jinja",
+      "--single-turn",
+      "--load-mode",
+      "none",
+      "--no-display-prompt",
+      "--simple-io",
+      "--no-context-shift",
+      "--reasoning",
+      "off",
+      "-t",
+      "4",
+      "-tb",
+      "4",
+      "-ngl",
+      "0",
+      "-c",
+      "4096",
+      "-n",
+      "2048",
+      "--seed",
+      "42",
+      "--temp",
+      "0.1",
+      "--top-k",
+      "20",
+      "--top-p",
+      "0.8",
+      "--min-p",
+      "0.05",
+      "--repeat-penalty",
+      "1.0",
+      "--frequency-penalty",
+      "0",
+      "--presence-penalty",
+      "0"
+    ],
+    "promptTemplate": "将以下文本翻译为{0}，注意只需要输出翻译后的结果，不要额外解释：\n{1}",
+    "targetNames": {
+      "en": "英语",
+      "zh-Hans": "简体中文"
+    },
+    "executionLimits": {
+      "wholeSongSeconds": 600,
+      "coldStartSeconds": 60,
+      "perLineSeconds": 60,
+      "memoryMiB": 3072,
+      "maximumPromptBytes": 1800,
+      "maximumOutputBytes": 16384
+    },
+    "modelProfiles": {
+      "hy-mt3-18-q8-plain-beta": {
+        "nativeArguments": [
+          "--model",
+          "$MODEL",
+          "--mode",
+          "cpu"
+        ],
+        "cpuMemoryAdmission": {
+          "minimumAvailableBytes": 4294967296,
+          "policy": "process-cap-plus-1GiB-reserve"
+        },
+        "executionLimits": {
+          "wholeSongSeconds": 600,
+          "coldStartSeconds": 60,
+          "perLineSeconds": 60,
+          "memoryMiB": 3072,
+          "maximumPromptBytes": 1800,
+          "maximumOutputBytes": 16384
+        }
+      },
+      "hy-mt3-7b-q8-plain-beta": {
+        "nativeArguments": [
+          "--model",
+          "$MODEL",
+          "--mode",
+          "cpu",
+          "--model-profile",
+          "hy-mt3-7b-q8"
+        ],
+        "cpuMemoryAdmission": {
+          "minimumAvailableBytes": 13958643712,
+          "policy": "process-cap-plus-1GiB-reserve"
+        },
+        "executionLimits": {
+          "wholeSongSeconds": 600,
+          "coldStartSeconds": 60,
+          "perLineSeconds": 60,
+          "memoryMiB": 12288,
+          "maximumPromptBytes": 1800,
+          "maximumOutputBytes": 16384
+        }
+      }
+    },
+    "sources": {
+      "algorithm": "sha256-source-lf-embedded-bytes-v2",
+      "files": [
+        {
+          "path": "src/DropSpace.Core/Lyrics/AiLyricsModelCatalog.cs",
+          "sha256": "26d2fc566bc79cff052b4e705968328fcbe913694bb774b7298b6fbd09466cbb"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/AiLyricsSelectionModelCatalog.cs",
+          "sha256": "74d863e65d2621dc6effaeac446287c14e5c86686461b21dcee1758dc0f76daf"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/LyricsModels.cs",
+          "sha256": "7327c43bdafc71b1c79ef0ff8da3a5a6cae26115817b4906a9d3f2daf68e8a9a"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/LyricsPlaybackTimeline.cs",
+          "sha256": "f9ea6e9e50990da14e90f7c28456e1b93444e2aea63fa8226bff9215be5f15d5"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/LyricsTranslationPrompt.cs",
+          "sha256": "a8e7aac89f22dc37f7ce0b0f967e47b26d75a0fc354fbacfc6ffff6f2e20d9ce"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/LyricsTranslationOutput.cs",
+          "sha256": "69bb2ee3efc47de560bbbdc23bf0a97bd86bc6934d47fef5586168c9fef36a0a"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/LyricsTranslationPolicy.cs",
+          "sha256": "0445842b947820b0e4086023cea1250404cffc17e6d2a44077d305b0d2f3de2e"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/LyricsInferenceCircuit.cs",
+          "sha256": "70f61804bf9411804a694216a45e3baada4a9734014e42a6c65f5e3f0b3d5340"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/PlainHyLyricsProtocol.cs",
+          "sha256": "2fc06db46e57bf716a32bf2d9f133abd22b3bf8b0178f30bf60ce469b2770584"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/LlamaCompletionRunner.cs",
+          "sha256": "ae9e091fcb840db343090c54b1a60db48c7ca73d6cfaf48641a17bd69426bcdd"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/CpuInferenceMemoryPolicy.cs",
+          "sha256": "4a6481fbbab356a8b9d8bba24ae784289926165787567b0622499b187146441f"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/InferenceResourcesUnavailableException.cs",
+          "sha256": "2409bfbfdf1e371b1dcf2167c6f96fa18808375ec383b05ee0ccfc440d101ba1"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/LyricsTranslationCoordinator.cs",
+          "sha256": "c88222680c729bb8bec566216b3f27b0b7d3a382a6a23c07aadee457bb6a01d2"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/AiLyricsWorkLifetime.cs",
+          "sha256": "6ae1e536891528df21c46c0b17276d2c78a269919a6b36799601b9908e5fbf93"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/AiLyricsCache.cs",
+          "sha256": "f5ce794a363a41b5de5b4b4c57c4c6f99a407de85f5678ef36c68127a52d4247"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/LyricsCache.cs",
+          "sha256": "3cc24879b02107cf9dd2f7e5c5d0edf75530762ac474421806665964762871be"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/LocalInferenceProcess.cs",
+          "sha256": "e89dc5270af046a8c5d70c6957ec7a882fc386a0688b0b69b08eb1c19cc282c7"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/WindowsInferenceProcess.cs",
+          "sha256": "43cbf05894a53f5b97fabac7617ab24ecc5df8a31e4f963b641839e60ed1496e"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Processes/WindowsJobProcess.cs",
+          "sha256": "2cd1854d5823c83e9a9400fe26deed99548ef9ebc2f992df53493e1e3d2ca6c7"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/AiLyricsRuntimePackage.cs",
+          "sha256": "f1ec16cbe7fc17a3e69905416a139af32c9764cd0041584ad7788fc0790e8d33"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Storage/ReparseSafeFileOpen.cs",
+          "sha256": "a0fe1008f0e7552e2ab9b9ae962c0b1b671a2a60bfce8cb72826e923e519399c"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Storage/FileFingerprint.cs",
+          "sha256": "1bb7d453626afca546f9bb20887ba18c202c0ab45e4efe4a9ab657d6238d9256"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/Ct2HelperAdapter.cs",
+          "sha256": "f4fd65e217b42b94deee427e976ad8de49924e64ecae9cef0ed262251bc80bb1"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/Ct2PrivatePackage.cs",
+          "sha256": "0dfc24cb09e7f4aa50203138f20fa13035d46bee78673f4b9c1eb622abd4f68d"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/AiLyricsBackend.cs",
+          "sha256": "69149d3c227bdace6f96c11a12afb785974c0dcd0fc8251675089745bc700d49"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/Ct2LyricsPipeline.cs",
+          "sha256": "d9c8d3300cffc30d1fe432dae9ea087cb3c791252226e66238dcd89b6fc20a4b"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/Ct2PackageInstaller.cs",
+          "sha256": "26f7bc0565d915dc3d18716602cf3ba5b66cd60dab4645583d12e323b04ed481"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/PlainHyLyricsBackend.cs",
+          "sha256": "ccf7d5ffb467832dcdf668d8d970cac9fe24f4547bb5876bfa3a97d41e53a363"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/PlainLyricsSegmentMemo.cs",
+          "sha256": "9a5d5bac0c4fd44de75eeef745f772bc47e9edbec122de8ff65bb96c3fa9b25f"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/PlainLyricsMetrics.cs",
+          "sha256": "b19ba041dba1f97636ab0c8acbf59197e24dd4bda11a4196cc2093b6d60dc3a6"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/LyricsTranslationProgress.cs",
+          "sha256": "e8ca386d0414c8239510a37d084bd85a6d648f4e82fd46821fd735ac26ce76be"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/PersistentPlainLyricsRunner.cs",
+          "sha256": "a93a248d3389bb96eedf21e8d5827e53bced61bd5babd2762279b0a87aa17285"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Media/AiLyricsService.cs",
+          "sha256": "ed376bac191c1db337d7055cd3f1bb245840fd868407f8c3f23821d468fd7c38"
+        },
+        {
+          "path": "src/DropSpace.App/Services/ClipboardCaptureService.cs",
+          "sha256": "f2a84b69eb7533a5fd642d781abb3ee0e881b4ab44b741460233d10d66d3299b"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Music/AiLyricsSettingsCard.Connections.cs",
+          "sha256": "ddab6b65df9f566a04497a3023c39274f9d5e5c052c11e0adc04c3f8273030da"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Music/TranslationProfileEditor.cs",
+          "sha256": "8b55c66e7b37581016c3273d69095aeb87162b83a5388279042a3d7db1a16981"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/TranslationConnection.cs",
+          "sha256": "325c0b69202e158e6175af86c59d297446c107189460ea2317bc486df4f76400"
+        },
+        {
+          "path": "src/DropSpace.Core/Policies/ClipboardPrivacyPolicy.cs",
+          "sha256": "f01514df1a2e5aa343a49c625aefec6a057d1e74109c5f26cc5bb60e5bcf39ab"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/ChatTranslationClient.cs",
+          "sha256": "4cd45c21d829a9e375f3920fd70dca69d98450ff051257be314332d3bf37e8b7"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/LyricsTranslationProvider.cs",
+          "sha256": "e22d74d4107c432e242aa5c86a5e2b47ca94a8ef037cba9881b3fe9ddf034c2b"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/TranslationCredentials.cs",
+          "sha256": "85823f4332dc538fe16223e09ccce9d0591437e0ff92e926bedb53a6ec5e636c"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/TranslationProfileStore.cs",
+          "sha256": "239580c219f10f0be6ade64c79e0330d650c9824b0f130707972c798e6397808"
+        },
+        {
+          "path": "scripts/Build-CudaDistribution.ps1",
+          "sha256": "4c526d532e79697271431bb2b0c4633c1d97343cfa517cc4f20cd238d633c789"
+        },
+        {
+          "path": "scripts/ai-model-qa/evidence/cuda13-v2/producer.json",
+          "sha256": "d0a6ee49f9effc55a928202bf8ed596a1c0f7c4d05bca76c50535a5089fe31c4"
+        },
+        {
+          "path": "scripts/ai-model-qa/evidence/cuda13-v2/cuda-runtime-manifest.json",
+          "sha256": "45b11efea48bc5fadd631b7934c74c981e10dc2c0e4a00d511eca79840b70ba2"
+        },
+        {
+          "path": "scripts/ai-model-qa/evidence/cuda13-v2/cuda-runtime-component.json",
+          "sha256": "9b588d6260e55236bee46bbe37d058a5b05853172170805a34bb47bf88d9131d"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Dlc/DlcProgressPresentation.cs",
+          "sha256": "fe210f5aa0f5f47973947e469b21a367f8108769a805bfd52edb0a7553562b70"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Agent/PackagesAgentDomain.cs",
+          "sha256": "5c5cc532cf7aa054c82e022267aa5f8f41d0bc18f7c28ec7cc03f55b13a2ed63"
+        },
+        {
+          "path": "docs/licenses/tencent-hy-mt3-gguf-LICENSE.txt",
+          "sha256": "974b62424d5627567283a4808181293e3ea53894cea7e75341d8e9f5f1b874cc"
+        },
+        {
+          "path": "scripts/record-cuda-distribution.py",
+          "sha256": "99f4c62accc2aee48a48a3d9ee45208262a2eecd71260fb210445eb20a836e0d"
+        },
+        {
+          "path": "scripts/cuda-component.mjs",
+          "sha256": "dbac995e3ebd470c7181341bfbd8307f5bae6137d33e75ed0ed74878fdc89d2a"
+        },
+        {
+          "path": "scripts/build-dependencies/cuda/windows-13.4.1.json",
+          "sha256": "12cdc1b7b472101dd014722f36bf799451822e07892e7ac581c73e6154178003"
+        },
+        {
+          "path": "scripts/Build-ResidentDistribution.ps1",
+          "sha256": "3aad306b1ec45007ca08c415e72c2758ead6098dc9c0a5af025915af44514a7b"
+        },
+        {
+          "path": "scripts/ai-model-qa/evidence/runtime-49866994415-1/build-dependencies.json",
+          "sha256": "2265d8c934003d1942fddcc07179590763bf3fcc6162890920ebf5eac1981e53"
+        },
+        {
+          "path": "scripts/ai-model-qa/evidence/runtime-49866994415-1/runtime-manifest.json",
+          "sha256": "0f16729e8fb45f917d4b7f22c591b6e2943bde4d464351ba9f67431d8836b51b"
+        },
+        {
+          "path": "localization/policy.json",
+          "sha256": "e5d0e17269e5da31244aa2cc955ae7ee4a00df75d3855897175ca62fae7fac95"
+        },
+        {
+          "path": "src/DropSpace.Core/Abstractions/IDlcPackageProvider.cs",
+          "sha256": "9db7eba29e8bf21a4d971a2a8a00320fd7d88a62cf1985a1cc20ca4125902eb9"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/CudaDriverAvailability.cs",
+          "sha256": "2182830054e2ad7507b589643a5e0a84e5104750b02733fe856fad46d64bab87"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/CudaLyricsRuntimePackage.cs",
+          "sha256": "f4fd8c471b8301eb8eda14574c3ad9a50fbdbe4dfa7a04f529bb6f46218b3931"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/CudaPlainHyLyricsBackend.cs",
+          "sha256": "49ca82b52517b9dff58ad94943cb60ff26c3a7d00402bcb6cf72b2fd8777b822"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Dlc/AiModelDlcProvider.cs",
+          "sha256": "31c9cf37e10934c026d991e47ccab5f2937a31f7f69bc507520b6dca2529f448"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Dlc/CudaRuntimeDlcProvider.cs",
+          "sha256": "2abe4cb4117909ad18c50ae8e0cb1c74717f993a328907372c690faede18dcfa"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Dlc/DlcManagerService.cs",
+          "sha256": "75c55fa8d1892470d1bb4dd43a88ed294c896a24dcd8405b9ec62698f9042194"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Settings/DlcPage.cs",
+          "sha256": "0e415144d5d1eb5d9026afbbf3601002ac6eae1f4fef9e0141e870bf81b51492"
+        },
+        {
+          "path": "src/DropSpace.App/Views/MainPage.Settings.cs",
+          "sha256": "d1b234a980c632fa79ece5c7babe6376dca4e84d6b8bd92a8d9824a6973d8e4d"
+        },
+        {
+          "path": "src/DropSpace.App/MainWindow.xaml.cs",
+          "sha256": "bbb4b40f87ef1dae6c8e6efccd008960ef3c883f63d97bb05699335f1f57e56a"
+        },
+        {
+          "path": "tools/cuda-lyrics-helper/CMakeLists.txt",
+          "sha256": "cf5ed074d797997b083ca26b3c658717d0264c5931acfb0372ffc97a9eeb9e63"
+        },
+        {
+          "path": "tools/cuda-lyrics-helper/adapt_worker.py",
+          "sha256": "923f5209de061cd4bb876db6e45034dd25f6ef9385e0660e76dde799251a9aa2"
+        },
+        {
+          "path": "tools/cuda-lyrics-helper/cuda-device.h",
+          "sha256": "ad871f2848ba0730427f563b83079c837caa9e830045996f739498a3b8f8b782"
+        },
+        {
+          "path": "scripts/Build-CudaLyricsExperiment.ps1",
+          "sha256": "13327afe081342d6b46c84d8e829ba6f1c703c735517f27b8888a1e2860d6009"
+        },
+        {
+          "path": "scripts/cuda_runtime_contract.py",
+          "sha256": "2631026849c2c8bad08d8f1aafe125c652ce7eb9814b0f3a6b808e00ee55141a"
+        },
+        {
+          "path": "scripts/package-cuda-runtime.py",
+          "sha256": "5d0c08cfb1b1dd600389635a8f8e011bb0ef08d0f643c92b553cb441f01ae88e"
+        },
+        {
+          "path": "scripts/stage-reviewed-cuda-metadata.py",
+          "sha256": "613f86cefa3f77070f5b6d09884f40023d03682f43f3068c6ff41b1fc66faf23"
+        },
+        {
+          "path": "docs/dev/evidence/beta11-local-cuda/cuda13-producer-report.json",
+          "sha256": "4140c4de4c0fc2a783ad270bd87b0ef2e370f2252dcef250e8ee943aab46ee61"
+        },
+        {
+          "path": "docs/dev/evidence/beta11-local-cuda/cuda13-runtime-manifest.json",
+          "sha256": "004b92db9cbab1ab5e442c8bbe79fdd5bc44b085167a5841a3a42dbb2c428188"
+        },
+        {
+          "path": "scripts/test-ai-release-approval.mjs",
+          "sha256": "9ac5c28a050b0affbadf2e928ed83ef5e5f60dc63fa78757b3f267e6f67f228b"
+        },
+        {
+          "path": "scripts/ai-model-qa/evidence/runtime-37095011004-1/runtime-manifest.json",
+          "sha256": "b492e2f0413449d69e0e37536b941e9e30c2b31c692732a5385ae8c9c6f9deab"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/LyricsParser.cs",
+          "sha256": "985b0208909c90b99750070d79bb0258490c36080a7f2043b9b5d95d0960e08a"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/LyricsMatcher.cs",
+          "sha256": "2c00902c60f290cb03742a11b8f657128b79a7ee3b5bd74a5f287d3b095c7a31"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/LyricsNameAliases.cs",
+          "sha256": "479111fd0317a67c069815ccac77b89037037563d0f5c5ec8ad1223a3e8905b0"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/Data/RecordingNameAliases.json",
+          "sha256": "1d8c9a511d40d86c3cc338397bf8ec05465be1d0f0ca3c09aa0db054fd5fa946"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/LyricsCandidateSelection.cs",
+          "sha256": "e7e7712f7ba8e728ba2974e15dbc3e868b595ac71af092509ed6e00f454b97b5"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/LyricsCandidateQuality.cs",
+          "sha256": "c5e7f82505b1735d1e25c4d4fa46b7b0ec40d016428eb5a245120ddbc04631f6"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/ArtistCreditOrthography.cs",
+          "sha256": "7b850c3b274a0dd62fc81a907a28fd76d87e43027a192f3c3b05c5dcc8e95bcd"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/Data/TSCharacters.txt",
+          "sha256": "9ff46a7d30e5765375eb13d33f2b03a34d298913caf2b120380679f33ae1642d"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/Data/OpenCC-LICENSE.txt",
+          "sha256": "b534e465949558eec2597b04f5092b5e161236a68dfbfd04d547592ac3964308"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/LyricsDisplayPolicy.cs",
+          "sha256": "474302311ef764deb2ea7047dd2dd6b5f6c6355c7ba57c0d1b741f9ffd2e4d4e"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/LyricsReloadPolicy.cs",
+          "sha256": "e4924fc3b96d7c303bae489c8d175c3793da140400038c789eece60819ff3e71"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/LyricsLanguagePolicy.cs",
+          "sha256": "85c7e109769bce8877f204fb49d5ef2d1c4162ad45c06dcfa3838a557eb8c3b1"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/LyricsBodyQualityPolicy.cs",
+          "sha256": "d2893a643d635218fd62e93c0bd47da880273aef77d8b847bd1ef7cb19560a32"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/LyricsMarqueePolicy.cs",
+          "sha256": "bd5294ac4cb5240c95b447526db2581394b2830d926a63e093b19797d9518796"
+        },
+        {
+          "path": "src/DropSpace.Core/Media/MediaModels.cs",
+          "sha256": "2a570c4c9813ec4325ffd718290a76afcfe2cfe6c419e6306b22854e662a79e1"
+        },
+        {
+          "path": "src/DropSpace.Core/Media/MediaPlaybackClock.cs",
+          "sha256": "5e6bf5e643ea1a105a31f25994abb4369495afd5240df9b0e8e4eac84201b7e1"
+        },
+        {
+          "path": "src/DropSpace.Core/Media/SpectrumFreshnessPolicy.cs",
+          "sha256": "76d0c5be3eb42700d5416127b8ea9a51bdeb0d272313526b221de644fc779004"
+        },
+        {
+          "path": "src/DropSpace.Core/Media/MediaProcessIdentityPolicy.cs",
+          "sha256": "dfa062a618f29463ec213762e86cd787acd2165e35bb5b310d4b20ba5f94553f"
+        },
+        {
+          "path": "src/DropSpace.Core/Models/AppSettings.cs",
+          "sha256": "fc3b54ceec515fbc2879db5bcd20667e9e0c4b2dca6fb94d8df9ee1dafafa03b"
+        },
+        {
+          "path": "src/DropSpace.Core/Models/NativeIslandSettings.cs",
+          "sha256": "39282af10c93e58a656077928fe605efb51789131fabef78f0d3d438448cb333"
+        },
+        {
+          "path": "src/DropSpace.Core/Models/NativeIslandSettingsPolicy.cs",
+          "sha256": "a7bcf36f5bae8ebea9ca4870955ff50a46d9fcc4f3a878541c7234876cf73b6f"
+        },
+        {
+          "path": "src/DropSpace.Core/Models/SettingsChangePolicy.cs",
+          "sha256": "2a3f77bd0437b045af413792b909af25c3bbc32c2dfe4b1896b2ad418692725e"
+        },
+        {
+          "path": "src/DropSpace.Core/Models/SettingsValidationPolicy.cs",
+          "sha256": "bb90e5e7d851ba8e9ebb06b8308fdb1a0a7ed8b67880e41d88cf934af1ee7e3b"
+        },
+        {
+          "path": "src/DropSpace.Core/Models/KeyboardShortcutPolicy.cs",
+          "sha256": "ce8a43b2a8bca04b03de17609ff865596f0f8810979c5d7e3f8696c3887b64b0"
+        },
+        {
+          "path": "src/DropSpace.Core/Models/SettingsMigration14.cs",
+          "sha256": "16435df396281e1037b111d1c756c1638cc91640fd5e09a067d3bb83fb57fab5"
+        },
+        {
+          "path": "src/DropSpace.Core/Policies/AppLanguagePolicy.cs",
+          "sha256": "723f23303621d07504796c1ce0475123928801bd91c7aab39dd6030d1ced6a47"
+        },
+        {
+          "path": "src/DropSpace.Core/Policies/PayloadPathPolicy.cs",
+          "sha256": "7540765b6c08e50ad1019d6213a1d79fd56005959d56c42118db4591b6b5a2f2"
+        },
+        {
+          "path": "src/DropSpace.Core/Abstractions/IAppStringLocalizer.cs",
+          "sha256": "e6a7e9e1e4c462c06c3456b03fa73e52552c6ba23b2ba016b954e4ef9fee5f20"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/AmllLyricsProvider.cs",
+          "sha256": "c01182aa3bb86e0f98e28822936f67401f496ba2171c82e567a37cd7c42e3615"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/KugouLyricsProvider.cs",
+          "sha256": "ec13d01307cdd693f2aefb27538291826a1eb2496d70ca1165b5130193de89c0"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/LocalLrcLyricsProvider.cs",
+          "sha256": "9db690b42a4c4a295ae986d2a2ae01ace25cd620a2406d07228474019998c7a2"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/LrclibLyricsProvider.cs",
+          "sha256": "228b0a1d29b401bee2a2d093d1b8712a6cb614c7ca5cb41b5822468cc5b3619d"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/NetEaseLyricsProvider.cs",
+          "sha256": "3e30aac7160f5476ad1112abac5d534e3150dcd63ade1edd0f16edf291fb65e4"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/NetEaseResponseCache.cs",
+          "sha256": "790d7e18caf9066f531a0fc68a14fac27fe73f7883470d1d1913f4f54d27532e"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/LyricsDiagnostic.cs",
+          "sha256": "c71830cd1d1e4b84ba46f6a8574785aeaddb45a6cf31f67821288f087cad4e45"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/QqMusicLyricsProvider.cs",
+          "sha256": "5ad5f4352eb904e6514f7f2998857ee50abe48d40848e7a1f3cbda3061bf0c7f"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/LyricsService.cs",
+          "sha256": "705c3c3938c0488ef211bb0e6689001ac466d465544b45ca937f5003b387d1f6"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/LyricsCandidateRequests.cs",
+          "sha256": "404114a57dc14b0f9a59492d66d4a6097ee1976f2187ff4e40380ed8d2600772"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/ILyricsSelectionRuntime.cs",
+          "sha256": "d5654152147d1591edcfa39983afb8df93db380233ac600ee8fdd9c8f379e7b2"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/LyricsCandidateSelector.cs",
+          "sha256": "bc7bf5f82e1bd3e9dedda76b9cc2b29dfe15303fc3dc7707052c3823e9161084"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/KugouKrcParser.cs",
+          "sha256": "fec317e0e62150ca8df07f7c83900fa143b2789adf19cce920cf80a2b45dc0af"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/LyricsHttpClient.cs",
+          "sha256": "066cbc165f34f970dded3d12e1ac2f7b0d2ee92583d45cdcdb3ed1b56340120e"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Network/BoundedHttpContent.cs",
+          "sha256": "eb112c5dcc125daaa2ad9e28384225e251319ac51e03d6b1e8ab8fb5b4b73c95"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/LyricsRequestHealth.cs",
+          "sha256": "c2b3b3cd4edcba4d02dbdcabbea9f64729102939e8adb454f911be2fd916844b"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/LyricsProviderRegistry.cs",
+          "sha256": "13937f8ba980c4ceebdef04633f296f7281dee925aa66d68948cc6caf0201c7c"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/AiModelPackageService.cs",
+          "sha256": "1c3e6719c1072a202046dafe38813bc2d6fedd70eb13eff916d9991f4812d561"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/AiModelDeliveryManifest.cs",
+          "sha256": "8dadb4c475c7a38dd39f3afe1e84e1b9ab4758feae36613c6298d4eafcac39a9"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/DropSpace.Infrastructure.csproj",
+          "sha256": "be10f33e71a59440194fe4807a67202994ffdefcefc0f4d672992376385b11e8"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/Manifests/models-hy-mt2-q8-v1.json",
+          "sha256": "2da82e004022c52dc4315b8f6414273d13802c6c5202668e5be26a08ba6c0ef9"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/Manifests/models-hy-mt3-q8-v1.json",
+          "sha256": "26180c8c5ecaf83fec6b39aff170c0bcecb29227a240b35ddcf8e7ff9f24c718"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/LyricsWholeTrackAdmission.cs",
+          "sha256": "7fef2f74394c39081892e2da6568fdf62e36b24293eae1ec4d9fe6274ef96631"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/FastTextLanguageIdentifier.cs",
+          "sha256": "ea517d26811c698bf4e239ad8a3c9be13c60d3ff4bef281e6bc75117364a6297"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/Manifests/fasttext-lid176-bin-v1.json",
+          "sha256": "920dc52e6fcbad9754628f4bb889f59479777c502c1eed5f0ac21513e13bc75f"
+        },
+        {
+          "path": "Directory.Packages.props",
+          "sha256": "d3eb35218cece7afd6e4a4e5487922949fa85bec08a5486cdb608418b1d3cfa1"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/packages.lock.json",
+          "sha256": "8f761b37e85feefe097241a8dfe04b91a1d27ff1a218d1d0db613d757513a75c"
+        },
+        {
+          "path": "src/DropSpace.App/packages.lock.json",
+          "sha256": "4a9103b1dafde40a52646abee3c4fc1cdf7b26b96cd8528ad9f80dbe5fe92ff9"
+        },
+        {
+          "path": "scripts/Stage-LyricsLanguageModel.ps1",
+          "sha256": "0d287c5096b8259733ea0d9c0cba4ebbdc192489cc23c1057cbd34a4d4c7e199"
+        },
+        {
+          "path": "scripts/Inspect-LyricsLanguagePayload.ps1",
+          "sha256": "19f6a0299a76fb1339fb0614c30cbc89e1cfe913a6292867e442605012f6bd89"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Diagnostics/LyricsLanguageSmoke.cs",
+          "sha256": "2677e9cc6bc6e2dee5cbe49e8dfd014836e32c9f83169d8f8a26f4ccc62a05a2"
+        },
+        {
+          "path": "docs/licenses/fasttext-engine-MIT.txt",
+          "sha256": "d9cfdfdf548c48712f05c67eb76c79e7c9f45cba78db50794b780e3564b85ef7"
+        },
+        {
+          "path": "docs/licenses/fasttext-panlingo-MIT.txt",
+          "sha256": "74c4975e1d3b48f8b54ded136301a5d2c2884f85f4002204351c979c6068499b"
+        },
+        {
+          "path": "docs/licenses/fasttext-lid176-CC-BY-SA-3.0.txt",
+          "sha256": "eba548d5739c293e00d7d090fd07b37628b8bba327bb25f8b83121a67beef650"
+        },
+        {
+          "path": "src/DropSpace.Core/Models/AppUiMessage.cs",
+          "sha256": "baf8c3d616cc8c46e53b94af5f0481021f6407180de4c40a703892da64c46b14"
+        },
+        {
+          "path": "src/DropSpace.Core/Dlc/ModuleContracts.cs",
+          "sha256": "d46b0af97cf95a82dba333b90ce8e1179575f1d63bfe5bca510e0d75010a5105"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Dlc/official-modules.json",
+          "sha256": "b9200584d618aaed7cb9a01d2f7a36c73f8562af6733cddb93f5ca791410901b"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Dlc/OfficialModuleCatalog.cs",
+          "sha256": "e64295a02356736c56e1cd7e84799f79f660d67f28a193cbcd91eb7190e4b4d3"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Dlc/ModulePackageStore.cs",
+          "sha256": "e71e81e2ad00f4384e0afef777085f43c8aa05b58cc3f6bb4a3697721dbdb745"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Dlc/ModuleWorkerClient.cs",
+          "sha256": "be28607e1f2b1b08e13e1d97354269353ca6526a286a2e10f223df73d68896be"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Dlc/ModuleProcessJob.cs",
+          "sha256": "74149643c77b760be714bf255b4273410c3acde3281a97c3bd43e0388139cc16"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Dlc/FeatureModuleRuntime.cs",
+          "sha256": "a745c5f2f74ecc2d9bd67c6902435717340947b8de410114d180c7b47125cea3"
+        },
+        {
+          "path": "src/DropSpace.App/Views/MainPage.Modules.cs",
+          "sha256": "d461aaacc344d25f53890b344f00853c1f602161c03d5dbf62d448ac3264e2a1"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Settings/FeatureModuleInventoryView.cs",
+          "sha256": "885b16c9567c72d29f6eb7ca58ba3531b130d808209e62da073ba5e7f19be8b1"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Settings/FeatureModulePage.cs",
+          "sha256": "ef2230afbf18736ad417fd10b65730fcdb46232abc0000f139ee5e84115e6b92"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Island/WidgetsExpandedView.xaml",
+          "sha256": "19aa765c2a41c6ba9285631bdf2dd475ac9935c36d93d9a49b6629675bece207"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Island/WidgetsExpandedView.xaml.cs",
+          "sha256": "6f539731ed92b0c972cb45946e07b2ec378ba6b81a204107f5b777d5b488fa34"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Settings/JsonSettingsService.cs",
+          "sha256": "3b6d43edcca9bb32c4b734ee5644d957ce118b4800f7e6292631e9e1851bd3a4"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Settings/SettingsIoPolicy.cs",
+          "sha256": "e9bc47231c8aed27c1dc6b28d53b85f793936121fe857a8774cb5637eb0653b4"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Media/MediaExperienceService.cs",
+          "sha256": "166443b698f74f2ddfbf38e6a241d7494ce5cfa55b8bae29a8d6181428bbed95"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Media/MediaNativeContext.cs",
+          "sha256": "e5e8b4a27af0631a0bfe0138322b44c77ed4247adcfa7d69a2877197cd7ac85b"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Media/WindowsMediaSessionService.cs",
+          "sha256": "b6744c917322da71cfd5fdbb8d438a26e484f4f30c17a493e5630011d309431e"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Media/BoundedMediaOperation.cs",
+          "sha256": "af1bcd68aeca34155881622ca854a4e9df683c04488bb895ea1a4d1fc1da9de0"
+        },
+        {
+          "path": "src/DropSpace.App/Services/NativeAsyncLifetime.cs",
+          "sha256": "44b3c44f3013795715f3c9d77a0351cca12cf6ee146f96375bb8fcf68b928159"
+        },
+        {
+          "path": "src/DropSpace.App/Services/ImageDecoderPreflight.cs",
+          "sha256": "b45df51280ece06174c88887534c87556d5809e241eefc2ea3df85c2b9ddb417"
+        },
+        {
+          "path": "src/DropSpace.App/Services/ThumbnailService.cs",
+          "sha256": "2acf2a45a9ad400ac286f618b822b2b5061965490eccc12598cf8b3b98301fe4"
+        },
+        {
+          "path": "src/DropSpace.App/App.xaml.cs",
+          "sha256": "fdb8c64134102e552a2b22336fa275241418504e094bc7b6c69104ba3a4e9a78"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Diagnostics/MusicVisualSmoke.cs",
+          "sha256": "be24b3711cbbd6451777f43643a537cab49101f5b8d1339ee0c1f2c71f4ca725"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Diagnostics/MusicVisualSmokeOptions.cs",
+          "sha256": "e45c11ec1c0e3b952cbb038c55bdfa96b87e3a812e437e5154aa52469eb51cb4"
+        },
+        {
+          "path": "src/DropSpace.App/Views/MainPage.xaml",
+          "sha256": "e5821b14a8398fb019c250489da2f82a6c0e5796358e636356a4a56aef71851e"
+        },
+        {
+          "path": "src/DropSpace.App/Views/MainPage.xaml.cs",
+          "sha256": "38233ceededfa5f4c1ac1bcb06c68fc7f7f14dca633ae6d1ccbf6ad31547968e"
+        },
+        {
+          "path": "src/DropSpace.App/Views/MainPage.Hotkeys.cs",
+          "sha256": "2e70f39efdf09843a471ba54aadf50f1162c01e76b5aaa1e202c1840cb7d2098"
+        },
+        {
+          "path": "src/DropSpace.App/Services/GlobalQuickPanelHotkeyService.cs",
+          "sha256": "cd6172b63b5793eaa09dfab06c6fc2979061c391be829cc662f75fdf3dcbae19"
+        },
+        {
+          "path": "src/DropSpace.App/Services/AppLanguageService.cs",
+          "sha256": "547706f1288f732db3e45f6c54dcc5dcb2b18bf8e264b84e01f3a534af56f5ab"
+        },
+        {
+          "path": "src/DropSpace.App/Services/ResourceStringLocalizer.cs",
+          "sha256": "753ff0b90951d0a3121ffdd97267e2f0f40f08a5efda53e3ff127d8989c99d28"
+        },
+        {
+          "path": "src/DropSpace.App/Services/SettingsApplicationCoordinator.cs",
+          "sha256": "2dfb77c8695d8ad6c59558c5da033ab3c98ebe9e99d214839fb58db28db68a97"
+        },
+        {
+          "path": "src/DropSpace.App/ViewModels/MediaViewModel.cs",
+          "sha256": "8788abf0a6e51ea4d85416639e3ad9c2eeba41bb929128947aa487fd994ff42a"
+        },
+        {
+          "path": "src/DropSpace.App/ViewModels/OverlayViewModel.cs",
+          "sha256": "00e889660848845e2360fb56e8fb73b721099c361f26ab9e7c01bc72da200191"
+        },
+        {
+          "path": "src/DropSpace.Core/Island/IslandExperienceCoordinator.cs",
+          "sha256": "c786c4b35e0c9181f0ceb25d76fbc084ddc3712c2fd54b4e6012a068b180cc45"
+        },
+        {
+          "path": "src/DropSpace.Core/Island/IslandPresencePolicy.cs",
+          "sha256": "2ca4e1524c4c4682d29b5ac84333f942a1191843e868d09554eb42a7ecec1206"
+        },
+        {
+          "path": "src/DropSpace.App/ViewModels/MainViewModel.cs",
+          "sha256": "f099bebd5502a00ad918d2125fd052ccaab43e95b77d71a94097b2ffe2e13211"
+        },
+        {
+          "path": "src/DropSpace.App/ViewModels/NativeSettingsEditor.cs",
+          "sha256": "5b6677dad0222b5d8ccd1689435908cca49ecccaaf0e1637ea5467839096aae1"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Music/MusicPage.cs",
+          "sha256": "9b2219fc35026e1c8eb358f8848ff339eb0ffa683271c6f374b6327ef6b2aa96"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Settings/SettingsEditBehavior.cs",
+          "sha256": "20e0ec33bf90c9e92f5cf88ca3e45f679b6382d4a2430c2f5ed004b744f11547"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Settings/SettingsValueSlider.cs",
+          "sha256": "663d53ac687ef36ad3806d6549cb4b978db07ad66614c2ce0d5381d6d8171298"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Settings/SettingsForm.cs",
+          "sha256": "b48912e300562e4c327ff693bacc699f2ffb1741f5c1462b329679ec3813fe14"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Music/LyricsRowCollection.cs",
+          "sha256": "fb624d32b1beea42cfdda5a940fa2a0adfd8a26a65cf7713ed1640519385a5ca"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Music/AiLyricsSettingsCard.cs",
+          "sha256": "f9a22a6501ace7600bb369e9788d1a15b891dda3aff513f6d459ec3ceda87807"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Island/MediaCompactView.xaml.cs",
+          "sha256": "14f73f7571d39ab88f020797beb30636221b10e4ba52448d4979fd4e485f9ec5"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Island/VerticalLyricColumn.cs",
+          "sha256": "17f1ddde77d6b140e5235cdd97e4d33e993294cee7b0b8c6cf689f393396e71d"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Island/MediaTimeline.cs",
+          "sha256": "4be17ec6c11dc7c6d3f3c78a8798918f52a5f594893bded4ea0fc419dbfc7b73"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Island/MediaCompactView.xaml",
+          "sha256": "0e1462ebb1890b3ff7cc6171be0db560ee5f31142307aedd077c14b8a5928489"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Island/MediaExpandedView.xaml.cs",
+          "sha256": "74c0bcb4ed42c70c817a0a6c9faf0785c6e79add2dbe9d87c3786e1d6bfc7f84"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Island/MediaRenderQueue.cs",
+          "sha256": "d46b0459e841c9adb15128181f596a4540ad3e075fd9316315cc226054212ffc"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Island/MediaExpandedView.xaml",
+          "sha256": "ef2cb1bfb6d61ff656c69d96d4ee8c2703176c4c85ee72d7b6411b0d68f4ae6f"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/LyricsGlowEnvelope.cs",
+          "sha256": "85a9c97142ca350ba3015d8a6683f89162af66b9f61d5ce42414b9f515df66e5"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/LyricsGlowAudioResponse.cs",
+          "sha256": "4947f7b75f2eb5402148c19422c4c610f0ec819d50f512026bf365501ee29f9a"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/LyricsGlowHandoff.cs",
+          "sha256": "839bc0d97a849d6e8919bf030246cb168f25cd8fc936c2555ab816c17544ef69"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/LyricsGlowPolicy.cs",
+          "sha256": "a3c0c88075c0752ed15f4b56847fbc84e9d024a4988b9231152d533e3b26e960"
+        },
+        {
+          "path": "src/DropSpace.App/Services/IslandGlowController.cs",
+          "sha256": "765f6b706d943d76d07d05a2a65fad62e223623bda01d97661e32845f3ee2f1a"
+        },
+        {
+          "path": "src/DropSpace.App/Services/IslandGlowRasterizer.cs",
+          "sha256": "4db2183e575f51e22e39f1133ddffd31da6bdb6b1927b6c506f3184798ce048f"
+        },
+        {
+          "path": "src/DropSpace.App/Services/IslandGlowWindow.cs",
+          "sha256": "ab5b5daa420df3aec4ef81cc4a5c255b038240cc108fe511424a30002c72f9f7"
+        },
+        {
+          "path": "src/DropSpace.App/OverlayWindow.xaml.cs",
+          "sha256": "1e0bac1ec46957c13c34815be8f363d1d72c537709b7a140dca10e2d936b62ed"
+        },
+        {
+          "path": "src/DropSpace.App/Services/AcrylicCoverageBackdropTarget.cs",
+          "sha256": "d19cc27e6a739f6e68a656ae2d72d7a01b2d66c9d1777380814887751b1fbd20"
+        },
+        {
+          "path": "src/DropSpace.App/Services/AcrylicCoverageMask.cs",
+          "sha256": "73531d4183c365d413d5e6272a243491acea98172aa0fb4916dfdd54c5d1bdb3"
+        },
+        {
+          "path": "src/DropSpace.App/Services/AcrylicShutterBlur.cs",
+          "sha256": "263d60c797fa008a911bad61d67b3e1b273ca020c4eaf1c47747f7192830da89"
+        },
+        {
+          "path": "src/DropSpace.App/Services/CompositionEffectDescriptions.cs",
+          "sha256": "3bbed9238739bf4c3246d61c96e1db1c68a3865b5ae5c798b7b519c316842c8c"
+        },
+        {
+          "path": "src/DropSpace.App/Services/DisplayIdentityService.cs",
+          "sha256": "187ed0921f88225db00789783ec34885b9296afed46005c87a88bbc08580d71b"
+        },
+        {
+          "path": "src/DropSpace.App/Services/IslandAcrylicBackdrop.cs",
+          "sha256": "9ad5d8342680fec73991a796a1e83e7394cbde530aef976842e5149e7a2c3984"
+        },
+        {
+          "path": "src/DropSpace.App/Services/IslandMotionBlurPolicy.cs",
+          "sha256": "14defadc16bb939ea49a1e6bbfb5e4dc6d88f7429de8b98cc5b4756726a5c789"
+        },
+        {
+          "path": "src/DropSpace.App/Services/IslandTransparentBackdrop.cs",
+          "sha256": "bc8e35eb4c4325eecb7ef79aeca67af38a4a46f510b305105899030de27c473d"
+        },
+        {
+          "path": "src/DropSpace.App/Services/MonitorLayoutService.cs",
+          "sha256": "750febd00b8fc39d64fc961848936ce9edbcb0e49ca3026ad9ad610a3a619605"
+        },
+        {
+          "path": "src/DropSpace.App/Services/OverlayMaterialController.cs",
+          "sha256": "a1a25832d7a359bcd8c032d397f3df57823c98d75cb6e9364354e9091f375f8c"
+        },
+        {
+          "path": "src/DropSpace.App/Services/OverlayMotionOrchestrator.cs",
+          "sha256": "4555c2408bb2c222c913b088120d3ea55242e2bceb4cc684d2023a16311b0dd2"
+        },
+        {
+          "path": "src/DropSpace.App/Services/OverlayNativeRegionController.cs",
+          "sha256": "17254d9026b13625345107d48112a97c4b6f7e68a97c5b80131deed44d3d29ba"
+        },
+        {
+          "path": "src/DropSpace.App/Services/OverlayTransparentHostController.cs",
+          "sha256": "cf30451385a332314c82cb79aa6de5c18ebc41d1d08747c082ff6e54330e7a4b"
+        },
+        {
+          "path": "src/DropSpace.App/Services/OverlayWindowInterop.cs",
+          "sha256": "29495bcd38e2411a0c6865db0b335e6c3b34195d8c733cfe0665d4ac337146e1"
+        },
+        {
+          "path": "src/DropSpace.App/Services/OverlayWindowService.cs",
+          "sha256": "f00d1dba6679396e233d42fdd08e063d544a603a35813f1f8a8fa43c4019af2b"
+        },
+        {
+          "path": "src/DropSpace.Core/Overlay/OverlayFrameGeometry.cs",
+          "sha256": "cf00b9c545794d189b957bdf6fe334905a7c0f97f9f6618102f2adb6ea0a7e9a"
+        },
+        {
+          "path": "src/DropSpace.Core/Overlay/OverlayFramePacer.cs",
+          "sha256": "e83e85ae1817f4db0fce43baea39ba79ba1dff67196ee24a056e229102d2d108"
+        },
+        {
+          "path": "src/DropSpace.Core/Overlay/OverlayMotionController.cs",
+          "sha256": "466016554e0c1e481c9b551f0a3f8388f8654cdc5326c621fc24c10566b7d3e2"
+        },
+        {
+          "path": "src/DropSpace.Core/Overlay/OverlayRegionSignature.cs",
+          "sha256": "bb47b8ff817b6c7802e5657c6664fc95f6e21f82188bc658c95a8eb8fd26f4cb"
+        },
+        {
+          "path": "localization/languages.json",
+          "sha256": "76d3bbc52831ed249874ccd7a7f43b5102bc376601d8a058a4883916b1eec922"
+        },
+        {
+          "path": "src/DropSpace.Core/Policies/AppLanguageCatalog.cs",
+          "sha256": "7b084d3dca3c9094807f0ba36f4f3c88aa562bc40d9d9a5c731e0b63bac0500b"
+        },
+        {
+          "path": "src/DropSpace.Core/Policies/LyricsTranslationTargetPolicy.cs",
+          "sha256": "1272d17cb9ba4ee1d5f21353a41c3f19138a91ff0c88f5e086c4870ab93daeb3"
+        },
+        {
+          "path": "scripts/Build-NextBetaCandidate.ps1",
+          "sha256": "2ee17991e8b6e6d89059f861d78319e6fa56409c6a34e04de4124184d6003057"
+        },
+        {
+          "path": "scripts/next-beta-release-validation.mjs",
+          "sha256": "e411d3975463c64096b2a44c45c14d81a1164af1a4e9248cd2a15f42e0369017"
+        },
+        {
+          "path": "scripts/Test-PackagedLocalization.ps1",
+          "sha256": "6037f32457ed175c4cb28797167eeb1468e6cae5eb77e0580546e04c284e0321"
+        },
+        {
+          "path": "src/DropSpace.App/Strings/zh-TW/Resources.resw",
+          "sha256": "a0d7c1a802a0509b6b3341c311bf7ba7185178061d4f4639fb08dc29a34e5617"
+        },
+        {
+          "path": "src/DropSpace.App/Strings/ja-JP/Resources.resw",
+          "sha256": "0f1803ffc6b2b92d5c09c6ba0fb4b7a9f053878ae028abc206f64421388e11a6"
+        },
+        {
+          "path": "src/DropSpace.App/Strings/ko-KR/Resources.resw",
+          "sha256": "dbb6dd714ea6bb7fe9d3f10619633c0c8b2cdd27869a26dd1e2f2c55b3e17bad"
+        },
+        {
+          "path": "src/DropSpace.App/Strings/de-DE/Resources.resw",
+          "sha256": "7d5e7bd93350741838bdebd39c156060b2fd3cb2041aab812b6dd67b9185a95c"
+        },
+        {
+          "path": "src/DropSpace.App/Strings/fr-FR/Resources.resw",
+          "sha256": "fed4d3f9cc323bea2fb8f5b4933d9dff6e5c52dc824dfc9105f0a2f29787e806"
+        },
+        {
+          "path": "src/DropSpace.App/Strings/es-ES/Resources.resw",
+          "sha256": "45c1226407e96c8d9eb41a941f85778ebcdbbb484cae22f5f9e2386b092b1722"
+        },
+        {
+          "path": "src/DropSpace.App/Strings/pt-BR/Resources.resw",
+          "sha256": "940afeca8a69cc6e624284c81ca27aebd1da2bad82eb28f587c61969f69cba68"
+        },
+        {
+          "path": "src/DropSpace.App/Strings/ru-RU/Resources.resw",
+          "sha256": "3c7b4329b52472168ad308fbd7bbd10f5ed229a3ee84af75e2e79d2671d44732"
+        },
+        {
+          "path": "src/DropSpace.App/Strings/en-US/Resources.resw",
+          "sha256": "c28b8320772c871d27a2cdbf7507962b09aba9a6f5371c90c45b039481d41bd3"
+        },
+        {
+          "path": "src/DropSpace.App/Strings/zh-CN/Resources.resw",
+          "sha256": "df4d7114de0fa9589fa1a35c89d7dab7534f31c2457c0b0d580e3fdbf2190895"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/LocalInferenceExecutionException.cs",
+          "sha256": "258977ce2dce7cc02fba23431acde5c6a8e6bb133e361b46b2294b44938ae0a3"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Media/MediaApplicationIconService.cs",
+          "sha256": "d6622ef9776f087f9c4e97a6ec4c34a3e867424af5f5861f406bb50842eab329"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Media/MediaArtworkService.cs",
+          "sha256": "656cba03fee3ce5b0e5837d86852a4f07678a4504a1400db2a370d8557504883"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Media/MediaEventSubscription.cs",
+          "sha256": "3cb7d11831aaef8ab03fb12c9ba949f1ec62abd355cda68707d1a37d597b66a7"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Media/MediaProcessResolver.cs",
+          "sha256": "bb5099fb6724d20e296318b6436f33e32b6266ec6997c8ccdb698e0135688675"
+        },
+        {
+          "path": "src/DropSpace.Core/Lyrics/LyricsPreviewPolicy.cs",
+          "sha256": "da104df01c7e083693140a4ae2dd88adc2bc96517d4a0f705db2d0633e4a824f"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Island/ExpandedIslandMusicView.xaml",
+          "sha256": "6d4393f952c3b068c474b6e59943a307e9927e5e73c9daf949adddf7ea541aac"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Island/ExpandedIslandMusicView.xaml.cs",
+          "sha256": "cb8f83a356d40fa60a6255fd7ca031ac3d68d2923180823ba24e5646e0894a59"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Media/MediaSoftRestartOperation.cs",
+          "sha256": "bb330e48706e3554b6890c365e04d55f2e8da3b6f67ff7f221f1c858d6d905be"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Media/MediaLyricsRefreshRequest.cs",
+          "sha256": "0d6bc2e1359d38f2e7ca430c45f2620927dba33edcd467147fdcede3b9eb524b"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Media/RetirableMediaWork.cs",
+          "sha256": "11fa91ce1d6aba31bf8e0617fdc42fa8116b9b05887f142374c3885860ac2a36"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Media/MediaSessionOwner.cs",
+          "sha256": "8dfbb3fdd23900f0466561aa39dccfaab7ddccaf07a924a329ea052d585535d9"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Media/MediaSubscriptionAdmission.cs",
+          "sha256": "1d0d14afed57efdca4e25a9c5cc5cd601398c2289a6b491247d3633dbcd3bd1f"
+        },
+        {
+          "path": "src/DropSpace.App/OverlayWindow.xaml",
+          "sha256": "f6ad5538a5861ac5b97ca5df4f6e5fb6fc3a68be5f760b27402c7bdd58474258"
+        },
+        {
+          "path": "scripts/ai-model-qa/profiles/minimal-target-only.json",
+          "sha256": "0cef6d2b208dc327f1e1cddfbf2da745fa28b462a9ba73203d50bd6fcadf91bf"
+        },
+        {
+          "path": "scripts/Build-AiLyricsRuntime.ps1",
+          "sha256": "7e10d8f6c96febb3aee1b4d0906691cc8cda262257671bd9e9081df33db41eb0"
+        },
+        {
+          "path": "scripts/Prepare-VulkanBuildDependencies.ps1",
+          "sha256": "08fa2f6bfc36f4f8a19e9b98abfcff50b34212bf161811cbd009a304b4445c10"
+        },
+        {
+          "path": "scripts/build-dependencies/vulkan/vcpkg.json",
+          "sha256": "43718fb732f76bb089dc2e270d2619132de835cfe21a1f729d58d2656dded079"
+        },
+        {
+          "path": "scripts/plain-hy-production-evidence/source48-admission-v10.json",
+          "sha256": "b8b707ccb9cd1a14d01fdb0a9c3145f01bf3c7f7a5314c878344a567f7349394"
+        },
+        {
+          "path": "scripts/plain-hy-production-evidence/source48-admission-v11.json",
+          "sha256": "9db8c3de79bc82023f0889e5b36cd1bb9ce8339796ccd6f87016b51eb0f9564f"
+        },
+        {
+          "path": "scripts/plain-hy-production-evidence/source48-admission-v12.json",
+          "sha256": "6eadbd608b3b53d9d22bf56d1b67cd3c3b142383c0096d5f061f8bbde55c21ab"
+        },
+        {
+          "path": "scripts/Test-AiLyricsRuntime.ps1",
+          "sha256": "1b2d3b0bcefa8b415ac25b1ec2c3240e70ed1d1c644fa45e582df021c805e16a"
+        },
+        {
+          "path": "src/DropSpace.Core/DropSpace.Core.csproj",
+          "sha256": "0547ea4cac1bf3fee9adb3632ac07a92a70ff147a1f448f56fe64bc3916e685e"
+        },
+        {
+          "path": "src/DropSpace.App/DropSpace.App.csproj",
+          "sha256": "cdaa29fa90d936ebb53bca394dde737cd83aa54315bcbbaebc7a3fb4cd2ebaed"
+        },
+        {
+          "path": "scripts/Build-PortableExe.ps1",
+          "sha256": "88747b49277478c2daa47c9078da644a23801b86d856873a115979ea648547b7"
+        },
+        {
+          "path": "scripts/Build-UnsignedPackage.ps1",
+          "sha256": "86675b8a793fc30d94a4e2a10f1a610dc51bab0705118938a3b877fb13afae47"
+        },
+        {
+          "path": "scripts/Build-Installer.ps1",
+          "sha256": "6fcc0737185cbc9b8d604b5c8cc25feb98767572a2f824e81fae97e5dbc87800"
+        },
+        {
+          "path": "scripts/Reuse-BundledLyricsLanguageModel.ps1",
+          "sha256": "d0b87a47fb42eff69edca5db2e2d4acfd00ba911afcd62063294e8d98ba5d901"
+        },
+        {
+          "path": "scripts/beta18-release-validation.mjs",
+          "sha256": "30cc9738b0082c57205def1f2ca4e4b07acd82df876bb6953ab3e9508e259450"
+        },
+        {
+          "path": "scripts/ci-release-promotion.mjs",
+          "sha256": "136a53f1785e0ae6155a4dd5b48630cf2326de2c8aa0398fcf72ad4057c76511"
+        },
+        {
+          "path": "scripts/Inspect-ReleasePackage.ps1",
+          "sha256": "4bf039b60a3f98f582e42cd6147740dbb19d4785e772f078c7418e0783dcca8e"
+        },
+        {
+          "path": "scripts/Collect-AiRuntimeNotices.ps1",
+          "sha256": "ccbe0b2d1cc47f901e603c5cebc0c602a4d12d84b8ac2f6edc2075150f13d264"
+        },
+        {
+          "path": "tools/ct2-helper/helper.py",
+          "sha256": "c8060dc31515f9b192dda42152f4247c880bb5aba5f28437b2e7a2f5dfc70aed"
+        },
+        {
+          "path": "tools/ct2-helper/build.ps1",
+          "sha256": "89c3c5434bb2215fd9c164113e1ac324f4a793ef318c4aa7176d9c61af32cc19"
+        },
+        {
+          "path": "tools/ct2-helper/dependencies.schema.json",
+          "sha256": "7c153c53f177a91184ab35993151e9bc80377e412c312398d94bf28f31c60141"
+        },
+        {
+          "path": "tools/ct2-helper/private-package-manifest.schema.json",
+          "sha256": "2c8a8e7677c96eecfb0cdf387793f02769b93914a8c49853c5ef4d3d93dc071d"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Dlc/NeteaseComponentsDlcProvider.cs",
+          "sha256": "2415854f842acaf2679b881ce9dd1c4e2dbecff55fb8d3d468ef28e072af25a3"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Media/LyricsRapidSkipDiagnostic.cs",
+          "sha256": "d9eb7f865cc16a1a8eccc569aaa4a6c22b8a6e1d92fee89e7a2284fdbadefe02"
+        },
+        {
+          "path": "src/DropSpace.App/Services/NativeFolderPickerService.cs",
+          "sha256": "cf944745925d71053776f87fa91610c1221cd66c81f95ed59052ce7867f0213c"
+        },
+        {
+          "path": "src/DropSpace.App/Services/NeteaseEnhancement/InfLinkDeploymentService.IO.cs",
+          "sha256": "b76278ba80dd888b750e73bdb17952c6c19387e0f33d0f44a4cf94d7a28c9f26"
+        },
+        {
+          "path": "src/DropSpace.App/Services/NeteaseEnhancement/InfLinkDeploymentService.Packages.cs",
+          "sha256": "42b7bcbc01b604111ec2eae5c5c6ae45999813404b525dd65e17c87591e516d5"
+        },
+        {
+          "path": "src/DropSpace.App/Services/NeteaseEnhancement/InfLinkDeploymentService.cs",
+          "sha256": "7c311e6fe9b56548c63a0daf221f5c0757fd14038996adf5f23b54fce826b375"
+        },
+        {
+          "path": "src/DropSpace.App/Services/NeteaseEnhancement/NeteaseRuntimeInstaller.cs",
+          "sha256": "1efb17453192714a35bf56c3b659adf1a3cc532ffd64c9f0003b6b5b01db0067"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Settings/DownloadPanel.cs",
+          "sha256": "7a8494e8fffb8643b6ea56f5923938f4c3a42334f179db74c1dfbfe54a1d692c"
+        },
+        {
+          "path": "src/DropSpace.Core/Downloads/DownloadModels.cs",
+          "sha256": "0c8959d19d4855f574f232a0176ac9833c4febe78730e155564b287ced253f7f"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Downloads/AdaptiveDownloadScheduler.cs",
+          "sha256": "c483ca85564004eab1614b1a179319ab593f0908c9fabdfc89a9bd0ce50d29f4"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Downloads/DirectFileRequestFactory.cs",
+          "sha256": "34bb9c1cb3e64c18b5c317663e4d7c753c05e217f0dfcfe676d43c5263d3484f"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Downloads/DownloadBandwidthLimiter.cs",
+          "sha256": "1a4562ff79e234fbedb941b4afab5565da1cc7f61ed29f3db96302bb2c67e434"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Downloads/DownloadConnectionBudget.cs",
+          "sha256": "bb03b72322b150466b3c586bff842af005cd6e060dac48124a5dedf81aa672b7"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Downloads/DownloadConcurrencyController.cs",
+          "sha256": "d4f366f371472bce9b2e5f8f79cfc904e5d56186a2bf1203be0aef4c653e5908"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Downloads/DownloadManager.cs",
+          "sha256": "2e0ff04b6b64115c23fac00cc26f7ee896b160a6a7abe80954ebd904b2d18412"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Downloads/DownloadPersistenceQueue.cs",
+          "sha256": "68c8d0606f0ea96539921a56bb20026a7050c80d9150bb21ca6379858befad48"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Downloads/DownloadRequestPolicy.cs",
+          "sha256": "4d19f04c320534afd94c055d20e44d74670f930950167160285fc5d639e3950d"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Downloads/DownloadStorage.cs",
+          "sha256": "03fd7d8f9dc554bfaa38c62a44d069383557f037951d5bed5bdec3eda8dd3768"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Downloads/DownloadTaskRepository.cs",
+          "sha256": "005c2065e964d0d80df8f4ab6c7652bb1f35a16ba5a79b4757a13f7b90f37113"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Downloads/DownloadTransferBudget.cs",
+          "sha256": "69b81c09a2770bcec178e35ee65b624e2f22d5d13a6502daf1fe968a83e898f7"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Downloads/DownloadTransferProgress.cs",
+          "sha256": "4c4ef08ea7218f516c679608404228fc711caff1904c7dd5d6f28ea1bee3aa08"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Downloads/FileNameSanitizer.cs",
+          "sha256": "d28233350034cceaeeda2164b26b41635e760175973eb2879b1ec5647c51868f"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Downloads/HttpByteRangePlanner.cs",
+          "sha256": "e038a226aaf3bac4afcd20dec901a1c130a4f55096e1ffb6c3b0aa836a4bd7be"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Downloads/HttpRangeDownloader.cs",
+          "sha256": "bb85102bdaa2d3bfcf86ef7a9099dadc5e13cc44383a68e1b8759d8baae5e4af"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Downloads/HttpRangeDownloader.UserFiles.cs",
+          "sha256": "8f1ee421fc5183dd42f083b369c7620db4f42c815087983946db7b3cd715be25"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Downloads/HttpTransferDeadline.cs",
+          "sha256": "f4197d3d7f2686df71f5102426819016139a5406e8270e3ad6480a899242fc31"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Downloads/OutputReservationService.cs",
+          "sha256": "902674e9029ab33e79a6a6dc59cadc94f734eed5130f3686e609f00d183b00fb"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Downloads/ParallelHttpFileDownloader.cs",
+          "sha256": "10c3da5f64faca7a0a7baf59996f7f31c145640ca1921b2859a8e99692367435"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Downloads/RangeDownloadFile.cs",
+          "sha256": "2eaac582faa06e34b785c84d97d1f28179fd5978960de476ac4e92fd3c8383ad"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Downloads/RetryExecutor.cs",
+          "sha256": "db190701a25846dd648c776aad3bd68a568c313e841ec80b9dfa77e96449183c"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Downloads/VerifiedDownloadAssembly.cs",
+          "sha256": "2d74bebef7c190ed2bd07eff67b2b626a949d8e502224bd5a80bd87a053b3b29"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/KugouResponseStatus.cs",
+          "sha256": "91045e8a36dd5045f10405d9404fdadf267e59ad5a2e3df56f2529ce4ee2a221"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/LyricsRequestTrace.cs",
+          "sha256": "01e4fa69fc2c117ca34dffc2a704b6aa71bd802ea27ded9d141fa861ee4a01fa"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/PlainLyricsExecutionStatus.cs",
+          "sha256": "9247a9e7b9e2d5c98576db7e8ea78f3d4ca3596f1b27e2611a77e07b9c9ecb13"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/ResidentInferenceMemoryPolicy.cs",
+          "sha256": "f207b8141461c784c36b195daa7ace087ccc09a2681cbce88682f0a6e09ed032"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Updates/HttpUpdateDownloader.cs",
+          "sha256": "9bd993f58ded814067044af3f94c281db04e7a83dd02632e82c145f2b2f2ecf9"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Updates/UpdateFileVerifier.cs",
+          "sha256": "f747bb2bf579e154175e3030a8247e008114666d154b034cebdcdba1c872d6ae"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Updates/UpdateManifestParser.cs",
+          "sha256": "ac2d03d270286a479c2e7c3bd427569281fa2d89c88482dde5bef8b6a8ef5b40"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Updates/UpdateMetadataReader.cs",
+          "sha256": "1b8e2fe5d4d46df23a93d40c6a02fa26b0626273facb6b355a4692b8d7ca846d"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Updates/UpdateService.cs",
+          "sha256": "fa6071a813a5b29e846581f3c285e33c9528f195e76ab3947ad008139ae98c58"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Updates/UpdateStateStore.cs",
+          "sha256": "6591002bec7fc6aa86d3069e70892b8184fc1d38af75af7abb319881e6bdf386"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Updates/OfficialWebsiteReleaseUpdateSource.cs",
+          "sha256": "7f154a02213ae9b8d394c7d511146acab490e5dc2a8d242a7cac67fbe6a793ff"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Updates/GitHubReleaseUpdateSource.cs",
+          "sha256": "430bb350126f10f195925d437167e7621246fa68a66d2a5b27bffced34a6f2ca"
+        },
+        {
+          "path": "scripts/Test-CudaBuildBinding.ps1",
+          "sha256": "daf4977ad9c459d7e7f520985dbb491683a7e4280327359386f2921a3b0ab363"
+        },
+        {
+          "path": "scripts/ai-runtime-publication.mjs",
+          "sha256": "81bdd1ca1c03ad069ffe2113759ce635f82b6abcc335a8c96d48e1e56e9f1573"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Media/MusicWindowService.cs",
+          "sha256": "162e7946c23cea6c0e15f6fc9c9af2579f961395aa98a7e6002d3712cc9e649d"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Agent/MediaAgentDomain.cs",
+          "sha256": "6399027823fc8fb3131ec7f949c94499a1df5bd4c2a582188c4d2237f39218d3"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Agent/DesktopAgentDomain.cs",
+          "sha256": "bae34ffc077ea546340707fc746be65ca55f28aad7c702e2c494c80ea523ce0c"
+        },
+        {
+          "path": "src/DropSpace.Core/Agent/AgentAccess.cs",
+          "sha256": "10852d7e9388b5eb3f57d8190942625a25503199766658425e121807b973fd64"
+        },
+        {
+          "path": "src/DropSpace.Core/Agent/AppAgentContracts.cs",
+          "sha256": "a16ae82cf22ccc205081a6648fc7f2251eb04e4b932438d5f8a61e37845475cf"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Agent/AgentAuthorizationStore.cs",
+          "sha256": "cda328bddccc5550135478ec4f04725782982a9ac89f05e0074f78ab1738610e"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Agent/AppAgentHost.cs",
+          "sha256": "b719046edff445c34e887fd30958c479cff11adaf50235d14e149ada37963b3c"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Agent/AppAgentDispatcher.cs",
+          "sha256": "cb16e77ccc5cece79b53dbce6f94ce6a5c49ca257e55bae138b811860edee820"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Agent/ContentAgentDomain.cs",
+          "sha256": "ee950f441148f56a3de4e7d735c9574ad970f56919ec0f162a358b4fbe9843b3"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Settings/AgentAccessPicker.cs",
+          "sha256": "ff6d2a440b7e65aa6ec5b7d04a87927ab4204be9ede52fde7e8023dd444cba6d"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Settings/AgentConnectionsPanel.cs",
+          "sha256": "f93134483debc1272c5ca6a7761ea8a8185613bbd096b016f300b1ace39cc846"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Settings/SettingsLayout.cs",
+          "sha256": "4bef4a34f6db42f115b5763262e42426a724d6f4a2b4f49e74d3c1903c6c5c33"
+        },
+        {
+          "path": "src/DropSpace.App/Views/MainPage.SettingsSearch.cs",
+          "sha256": "bdd602fac385ef7084142025ddd156567d8697740ae3805d63a93e1c64651e1f"
+        },
+        {
+          "path": "src/DropSpace.App/Controls/WidgetFace.cs",
+          "sha256": "118a58ba0a9ea223a8497af10874fcb28d59ff8c12e0aefce1e5def54c2b70f6"
+        },
+        {
+          "path": "src/DropSpace.App/Services/GlobalMusicWindowHotkeyService.cs",
+          "sha256": "a9715e61efa838b602d5e0773e2ee1f9de4522a51f329044aced9ca74c9cad71"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Volume/WindowsVolumeActivityService.cs",
+          "sha256": "58c514e7b13c189a8415e32c0fdb09a8cc544977b30dccd1e2122acf12d9f5da"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Music/MusicWindow.cs",
+          "sha256": "e8cf69bcd39677075d859f6d59f3eaecc8784688bb41591d869d1e3ea3b6a20e"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Music/MusicWindowLayout.cs",
+          "sha256": "8fda28747522e8fdf8c074d371cd8966c417259cc44709d6f082039a3aa04402"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Music/MusicLyricRow.cs",
+          "sha256": "0bba8b8928f4e5f97ea4c982063b7126e103ed5c1ce2d963a0bc9ee517fa2f4c"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Music/LyricInterludeDots.cs",
+          "sha256": "68390081134cd0907798845b625662efae04bea2c074718350ec05f0d4af9324"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Music/LyricsFontSizeEditSession.cs",
+          "sha256": "ca387c5dc6fcf911ef2540aefd0f473b01fcfb8138c008f01e9bbc5391484017"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Diagnostics/MusicWindowCheck.cs",
+          "sha256": "db1342d27489b04cb0299e8555b474f4a7c6fbdd9ecef53244c66388c20d9c35"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Music/MusicWindowVisuals.cs",
+          "sha256": "5730724998f766d91ed40bcc6103196fd622dbf8e7bcd5878cfbb92e4279e1c0"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Music/MusicWindowGlyphs.cs",
+          "sha256": "c98fb869fb47838d25ca82e8d29fc765b24bc5e0cd81594c3ef672d5d58501f9"
+        },
+        {
+          "path": "src/DropSpace.App/Controls/DropSpaceSymbol.cs",
+          "sha256": "8a60f6b0da7ad92bcc2d7e29bdfe4f31f7cec4a68b8b736080290c4763a95134"
+        },
+        {
+          "path": "src/DropSpace.App/Controls/SymbolPaths.cs",
+          "sha256": "363ed6874260885fd485715b34fb92f664da8f5e79fdbae394b587ef120761c4"
+        },
+        {
+          "path": "scripts/check-windows-symbols.mjs",
+          "sha256": "341d5f9db08e81f404541139ee8169644fe5cddf56d0a7a73f84575ac06d3f56"
+        },
+        {
+          "path": "src/DropSpace.MusicBackground/DropSpace.MusicBackground.csproj",
+          "sha256": "07fbeac8bedb5ce96951923042363b6e733167f55aa10117b720e124418a77bd"
+        },
+        {
+          "path": "src/DropSpace.MusicBackground/packages.lock.json",
+          "sha256": "578c458ba115e73021181e24c2ffb8153a9a4d408c7d5e7d45b8e1f0d497caf2"
+        },
+        {
+          "path": "src/DropSpace.App/OverlayWindow.Retrieval.cs",
+          "sha256": "ae1ed66046acb08da01973fd49fbf153f53d6cc2440c9567a93a9ec5353b6305"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.DesktopEvidence.cs",
+          "sha256": "b958aeb4e40f20272caba818f54e998d1196fb1307a14d0a8edb7323ef41f0b6"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.GlassProjection.cs",
+          "sha256": "9628a1b6cc1f96f32451eb9e5278e53a97e9904b571ea700e8b35fd4adfa3c3f"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.cs",
+          "sha256": "204b4b3790c40c8a15c94de40dbbc3c19a469c85876aa21163ca7aaec52398ea"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Diagnostics/DiagnosticCommand.cs",
+          "sha256": "e2ab9c4b31c1318676b851b3e50a62c58dc6fb586766f92eea30cf607ec9ae08"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Diagnostics/LiquidGlassCheck.cs",
+          "sha256": "e0ab49fed8e49a782e5d40c8556817289853378758ee533aa943303a7cd99365"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Diagnostics/MusicWindowCheck.Interlude.cs",
+          "sha256": "69ee79cc227e5f83ef2797118e3774bb12ee0dd5e2f54038b9a330cdd86b8b2c"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Diagnostics/MusicWindowCheck.Portrait.cs",
+          "sha256": "7c5cf1a5e16bf569551d3bdd1a0ca2cfc9d596a013f5da2d90e54df05e5eab57"
+        },
+        {
+          "path": "src/DropSpace.App/Services/IconButtonAssist.cs",
+          "sha256": "9ce1550abbc33cebae37e2282366ce502330bcea9b7e69b6812ea493fa97d100"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Ole/OleFileDataClassifier.cs",
+          "sha256": "6d0d870ff95593bec0426ce1623019257e7cf44a0de6ecdc90a0be7db4a5543f"
+        },
+        {
+          "path": "src/DropSpace.App/Services/OverlayCompositionAnimator.cs",
+          "sha256": "79aa3c73c31017226eb385b332a36689b661164f2c1120feb5096a8cf898f258"
+        },
+        {
+          "path": "src/DropSpace.App/Services/TrustedPublisherIdentityPolicy.cs",
+          "sha256": "11e37898309346b921dc10f7e98bef391f54d0cf524473cbe1bccfdbd88098b9"
+        },
+        {
+          "path": "src/DropSpace.App/Services/XamlResourceOverride.cs",
+          "sha256": "29642492bb4c66e8f07f6144a8e22f27d630d82a359f8315ded4b6e5b9fd9c77"
+        },
+        {
+          "path": "src/DropSpace.App/ViewModels/CardRows.cs",
+          "sha256": "12a4639e9c2d46b5d89523912e580ff0e8c44f24ae1bb49845fcaebaebc2b629"
+        },
+        {
+          "path": "src/DropSpace.App/ViewModels/IslandRetrievalViewModel.cs",
+          "sha256": "3dcfea0e6d3b50d590d5ab2e218998fa48995275871feac16616f6f4fc3e8cc6"
+        },
+        {
+          "path": "src/DropSpace.App/ViewModels/ItemCardViewModel.cs",
+          "sha256": "8f56fcb2ea93b3e165f5027098ec2e5b11bfe0eb3765558d8adb4498b1313bf1"
+        },
+        {
+          "path": "src/DropSpace.App/ViewModels/MainViewModel.ItemSelection.cs",
+          "sha256": "4c98d1b0a8f1d07f8c76e7cac4aaa84b31fa8dfe1170af89077146d583124e55"
+        },
+        {
+          "path": "src/DropSpace.App/ViewModels/MainViewModel.Navigation.cs",
+          "sha256": "049fb6d1492fd9bde15978a41aaf5cd8b002d87d9726f7409096979ab0328e66"
+        },
+        {
+          "path": "src/DropSpace.App/ViewModels/WidgetViewModel.cs",
+          "sha256": "89caf3f60b70e11c71f1cfda52e97e5b929fe4cd3575fa20babc9140747faf42"
+        },
+        {
+          "path": "src/DropSpace.App/Views/CardListMotion.cs",
+          "sha256": "7c36abe0107fa85abb44d8d93f583ffe960ee1baab849b43a6094898d0f7d069"
+        },
+        {
+          "path": "src/DropSpace.App/Views/ContentDialogLifetime.cs",
+          "sha256": "3f5305cbde2a51142e0e73a24df8560de9b0f32c944ebda838f8db2f84c9ddee"
+        },
+        {
+          "path": "src/DropSpace.App/Views/DesignTokens.xaml",
+          "sha256": "2255f46a298d7291d59bd1a1d647304bf07e0937cf96849a631ffc4009ade9ea"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Island/ClipboardIslandView.xaml",
+          "sha256": "c4d10f1ae0ec4c64bd34997bf56c4e336b2a0c47423a5b561a45f51425957d87"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Island/QuickRetrievalView.xaml",
+          "sha256": "43d00aa81eb7b4e08ebafb389b394ebdf5911b5d1a9a9b79d4c622a026c6861a"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Island/QuickRetrievalView.xaml.cs",
+          "sha256": "f1f6a9a50631d059932d87f6e9fdc043753414fb94eae62ad1497971ba18acf1"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Settings/WidgetEditorView.Motion.cs",
+          "sha256": "7daae705cc7acb33c7a0a234ddb838289e86b0514c9bf6e770b08895dd9f87df"
+        },
+        {
+          "path": "src/DropSpace.App/Views/Settings/WidgetEditorView.cs",
+          "sha256": "333c01299b50a8e3ecbd4e1e3720b003b7911e814fb56d2223b66636b5616549"
+        },
+        {
+          "path": "src/DropSpace.Core/Island/IslandPageTransition.cs",
+          "sha256": "cbce9735003ac8f46fa188d0c0697db7f33de844167e63ec7fda8c3bd408958e"
+        },
+        {
+          "path": "src/DropSpace.Core/Overlay/OverlayMotionProfiles.cs",
+          "sha256": "9024be00557c5967af0cb42cd14df012429775c6d63d6cfd75097dd1a83a479d"
+        },
+        {
+          "path": "src/DropSpace.MusicBackground/CompositionFrames.cs",
+          "sha256": "b5d1bcdd8eeb5d92cf3de55e5725a6e3eb0554d0055967701823c111634daf00"
+        },
+        {
+          "path": "src/DropSpace.MusicBackground/LiquidGlass/CaptureInterop.cs",
+          "sha256": "19f2fc7280ccd1f89705f958894dd64ea0324ef431ec018fdbc42835656697f8"
+        },
+        {
+          "path": "src/DropSpace.MusicBackground/LiquidGlass/GlassRefreshMeasurement.cs",
+          "sha256": "f3dd084ed0fc0c7b9c7aad03ab9fbfb820634127579d5c0eca3fd12cd353d3bb"
+        },
+        {
+          "path": "src/DropSpace.MusicBackground/LiquidGlass/LatestGlassCapture.cs",
+          "sha256": "71634d0d0db9978569524c31298f4e1f98c1b6d6baa02b9267951ec55cac9824"
+        },
+        {
+          "path": "src/DropSpace.MusicBackground/LiquidGlass/LiquidGlass.hlsl",
+          "sha256": "5afcfb7bb6d093422cb44b2ad0db307aa703833269b6c1a1618b1c7890c54115"
+        },
+        {
+          "path": "src/DropSpace.MusicBackground/LiquidGlass/LiquidGlassRenderer.cs",
+          "sha256": "1f2186a6c03ba594452aea1a4114e64d5f2dc72ea895d227849906063a0cab5c"
+        },
+        {
+          "path": "src/DropSpace.MusicBackground/LiquidGlass/LiquidGlassSurface.cs",
+          "sha256": "4c48aa9fe4930157a3398064edf881f9ce5504be2ea5d0fede2c0a7ebc3d1d7e"
+        },
+        {
+          "path": "src/DropSpace.MusicBackground/MusicFlowBackground.cs",
+          "sha256": "feb05842012b2633b9c21b331491fec9a372c1fe015dade7f4db4dbc70a87674"
+        },
+        {
+          "path": "src/DropSpace.MusicBackground/ShaderLibrary.cs",
+          "sha256": "9afb80c381c3c7fefa665dd021f204fced7c529b1fd6e4dc3a28315d556de064"
+        },
+        {
+          "path": "src/DropSpace.MusicBackground/ThirdParty/Lyricify/AppleMusicIosMesh.cs",
+          "sha256": "4e67c176671c10561dda97cc29a23ecad6acf6d332f8bae353df79b7fd9d21a5"
+        },
+        {
+          "path": "src/DropSpace.MusicBackground/ThirdParty/Lyricify/AppleMusicIosRenderer.cs",
+          "sha256": "80ddedf94dce15ba9196b2a2df619e2fe97880bfc4b7a3c02895283de1e6f3a3"
+        },
+        {
+          "path": "src/DropSpace.MusicBackground/ThirdParty/Lyricify/SwapChainPanelPresenter.cs",
+          "sha256": "1b273804d831506daef5cb86de9ec370d5a949ce94bd2634d8649cd7d4eacd90"
+        },
+        {
+          "path": "src/DropSpace.App/OverlayWindow.Diagnostics.cs",
+          "sha256": "74b758759cae6fb26a95ae5c38ed2c6bdc7898f2817ce28ca0e5db42d8ebbfb3"
+        },
+        {
+          "path": "src/DropSpace.App/OverlayWindow.Taskbar.cs",
+          "sha256": "92e7b6d44b4ccd08d25248b4e94501000e9e06e91974099a7c789df52c41705d"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Diagnostics/AgentIntegrationCheck.SettingsNavigation.cs",
+          "sha256": "f749a7529a1a086728591d03f6ea9674abb31d366b3ec3ef4b53d7c78506f2f3"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.Edges.cs",
+          "sha256": "8a7f092c3bc781d4386fa5ffd04a56b914c02c0fce733842e0d8c9d3e6faeefb"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.Evidence.cs",
+          "sha256": "d733d0701c1570fdebe5e2065f6f3a45a2485103f128807ca3b8eb500800f845"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.Fixture.cs",
+          "sha256": "bc7f858b872a32443e9228fa3889ac6771c3e509491a5c36895e4ca187b98cc4"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Diagnostics/LocalDeliveryCheck.Retrieval.cs",
+          "sha256": "7d7cefbf5988b434e0ba7eb4445d10b3a25fc78a4866ea0bbd71dae5a6c6e942"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Diagnostics/LocalDeliveryCheck.cs",
+          "sha256": "029219de6a3a961f7a1bf68846db38a66a0b36d596181e31b985d9b56c606cb0"
+        },
+        {
+          "path": "src/DropSpace.App/Services/DisplayTopologyWatcher.cs",
+          "sha256": "dcb6a1a8ce96bcd2c79f8d1af3ff6e481598767ee53ad715cbddf15ac1c36ec2"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Media/PlaybackTrace.cs",
+          "sha256": "6ed43a691a8b6e6b9633e6439b25152300db6669da4c91b2fd87e8618a87915b"
+        },
+        {
+          "path": "src/DropSpace.App/Views/SearchComposition.cs",
+          "sha256": "0941b226635154e8a38f1c9615237549dec7c6c8a2ae3c69e0be42e84ff3ed2d"
+        },
+        {
+          "path": "src/DropSpace.Core/Abstractions/IItemRepository.cs",
+          "sha256": "04fb26a52240272322d733c46306d877953444ea546873fb4e71af6e3374f5f1"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Data/SqliteItemRepository.cs",
+          "sha256": "80724da1c133c870545dec88fd39c8168f7e4df965761c9f9bbcecef2f19c79d"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/CatalogueTitles.cs",
+          "sha256": "612ef3deff118ec6caf4b370a1723473eb054eb5bdc4d5ecc20639e5dcb3ccf2"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/LrclibLyricsProvider.Originals.cs",
+          "sha256": "1ba8035567c0a5a3d74cd1bd47c28386dee5c3dc16573c574bd3d5c5fb1a867f"
+        },
+        {
+          "path": "src/DropSpace.Infrastructure/Lyrics/QqMusicLyricsProvider.Catalogue.cs",
+          "sha256": "99d0c3587d79fb355fda346d5224fc0e1a234951accd8ccba8480e10aad049f4"
+        },
+        {
+          "path": "src/DropSpace.App/Services/Diagnostics/AgentIntegrationCheck.cs",
+          "sha256": "fd447ad60cc56f9ae917a8c149a8f9d86f3ec11aa9c752b07939bab5f74862b5"
+        },
+        {
+          "path": "src/DropSpace.App/ViewModels/ClipboardIslandViewModel.cs",
+          "sha256": "22cc6644c79982c964a0acd6991829762f6aff0d66660efbdf3536fc094a1694"
+        },
+        {
+          "path": "tools/plain-lyrics-helper/CMakeLists.txt",
+          "sha256": "b2c78d6e5ca2fe7d62969dd7b1fc2850a816d3107365843f306d11f0001cc2f1"
+        },
+        {
+          "path": "tools/plain-lyrics-helper/gpu-policy.h",
+          "sha256": "1df7ad7d76a77f79d1a07c7d997210d8a5275892dbfb3fde11b033e81e16493b"
+        },
+        {
+          "path": "tools/plain-lyrics-helper/main.cpp",
+          "sha256": "325cb518304185cc3f7c619ed151f2ecea54a1c0ef1636040a763b1d2217dc6b"
+        }
+      ],
+      "sha256": "cbef3f0ac97a31769dabe76a6d75e2541e64360511ae0a92cc3e4c74d2ab47f7"
+    },
+    "fixtureAdmission": {
+      "path": "scripts/plain-hy-production-evidence/source48-admission-v12.json",
+      "sha256": "6eadbd608b3b53d9d22bf56d1b67cd3c3b142383c0096d5f061f8bbde55c21ab",
+      "scopeBoundary": "historical-v12-host-computation-only; not Beta16 policy or language-model qualification",
+      "schemaVersion": 1,
+      "recordKind": "host-fixture-admission-v12",
+      "fixtureSha256": "63266d20dbcd7ce93249f1b1a808a56317fa981c1bf3146a9750ffc53bc26549",
+      "policyVersion": "contextual-line-admission-v12",
+      "policySourceSha256": "d0537cdf00831d18eac2fb86352443ad4e069802a91180ef7135c7d3ba6ad2df",
+      "policySourceHashNormalization": "UTF-8 with CRLF normalized to LF",
+      "modelInferenceExecuted": false,
+      "semanticApproved": false,
+      "computedWith": "Beta15TranslationProtectionTests.FrozenAdmissionSnapshotBindsCurrentHostPolicyWithoutInference",
+      "reviewNotes": "Current host computation only; unchanged independent fixture language annotations retained. No model execution or semantic approval.",
+      "semanticLanguages": [
+        {
+          "firstLineId": 0,
+          "lastLineId": 11,
+          "language": "en"
+        },
+        {
+          "firstLineId": 12,
+          "lastLineId": 23,
+          "language": "ja"
+        },
+        {
+          "firstLineId": 24,
+          "lastLineId": 35,
+          "language": "ko"
+        },
+        {
+          "firstLineId": 36,
+          "lastLineId": 47,
+          "language": "zh-Hans"
+        }
+      ],
+      "targets": {
+        "en": [
+          {
+            "lineId": 0,
+            "sourceText": "I fold the morning into a paper boat.",
+            "detectedLanguage": "en",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": false,
+            "reason": "same-target-language",
+            "segments": []
+          },
+          {
+            "lineId": 1,
+            "sourceText": "Your blue cup waits beside the window.",
+            "detectedLanguage": "en",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": false,
+            "reason": "same-target-language",
+            "segments": []
+          },
+          {
+            "lineId": 2,
+            "sourceText": "I did not promise to forget your name.",
+            "detectedLanguage": "en",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": false,
+            "reason": "same-target-language",
+            "segments": []
+          },
+          {
+            "lineId": 3,
+            "sourceText": "You said the northern road was closed.",
+            "detectedLanguage": "en",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": false,
+            "reason": "same-target-language",
+            "segments": []
+          },
+          {
+            "lineId": 4,
+            "sourceText": "We carry seven seeds across the bridge.",
+            "detectedLanguage": "en",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": false,
+            "reason": "same-target-language",
+            "segments": []
+          },
+          {
+            "lineId": 5,
+            "sourceText": "No lantern can replace the summer sun.",
+            "detectedLanguage": "en",
+            "confidence": 0.9,
+            "evidenceKind": "Context",
+            "eligible": false,
+            "reason": "same-target-language",
+            "segments": []
+          },
+          {
+            "lineId": 6,
+            "sourceText": "If you return, knock softly twice.",
+            "detectedLanguage": "en",
+            "confidence": 0.9,
+            "evidenceKind": "Context",
+            "eligible": false,
+            "reason": "same-target-language",
+            "segments": []
+          },
+          {
+            "lineId": 7,
+            "sourceText": "I hear the train but cannot see its lights.",
+            "detectedLanguage": "en",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": false,
+            "reason": "same-target-language",
+            "segments": []
+          },
+          {
+            "lineId": 8,
+            "sourceText": "The quiet room belongs to neither of us.",
+            "detectedLanguage": "en",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": false,
+            "reason": "same-target-language",
+            "segments": []
+          },
+          {
+            "lineId": 9,
+            "sourceText": "Keep the red scarf; leave the silver key.",
+            "detectedLanguage": "en",
+            "confidence": 0.9,
+            "evidenceKind": "Context",
+            "eligible": false,
+            "reason": "same-target-language",
+            "segments": []
+          },
+          {
+            "lineId": 10,
+            "sourceText": "Tomorrow I will choose a different path.",
+            "detectedLanguage": "en",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": false,
+            "reason": "same-target-language",
+            "segments": []
+          },
+          {
+            "lineId": 11,
+            "sourceText": "Our little river still remembers rain.",
+            "detectedLanguage": "en",
+            "confidence": 0.92,
+            "evidenceKind": "Lexical",
+            "eligible": false,
+            "reason": "same-target-language",
+            "segments": []
+          },
+          {
+            "lineId": 12,
+            "sourceText": "朝の光を紙の舟に折る。",
+            "detectedLanguage": "ja",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "朝の光を紙の舟に折る。",
+                "sha256": "11a091edc69ece594dde7d64d15ca43698eb7d5fb46db9b106bb83c0e27bac36"
+              }
+            ]
+          },
+          {
+            "lineId": 13,
+            "sourceText": "青いカップが窓辺で君を待つ。",
+            "detectedLanguage": "ja",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "青いカップが窓辺で君を待つ。",
+                "sha256": "735c3422e7b23ea8054438c9ff46a812caf73fd825ba7147b39dc3ee5cb3ee63"
+              }
+            ]
+          },
+          {
+            "lineId": 14,
+            "sourceText": "君の名前を忘れるとは約束していない。",
+            "detectedLanguage": "ja",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "君の名前を忘れるとは約束していない。",
+                "sha256": "99c2f8c3ebe339e371fc66782d58d3a032e2dcc6b38c5791d003aadc981b971e"
+              }
+            ]
+          },
+          {
+            "lineId": 15,
+            "sourceText": "北へ続く道は閉じたと君は言った。",
+            "detectedLanguage": "ja",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "北へ続く道は閉じたと君は言った。",
+                "sha256": "9826dece90d837d229668cc0b1d16d54ed06a1cc84ce8a9448d518d09d58d518"
+              }
+            ]
+          },
+          {
+            "lineId": 16,
+            "sourceText": "七つの種を持って橋を渡る。",
+            "detectedLanguage": "ja",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "七つの種を持って橋を渡る。",
+                "sha256": "e33c309dde1c4125e0dba560c5a10b6b9c2b71f648c29ed02eb1606849d22cd3"
+              }
+            ]
+          },
+          {
+            "lineId": 17,
+            "sourceText": "灯りは夏の太陽の代わりにはならない。",
+            "detectedLanguage": "ja",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "灯りは夏の太陽の代わりにはならない。",
+                "sha256": "affdb5924ed05a589ed788a804a3eb78781085474ad6a0b147f3c4f5b935f833"
+              }
+            ]
+          },
+          {
+            "lineId": 18,
+            "sourceText": "戻るなら、そっと二回ノックして。",
+            "detectedLanguage": "ja",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "戻るなら、そっと二回ノックして。",
+                "sha256": "569aa1fb6879a9e80fcd52acf9bf6923c51673783c4c28a7c7edf6b01dcecd2b"
+              }
+            ]
+          },
+          {
+            "lineId": 19,
+            "sourceText": "列車の音は聞こえるが、光は見えない。",
+            "detectedLanguage": "ja",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "列車の音は聞こえるが、光は見えない。",
+                "sha256": "dc1f5d0f3ecffeaa7b27ad24fe6395e60177cbbbe709d3dd065c16b0eb9df32b"
+              }
+            ]
+          },
+          {
+            "lineId": 20,
+            "sourceText": "静かな部屋は私たちのどちらのものでもない。",
+            "detectedLanguage": "ja",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "静かな部屋は私たちのどちらのものでもない。",
+                "sha256": "b68f7b2bc2d9c4743d243bb3e44a793c31637af850f0c3c3de768a4259f7230b"
+              }
+            ]
+          },
+          {
+            "lineId": 21,
+            "sourceText": "赤いスカーフを持って、銀の鍵を置いて。",
+            "detectedLanguage": "ja",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "赤いスカーフを持って、銀の鍵を置いて。",
+                "sha256": "c99b747ece19bfd0f2b7e6ae2c41419164d66c0dda95d5bef26ea0dc14f38447"
+              }
+            ]
+          },
+          {
+            "lineId": 22,
+            "sourceText": "明日は別の道を選ぶ。",
+            "detectedLanguage": "ja",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "明日は別の道を選ぶ。",
+                "sha256": "444764e17ae35d068ed198ed8bbcf884e896a6cf4c6e21fef3d0a9c07906cce7"
+              }
+            ]
+          },
+          {
+            "lineId": 23,
+            "sourceText": "小さな川はまだ雨を覚えている。",
+            "detectedLanguage": "ja",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "小さな川はまだ雨を覚えている。",
+                "sha256": "f053e8104c3075e946afe92c63bd20eb082f85a4fc545d62dc8edd4a08b8caa5"
+              }
+            ]
+          },
+          {
+            "lineId": 24,
+            "sourceText": "아침 햇살을 종이배에 접어 담아.",
+            "detectedLanguage": "ko",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "아침 햇살을 종이배에 접어 담아.",
+                "sha256": "27cc182d18bfe3740c8abd013d9f03693a7ef0a3867a77e4f8fde3cdb058f9cd"
+              }
+            ]
+          },
+          {
+            "lineId": 25,
+            "sourceText": "파란 컵이 창가에서 너를 기다려.",
+            "detectedLanguage": "ko",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "파란 컵이 창가에서 너를 기다려.",
+                "sha256": "b6f164bc480cf9933c512dfc14706bc4bb1fbe445e408d62dfc054bf92f60131"
+              }
+            ]
+          },
+          {
+            "lineId": 26,
+            "sourceText": "네 이름을 잊겠다고 약속하지 않았어.",
+            "detectedLanguage": "ko",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "네 이름을 잊겠다고 약속하지 않았어.",
+                "sha256": "fe88492203d9b80e412d5af6cb8a754bc2ad35ecdb7cdc60a813dde95431a7c4"
+              }
+            ]
+          },
+          {
+            "lineId": 27,
+            "sourceText": "북쪽 길이 닫혔다고 네가 말했어.",
+            "detectedLanguage": "ko",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "북쪽 길이 닫혔다고 네가 말했어.",
+                "sha256": "056b2d8c31816bed06c1d089f71b06a4fab2720280123ce23600f386ae84914b"
+              }
+            ]
+          },
+          {
+            "lineId": 28,
+            "sourceText": "우리는 씨앗 일곱 개를 들고 다리를 건너.",
+            "detectedLanguage": "ko",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "우리는 씨앗 일곱 개를 들고 다리를 건너.",
+                "sha256": "4975a77f77f7aa4597a2ab720b97a8d1bd1bc70864c51fe75a955bac63f633af"
+              }
+            ]
+          },
+          {
+            "lineId": 29,
+            "sourceText": "등불은 여름 태양을 대신할 수 없어.",
+            "detectedLanguage": "ko",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "등불은 여름 태양을 대신할 수 없어.",
+                "sha256": "777fe0301ff5b9e696c66cce4b624d5700cc49388991c8e5a6574078bd5536eb"
+              }
+            ]
+          },
+          {
+            "lineId": 30,
+            "sourceText": "돌아오면 조용히 두 번 두드려.",
+            "detectedLanguage": "ko",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "돌아오면 조용히 두 번 두드려.",
+                "sha256": "f145e6fc2b43cb2e4f851fd71a91862ff5b4ba5f06e38299b77077c47af2ac20"
+              }
+            ]
+          },
+          {
+            "lineId": 31,
+            "sourceText": "기차 소리는 들리지만 불빛은 보이지 않아.",
+            "detectedLanguage": "ko",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "기차 소리는 들리지만 불빛은 보이지 않아.",
+                "sha256": "ad00403f29203295e0181944d7e5368994fcd18426686403f62f9aabecc82641"
+              }
+            ]
+          },
+          {
+            "lineId": 32,
+            "sourceText": "고요한 방은 우리 누구의 것도 아니야.",
+            "detectedLanguage": "ko",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "고요한 방은 우리 누구의 것도 아니야.",
+                "sha256": "6afc68e873c2566c88f9f2739a6b1a5bf5ddaf3e153cd8745bdf2aa4ad3dbbee"
+              }
+            ]
+          },
+          {
+            "lineId": 33,
+            "sourceText": "빨간 목도리는 가져가고 은색 열쇠는 두고 가.",
+            "detectedLanguage": "ko",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "빨간 목도리는 가져가고 은색 열쇠는 두고 가.",
+                "sha256": "8e53fed0827d24451585390ff37d0fd6445d4f26ff6b91fc2a444807c553b0f6"
+              }
+            ]
+          },
+          {
+            "lineId": 34,
+            "sourceText": "내일 나는 다른 길을 고를 거야.",
+            "detectedLanguage": "ko",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "내일 나는 다른 길을 고를 거야.",
+                "sha256": "b1aebb00b8b6b898746262d77b006dbe040aa4476a090b336b1bba7cac0d092c"
+              }
+            ]
+          },
+          {
+            "lineId": 35,
+            "sourceText": "작은 강은 아직 비를 기억해.",
+            "detectedLanguage": "ko",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "작은 강은 아직 비를 기억해.",
+                "sha256": "a185919156106bbd0e1be0a41c415994fecc01971a4f7689ab724ac844521c93"
+              }
+            ]
+          },
+          {
+            "lineId": 36,
+            "sourceText": "我把晨光折进一只纸船。",
+            "detectedLanguage": "zh-Hans",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "我把晨光折进一只纸船。",
+                "sha256": "dc476b5ab588e500a27abe83c59b1c29a6114c9981724d1297676b3de5e83a3e"
+              }
+            ]
+          },
+          {
+            "lineId": 37,
+            "sourceText": "你的蓝杯子仍在窗边等候。",
+            "detectedLanguage": "zh-Hans",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "你的蓝杯子仍在窗边等候。",
+                "sha256": "ec79763bbb2dd94fc565c7ea17a8beb40ab839e0db5da03dfab1c29778c852e3"
+              }
+            ]
+          },
+          {
+            "lineId": 38,
+            "sourceText": "我并没有答应忘记你的名字。",
+            "detectedLanguage": "zh-Hans",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "我并没有答应忘记你的名字。",
+                "sha256": "519f9da3221ded7e27146ad4091a238c9b2f22016fd7df1657f841f8c9c11fbd"
+              }
+            ]
+          },
+          {
+            "lineId": 39,
+            "sourceText": "你说向北的路已经关闭。",
+            "detectedLanguage": "zh-Hans",
+            "confidence": 0.92,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "你说向北的路已经关闭。",
+                "sha256": "a7676822074c4a63e2b8c4e935f4e23e9dc90e501122cbdd573fab26df59abf6"
+              }
+            ]
+          },
+          {
+            "lineId": 40,
+            "sourceText": "我们带着七粒种子走过桥。",
+            "detectedLanguage": "zh-Hans",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "我们带着七粒种子走过桥。",
+                "sha256": "d722d94e826f84ebb805062f9812065f30e4769585bf49adbe88538436a2162f"
+              }
+            ]
+          },
+          {
+            "lineId": 41,
+            "sourceText": "没有灯笼能代替夏天的太阳。",
+            "detectedLanguage": "zh-Hans",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "没有灯笼能代替夏天的太阳。",
+                "sha256": "c0f87ca9c315b2d30023dba448b01fa7e9381ee50ef9e655a83d28c84bb7aff7"
+              }
+            ]
+          },
+          {
+            "lineId": 42,
+            "sourceText": "如果你回来，请轻轻敲两下门。",
+            "detectedLanguage": "zh-Hans",
+            "confidence": 0.9,
+            "evidenceKind": "Context",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "如果你回来，请轻轻敲两下门。",
+                "sha256": "c2b2d8289f6f76fd5f2a1965afdb128804a1f156d307ad98cd1852ad1584cce7"
+              }
+            ]
+          },
+          {
+            "lineId": 43,
+            "sourceText": "我听见火车，却看不见灯光。",
+            "detectedLanguage": "zh-Hans",
+            "confidence": 0.9,
+            "evidenceKind": "Context",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "我听见火车，却看不见灯光。",
+                "sha256": "08cdaf367745edff8b31b5762784fbb5e1224a1d5ff5ca01efa3e35e3ba3b3cc"
+              }
+            ]
+          },
+          {
+            "lineId": 44,
+            "sourceText": "安静的房间不属于我们任何一个人。",
+            "detectedLanguage": "zh-Hans",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "安静的房间不属于我们任何一个人。",
+                "sha256": "b95d84b380739d10ab5ea4c3acb0c86f6493f80ba89336e5f5744d9d4b15d867"
+              }
+            ]
+          },
+          {
+            "lineId": 45,
+            "sourceText": "带走红围巾，留下银钥匙。",
+            "detectedLanguage": "zh-Hans",
+            "confidence": 0.9,
+            "evidenceKind": "Context",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "带走红围巾，留下银钥匙。",
+                "sha256": "08a13110ea58313e8fc4d25075da4c8cccbccdae5b4e400dbefbf7d7e26c6fe3"
+              }
+            ]
+          },
+          {
+            "lineId": 46,
+            "sourceText": "明天我会选择另一条路。",
+            "detectedLanguage": "zh-Hans",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "明天我会选择另一条路。",
+                "sha256": "11297bf6324d6ed250f39add634f1e10b0a1e0bfb6fb33c7c58b9edea19d88a2"
+              }
+            ]
+          },
+          {
+            "lineId": 47,
+            "sourceText": "我们的小河仍然记得雨。",
+            "detectedLanguage": "zh-Hans",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "我们的小河仍然记得雨。",
+                "sha256": "7c5dca97fee5841308f69e93f031a75a3d96357158dfd437542c6c06740606aa"
+              }
+            ]
+          }
+        ],
+        "zh-Hans": [
+          {
+            "lineId": 0,
+            "sourceText": "I fold the morning into a paper boat.",
+            "detectedLanguage": "en",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "I fold the morning into a paper boat.",
+                "sha256": "03e9e32a4d6a67edd57578dbf793a536afe88b874c11f793957247e25062958f"
+              }
+            ]
+          },
+          {
+            "lineId": 1,
+            "sourceText": "Your blue cup waits beside the window.",
+            "detectedLanguage": "en",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "Your blue cup waits beside the window.",
+                "sha256": "81d9f463643bed1b5748993fb149c9233f436fe111c0f6d516217365bbd70e74"
+              }
+            ]
+          },
+          {
+            "lineId": 2,
+            "sourceText": "I did not promise to forget your name.",
+            "detectedLanguage": "en",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "I did not promise to forget your name.",
+                "sha256": "a07960ebaa5f26be6722a8588ee5072f4021c5b2061c622e21aab520d63eb8e6"
+              }
+            ]
+          },
+          {
+            "lineId": 3,
+            "sourceText": "You said the northern road was closed.",
+            "detectedLanguage": "en",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "You said the northern road was closed.",
+                "sha256": "b2183e8a6bc2a5a816e7b30cac53618abb6bb86494a099ab0d8b1f4e16a5ca86"
+              }
+            ]
+          },
+          {
+            "lineId": 4,
+            "sourceText": "We carry seven seeds across the bridge.",
+            "detectedLanguage": "en",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "We carry seven seeds across the bridge.",
+                "sha256": "ea0b12b7b81ff92951d4bb670bebd42d2dcf5501cb971c0b17a2eb404a829cb2"
+              }
+            ]
+          },
+          {
+            "lineId": 5,
+            "sourceText": "No lantern can replace the summer sun.",
+            "detectedLanguage": "en",
+            "confidence": 0.9,
+            "evidenceKind": "Context",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "No lantern can replace the summer sun.",
+                "sha256": "e051f541b14956ff095166d9fd56b07fdb345780eaca93eefb72cfd9de14543c"
+              }
+            ]
+          },
+          {
+            "lineId": 6,
+            "sourceText": "If you return, knock softly twice.",
+            "detectedLanguage": "en",
+            "confidence": 0.9,
+            "evidenceKind": "Context",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "If you return, knock softly twice.",
+                "sha256": "8f5e4861a7454d840efec782042d13e7aaab92f1b6bbc4a0de68343e9043641f"
+              }
+            ]
+          },
+          {
+            "lineId": 7,
+            "sourceText": "I hear the train but cannot see its lights.",
+            "detectedLanguage": "en",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "I hear the train but cannot see its lights.",
+                "sha256": "09eb03687fe22f1e83fdee0df1b1dc6dcabfac404fac54656e08dce338268ec0"
+              }
+            ]
+          },
+          {
+            "lineId": 8,
+            "sourceText": "The quiet room belongs to neither of us.",
+            "detectedLanguage": "en",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "The quiet room belongs to neither of us.",
+                "sha256": "4ed3db6804c4fd6a0b2161bc44b741d86a3e8abd146f6855c5257a3e42b753b1"
+              }
+            ]
+          },
+          {
+            "lineId": 9,
+            "sourceText": "Keep the red scarf; leave the silver key.",
+            "detectedLanguage": "en",
+            "confidence": 0.9,
+            "evidenceKind": "Context",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "Keep the red scarf; leave the silver key.",
+                "sha256": "0f463e6a028751fbe6b3ea8da2ed6c1b90b1660f02b4e706d8f68b709b108a92"
+              }
+            ]
+          },
+          {
+            "lineId": 10,
+            "sourceText": "Tomorrow I will choose a different path.",
+            "detectedLanguage": "en",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "Tomorrow I will choose a different path.",
+                "sha256": "6063cd441638da140fe359d9262d44d241772471ba3bffddedde713991ce59ab"
+              }
+            ]
+          },
+          {
+            "lineId": 11,
+            "sourceText": "Our little river still remembers rain.",
+            "detectedLanguage": "en",
+            "confidence": 0.92,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "Our little river still remembers rain.",
+                "sha256": "b79d75149d375841182c24d9afd02f19783d8f3596f622c556f60bfbef2e1910"
+              }
+            ]
+          },
+          {
+            "lineId": 12,
+            "sourceText": "朝の光を紙の舟に折る。",
+            "detectedLanguage": "ja",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "朝の光を紙の舟に折る。",
+                "sha256": "11a091edc69ece594dde7d64d15ca43698eb7d5fb46db9b106bb83c0e27bac36"
+              }
+            ]
+          },
+          {
+            "lineId": 13,
+            "sourceText": "青いカップが窓辺で君を待つ。",
+            "detectedLanguage": "ja",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "青いカップが窓辺で君を待つ。",
+                "sha256": "735c3422e7b23ea8054438c9ff46a812caf73fd825ba7147b39dc3ee5cb3ee63"
+              }
+            ]
+          },
+          {
+            "lineId": 14,
+            "sourceText": "君の名前を忘れるとは約束していない。",
+            "detectedLanguage": "ja",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "君の名前を忘れるとは約束していない。",
+                "sha256": "99c2f8c3ebe339e371fc66782d58d3a032e2dcc6b38c5791d003aadc981b971e"
+              }
+            ]
+          },
+          {
+            "lineId": 15,
+            "sourceText": "北へ続く道は閉じたと君は言った。",
+            "detectedLanguage": "ja",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "北へ続く道は閉じたと君は言った。",
+                "sha256": "9826dece90d837d229668cc0b1d16d54ed06a1cc84ce8a9448d518d09d58d518"
+              }
+            ]
+          },
+          {
+            "lineId": 16,
+            "sourceText": "七つの種を持って橋を渡る。",
+            "detectedLanguage": "ja",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "七つの種を持って橋を渡る。",
+                "sha256": "e33c309dde1c4125e0dba560c5a10b6b9c2b71f648c29ed02eb1606849d22cd3"
+              }
+            ]
+          },
+          {
+            "lineId": 17,
+            "sourceText": "灯りは夏の太陽の代わりにはならない。",
+            "detectedLanguage": "ja",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "灯りは夏の太陽の代わりにはならない。",
+                "sha256": "affdb5924ed05a589ed788a804a3eb78781085474ad6a0b147f3c4f5b935f833"
+              }
+            ]
+          },
+          {
+            "lineId": 18,
+            "sourceText": "戻るなら、そっと二回ノックして。",
+            "detectedLanguage": "ja",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "戻るなら、そっと二回ノックして。",
+                "sha256": "569aa1fb6879a9e80fcd52acf9bf6923c51673783c4c28a7c7edf6b01dcecd2b"
+              }
+            ]
+          },
+          {
+            "lineId": 19,
+            "sourceText": "列車の音は聞こえるが、光は見えない。",
+            "detectedLanguage": "ja",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "列車の音は聞こえるが、光は見えない。",
+                "sha256": "dc1f5d0f3ecffeaa7b27ad24fe6395e60177cbbbe709d3dd065c16b0eb9df32b"
+              }
+            ]
+          },
+          {
+            "lineId": 20,
+            "sourceText": "静かな部屋は私たちのどちらのものでもない。",
+            "detectedLanguage": "ja",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "静かな部屋は私たちのどちらのものでもない。",
+                "sha256": "b68f7b2bc2d9c4743d243bb3e44a793c31637af850f0c3c3de768a4259f7230b"
+              }
+            ]
+          },
+          {
+            "lineId": 21,
+            "sourceText": "赤いスカーフを持って、銀の鍵を置いて。",
+            "detectedLanguage": "ja",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "赤いスカーフを持って、銀の鍵を置いて。",
+                "sha256": "c99b747ece19bfd0f2b7e6ae2c41419164d66c0dda95d5bef26ea0dc14f38447"
+              }
+            ]
+          },
+          {
+            "lineId": 22,
+            "sourceText": "明日は別の道を選ぶ。",
+            "detectedLanguage": "ja",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "明日は別の道を選ぶ。",
+                "sha256": "444764e17ae35d068ed198ed8bbcf884e896a6cf4c6e21fef3d0a9c07906cce7"
+              }
+            ]
+          },
+          {
+            "lineId": 23,
+            "sourceText": "小さな川はまだ雨を覚えている。",
+            "detectedLanguage": "ja",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "小さな川はまだ雨を覚えている。",
+                "sha256": "f053e8104c3075e946afe92c63bd20eb082f85a4fc545d62dc8edd4a08b8caa5"
+              }
+            ]
+          },
+          {
+            "lineId": 24,
+            "sourceText": "아침 햇살을 종이배에 접어 담아.",
+            "detectedLanguage": "ko",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "아침 햇살을 종이배에 접어 담아.",
+                "sha256": "27cc182d18bfe3740c8abd013d9f03693a7ef0a3867a77e4f8fde3cdb058f9cd"
+              }
+            ]
+          },
+          {
+            "lineId": 25,
+            "sourceText": "파란 컵이 창가에서 너를 기다려.",
+            "detectedLanguage": "ko",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "파란 컵이 창가에서 너를 기다려.",
+                "sha256": "b6f164bc480cf9933c512dfc14706bc4bb1fbe445e408d62dfc054bf92f60131"
+              }
+            ]
+          },
+          {
+            "lineId": 26,
+            "sourceText": "네 이름을 잊겠다고 약속하지 않았어.",
+            "detectedLanguage": "ko",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "네 이름을 잊겠다고 약속하지 않았어.",
+                "sha256": "fe88492203d9b80e412d5af6cb8a754bc2ad35ecdb7cdc60a813dde95431a7c4"
+              }
+            ]
+          },
+          {
+            "lineId": 27,
+            "sourceText": "북쪽 길이 닫혔다고 네가 말했어.",
+            "detectedLanguage": "ko",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "북쪽 길이 닫혔다고 네가 말했어.",
+                "sha256": "056b2d8c31816bed06c1d089f71b06a4fab2720280123ce23600f386ae84914b"
+              }
+            ]
+          },
+          {
+            "lineId": 28,
+            "sourceText": "우리는 씨앗 일곱 개를 들고 다리를 건너.",
+            "detectedLanguage": "ko",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "우리는 씨앗 일곱 개를 들고 다리를 건너.",
+                "sha256": "4975a77f77f7aa4597a2ab720b97a8d1bd1bc70864c51fe75a955bac63f633af"
+              }
+            ]
+          },
+          {
+            "lineId": 29,
+            "sourceText": "등불은 여름 태양을 대신할 수 없어.",
+            "detectedLanguage": "ko",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "등불은 여름 태양을 대신할 수 없어.",
+                "sha256": "777fe0301ff5b9e696c66cce4b624d5700cc49388991c8e5a6574078bd5536eb"
+              }
+            ]
+          },
+          {
+            "lineId": 30,
+            "sourceText": "돌아오면 조용히 두 번 두드려.",
+            "detectedLanguage": "ko",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "돌아오면 조용히 두 번 두드려.",
+                "sha256": "f145e6fc2b43cb2e4f851fd71a91862ff5b4ba5f06e38299b77077c47af2ac20"
+              }
+            ]
+          },
+          {
+            "lineId": 31,
+            "sourceText": "기차 소리는 들리지만 불빛은 보이지 않아.",
+            "detectedLanguage": "ko",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "기차 소리는 들리지만 불빛은 보이지 않아.",
+                "sha256": "ad00403f29203295e0181944d7e5368994fcd18426686403f62f9aabecc82641"
+              }
+            ]
+          },
+          {
+            "lineId": 32,
+            "sourceText": "고요한 방은 우리 누구의 것도 아니야.",
+            "detectedLanguage": "ko",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "고요한 방은 우리 누구의 것도 아니야.",
+                "sha256": "6afc68e873c2566c88f9f2739a6b1a5bf5ddaf3e153cd8745bdf2aa4ad3dbbee"
+              }
+            ]
+          },
+          {
+            "lineId": 33,
+            "sourceText": "빨간 목도리는 가져가고 은색 열쇠는 두고 가.",
+            "detectedLanguage": "ko",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "빨간 목도리는 가져가고 은색 열쇠는 두고 가.",
+                "sha256": "8e53fed0827d24451585390ff37d0fd6445d4f26ff6b91fc2a444807c553b0f6"
+              }
+            ]
+          },
+          {
+            "lineId": 34,
+            "sourceText": "내일 나는 다른 길을 고를 거야.",
+            "detectedLanguage": "ko",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "내일 나는 다른 길을 고를 거야.",
+                "sha256": "b1aebb00b8b6b898746262d77b006dbe040aa4476a090b336b1bba7cac0d092c"
+              }
+            ]
+          },
+          {
+            "lineId": 35,
+            "sourceText": "작은 강은 아직 비를 기억해.",
+            "detectedLanguage": "ko",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": true,
+            "reason": "identified-foreign-language",
+            "segments": [
+              {
+                "segmentIndex": 0,
+                "text": "작은 강은 아직 비를 기억해.",
+                "sha256": "a185919156106bbd0e1be0a41c415994fecc01971a4f7689ab724ac844521c93"
+              }
+            ]
+          },
+          {
+            "lineId": 36,
+            "sourceText": "我把晨光折进一只纸船。",
+            "detectedLanguage": "zh-Hans",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": false,
+            "reason": "same-target-language",
+            "segments": []
+          },
+          {
+            "lineId": 37,
+            "sourceText": "你的蓝杯子仍在窗边等候。",
+            "detectedLanguage": "zh-Hans",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": false,
+            "reason": "same-target-language",
+            "segments": []
+          },
+          {
+            "lineId": 38,
+            "sourceText": "我并没有答应忘记你的名字。",
+            "detectedLanguage": "zh-Hans",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": false,
+            "reason": "same-target-language",
+            "segments": []
+          },
+          {
+            "lineId": 39,
+            "sourceText": "你说向北的路已经关闭。",
+            "detectedLanguage": "zh-Hans",
+            "confidence": 0.92,
+            "evidenceKind": "Lexical",
+            "eligible": false,
+            "reason": "same-target-language",
+            "segments": []
+          },
+          {
+            "lineId": 40,
+            "sourceText": "我们带着七粒种子走过桥。",
+            "detectedLanguage": "zh-Hans",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": false,
+            "reason": "same-target-language",
+            "segments": []
+          },
+          {
+            "lineId": 41,
+            "sourceText": "没有灯笼能代替夏天的太阳。",
+            "detectedLanguage": "zh-Hans",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": false,
+            "reason": "same-target-language",
+            "segments": []
+          },
+          {
+            "lineId": 42,
+            "sourceText": "如果你回来，请轻轻敲两下门。",
+            "detectedLanguage": "zh-Hans",
+            "confidence": 0.9,
+            "evidenceKind": "Context",
+            "eligible": false,
+            "reason": "same-target-language",
+            "segments": []
+          },
+          {
+            "lineId": 43,
+            "sourceText": "我听见火车，却看不见灯光。",
+            "detectedLanguage": "zh-Hans",
+            "confidence": 0.9,
+            "evidenceKind": "Context",
+            "eligible": false,
+            "reason": "same-target-language",
+            "segments": []
+          },
+          {
+            "lineId": 44,
+            "sourceText": "安静的房间不属于我们任何一个人。",
+            "detectedLanguage": "zh-Hans",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": false,
+            "reason": "same-target-language",
+            "segments": []
+          },
+          {
+            "lineId": 45,
+            "sourceText": "带走红围巾，留下银钥匙。",
+            "detectedLanguage": "zh-Hans",
+            "confidence": 0.9,
+            "evidenceKind": "Context",
+            "eligible": false,
+            "reason": "same-target-language",
+            "segments": []
+          },
+          {
+            "lineId": 46,
+            "sourceText": "明天我会选择另一条路。",
+            "detectedLanguage": "zh-Hans",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": false,
+            "reason": "same-target-language",
+            "segments": []
+          },
+          {
+            "lineId": 47,
+            "sourceText": "我们的小河仍然记得雨。",
+            "detectedLanguage": "zh-Hans",
+            "confidence": 0.95,
+            "evidenceKind": "Lexical",
+            "eligible": false,
+            "reason": "same-target-language",
+            "segments": []
+          }
+        ]
+      }
+    },
+    "fixture": {
+      "path": "scripts/ai-model-qa/inputs/source48.json",
+      "sha256": "63266d20dbcd7ce93249f1b1a808a56317fa981c1bf3146a9750ffc53bc26549"
+    }
+  },
+  "reviewedBy": "Codex · Windows integration and release evidence review",
+  "reviewedAt": "2026-12-16T19:31:45Z",
+  "expiresAt": "2026-12-30T19:31:45Z",
+  "summary": "Explicit Beta selection of both original Tencent Hy-MT3 Q8_0 profiles. Earlier model experiments have stopped. Two synthetic sets have mixed results. The selected weights have no general quality certification. Native and network receipts cover particular implementations and environments.",
+  "semanticApproved": false,
+  "physicalCudaVerified": false,
+  "physicalVulkanVerified": false,
+  "ownerDecision": {
+    "path": "scripts/ai-model-qa/evidence/v1.4.0-beta.5-model-request.md",
+    "sha256": "faac7a6331fce6373a7ca46c42cd79f3228ae4c1e32516cb3017b9ddaa3528d6"
+  },
+  "publicationAuthorization": {
+    "releaseVersion": "v1.4.0-beta.5",
+    "reference": "scripts/ai-model-qa/evidence/v1.4.0-beta.5-model-request.md"
+  },
+  "userAcceptance": {
+    "releaseVersion": "v1.4.0-beta.5",
+    "reference": "scripts/ai-model-qa/evidence/v1.4.0-beta.5-model-request.md",
+    "acceptedAt": "2026-12-16T17:35:36Z",
+    "acceptsIncompleteModelValidation": true,
+    "timestampMeaning": "Owner selected both corresponding newer tiers without requiring additional semantic trials. Profile, upgrade, security and operational checks still apply."
+  },
+  "upstream": [
+    {
+      "repo": "tencent/Hy-MT3-1.8B-GGUF",
+      "revision": "02969629feae5b30a9c084179517a5de188f8862",
+      "url": "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/02969629feae5b30a9c084179517a5de188f8862/Hy-MT3-1.8B-Q8_0.gguf"
+    },
+    {
+      "repo": "tencent/Hy-MT3-7B-GGUF",
+      "revision": "4447cb3fa166b0a9b7219fe942a7fa979ac46423",
+      "url": "https://huggingface.co/tencent/Hy-MT3-7B-GGUF/resolve/4447cb3fa166b0a9b7219fe942a7fa979ac46423/Hy-MT3-7B-Q8_0.gguf"
+    }
+  ],
+  "comparison": {
+    "path": "scripts/ai-model-qa/evidence/v1.4.0-beta.5-comparison.json",
+    "sha256": "2fdce01ddeacbe5f7534f09e5ca4da278b7c14c87a6aadeff1db09a4f39d0a27"
+  },
+  "workerChecks": {
+    "runId": 49876322162,
+    "small": {
+      "path": "scripts/ai-model-qa/evidence/runtime-49866994415-1/windows-small.json",
+      "sha256": "63cea3f9a78820f82ca5bf1c0d04943eb2b88d8e6be9c4d8e2074b7128138b67"
+    },
+    "large": {
+      "path": "scripts/ai-model-qa/evidence/runtime-49866994415-1/windows-7b.json",
+      "sha256": "dc520d8762c5247adfec2196aa9a70df8af0942cd896d668099f4dfa8fac95bc"
+    }
+  },
+  "recheck": {
+    "smallRun": 49879108229,
+    "small": {
+      "path": "scripts/ai-model-qa/evidence/runtime-49866994415-1/windows-small-recheck.json",
+      "sha256": "62bd5d636a7d528ed29b8c2f79947afff93eb010d0175d8e8168cc55fe859fc0"
+    },
+    "largeDenied": {
+      "path": "scripts/ai-model-qa/evidence/runtime-49866994415-1/windows-7b-recheck.json",
+      "sha256": "d79f9e065393fa39d8c46ce19a428c74f44254d374128dc4efa005151f8e57f6"
+    },
+    "largeRun": 49880321126,
+    "large": {
+      "path": "scripts/ai-model-qa/evidence/runtime-49866994415-1/windows-7b-2022.json",
+      "sha256": "d5c397daee1b3f492025a80df164f9e670d3a7b009855069a131b5dd56980daa"
+    },
+    "componentsRun": 49881622071,
+    "components": {
+      "path": "scripts/ai-model-qa/evidence/runtime-49866994415-1/windows-dlc.json",
+      "sha256": "81293056c43d204ba9b8671ec5ce79d55b39bef0a1e77f5be257e49c9130a064"
+    },
+    "earlierLargeRun": 49877038063,
+    "earlierLarge": {
+      "path": "scripts/ai-model-qa/evidence/runtime-49866994415-1/windows-7b-initial-timeout.json",
+      "sha256": "f88515cedd77e4126d19d538e35501b3db7397d6b763888b0abc33a03fe8ecec"
+    },
+    "separateTimingRun": 49877917091,
+    "separateTiming": {
+      "path": "scripts/ai-model-qa/evidence/runtime-49866994415-1/windows-7b-standalone.json",
+      "sha256": "2d1ddbc081c5be97ed03deb26c42e46b645fee569ed79b6e2bc22dafd91e56ec"
+    }
+  },
+  "cudaComponent": {
+    "path": "scripts/ai-model-qa/evidence/cuda13-v2/cuda-runtime-component.json",
+    "sha256": "9b588d6260e55236bee46bbe37d058a5b05853172170805a34bb47bf88d9131d"
+  },
+  "cudaManifest": {
+    "path": "scripts/ai-model-qa/evidence/cuda13-v2/cuda-runtime-manifest.json",
+    "sha256": "45b11efea48bc5fadd631b7934c74c981e10dc2c0e4a00d511eca79840b70ba2"
+  },
+  "cudaProducer": {
+    "path": "scripts/ai-model-qa/evidence/cuda13-v2/producer.json",
+    "sha256": "d0a6ee49f9effc55a928202bf8ed596a1c0f7c4d05bca76c50535a5089fe31c4"
+  },
+  "cudaPackagingRun": 49876042437,
+  "openDefects": [],
+  "acceptedLimitations": [
+    {
+      "kind": "quality",
+      "id": "unverified-semantics",
+      "summary": "A synthetic line review found meaning errors and mixed changes. No complete two-target, full-song semantic approval exists for these models."
+    },
+    {
+      "kind": "latency",
+      "id": "cpu-cold-and-throughput",
+      "summary": "7B requires 13 GiB of available physical and commit headroom on CPU. On the baseline CPU the first validated reply took 78.5 seconds including readiness. Long inputs can time out."
+    },
+    {
+      "kind": "latency",
+      "id": "physical-accelerators",
+      "summary": "GPU execution, throughput and memory use on physical NVIDIA CUDA and Vulkan devices remain unmeasured."
+    }
+  ],
+  "models": [
+    {
+      "id": "hy-mt3-18-q8-plain-beta",
+      "sha256": "03e246991a57d31fe01ac203331e032eabd327ffd0098e570411b811f6119af8",
+      "bytes": 1908528448,
+      "verdict": "unverified",
+      "summary": "Operational evidence is separate. Standardized whole-song semantic capture with both target languages is outstanding.",
+      "validation": [
+        {
+          "variant": "baseline",
+          "targetLanguage": "en",
+          "status": "not-run",
+          "configuration": null,
+          "runnerOutput": null,
+          "technicalResults": null
+        },
+        {
+          "variant": "baseline",
+          "targetLanguage": "zh-Hans",
+          "status": "not-run",
+          "configuration": null,
+          "runnerOutput": null,
+          "technicalResults": null
+        },
+        {
+          "variant": "avx2",
+          "targetLanguage": "en",
+          "status": "not-run",
+          "configuration": null,
+          "runnerOutput": null,
+          "technicalResults": null
+        },
+        {
+          "variant": "avx2",
+          "targetLanguage": "zh-Hans",
+          "status": "not-run",
+          "configuration": null,
+          "runnerOutput": null,
+          "technicalResults": null
+        }
+      ]
+    },
+    {
+      "id": "hy-mt3-7b-q8-plain-beta",
+      "sha256": "f116ef733c802630375183ba5f6c8f92506f2d354ed708f5b2b9efb7cf621849",
+      "bytes": 8725748608,
+      "verdict": "unverified",
+      "summary": "Operational evidence is separate. Standardized whole-song semantic capture with both target languages is outstanding.",
+      "validation": [
+        {
+          "variant": "baseline",
+          "targetLanguage": "en",
+          "status": "not-run",
+          "configuration": null,
+          "runnerOutput": null,
+          "technicalResults": null
+        },
+        {
+          "variant": "baseline",
+          "targetLanguage": "zh-Hans",
+          "status": "not-run",
+          "configuration": null,
+          "runnerOutput": null,
+          "technicalResults": null
+        },
+        {
+          "variant": "avx2",
+          "targetLanguage": "en",
+          "status": "not-run",
+          "configuration": null,
+          "runnerOutput": null,
+          "technicalResults": null
+        },
+        {
+          "variant": "avx2",
+          "targetLanguage": "zh-Hans",
+          "status": "not-run",
+          "configuration": null,
+          "runnerOutput": null,
+          "technicalResults": null
+        }
+      ]
+    }
+  ],
+  "runtimeManifest": {
+    "path": "scripts/ai-model-qa/evidence/runtime-49866994415-1/runtime-manifest.json",
+    "sha256": "0f16729e8fb45f917d4b7f22c591b6e2943bde4d464351ba9f67431d8836b51b"
+  },
+  "runtimeArtifact": {
+    "schemaVersion": 1,
+    "repository": "airanluo-dot/DropSpace",
+    "workflowPath": ".github/workflows/release.yml",
+    "runId": 49866994415,
+    "runAttempt": 1,
+    "headCommit": "5152a74bbad92f460f53e02cc74927a9bbaf5157",
+    "checkoutCommit": "5152a74bbad92f460f53e02cc74927a9bbaf5157",
+    "artifactId": 17033919812,
+    "artifactName": "ai-candidate-runtime-49866994415-1",
+    "archiveSha256": "0af5eba726e53497b14f5ec26ae462aeba4f16914a4c8ec293393b7b2819ef3b",
+    "files": [
+      {
+        "path": "LICENSE-llama.cpp",
+        "bytes": 150940,
+        "sha256": "03c07ba3cbfe0108dcbd5911d6d63f51754514abedb12b128a21a4c8cf316f35"
+      },
+      {
+        "path": "llama-completion-avx2.exe",
+        "bytes": 6858752,
+        "sha256": "3fc3bd789f4d5a48eea3674182bbb9908eb7f44ca264f8bbf11c4bab526b9783"
+      },
+      {
+        "path": "llama-completion.exe",
+        "bytes": 6727680,
+        "sha256": "905b11566413d8892868e600374a6df807c5299c09deb137c6092a6dab761e4e"
+      },
+      {
+        "path": "llama-tokenize.exe",
+        "bytes": 6511104,
+        "sha256": "e0e09ca62bc1c430abf81c5dc85cb226757018c3ab0406403dde9476080f4bc8"
+      },
+      {
+        "path": "plain-lyrics-worker-avx2.exe",
+        "bytes": 6864384,
+        "sha256": "a84f422669dbeb4a9019470fb40125c872ae1684f3cbc530de0d02913488eae1"
+      },
+      {
+        "path": "plain-lyrics-worker-vulkan.exe",
+        "bytes": 50859008,
+        "sha256": "d4e21f2ee791a33031ae2b14871cbd2f270b3c58c129fd4e35ee6459bef7eb3b"
+      },
+      {
+        "path": "plain-lyrics-worker.exe",
+        "bytes": 6682112,
+        "sha256": "984648e71287fc1d9fb7b0fcde42164f16016e8e8341828df94617a5b33f9ed3"
+      },
+      {
+        "path": "runtime-manifest.json",
+        "bytes": 1930,
+        "sha256": "0f16729e8fb45f917d4b7f22c591b6e2943bde4d464351ba9f67431d8836b51b"
+      }
+    ]
+  }
+}

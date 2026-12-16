@@ -1,8 +1,8 @@
 """Package actual CUDA producer files without loading a worker or model.
 
 No tests, inference, network requests, publication, or source/version edits occur here.
-The ZIP and component descriptor belong to an immutable component release. App
-build metadata is bound separately by stage-reviewed-cuda-metadata.py. This tool
+The ZIP and component descriptor belong to an immutable component release. The same
+metadata is embedded unchanged by stage-reviewed-cuda-metadata.py. This tool
 does not authenticate a reviewer.
 """
 import argparse
@@ -18,7 +18,7 @@ import zipfile
 
 from cuda_runtime_contract import (
     ARCHIVE_NAME, COMPONENT_DESCRIPTOR, COMPONENTS, ENGINE_COMMIT, HASH, MANIFEST,
-    NOTICES, PROFILE, RUNTIME_ID, component_descriptor, require,
+    NOTICES, PROFILE, RUNTIME_ID, WORKER_NAME, component_descriptor, libraries_name, require, reviewed_metadata,
 )
 
 CHUNK = 1024 * 1024
@@ -104,6 +104,22 @@ def write_member(archive, path, expected):
             "CUDA producer file differs from its pinned integrity record")
 
 
+def write_archives(staging, payload, notices, files, manifest, licenses):
+    outputs = []
+    for name, entries in (
+        (ARCHIVE_NAME, [*files, manifest, *licenses]),
+        (WORKER_NAME, [files[0], manifest, *licenses]),
+        (libraries_name(files), [*files[1:], licenses[1]]),
+    ):
+        with zipfile.ZipFile(staging / name, "w", compression=zipfile.ZIP_DEFLATED,
+                             compresslevel=6, allowZip64=False) as archive:
+            for entry in entries:
+                directory = notices if entry["name"] in NOTICES else payload
+                write_member(archive, directory / entry["name"], entry)
+        outputs.append(identity(staging / name, 1_073_741_824))
+    return outputs
+
+
 def package(args):
     payload = ordinary_path(args.payload, directory=True)
     notices = ordinary_path(args.license_directory, directory=True)
@@ -114,23 +130,14 @@ def package(args):
     output = Path(os.path.abspath(args.output))
     ordinary_path(output.parent, directory=True)
     require(not os.path.lexists(output), "Output must be fresh; existing artifacts are preserved")
-    archive_name = ARCHIVE_NAME
     staging = Path(tempfile.mkdtemp(prefix=".dropspace-cuda-package-", dir=output.parent))
     try:
-        archive_path = staging / archive_name
-        with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED,
-                             compresslevel=6, allowZip64=False) as archive:
-            for entry in manifest["files"]:
-                write_member(archive, payload / entry["name"], entry)
-            write_member(archive, payload / MANIFEST, manifest_identity)
-            for entry in notice_identities:
-                write_member(archive, notices / entry["name"], entry)
-        archive_identity = identity(archive_path, 1_073_741_824)
-        descriptor = component_descriptor(manifest, manifest_identity, archive_identity,
-                                          notice_identities, args.component_commit)
+        archives = write_archives(staging, payload, notices, manifest["files"], manifest_identity, notice_identities)
+        descriptor = component_descriptor(manifest, manifest_identity, *archives, notice_identities)
         download = descriptor["download"]
-        descriptor_bytes = (json.dumps(descriptor, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-        require(len(descriptor_bytes) <= 16_384, "Download descriptor exceeds its App resource bound")
+        reviewed, descriptor_bytes = reviewed_metadata()
+        require(reviewed == manifest_bytes and json.loads(descriptor_bytes) == descriptor,
+                "Changed payloads must be reviewed and versioned before publication")
         (staging / COMPONENT_DESCRIPTOR).write_bytes(descriptor_bytes)
         # Only tiny metadata is copied for the App build. CUDA binary files stay in the ZIP.
         (staging / MANIFEST).write_bytes(manifest_bytes)
@@ -150,7 +157,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--payload", type=Path, required=True)
     parser.add_argument("--license-directory", type=Path, required=True)
-    parser.add_argument("--component-commit", required=True)
     parser.add_argument("--output", type=Path, required=True)
     package(parser.parse_args())
 

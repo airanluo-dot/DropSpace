@@ -19,10 +19,26 @@ public sealed class AiLyricsPublication(LyricsDocument document, Func<bool> isCu
     public bool IsCurrent => isCurrent();
 }
 
-/// <summary>Optional offline translation. Model consent/download is separate from playback.</summary>
+internal sealed class NativeLyricsResourceChanged(string? modelId) : EventArgs
+{
+    public bool Affects(LyricsSettings settings) => LyricsReloadPolicy.UsesNativeResource(settings, modelId);
+}
+
+/// <summary>Shared translation owner. Offline is the default and service requests need an explicit profile.</summary>
 public sealed class AiLyricsService : IDisposable
 {
     private readonly AiModelPackageService _models;
+    // Native maintenance must never cancel or repeat an external, possibly billed POST.
+    private readonly AiLyricsWorkLifetime _connectedWork = new();
+    private LyricsSettings? _requestSettings;
+    private readonly PlainHyLyricsCoordinator _serviceCoordinator;
+    public TranslationProfileStore Profiles { get; }
+    public ChatTranslationClient Connections { get; } = new();
+    private TranslationFailure _serviceFailure;
+    public TranslationFailure ServiceFailure { get { lock (_stateGate) return _serviceFailure; } }
+    private LyricsTranslationSource _configuredSource;
+    private Guid _configuredProfile;
+    private long _settingsRevision;
     private readonly IAiLyricsPackageResolver _packageResolver;
     private readonly IAiLyricsBackend _backend;
     private readonly ILyricsLanguageIdentifier _languageIdentifier;
@@ -39,8 +55,10 @@ public sealed class AiLyricsService : IDisposable
     public AiLyricsExecutionView GetExecutionStatus(LyricsSettings settings)
     {
         var model = AiLyricsModelCatalog.FindSelectable(settings.AiModelId);
+        var previous = AiLyricsModelCatalog.PreviousFor(settings.AiModelId);
         bool Matches(string hash, bool gpu, LyricsGpuBackend preference) => settings.Enabled && settings.AiTranslationEnabled &&
-            model?.Sha256 == hash && settings.AiLyricsGpuAccelerationEnabled == gpu && settings.AiLyricsGpuBackend == preference;
+            settings.TranslationSource == LyricsTranslationSource.BuiltIn && (model?.Sha256 == hash || previous?.Sha256 == hash) &&
+            settings.AiLyricsGpuAccelerationEnabled == gpu && settings.AiLyricsGpuBackend == preference;
         var current = _residentRunner?.CurrentExecution;
         var last = _residentRunner?.LastExecutionStatus;
         var failure = _residentRunner?.LastFailure;
@@ -87,6 +105,8 @@ public sealed class AiLyricsService : IDisposable
         _models = models ?? new AiModelPackageService(Path.Combine(root, "Models"));
         var runtime = new AiLyricsRuntimePackage(Assembly.GetExecutingAssembly(), Path.Combine(root, "Runtime"));
         _cache = new AiLyricsCache(lyricsCache);
+        _serviceCoordinator = new PlainHyLyricsCoordinator(_cache);
+        Profiles = new TranslationProfileStore(paths);
         _ownsBackend = backend is null;
         _runtimeOptions = runtimeOptions ?? new AiLyricsRuntimeOptions();
         _backend = backend ?? new PlainHyLyricsBackend(new PlainHyLyricsCoordinator(_cache),
@@ -101,10 +121,24 @@ public sealed class AiLyricsService : IDisposable
 
     public void ObserveSettingsChange(LyricsSettings previous, LyricsSettings next)
     {
-        if (previous.Enabled == next.Enabled && previous.AiTranslationEnabled == next.AiTranslationEnabled &&
-            previous.AiModelId == next.AiModelId && previous.AiLyricsGpuAccelerationEnabled == next.AiLyricsGpuAccelerationEnabled &&
-            previous.AiLyricsGpuBackend == next.AiLyricsGpuBackend) return;
+        if (!LyricsReloadPolicy.InferenceChanged(previous, next)) return;
         InvalidateExecutionConfiguration();
+        var revision = Interlocked.Increment(ref _settingsRevision);
+        if (previous.TranslationSource != next.TranslationSource || !next.AiTranslationEnabled || !next.Enabled)
+            _ = RetireChangedRuntimeAsync(next, revision);
+    }
+
+    private async Task RetireChangedRuntimeAsync(LyricsSettings settings, long revision)
+    {
+        try
+        {
+            // Also retire the resident process when the player is stopped and
+            // a later lyric lookup will never arrive to reconfigure it.
+            await ConfigureRuntimeAsync(settings, () => Interlocked.Read(ref _settingsRevision) == revision,
+                CancellationToken.None, onlyIfConfigured: true).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        { _logger.LogDebug("Translation runtime retirement ended ({Category}).", error.GetType().Name); }
     }
 
     private void InvalidateExecutionConfiguration()
@@ -113,6 +147,15 @@ public sealed class AiLyricsService : IDisposable
         _residentRunner?.InvalidateExecutionStatus();
         _circuit.Resume();
         InvalidateTranslation();
+    }
+
+    private void InvalidateNativeResource(string? modelId)
+    {
+        if (!TryInvalidateTranslation(() => (_requestSettings ?? _presentationSettings) is not { } current ||
+            LyricsReloadPolicy.UsesNativeResource(current, modelId))) return;
+        _runtimeOptions.NotifyBackendChanged();
+        _residentRunner?.InvalidateExecutionStatus();
+        _circuit.Resume();
     }
 
     public async Task RetryGpuAsync(CancellationToken token)
@@ -152,11 +195,13 @@ public sealed class AiLyricsService : IDisposable
 
     public async Task DownloadAsync(string modelId, bool consent, IProgress<double>? progress, CancellationToken token, IProgress<DropSpace.Core.Downloads.TrackProgress>? transferProgress = null)
     {
-        if (AiLyricsModelCatalog.FindSelectable(modelId) is null)
-            throw new ArgumentException("This legacy model is available only for removal.", nameof(modelId));
+        var model = AiLyricsModelCatalog.FindRunnable(modelId);
+        if (model is null || AiLyricsModelCatalog.IsPrevious(model) &&
+            await _models.InspectAsync(modelId, token).ConfigureAwait(false) is not { HasArtifacts: true, IsInstalled: false })
+            throw new ArgumentException("Only incomplete previous Q8 downloads can be resumed.", nameof(modelId));
         await _models.DownloadAsync(modelId, consent, progress, token, RuntimeExtractionMiB * 1_048_576, transferProgress).ConfigureAwait(false);
-        InvalidateExecutionConfiguration();
-        ModelDownloaded?.Invoke(this, EventArgs.Empty);
+        InvalidateNativeResource(modelId);
+        ModelDownloaded?.Invoke(this, new NativeLyricsResourceChanged(modelId));
     }
 
     public bool HasModelArtifacts(string modelId) => _models.HasArtifacts(modelId);
@@ -166,7 +211,7 @@ public sealed class AiLyricsService : IDisposable
 
     public Task DeleteModelAsync(string modelId, CancellationToken token)
     {
-        InvalidateExecutionConfiguration();
+        InvalidateNativeResource(modelId);
         return _work.MaintainAsync(cancellation => _models.DeleteAsync(modelId, cancellation), token);
     }
 
@@ -178,36 +223,27 @@ public sealed class AiLyricsService : IDisposable
         {
             // Transfer can coexist with inference. Activation replaces no live worker files.
             await _cudaPackage.DownloadAsync(consent, progress, token).ConfigureAwait(false);
-            InvalidateExecutionConfiguration();
-            await _work.MaintainAsync(cancellation =>
-            {
-                cancellation.ThrowIfCancellationRequested();
-                _runtimeOptions.NotifyBackendChanged();
-                return Task.CompletedTask;
-            }, token).ConfigureAwait(false);
-            ModelDownloaded?.Invoke(this, EventArgs.Empty);
+            InvalidateNativeResource(null);
+            await _work.MaintainAsync(_ => Task.CompletedTask, token).ConfigureAwait(false);
+            ModelDownloaded?.Invoke(this, new NativeLyricsResourceChanged(null));
         }
     }
 
     public Task DeleteCudaComponentsAsync(CancellationToken token)
     {
         if (_cudaPackage is null) throw new InvalidOperationException("CUDA components are unavailable.");
-        InvalidateExecutionConfiguration();
-        return _work.MaintainAsync(async cancellation =>
-        {
-            await _cudaPackage.RemoveAsync(cancellation).ConfigureAwait(false);
-            _runtimeOptions.NotifyBackendChanged();
-        }, token);
+        InvalidateNativeResource(null);
+        return _work.MaintainAsync(_cudaPackage.RemoveAsync, token);
     }
 
     public Task ClearCacheAsync(CancellationToken token)
     {
         InvalidateTranslation();
-        return _work.MaintainAsync(async cancellation =>
+        return _connectedWork.MaintainAsync(maintenance => _work.MaintainAsync(async cancellation =>
         {
             await _cache.ClearAsync(cancellation).ConfigureAwait(false);
             await RemoveLegacyCacheAsync(cancellation).ConfigureAwait(false);
-        }, token);
+        }, maintenance), token);
     }
 
     /// <summary>Retires queued UI progress synchronously, before cancellation/draining completes.</summary>
@@ -219,7 +255,7 @@ public sealed class AiLyricsService : IDisposable
         lock (_stateGate)
         {
             if (isCurrent is not null && !isCurrent()) return false;
-            _statusGeneration++; _state = AiLyricsTranslationState.Ready; _fromCache = false;
+            _statusGeneration++; _state = AiLyricsTranslationState.Ready; _fromCache = false; _serviceFailure = TranslationFailure.None;
             active = _activeRequest;
         }
         active?.Request();
@@ -241,7 +277,7 @@ public sealed class AiLyricsService : IDisposable
             if (!isCurrent()) return false;
             if (SameAdmission(_sourceAdmission, admission)) return true;
             _sourceAdmission = admission;
-            _statusGeneration++; _state = AiLyricsTranslationState.Ready; _fromCache = false;
+            _statusGeneration++; _state = AiLyricsTranslationState.Ready; _fromCache = false; _serviceFailure = TranslationFailure.None;
             active = _activeRequest;
         }
         active?.Request();
@@ -326,11 +362,13 @@ public sealed class AiLyricsService : IDisposable
             lock (_stateGate)
             {
                 if (!isCurrent()) return new(document, () => false);
+                _requestSettings = settings;
                 _activeRequest = request = new MediaWorkCancellation(token);
             }
             try
             {
-                var translated = await _work.RunAsync(cancellation => TranslatePreparedCoreAsync(query, document, settings,
+                var owner = settings.TranslationSource == LyricsTranslationSource.BuiltIn ? _work : _connectedWork;
+                var translated = await owner.RunAsync(cancellation => TranslatePreparedCoreAsync(query, document, settings,
                     targetLanguage, cancellation, progress, fence => isCurrent = fence), document, request.Token).ConfigureAwait(false);
                 return new(translated, isCurrent);
             }
@@ -355,9 +393,11 @@ public sealed class AiLyricsService : IDisposable
             token.ThrowIfCancellationRequested();
             if (!isCurrent() || onlyIfConfigured && _configuredEnabled is null) return;
             var enabled = settings.Enabled && settings.AiTranslationEnabled;
-            if (_configuredEnabled == enabled && _configuredModelId == settings.AiModelId &&
-                _runtimeOptions.GpuEnabled == settings.AiLyricsGpuAccelerationEnabled &&
-                _runtimeOptions.Backend == settings.AiLyricsGpuBackend) return;
+            if (_configuredEnabled == enabled && _configuredSource == settings.TranslationSource &&
+                _configuredProfile == settings.ActiveTranslationProfile &&
+                (settings.TranslationSource != LyricsTranslationSource.BuiltIn ||
+                 _configuredModelId == settings.AiModelId && _runtimeOptions.GpuEnabled == settings.AiLyricsGpuAccelerationEnabled &&
+                 _runtimeOptions.Backend == settings.AiLyricsGpuBackend)) return;
             if (!TryInvalidateTranslation(isCurrent)) return;
             // GPU/model/disable changes release the old resident owner before a new profile
             // becomes visible. Ordinary song changes keep the verified model warm.
@@ -367,6 +407,8 @@ public sealed class AiLyricsService : IDisposable
                 if (!isCurrent()) return Task.CompletedTask;
                 _runtimeOptions.GpuEnabled = settings.AiLyricsGpuAccelerationEnabled;
                 _runtimeOptions.Backend = settings.AiLyricsGpuBackend;
+                _configuredSource = settings.TranslationSource;
+                _configuredProfile = settings.ActiveTranslationProfile;
                 _configuredModelId = settings.AiModelId;
                 _configuredEnabled = enabled;
                 return Task.CompletedTask;
@@ -419,30 +461,40 @@ public sealed class AiLyricsService : IDisposable
         var guardedProgress = (progress ?? new LyricsTranslationProgressContext(() => TimeSpan.MinValue,
             () => true, (_, _) => Task.CompletedTask)).WithFence(cacheGeneration, () => Volatile.Read(ref acceptingProgress) != 0 && IsCurrent());
         if (!IsCurrent()) return document;
-        var cached = await _backend.TryGetCachedResultAsync(settings.AiModelId, query, document, targetLanguage, token).ConfigureAwait(false);
-        LyricsRequestTrace.Active?.Write("ai-cache-result", new { hit = cached is not null });
-        token.ThrowIfCancellationRequested();
-        if (!IsCurrent()) return document;
-        if (cached is not null)
-        {
-            SetState(statusGeneration, cached.Outcome == LyricsTranslationOutcome.Translated
-                ? AiLyricsTranslationState.Completed : AiLyricsTranslationState.Ready, fromCache: true);
-            return cached.Document;
-        }
-        if (!_circuit.TryBegin(out var generation)) return LyricsLanguagePolicy.FailPending(document, "inference-circuit-paused");
+        long generation = 0;
+        var began = false;
         try
         {
-            // This path never downloads. Only the settings consent flow can fetch weights.
-            var package = await _packageResolver.ResolveAsync(settings.AiModelId, query, document, targetLanguage, token).ConfigureAwait(false);
+            ILyricsTranslationProvider provider;
+            if (settings.TranslationSource == LyricsTranslationSource.BuiltIn)
+            {
+                var selection = _models.ResolveInstalledSelection(settings.AiModelId);
+                provider = new BuiltInTranslationProvider(selection, _packageResolver, _backend);
+            }
+            else
+            {
+                var access = await Profiles.OpenAsync(settings.ActiveTranslationProfile, settings.TranslationSource, token)
+                    .ConfigureAwait(false);
+                provider = new ConnectedTranslationProvider(access, Connections, _serviceCoordinator);
+            }
+            if (!IsCurrent()) return document;
+            var cached = await provider.ReadCacheAsync(query, document, targetLanguage, token).ConfigureAwait(false);
+            LyricsRequestTrace.Active?.Write("ai-cache-result", new { hit = cached is not null });
             token.ThrowIfCancellationRequested();
             if (!IsCurrent()) return document;
-            if (package is null || !StringComparer.Ordinal.Equals(package.BackendId, _backend.Id))
-                return LyricsLanguagePolicy.FailPending(document, "model-or-runtime-not-ready");
+            if (cached is not null)
+            {
+                SetState(statusGeneration, cached.Outcome == LyricsTranslationOutcome.Translated
+                    ? AiLyricsTranslationState.Completed : AiLyricsTranslationState.Ready, fromCache: true);
+                return cached.Document;
+            }
+            began = _circuit.TryBegin(out generation);
+            if (!began) return LyricsLanguagePolicy.FailPending(document, "inference-circuit-paused");
             SetState(statusGeneration, AiLyricsTranslationState.Translating);
             LyricsRequestTrace.Active?.Write("ai-inference-start", new { policy = LyricsLanguagePolicy.Version,
                 eligible = LyricsLanguagePolicy.EligibleIndices(document, targetLanguage).Length });
-            var result = await _backend.TranslateAsync(package with { CacheGeneration = cacheGeneration },
-                query, document, targetLanguage, token, guardedProgress).ConfigureAwait(false);
+            var result = await provider.TranslateAsync(query, document, targetLanguage, cacheGeneration,
+                guardedProgress, token).ConfigureAwait(false);
             LyricsRequestTrace.Active?.Write("ai-inference-finished", new { outcome = result.Outcome.ToString(), result.FromCache });
             token.ThrowIfCancellationRequested();
             if (!IsCurrent())
@@ -451,13 +503,23 @@ public sealed class AiLyricsService : IDisposable
                 SetState(statusGeneration, AiLyricsTranslationState.Ready);
                 return document;
             }
-            CompleteTranslation(statusGeneration, generation, result.Outcome, result.FromCache);
+            if (result.ServiceFailure != TranslationFailure.None)
+                SetState(statusGeneration, AiLyricsTranslationState.Unavailable, failure: result.ServiceFailure);
+            else
+                CompleteTranslation(statusGeneration, generation, result.Outcome, result.FromCache);
             return result.Document;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
             SetState(statusGeneration, AiLyricsTranslationState.Ready);
             throw;
+        }
+        catch (TranslationServiceException error)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!IsCurrent()) return document;
+            SetState(statusGeneration, AiLyricsTranslationState.Unavailable, failure: error.Failure);
+            return LyricsLanguagePolicy.FailPending(document, "translation-service-" + error.Failure);
         }
         catch (InferenceResourcesUnavailableException)
         {
@@ -468,6 +530,7 @@ public sealed class AiLyricsService : IDisposable
             }
             // Resource admission is recoverable when host memory becomes available.
             // It is not an inference/model failure and must not trip the failure circuit.
+            LyricsRequestTrace.Active?.Write("ai-resource-admission", new { outcome = nameof(LyricsTranslationOutcome.ResourcesUnavailable) });
             SetState(statusGeneration, AiLyricsTranslationState.ResourcesUnavailable);
             return LyricsLanguagePolicy.FailPending(document, "inference-resources-unavailable");
         }
@@ -482,7 +545,7 @@ public sealed class AiLyricsService : IDisposable
             // Timeout, missing runtime and invalid model output must not erase provider lyrics.
             _logger.LogDebug("Local lyric translation unavailable ({Category}); process exit code {ExitCode}.",
                 error.GetType().Name, (error as LocalInferenceExecutionException)?.ExitCode);
-            RecordResult(generation, false);
+            if (began) RecordResult(generation, false);
             SetState(statusGeneration, AiLyricsTranslationState.Unavailable);
             return LyricsLanguagePolicy.FailPending(document, "inference-" + error.GetType().Name);
         }
@@ -491,7 +554,9 @@ public sealed class AiLyricsService : IDisposable
 
     internal void CompleteTranslation(long statusGeneration, long circuitGeneration, LyricsTranslationOutcome outcome, bool fromCache = false)
     {
-        if (outcome == LyricsTranslationOutcome.NoUsefulTranslation)
+        if (outcome == LyricsTranslationOutcome.ResourcesUnavailable)
+            SetState(statusGeneration, AiLyricsTranslationState.ResourcesUnavailable);
+        else if (outcome == LyricsTranslationOutcome.NoUsefulTranslation)
             SetState(statusGeneration, AiLyricsTranslationState.Ready, fromCache);
         else
         {
@@ -501,11 +566,13 @@ public sealed class AiLyricsService : IDisposable
         }
     }
 
-    private void SetState(long generation, AiLyricsTranslationState state, bool fromCache = false)
+    private void SetState(long generation, AiLyricsTranslationState state, bool fromCache = false,
+        TranslationFailure failure = TranslationFailure.None)
     {
         lock (_stateGate)
         {
             if (_statusGeneration != generation) return;
+            _serviceFailure = failure;
             _state = state;
             _fromCache = fromCache;
         }
@@ -523,7 +590,10 @@ public sealed class AiLyricsService : IDisposable
     {
         if (_residentRunner is not null) _residentRunner.ExecutionStatusChanged -= OnExecutionStatusChanged;
         InvalidateTranslation();
+        Interlocked.Increment(ref _settingsRevision);
+        _connectedWork.Dispose();
         _work.Dispose();
+        Connections.Dispose();
         if (_ownsBackend) _backend.Dispose();
         if (_ownsModels) _models.Dispose();
         if (_ownsLanguageIdentifier && _languageIdentifier is IDisposable disposable) disposable.Dispose();

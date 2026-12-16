@@ -38,7 +38,11 @@ public sealed class AiModelPackageService : IDisposable
         _client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
     }
 
-    public async Task<string?> GetInstalledPathAsync(string modelId, CancellationToken token)
+    public Task<string?> GetInstalledPathAsync(string modelId, CancellationToken token) =>
+        GetInstalledPathAsync(modelId, token, beforeVerification: null);
+
+    internal async Task<string?> GetInstalledPathAsync(string modelId, CancellationToken token,
+        Action<AiLyricsModelDescriptor>? beforeVerification)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var model = _resolve(modelId);
@@ -46,7 +50,30 @@ public sealed class AiModelPackageService : IDisposable
         var path = Path.Combine(_root, model.Sha256 + ".gguf");
         if (!File.Exists(path)) return null;
         ReparseSafePathPolicy.ResolveExistingContainedPath(_root, path);
-        return await VerifyAsync(path, model, token).ConfigureAwait(false) ? path : null;
+        return await VerifyAsync(path, model, token, beforeVerification).ConfigureAwait(false) ? path : null;
+    }
+
+    // Metadata check only. A resident activation requires the complete SHA-256
+    // under a retained read handle immediately before starting its process.
+    internal string? GetResidentCandidate(AiLyricsModelDescriptor model, CancellationToken token)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        token.ThrowIfCancellationRequested();
+        if (_resolve(model.Id) != model) throw new InvalidDataException("Unknown resident model.");
+        var file = Path.Combine(_root, model.Sha256 + ".gguf");
+        if (!File.Exists(file)) return null;
+        var path = ReparseSafePathPolicy.ResolveExistingContainedPath(_root, file);
+        return new FileInfo(path).Length == model.Bytes ? path : null;
+    }
+
+    // Prefer the requested download. A missing replacement may reuse the
+    // previous tier only. Its complete hash is still verified before launch.
+    public string ResolveInstalledSelection(string selected)
+    {
+        var previous = AiLyricsModelCatalog.PreviousFor(selected);
+        if (previous is null || AiLyricsModelCatalog.FindSelectable(selected) is not { } current ||
+            GetResidentCandidate(current, default) is not null) return selected;
+        return GetResidentCandidate(previous, default) is not null ? previous.Id : selected;
     }
 
     public bool HasArtifacts(string modelId)
@@ -156,7 +183,7 @@ public sealed class AiModelPackageService : IDisposable
     }
 
     private string PartPath(AiLyricsModelDescriptor model, AiModelDeliveryManifest.Part part) =>
-        Path.Combine(_root, $"{model.Sha256}.{AiModelDeliveryManifest.Identity[..16]}.part{part.Order:D3}");
+        Path.Combine(_root, $"{model.Sha256}.{AiModelDeliveryManifest.For(model)[..16]}.part{part.Order:D3}");
 
     private IEnumerable<string> OwnedArtifacts(AiLyricsModelDescriptor model)
     {
@@ -256,7 +283,8 @@ public sealed class AiModelPackageService : IDisposable
     // The optional 7B payload is over four times larger. Keep its total transfer and
     // hash-verification budget bounded without changing the 1.8B or per-read budgets.
     internal static TimeSpan DownloadBudget(AiLyricsModelDescriptor model) =>
-        model.Id == AiLyricsModelCatalog.ExperimentalLargePlain.Id ? TimeSpan.FromHours(2) : TimeSpan.FromMinutes(30);
+        model.Id == AiLyricsModelCatalog.ExperimentalLargePlain.Id || model.Id == AiLyricsModelCatalog.PreviousLargePlain.Id
+            ? TimeSpan.FromHours(2) : TimeSpan.FromMinutes(30);
 
     internal static long ValidateDownloadResponse(HttpResponseMessage response, long offset, long expectedBytes)
     {
@@ -274,11 +302,14 @@ public sealed class AiModelPackageService : IDisposable
         return offset;
     }
 
-    private static async Task<bool> VerifyAsync(string path, AiLyricsModelDescriptor model, CancellationToken token)
+    private static async Task<bool> VerifyAsync(string path, AiLyricsModelDescriptor model, CancellationToken token,
+        Action<AiLyricsModelDescriptor>? beforeVerification = null)
     {
         if (!File.Exists(path) || new FileInfo(path).Length != model.Bytes) return false;
         await using var input = ReparseSafeFileOpen.OpenRead(path, 1);
         if (input.Length != model.Bytes) return false;
+        token.ThrowIfCancellationRequested();
+        beforeVerification?.Invoke(model);
         var hash = await FileFingerprint.ComputeHashAsync(input, model.Bytes, token).ConfigureAwait(false);
         return CryptographicOperations.FixedTimeEquals(hash, Convert.FromHexString(model.Sha256));
     }

@@ -5,10 +5,11 @@ using DropSpace.Core.Lyrics;
 
 namespace DropSpace.Infrastructure.Lyrics;
 
-public enum LyricsTranslationOutcome { Translated, NoUsefulTranslation, Failed }
+public enum LyricsTranslationOutcome { Translated, NoUsefulTranslation, Failed, ResourcesUnavailable }
 public sealed record LyricsTranslationResult(LyricsDocument Document, LyricsTranslationOutcome Outcome)
 {
     public bool FromCache { get; init; }
+    public TranslationFailure ServiceFailure { get; init; }
 }
 
 /// <summary>The caller owns song/language generations and must discard results after its token is cancelled.</summary>

@@ -10,6 +10,11 @@ public sealed partial class MainViewModel
     private long _navigationOwnershipRevision;
     private ItemProjectionRequest? _acceptedProjection;
 
+    // Empty copy describes the accepted query. A pending search, a superseded
+    // read or a failed destination load cannot establish that a list is empty.
+    internal bool HasCurrentEmptyProjection => IsEmpty && !IsBusy &&
+        _acceptedProjection is { } accepted && ProjectionRequestStillCurrent(accepted);
+
     internal long NavigationRevision => Volatile.Read(ref _navigationOwnershipRevision);
 
     // Reserve before asynchronous navigation preflight. Reload/search revisions belong to
@@ -128,9 +133,9 @@ public sealed partial class MainViewModel
             ItemCount = Items.Count;
             IsEmpty = Items.Count == 0;
 
-            Status = !string.IsNullOrWhiteSpace(request.SearchText) && Items.Count == 0
-                ? AppUiMessage.Resource("SearchNoMatches")
-                : AppUiMessage.Empty;
+            // A successful search with no matches has its own empty state.
+            // Reserve the status bar for failures and actions, without shifting the list.
+            Status = AppUiMessage.Empty;
         }
         catch (Exception exception) when (reportNavigationFailure || reportSearchFailure)
         {

@@ -658,15 +658,75 @@
   <data name="LyricsOriginalFontPreview" xml:space="preserve"><value>The song goes on through the quiet night.</value></data>
   <data name="LyricsTranslationFontPreview" xml:space="preserve"><value>翻訳された歌詞のプレビュー</value></data>
   <data name="LyricsResetFonts" xml:space="preserve"><value>歌詞のサイズをリセットする</value></data>
+  <data name="TranslationSource" xml:space="preserve"><value>翻訳元サービス</value></data>
+  <data name="TranslationBuiltIn" xml:space="preserve"><value>内蔵ローカルモデル</value></data>
+  <data name="TranslationLocal" xml:space="preserve"><value>外部ローカルサービス</value></data>
+  <data name="TranslationCloud" xml:space="preserve"><value>クラウド API</value></data>
+  <data name="TranslationProfile" xml:space="preserve"><value>接続プロファイル</value></data>
+  <data name="TranslationChoose" xml:space="preserve"><value>接続を選択</value></data>
+  <data name="TranslationAdd" xml:space="preserve"><value>接続を追加</value></data>
+  <data name="TranslationEdit" xml:space="preserve"><value>接続を編集</value></data>
+  <data name="TranslationDelete" xml:space="preserve"><value>接続を削除</value></data>
+  <data name="TranslationDeleteConfirm" xml:space="preserve"><value>接続と保存した API キーを削除しますか？別の接続を選ぶまで翻訳は停止します。</value></data>
+  <data name="TranslationUse" xml:space="preserve"><value>保存して使用</value></data>
+  <data name="TranslationContinue" xml:space="preserve"><value>続ける</value></data>
+  <data name="TranslationService" xml:space="preserve"><value>サービス</value></data>
+  <data name="TranslationCustom" xml:space="preserve"><value>カスタム</value></data>
+  <data name="TranslationProfileName" xml:space="preserve"><value>接続名</value></data>
+  <data name="TranslationAddress" xml:space="preserve"><value>ベース URL</value></data>
+  <data name="TranslationApiKey" xml:space="preserve"><value>API キー</value></data>
+  <data name="TranslationOptionalKey" xml:space="preserve"><value>API キー（任意）</value></data>
+  <data name="TranslationShowKey" xml:space="preserve"><value>キーを表示</value></data>
+  <data name="TranslationRemoveKey" xml:space="preserve"><value>キーを消去</value></data>
+  <data name="TranslationRemoveKeyHint" xml:space="preserve"><value>保存するとこの端末からキーが削除されます。</value></data>
+  <data name="TranslationKeyCleared" xml:space="preserve"><value>アドレスが変更されました。このサービスのキーを入力してください。</value></data>
+  <data name="TranslationModelId" xml:space="preserve"><value>モデル ID</value></data>
+  <data name="TranslationModelHint" xml:space="preserve"><value>選択または ID を入力</value></data>
+  <data name="TranslationCheck" xml:space="preserve"><value>接続をテスト</value></data>
+  <data name="TranslationTest" xml:space="preserve"><value>翻訳をテスト</value></data>
+  <data name="TranslationConnecting" xml:space="preserve"><value>接続中…</value></data>
+  <data name="TranslationConnected" xml:space="preserve"><value>接続済み · モデル {0} 件</value></data>
+  <data name="TranslationTrialResult" xml:space="preserve"><value>翻訳例 · {0}</value></data>
+  <data name="TranslationAdvanced" xml:space="preserve"><value>詳細設定</value></data>
+  <data name="TranslationTimeout" xml:space="preserve"><value>タイムアウト（秒）</value></data>
+  <data name="TranslationRetries" xml:space="preserve"><value>再試行回数</value></data>
+  <data name="TranslationConcurrency" xml:space="preserve"><value>同時リクエスト数</value></data>
+  <data name="TranslationBatch" xml:space="preserve"><value>1 回の送信行数</value></data>
+  <data name="TranslationContext" xml:space="preserve"><value>参照する前の行数</value></data>
+  <data name="TranslationTemperature" xml:space="preserve"><value>温度</value></data>
+  <data name="TranslationMaxTokens" xml:space="preserve"><value>最大出力トークン数</value></data>
+  <data name="TranslationDefault" xml:space="preserve"><value>既定値</value></data>
+  <data name="TranslationCloudWarning" xml:space="preserve"><value>歌詞と文脈を選択したサービスに直接送信します。翻訳とテストには料金がかかる場合があります。</value></data>
+  <data name="TranslationLocalWarning" xml:space="preserve"><value>指定の端末に歌詞を送信します。HTTP では歌詞とキーが暗号化されません。共有ネットワークでは HTTPS を使ってください。</value></data>
+  <data name="TranslationRetryHint" xml:space="preserve"><value>翻訳を再試行するのはレート制限時のみです。タイムアウト時は再送しません。</value></data>
+  <data name="TranslationUsage" xml:space="preserve"><value>今回のトークン · 入力 {0} · 出力 {1} · 合計 {2}</value></data>
+  <data name="TranslationPreviousTier" xml:space="preserve"><value>{1} をダウンロードするまで、インストール済みの {0} を使用します。</value></data>
+  <data name="TranslationPreviousPurpose" xml:space="preserve"><value>新モデルの導入までオフラインで使用できます。</value></data>
+  <data name="TranslationNotConfigured" xml:space="preserve"><value>接続を選択または追加してください。</value></data>
+  <data name="TranslationInvalidAddress" xml:space="preserve"><value>URL を確認してください。ローカルは端末内または LAN のみ、クラウドは HTTPS が必要です。</value></data>
+  <data name="TranslationInvalidOptions" xml:space="preserve"><value>モデル ID と接続設定を確認してください。</value></data>
+  <data name="TranslationMissingKey" xml:space="preserve"><value>このサービスの API キーを入力してください。</value></data>
+  <data name="TranslationStorageError" xml:space="preserve"><value>保護された接続にアクセスできません。現在の Windows アカウントで作成し直してください。</value></data>
+  <data name="TranslationAccessDenied" xml:space="preserve"><value>アクセスが拒否されました。キーと権限を確認してください。</value></data>
+  <data name="TranslationModelUnavailable" xml:space="preserve"><value>モデルを利用できません。モデル ID と API パスを確認してください。</value></data>
+  <data name="TranslationRateLimited" xml:space="preserve"><value>リクエスト上限に達しました。後でもう一度お試しください。</value></data>
+  <data name="TranslationInsufficientBalance" xml:space="preserve"><value>残高または利用枠が不足しています。</value></data>
+  <data name="TranslationTimedOut" xml:space="preserve"><value>タイムアウトしました。翻訳は再送していません。</value></data>
+  <data name="TranslationUnreachable" xml:space="preserve"><value>接続できません。アドレスとサービスの起動状態を確認してください。</value></data>
+  <data name="TranslationInvalidResponse" xml:space="preserve"><value>応答形式が無効です。翻訳は 1 行、前文 0 行をお試しください。</value></data>
+  <data name="TranslationRequestRejected" xml:space="preserve"><value>リクエストが拒否されました。API パスと設定を確認してください。</value></data>
+  <data name="TranslationRedirect" xml:space="preserve"><value>リダイレクトをブロックしました。最終 URL を直接入力してください。</value></data>
+  <data name="TranslationUnavailable" xml:space="preserve"><value>翻訳サービスは現在利用できません。</value></data>
   <data name="AiLyricsTitle" xml:space="preserve"><value>AI 歌詞</value></data>
   <data name="AiLyricsEnabled" xml:space="preserve"><value>AI の歌詞翻訳を使用する</value></data>
   <data name="AiLyricsGpuAcceleration" xml:space="preserve"><value>GPU加速度</value></data>
   <data name="AiLyricsGpuAccelerationHelp" xml:space="preserve"><value>AI 翻訳には互換性のある GPU を優先します。 GPU アクセラレーションが利用できない場合、または失敗した場合、アプリは代わりに CPU を使用します。 CPUのみを使用する場合はオフにします。この設定を変更しても、AI がオンになったり、モデルがダウンロードされたりすることはありません。</value></data>
+  <data name="AiLyricsCpuMemoryHint" xml:space="preserve"><value>CPU 翻訳の開始には、使用可能な物理メモリとコミット可能なメモリがそれぞれ {0} GiB 以上必要です。</value></data>
   <data name="AiLyricsModel" xml:space="preserve"><value>翻訳モデル</value></data>
   <data name="AiLyricsStandardModel" xml:space="preserve"><value>従来の標準モデル（Q4）</value></data>
   <data name="AiLyricsSmallerModel" xml:space="preserve"><value>従来のコンパクトモデル（IQ3）</value></data>
-  <data name="AiLyricsPlainBetaModel" xml:space="preserve"><value>Hy-MT2 1.8B Q8_0</value></data>
-  <data name="AiLyricsLargePlainBetaModel" xml:space="preserve"><value>Hy-MT2 7B Q8_0</value></data>
+  <data name="AiLyricsPlainBetaModel" xml:space="preserve"><value>Hy-MT3 1.8B Q8_0</value></data>
+  <data name="AiLyricsLargePlainBetaModel" xml:space="preserve"><value>Hy-MT3 7B Q8_0</value></data>
   <data name="AiLyricsLargePlainBetaHelp" xml:space="preserve"><value>大型モデル。より多くのメモリと GPU メモリが必要です。</value></data>
   <data name="AiLyricsPlainBetaHelp" xml:space="preserve"><value>ローカル翻訳モデル。</value></data>
   <data name="AiLyricsLegacyModels" xml:space="preserve"><value>以前のモデル ファイル</value></data>
@@ -825,6 +885,9 @@
   <data name="DlcPackageProgress" xml:space="preserve"><value>{0} ダウンロードの進行状況</value></data>
   <data name="DlcPackageAction" xml:space="preserve"><value>{0}: {1}</value></data>
   <data name="DlcOperationFailed" xml:space="preserve"><value>この操作を完了できませんでした。もう一度お試しください。</value></data>
+  <data name="DlcUpdateWorker" xml:space="preserve"><value>更新</value></data>
+  <data name="DlcUpdateAvailable" xml:space="preserve"><value>更新があります</value></data>
+  <data name="DlcCudaReuse" xml:space="preserve"><value>既存の NVIDIA ライブラリが検証に合格すると、CUDA 推論プログラム（{0} MiB）のみをダウンロードします。完全な修復には最大 {1} MiB が必要です。</value></data>
   <data name="DlcCudaPurpose" xml:space="preserve"><value>互換性のある NVIDIA GPU でのオフライン AI 歌詞の高速化。インストールされたモデルを再利用します。</value></data>
   <data name="DlcCudaUnsupported" xml:space="preserve"><value>互換性のあるNVIDIAドライバーが必要です。</value></data>
   <data name="DownloadCustom" xml:space="preserve"><value>カスタムファイルをダウンロードする</value></data>

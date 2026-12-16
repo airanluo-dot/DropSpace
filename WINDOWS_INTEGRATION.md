@@ -59,7 +59,11 @@ the position or timestamp changes. Nonzero media starts apply once at the lyric
 boundary. LRC offsets are parsed into the file timing, then the user delay
 applies once when selecting a cue. Refresh on foreground return and OS resume.
 Minimization suspends hidden drawing, while a Windows power suspension excludes
-the sleeping interval from interpolation.
+the sleeping interval from interpolation. If the Island does not observe media,
+hiding the final presentation detaches SMTC. One timed original can cover the
+first resumed frame after exact metadata, settings and cache checks. Normal
+source revalidation still runs. The preview never holds an active player or
+publishes an earlier asynchronous translation.
 
 For an opt-in local measurement, start the portable executable with
 `DROPSPACE_LYRICS_TRACE` set to a new absolute JSONL path. Use
@@ -68,6 +72,22 @@ original file private. It may contain song metadata, local paths and candidate
 IDs. Independent screen and vocal onset markers are optional. See the
 [verification record](docs/dev/1.4-beta5-verification.md) for the test sequence
 and the distinction between a prepared line and a visibly highlighted one.
+
+## Windows 1.4 Beta 5 translation integration
+
+`AiLyricsService` owns the selected provider and source retirement. Saved keys
+are Generic Credentials persisted for this Windows user on this computer.
+Endpoint and preset scope are checked on read. Profile metadata is protected
+with DPAPI. The connected client does not start a local listener. It can use
+a configured OpenAI-compatible service, including a private LAN destination.
+Cloud requests require HTTPS and explicit user choice.
+
+The resident worker speaks protocol 1 for translation. It confirms the model
+profile and backend before a request. The host validates the selected weight,
+CPU or Vulkan executable, or CUDA worker and its DLLs under read-only Windows
+file handles. These handles are retained through process exit. A CUDA update
+can verify local copies of both cuBLAS files and download only the worker.
+Deleting one package must leave the other packages, caches and user files intact.
 
 ## Preview.24 Apple Music findings (2026-09-13)
 

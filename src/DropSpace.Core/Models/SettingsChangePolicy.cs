@@ -102,6 +102,9 @@ public static class SettingsChangePolicy
     {
         CacheMaximumBytes = Pick(baseline.CacheMaximumBytes, requested.CacheMaximumBytes, latest.CacheMaximumBytes),
         AiTranslationEnabled = Pick(baseline.AiTranslationEnabled, requested.AiTranslationEnabled, latest.AiTranslationEnabled),
+        TranslationSource = Pick(baseline.TranslationSource, requested.TranslationSource, latest.TranslationSource),
+        LocalTranslationProfile = Pick(baseline.LocalTranslationProfile, requested.LocalTranslationProfile, latest.LocalTranslationProfile),
+        CloudTranslationProfile = Pick(baseline.CloudTranslationProfile, requested.CloudTranslationProfile, latest.CloudTranslationProfile),
         AiLyricsGpuAccelerationEnabled = Pick(baseline.AiLyricsGpuAccelerationEnabled, requested.AiLyricsGpuAccelerationEnabled, latest.AiLyricsGpuAccelerationEnabled),
         AiLyricsGpuBackend = Pick(baseline.AiLyricsGpuBackend, requested.AiLyricsGpuBackend, latest.AiLyricsGpuBackend),
         AiModelId = Pick(baseline.AiModelId, requested.AiModelId, latest.AiModelId),

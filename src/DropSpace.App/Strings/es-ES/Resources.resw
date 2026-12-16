@@ -658,15 +658,75 @@ No se abrirá ningún contenido automáticamente.</value></data>
   <data name="LyricsOriginalFontPreview" xml:space="preserve"><value>The song goes on through the quiet night.</value></data>
   <data name="LyricsTranslationFontPreview" xml:space="preserve"><value>Vista previa de letras traducidas</value></data>
   <data name="LyricsResetFonts" xml:space="preserve"><value>Restablecer tamaños de letras</value></data>
+  <data name="TranslationSource" xml:space="preserve"><value>Fuente de traducción</value></data>
+  <data name="TranslationBuiltIn" xml:space="preserve"><value>Modelo local integrado</value></data>
+  <data name="TranslationLocal" xml:space="preserve"><value>Servicio local externo</value></data>
+  <data name="TranslationCloud" xml:space="preserve"><value>API en la nube</value></data>
+  <data name="TranslationProfile" xml:space="preserve"><value>Conexión</value></data>
+  <data name="TranslationChoose" xml:space="preserve"><value>Elegir conexión</value></data>
+  <data name="TranslationAdd" xml:space="preserve"><value>Añadir conexión</value></data>
+  <data name="TranslationEdit" xml:space="preserve"><value>Editar conexión</value></data>
+  <data name="TranslationDelete" xml:space="preserve"><value>Eliminar conexión</value></data>
+  <data name="TranslationDeleteConfirm" xml:space="preserve"><value>¿Eliminar esta conexión y su clave de API? La traducción se detendrá hasta que elijas otra conexión.</value></data>
+  <data name="TranslationUse" xml:space="preserve"><value>Guardar y usar</value></data>
+  <data name="TranslationContinue" xml:space="preserve"><value>Continuar</value></data>
+  <data name="TranslationService" xml:space="preserve"><value>Servicio</value></data>
+  <data name="TranslationCustom" xml:space="preserve"><value>Personalizado</value></data>
+  <data name="TranslationProfileName" xml:space="preserve"><value>Nombre de la conexión</value></data>
+  <data name="TranslationAddress" xml:space="preserve"><value>URL base</value></data>
+  <data name="TranslationApiKey" xml:space="preserve"><value>Clave de API</value></data>
+  <data name="TranslationOptionalKey" xml:space="preserve"><value>Clave de API (opcional)</value></data>
+  <data name="TranslationShowKey" xml:space="preserve"><value>Mostrar clave</value></data>
+  <data name="TranslationRemoveKey" xml:space="preserve"><value>Borrar clave</value></data>
+  <data name="TranslationRemoveKeyHint" xml:space="preserve"><value>Al guardar, se eliminará la clave de este dispositivo.</value></data>
+  <data name="TranslationKeyCleared" xml:space="preserve"><value>La dirección cambió. Introduce la clave del servicio.</value></data>
+  <data name="TranslationModelId" xml:space="preserve"><value>ID del modelo</value></data>
+  <data name="TranslationModelHint" xml:space="preserve"><value>Elige un modelo o escribe su ID</value></data>
+  <data name="TranslationCheck" xml:space="preserve"><value>Probar conexión</value></data>
+  <data name="TranslationTest" xml:space="preserve"><value>Probar traducción</value></data>
+  <data name="TranslationConnecting" xml:space="preserve"><value>Conectando…</value></data>
+  <data name="TranslationConnected" xml:space="preserve"><value>Conectado · {0} modelos</value></data>
+  <data name="TranslationTrialResult" xml:space="preserve"><value>Traducción de prueba · {0}</value></data>
+  <data name="TranslationAdvanced" xml:space="preserve"><value>Opciones avanzadas</value></data>
+  <data name="TranslationTimeout" xml:space="preserve"><value>Tiempo de espera (segundos)</value></data>
+  <data name="TranslationRetries" xml:space="preserve"><value>Reintentos</value></data>
+  <data name="TranslationConcurrency" xml:space="preserve"><value>Solicitudes simultáneas</value></data>
+  <data name="TranslationBatch" xml:space="preserve"><value>Líneas por solicitud</value></data>
+  <data name="TranslationContext" xml:space="preserve"><value>Líneas previas de contexto</value></data>
+  <data name="TranslationTemperature" xml:space="preserve"><value>Temperatura</value></data>
+  <data name="TranslationMaxTokens" xml:space="preserve"><value>Límite de tokens de salida</value></data>
+  <data name="TranslationDefault" xml:space="preserve"><value>Predeterminado</value></data>
+  <data name="TranslationCloudWarning" xml:space="preserve"><value>La letra y el contexto se envían al proveedor elegido. Las traducciones y las pruebas pueden tener coste.</value></data>
+  <data name="TranslationLocalWarning" xml:space="preserve"><value>La letra se envía al equipo indicado. HTTP transmite la letra y la clave sin cifrar. Usa HTTPS en redes compartidas.</value></data>
+  <data name="TranslationRetryHint" xml:space="preserve"><value>Solo se reintenta la traducción si el servicio limita las solicitudes. Si se agota el tiempo, no se reenvía.</value></data>
+  <data name="TranslationUsage" xml:space="preserve"><value>Sesión · {0} tokens de entrada · {1} de salida · {2} en total</value></data>
+  <data name="TranslationPreviousTier" xml:space="preserve"><value>Se usará {0} hasta que descargues {1}.</value></data>
+  <data name="TranslationPreviousPurpose" xml:space="preserve"><value>Disponible sin conexión hasta instalar el modelo nuevo.</value></data>
+  <data name="TranslationNotConfigured" xml:space="preserve"><value>Elige o añade una conexión.</value></data>
+  <data name="TranslationInvalidAddress" xml:space="preserve"><value>Revisa la URL. Usa una dirección local para servicios locales y HTTPS para la nube.</value></data>
+  <data name="TranslationInvalidOptions" xml:space="preserve"><value>Revisa el ID del modelo y las opciones de conexión.</value></data>
+  <data name="TranslationMissingKey" xml:space="preserve"><value>Introduce la clave de API del servicio.</value></data>
+  <data name="TranslationStorageError" xml:space="preserve"><value>No se pudo acceder a la conexión protegida. Vuelve a crearla en esta cuenta de Windows.</value></data>
+  <data name="TranslationAccessDenied" xml:space="preserve"><value>Acceso denegado. Revisa la clave y los permisos.</value></data>
+  <data name="TranslationModelUnavailable" xml:space="preserve"><value>Modelo no disponible. Revisa el ID y la ruta de la API.</value></data>
+  <data name="TranslationRateLimited" xml:space="preserve"><value>Límite de solicitudes alcanzado. Inténtalo más tarde.</value></data>
+  <data name="TranslationInsufficientBalance" xml:space="preserve"><value>Saldo o cuota insuficiente.</value></data>
+  <data name="TranslationTimedOut" xml:space="preserve"><value>Tiempo de espera agotado. La traducción no se reenvió.</value></data>
+  <data name="TranslationUnreachable" xml:space="preserve"><value>No se pudo conectar. Revisa la dirección y el estado del servicio.</value></data>
+  <data name="TranslationInvalidResponse" xml:space="preserve"><value>Respuesta no válida. Prueba una línea sin contexto.</value></data>
+  <data name="TranslationRequestRejected" xml:space="preserve"><value>Solicitud rechazada. Revisa la ruta de la API y las opciones.</value></data>
+  <data name="TranslationRedirect" xml:space="preserve"><value>Redirección bloqueada. Indica la dirección final.</value></data>
+  <data name="TranslationUnavailable" xml:space="preserve"><value>Servicio de traducción no disponible temporalmente.</value></data>
   <data name="AiLyricsTitle" xml:space="preserve"><value>Letras con IA</value></data>
   <data name="AiLyricsEnabled" xml:space="preserve"><value>Utilice la traducción de letras IA</value></data>
   <data name="AiLyricsGpuAcceleration" xml:space="preserve"><value>GPU aceleración</value></data>
   <data name="AiLyricsGpuAccelerationHelp" xml:space="preserve"><value>Prefiere una traducción GPU compatible para IA. Si la aceleración GPU no está disponible o falla, la aplicación utiliza CPU en su lugar. Desactívelo para usar solo CPU. Cambiar esta preferencia no activa IA ni descarga un modelo.</value></data>
+  <data name="AiLyricsCpuMemoryHint" xml:space="preserve"><value>Para iniciar la traducción con la CPU se necesitan al menos {0} GiB de RAM disponible y la misma cantidad de memoria que se pueda confirmar.</value></data>
   <data name="AiLyricsModel" xml:space="preserve"><value>Modelo de traducción</value></data>
   <data name="AiLyricsStandardModel" xml:space="preserve"><value>Modelo estándar anterior (Q4)</value></data>
   <data name="AiLyricsSmallerModel" xml:space="preserve"><value>Modelo compacto anterior (IQ3)</value></data>
-  <data name="AiLyricsPlainBetaModel" xml:space="preserve"><value>Hy-MT2 1.8B Q8_0</value></data>
-  <data name="AiLyricsLargePlainBetaModel" xml:space="preserve"><value>Hy-MT2 7B Q8_0</value></data>
+  <data name="AiLyricsPlainBetaModel" xml:space="preserve"><value>Hy-MT3 1.8B Q8_0</value></data>
+  <data name="AiLyricsLargePlainBetaModel" xml:space="preserve"><value>Hy-MT3 7B Q8_0</value></data>
   <data name="AiLyricsLargePlainBetaHelp" xml:space="preserve"><value>Modelo más grande; requiere más memoria y GPU memoria.</value></data>
   <data name="AiLyricsPlainBetaHelp" xml:space="preserve"><value>Modelo de traducción local.</value></data>
   <data name="AiLyricsLegacyModels" xml:space="preserve"><value>Archivos de modelos anteriores</value></data>
@@ -825,6 +885,9 @@ La descarga no activa la IA ni cambia el modelo seleccionado o el modo de GPU.</
   <data name="DlcPackageProgress" xml:space="preserve"><value>{0} progreso de descarga</value></data>
   <data name="DlcPackageAction" xml:space="preserve"><value>{0}: {1}</value></data>
   <data name="DlcOperationFailed" xml:space="preserve"><value>No se pudo completar esta acción. Inténtalo de nuevo.</value></data>
+  <data name="DlcUpdateWorker" xml:space="preserve"><value>Actualizar</value></data>
+  <data name="DlcUpdateAvailable" xml:space="preserve"><value>Actualización disponible</value></data>
+  <data name="DlcCudaReuse" xml:space="preserve"><value>Si se validan las bibliotecas de NVIDIA instaladas, solo se descargará el motor CUDA ({0} MiB). La reparación completa requiere hasta {1} MiB.</value></data>
   <data name="DlcCudaPurpose" xml:space="preserve"><value>Aceleración de letras IA sin conexión en GPU NVIDIA compatibles; reutiliza los modelos instalados.</value></data>
   <data name="DlcCudaUnsupported" xml:space="preserve"><value>Se requiere un controlador NVIDIA compatible.</value></data>
   <data name="DownloadCustom" xml:space="preserve"><value>Descargar un archivo personalizado</value></data>

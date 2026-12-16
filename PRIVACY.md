@@ -4,7 +4,7 @@ Fresh installations enable online lyrics with NetEase as the preferred provider,
 and remaining-provider search enabled. Queries send the current song title, artist, album
 and duration to providers allowed by these controls. Users can disable lyrics or select
 Local LRC to avoid online lookup. Existing explicit settings are preserved. AI translation
-is independently opt-in and local; model downloads still require consent.
+is independently opt-in. The default source runs locally after a consented model download.
 QQ Music lookups are anonymous. If the public desktop catalogue returns a
 filtered empty list, DropSpace may use QQ Music's own search suggestions,
 track IDs and album listings. The app no longer opens a QQ login window or
@@ -18,7 +18,35 @@ new absolute path is provided. Treat the raw file as private. It can include
 listening metadata, file paths, timing and hashed lyric rows. Use
 `scripts/Measure-LyricsTrace.ps1` for counts and timings suitable for sharing.
 
-This supersedes the older fresh-install defaults described in the historical sections below.
+### Translation services
+
+Music → AI lyrics → Translation source offers the built-in model, an external local
+server, or a cloud API. The last two choices require explicit configuration. Selecting
+a local LRC controls source lookup. Enabling a connected translator separately can
+send those lines to the chosen endpoint. The warning is shown before activation.
+The built-in runner and local service never fail over to the cloud.
+
+Model discovery sends a GET to the configured service. The translation test uses a
+short sample sentence. A real request sends a target language, translation prompt,
+model choice, eligible lines, optional preceding text and batch-local line numbers.
+DropSpace contacts the provider directly. The provider controls retention and may
+charge for requests, including tests. A local service can itself forward data.
+Use HTTPS on a LAN. Plain HTTP exposes prompts and credentials to the network.
+Local connections go directly to loopback or private addresses. Cloud endpoints
+require HTTPS. Translation requests do not follow redirects or use cookies.
+
+Keys go into the current Windows user's Credential Manager. Profile metadata is
+protected by Windows DPAPI. Ordinary settings hold the selected source and local
+profile identifiers. Agent commands cannot read or edit the connections or their
+credentials. Changing a service or address clears the key in the editor. Save the
+change to remove the prior credential. Removing a profile removes its credential.
+Switching sources retains profiles, local models and cached lyrics. Clear the lyric
+cache separately. Other software running as the same Windows user can have access
+to that user's credentials. Use a restricted key and revoke it with the provider if
+it has been disclosed.
+
+These Windows 1.4 Beta 5 choices supersede earlier defaults and the historical
+offline-only description below.
 
 # DropSpace Privacy and Threat Model
 

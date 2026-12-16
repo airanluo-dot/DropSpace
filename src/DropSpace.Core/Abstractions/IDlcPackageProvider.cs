@@ -5,14 +5,23 @@ namespace DropSpace.Core.Abstractions;
 public sealed record DlcPackageDescriptor(
     string Id, string Name, string PurposeResourceKey, long? DownloadBytes,
     bool CanDownload = true, string? Source = null,
-    string? DownloadConfirmationResourceKey = null, string? DeleteConfirmationResourceKey = null);
+    string? DownloadConfirmationResourceKey = null, string? DeleteConfirmationResourceKey = null)
+{
+    // Expose a retired download only to finish an existing local installation.
+    public bool ResumeOnly { get; init; }
+}
 
 /// <summary>Local installation inventory and actual app-owned bytes, including resumable artifacts.
 /// IsInstalled means the expected final files and sizes are present, not permission to load them.
 /// Execution and installation must perform their own full integrity verification.</summary>
 public sealed record DlcPackageInspection(
     bool IsInstalled, bool HasArtifacts, long? InstalledBytes,
-    bool CanDownload = true, string? UnavailableReasonResourceKey = null, bool CanDelete = true);
+    bool CanDownload = true, string? UnavailableReasonResourceKey = null, bool CanDelete = true)
+{
+    // A previous complete installation may let the installer reuse verified
+    // files. The descriptor still records the full transfer bound for repairs.
+    public long? UpdateDownloadBytes { get; init; }
+}
 
 /// <summary>
 /// Adapts an existing model/runtime package service. IDs must be globally unique.

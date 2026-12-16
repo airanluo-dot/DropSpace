@@ -109,6 +109,36 @@ try
         transport.Requests.Count == count, "Local LRC across scripts stays offline");
 
     await QqCatalogueChecks.RunAsync(Check, token);
+
+    // The local translation worker can lose memory admission between rows.
+    // Keep valid earlier rows, but a partial result must not reach disk.
+    Check(CpuInferenceMemoryPolicy.RequiredForModel(AiLyricsModelCatalog.ExperimentalPlain) == 4L << 30 &&
+        CpuInferenceMemoryPolicy.RequiredForModel(AiLyricsModelCatalog.ExperimentalLargePlain) == 13L << 30,
+        "Displayed CPU admission includes the system reserve for each model");
+    var aiCache = new AiLyricsCache(cache);
+    var coordinator = new PlainHyLyricsCoordinator(aiCache);
+    var englishDocument = LyricsLanguagePolicy.Prepare(new LyricsDocument([
+        new LyricsLine(TimeSpan.Zero, TimeSpan.FromSeconds(4), "The first bus crosses the empty square.", null, []),
+        new LyricsLine(TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(8), "There is one light left in the rain.", null, [])
+    ], LocalLrc), "zh-Hans", new("__label__en", .99));
+    var identity = PlainHyLyricsProtocol.InferenceIdentity(new string('a', 64));
+    var called = 0;
+    var partial = await coordinator.TranslateAsync(simple, englishDocument, "zh-Hans", identity, aiCache.Generation,
+        (_, _) => ++called == 1 ? Task.FromResult("首班车驶过空荡的广场。") : throw new InferenceResourcesUnavailableException(), token);
+    Check(called == 2 && partial.Outcome == LyricsTranslationOutcome.ResourcesUnavailable &&
+        partial.Document.Lines[0].Secondary == "首班车驶过空荡的广场。" &&
+        partial.Document.Lines[1].TranslationReason == "inference-resources-unavailable",
+        "Memory admission preserves useful rows without counting a worker failure");
+    Check(await coordinator.TryGetCachedAsync(simple, englishDocument, "zh-Hans", identity, token) is null,
+        "Resource-limited partial translations stay out of the cache");
+    var broken = await coordinator.TranslateAsync(simple, englishDocument, "zh-Hans", identity, aiCache.Generation,
+        (_, _) => throw new IOException(), token);
+    Check(broken.Outcome == LyricsTranslationOutcome.Failed, "Actual worker I/O failures stay failures");
+    var retried = await coordinator.TranslateAsync(simple, englishDocument, "zh-Hans", identity, aiCache.Generation,
+        (text, _) => Task.FromResult(text.Contains("bus", StringComparison.Ordinal) ?
+            "首班车驶过空荡的广场。" : "雨中还剩一盏灯。"), token);
+    Check(retried.Outcome == LyricsTranslationOutcome.Translated && retried.Document.Lines.All(
+        line => line.TranslationOrigin == LyricsTranslationOrigin.LocalAi), "Retry after memory admission succeeds");
     var clock = new CatalogueClock();
     var sessionSource = new NetEaseLyricsProvider(new(client), clock);
     await sessionSource.QueryAsync(query, token);
@@ -168,6 +198,7 @@ try
     try { await old; throw new InvalidOperationException("Cancelled query returned a winner."); }
     catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
     Check(!stalePublished && next.Document.Match?.Title == "Example", "Ignored cancellation cannot overwrite next song");
+    await TranslationServiceChecks.RunAsync(Path.Combine(root.FullName, "translation"), Check);
 }
 finally { root.Delete(recursive: true); }
 

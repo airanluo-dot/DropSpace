@@ -1,6 +1,8 @@
 using DropSpace.App.ViewModels;
+using DropSpace.Core.Abstractions;
 using DropSpace.Core.Island;
 using DropSpace.Core.Overlay;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -13,8 +15,9 @@ internal static partial class BetaUiDiagnostics
     // user preferences. Observe the production window through rapid retargets.
     private static async Task CheckIslandEdgesAsync(OverlayWindow overlay, MonitorDescriptor monitor,
         OverlayViewModel view, IslandExperienceCoordinator island, MediaViewModel media,
-        BetaUiDiagnosticReceipt receipt, CancellationToken token)
+        IAppStringLocalizer strings, BetaUiDiagnosticReceipt receipt, CancellationToken token)
     {
+        await view.RefreshRecentItemsAsync(token);
         var settings = media.Settings;
         void Present(OverlayState state) => overlay.ApplySnapshot(view.Snapshot with { State = state },
             true, true, view.FileDragWakeMode, view.GetOverlayPlacement(overlay.MonitorId));
@@ -54,6 +57,15 @@ internal static partial class BetaUiDiagnostics
 
             var button = Descendants(overlay.Content).OfType<Button>()
                 .Single(b => AutomationProperties.GetAutomationId(b) == "IslandCollapse");
+            if (page is IslandPage.Files or IslandPage.Clipboard)
+            {
+                var clipboard = page == IslandPage.Clipboard;
+                var hint = Descendants(overlay.Content).OfType<TextBlock>()
+                    .Single(t => t.Name == (clipboard ? "ClipboardEmptyHint" : "EmptySpaceHintText"));
+                await WaitAtStageAsync(receipt, "edge-empty-" + name, () => hint.Visibility == Visibility.Visible &&
+                    hint.ActualWidth > 0 && hint.ActualHeight > 0 && !hint.IsHitTestVisible &&
+                    hint.Text == strings.Get(clipboard ? "ClipboardPaused" : "EmptySpaceTitle"), token);
+            }
             var toolbar = overlay.ObserveIslandToolbar();
             receipt.Observations.Add(new { name, syntheticDock = edge?.ToString(), frames, incorrect, toolbar });
             await CaptureDesktopAsync(overlay, null, name, receipt, token);
