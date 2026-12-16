@@ -797,6 +797,18 @@ internal static class MusicVisualSmoke
             await WaitForLayoutAsync(root);
             if (viewer.VerticalOffset > 1) throw new InvalidOperationException("Manual lyric scrolling was undone.");
             await CheckAsync("follow", 1_124);
+            media.IsReducedMotion = false;
+            Select(14);
+            Select(2_250);
+            Select(330);
+            await Task.Delay(550);
+            await CheckAsync("animated-seek", 330);
+            lines = lines[..65];
+            media.SetLyricsDocument(new(lines, LyricsProviderKind.LocalLrc));
+            await Task.Delay(550);
+            Select(20);
+            await Task.Delay(550);
+            await CheckAsync("shorter", 20);
         }
         finally
         {
