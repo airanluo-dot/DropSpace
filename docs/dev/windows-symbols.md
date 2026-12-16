@@ -22,6 +22,15 @@ Every new Windows product icon must come from Framework7 Icons or be drawn by ad
 
 Keep widget names aligned with [WidgetID.symbol](../../macos/App/WidgetViews.swift) and quick actions with [QuickAction.symbol](../../macos/App/QuickActionLabels.swift). Never use file names or module strings as path data. Map module declarations through `DropSpaceSymbol.ModuleKey`.
 
+## Native-size checks
+
+The shared control uses the untransformed geometry at 24 DIP. Assigning an
+identity scale after the data was set produced empty pixels for all 78 symbols
+at this size on the Windows 26100 test desktop. An icon with valid data can
+still be blank. The music visual diagnostic reads two rendered discs with
+opposite property orders while resizing through 24, 16, 24 and 32 DIP.
+Compare the actual layers on both themes when changing this control.
+
 ## Adding a symbol
 
 1. Search for an existing key. If none fits, pick the closest approved base above. Keep the same silhouette family, rounded joins and optical weight. Record the version, base and any redrawing above the new catalog entry. Resolve source transforms and expand strokes to closed outlines. Normalize to a 24 by 24 square, center optically, allow about 1–2 units of space and round coordinates to two decimals. Combine overlapping shapes before exporting even-odd path data.

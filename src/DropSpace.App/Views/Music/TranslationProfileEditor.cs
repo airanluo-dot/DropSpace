@@ -211,7 +211,7 @@ internal sealed class TranslationProfileEditor
     private static NumberBox Number(double min, double max, double step = 1) => new()
     {
         Minimum = min, Maximum = max, SmallChange = step, LargeChange = step * 5,
-        SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact,
+        SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline,
         HorizontalAlignment = HorizontalAlignment.Right, MinWidth = 100,
     };
 

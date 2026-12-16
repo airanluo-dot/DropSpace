@@ -1,3 +1,4 @@
+using DropSpace.App.Views.Music;
 using System.ComponentModel;
 using DropSpace.App.ViewModels;
 using DropSpace.Core.Island;
@@ -139,6 +140,7 @@ public sealed partial class MediaCompactView : UserControl
     {
         _renderQueue = new(() => CanRender, RefreshPending);
         InitializeComponent();
+        MusicWindowGlyphs.AddArtworkFallback(ArtworkHost, 16);
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         ActualThemeChanged += (_, _) => InvalidateTextMeasure();

@@ -280,11 +280,11 @@
         },
         {
           "path": "src/DropSpace.App/Views/Music/AiLyricsSettingsCard.Connections.cs",
-          "sha256": "ddab6b65df9f566a04497a3023c39274f9d5e5c052c11e0adc04c3f8273030da"
+          "sha256": "02cec7618488a1edb2758c72b8bab31b06560efd4796a597bee55704e77187ef"
         },
         {
           "path": "src/DropSpace.App/Views/Music/TranslationProfileEditor.cs",
-          "sha256": "8b55c66e7b37581016c3273d69095aeb87162b83a5388279042a3d7db1a16981"
+          "sha256": "cab3265902e07444ee189a1dcf3bb54d3be1e176458687579a379099f20964e8"
         },
         {
           "path": "src/DropSpace.Core/Lyrics/TranslationConnection.cs",
@@ -792,7 +792,7 @@
         },
         {
           "path": "src/DropSpace.App/Services/Diagnostics/MusicVisualSmoke.cs",
-          "sha256": "be24b3711cbbd6451777f43643a537cab49101f5b8d1339ee0c1f2c71f4ca725"
+          "sha256": "8300b6bafaa797119b2f943eab861c18faa4f4ed75762e7853a90fa060347966"
         },
         {
           "path": "src/DropSpace.App/Services/Diagnostics/MusicVisualSmokeOptions.cs",
@@ -852,7 +852,7 @@
         },
         {
           "path": "src/DropSpace.App/Views/Music/MusicPage.cs",
-          "sha256": "9b2219fc35026e1c8eb358f8848ff339eb0ffa683271c6f374b6327ef6b2aa96"
+          "sha256": "f1691a9ce708ca8fcbaf7721ad237e3fdb090c703db8ebca1ca7d247a5ff2180"
         },
         {
           "path": "src/DropSpace.App/Views/Settings/SettingsEditBehavior.cs",
@@ -876,7 +876,7 @@
         },
         {
           "path": "src/DropSpace.App/Views/Island/MediaCompactView.xaml.cs",
-          "sha256": "14f73f7571d39ab88f020797beb30636221b10e4ba52448d4979fd4e485f9ec5"
+          "sha256": "1f3e430703e66d31bdd444819e2fce7b92aa1d47d15f9ef906e12210b54483e6"
         },
         {
           "path": "src/DropSpace.App/Views/Island/VerticalLyricColumn.cs",
@@ -892,7 +892,7 @@
         },
         {
           "path": "src/DropSpace.App/Views/Island/MediaExpandedView.xaml.cs",
-          "sha256": "74c0bcb4ed42c70c817a0a6c9faf0785c6e79add2dbe9d87c3786e1d6bfc7f84"
+          "sha256": "d39105dd6a9c5b7213fe7a9da7ee94f28b0690968a264a5e0ada053dcd274f97"
         },
         {
           "path": "src/DropSpace.App/Views/Island/MediaRenderQueue.cs",
@@ -1104,7 +1104,7 @@
         },
         {
           "path": "src/DropSpace.App/Views/Island/ExpandedIslandMusicView.xaml.cs",
-          "sha256": "cb8f83a356d40fa60a6255fd7ca031ac3d68d2923180823ba24e5646e0894a59"
+          "sha256": "f8335fe00f753418c7594e3273e771330c6d43cd0130dc765643428b9b8debd6"
         },
         {
           "path": "src/DropSpace.App/Services/Media/MediaSoftRestartOperation.cs",
@@ -1492,11 +1492,11 @@
         },
         {
           "path": "src/DropSpace.App/Views/Music/MusicWindowGlyphs.cs",
-          "sha256": "c98fb869fb47838d25ca82e8d29fc765b24bc5e0cd81594c3ef672d5d58501f9"
+          "sha256": "fe00e08a00cbd7571929e8a5a9ccdf74741d58be8d0f5c5a6016cc932f9368ca"
         },
         {
           "path": "src/DropSpace.App/Controls/DropSpaceSymbol.cs",
-          "sha256": "8a60f6b0da7ad92bcc2d7e29bdfe4f31f7cec4a68b8b736080290c4763a95134"
+          "sha256": "8981538b5ed2382fab517833185a5b74aff5ee973849673ea8dd6f6d1ce022fe"
         },
         {
           "path": "src/DropSpace.App/Controls/SymbolPaths.cs",
@@ -1763,7 +1763,7 @@
           "sha256": "325cb518304185cc3f7c619ed151f2ecea54a1c0ef1636040a763b1d2217dc6b"
         }
       ],
-      "sha256": "cbef3f0ac97a31769dabe76a6d75e2541e64360511ae0a92cc3e4c74d2ab47f7"
+      "sha256": "f15deb3855f6e3dd1a0121bf731ec1c36f61e74e617166a821fb4b645e137b36"
     },
     "fixtureAdmission": {
       "path": "scripts/plain-hy-production-evidence/source48-admission-v12.json",
@@ -3206,8 +3206,8 @@
     }
   },
   "reviewedBy": "Codex · Windows integration and release evidence review",
-  "reviewedAt": "2026-12-16T19:31:45Z",
-  "expiresAt": "2026-12-30T19:31:45Z",
+  "reviewedAt": "2026-12-16T20:09:03Z",
+  "expiresAt": "2026-12-30T20:09:03Z",
   "summary": "Explicit Beta selection of both original Tencent Hy-MT3 Q8_0 profiles. Earlier model experiments have stopped. Two synthetic sets have mixed results. The selected weights have no general quality certification. Native and network receipts cover particular implementations and environments.",
   "semanticApproved": false,
   "physicalCudaVerified": false,

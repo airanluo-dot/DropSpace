@@ -31,6 +31,36 @@ namespace DropSpace.App.Services.Diagnostics;
 /// <summary>Real WinUI control pixels with synthetic data; no native media/clipboard runtime is started.</summary>
 internal static class MusicVisualSmoke
 {
+    private static void CheckArtworkSlot(Border slot, MediaViewModel media, List<string> failures)
+    {
+        if (slot.Child is not Grid { Children.Count: 2 } content || content.Children[0] is not Viewbox disc ||
+            content.Children[1] is not Image cover || disc.IsHitTestVisible)
+        {
+            failures.Add("The cover and its decorative fallback must share one slot.");
+            return;
+        }
+        var original = media.Artwork;
+        var width = slot.ActualWidth;
+        var height = slot.ActualHeight;
+        try
+        {
+            media.Artwork = null;
+            slot.UpdateLayout();
+            if (disc.Visibility != Visibility.Visible || cover.Source is not null || disc.ActualWidth <= 0)
+                failures.Add("A track without artwork left an empty cover slot.");
+            media.Artwork = new WriteableBitmap(2, 2);
+            slot.UpdateLayout();
+            if (disc.Visibility != Visibility.Collapsed || cover.Source is null ||
+                slot.ActualWidth != width || slot.ActualHeight != height)
+                failures.Add("Late cover artwork retained the disc or moved the track header.");
+            media.Artwork = null;
+            slot.UpdateLayout();
+            if (disc.Visibility != Visibility.Visible || cover.Source is not null)
+                failures.Add("A missing next cover retained previous artwork.");
+        }
+        finally { media.Artwork = original; }
+    }
+
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
     private static readonly string[] Cases = ["normal"];
 
@@ -186,6 +216,46 @@ internal static class MusicVisualSmoke
         Background = new SolidColorBrush(theme == ElementTheme.Dark ? Microsoft.UI.Colors.Black : Microsoft.UI.Colors.White),
     };
 
+    private static async Task CheckNativeSizeSymbolAsync(Window host, List<string> failures)
+    {
+        // A valid PathIcon.Data and correct layout dimensions do not prove
+        // that the compositor actually painted a glyph. Test both property
+        // orders and a size change back to the original outline dimensions.
+        var root = CreateRoot(ElementTheme.Dark, 96, 48);
+        var first = new DropSpaceSymbol { SymbolKey = "opticaldisc.fill", IconSize = 24 };
+        var second = new DropSpaceSymbol { IconSize = 24, SymbolKey = "opticaldisc.fill" };
+        root.ColumnDefinitions.Add(new());
+        root.ColumnDefinitions.Add(new());
+        Grid.SetColumn(second, 1);
+        root.Children.Add(first);
+        root.Children.Add(second);
+        SetFixture(host, root);
+        host.Activate();
+        await WaitForLayoutAsync(root);
+        foreach (var side in new[] { 24, 16, 24, 32 })
+        {
+            first.IconSize = second.IconSize = side;
+            await WaitForPresentationFrameAsync(root);
+            var bitmap = new RenderTargetBitmap();
+            await bitmap.RenderAsync(root).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+            var buffer = await bitmap.GetPixelsAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+            var pixels = new byte[buffer.Length];
+            using (var reader = DataReader.FromBuffer(buffer)) reader.ReadBytes(pixels);
+            int left = 0, right = 0;
+            for (int offset = 0; offset < pixels.Length; offset += 4)
+            {
+                if (pixels[offset + 3] == 0 || pixels[offset] < 32 && pixels[offset + 1] < 32 && pixels[offset + 2] < 32)
+                    continue;
+                if (offset / 4 % bitmap.PixelWidth < bitmap.PixelWidth / 2) left++;
+                else right++;
+            }
+            var expectedSide = side * root.XamlRoot.RasterizationScale;
+            if (Math.Min(left, right) < .25 * expectedSide * expectedSide)
+                failures.Add($"The {side} DIP disc did not render in both property orders ({left}, {right} pixels).");
+        }
+        SetFixture(host, null);
+    }
+
     private static async Task<CompactRenderEvidence> CheckCompactRenderLifecycleAsync(Window window, IAppStringLocalizer strings)
     {
         var failures = new List<string>();
@@ -196,6 +266,7 @@ internal static class MusicVisualSmoke
         };
         media.IsReducedMotion = true; // Observe settled capsule geometry at exact target levels.
         media.Spectrum = new SpectrumFrame(AudioCaptureMode.ProcessLoopback, [0, .2, .4, .6, .8, 1], 1);
+        await CheckNativeSizeSymbolAsync(window, failures);
         var compact = new MediaCompactView { ViewModel = media, Width = 280, Height = 64 };
         var scaleHost = new Viewbox { Child = compact, Stretch = Stretch.Uniform, UseLayoutRounding = false };
         var root = CreateRoot(ElementTheme.Dark, 560, 180);
@@ -205,6 +276,7 @@ internal static class MusicVisualSmoke
         await WaitForLayoutAsync(root);
 
         var artwork = (Border)compact.FindName("ArtworkHost");
+        CheckArtworkSlot(artwork, media, failures);
         var meter = (CapsuleSpectrumView)compact.FindName("SpectrumBars");
         var bars = meter.Bars.ToArray();
         foreach (var scale in new[] { 0.5, 1.0, 1.25, 2.0 })
@@ -348,6 +420,7 @@ internal static class MusicVisualSmoke
         var layout = (Grid)expanded.FindName("LayoutRoot");
         var titlePanel = (StackPanel)expanded.FindName("MetadataPanel");
         var header = (Grid)expanded.FindName("TrackHeader");
+        CheckArtworkSlot((Border)expanded.FindName("ArtworkHost"), media, failures);
         var hint = (TextBlock)expanded.FindName("EmptyText");
         var saved = media.Settings;
         media.Settings = saved with { IslandActivity = saved.IslandActivity with { ShowArtwork = false, ShowSpectrum = false } };

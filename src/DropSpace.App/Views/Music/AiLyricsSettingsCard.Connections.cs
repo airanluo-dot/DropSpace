@@ -15,6 +15,7 @@ public sealed partial class AiLyricsSettingsCard
 {
     private readonly ComboBox _source = new();
     private readonly ComboBox _profiles = new();
+    private Grid _profileRow = null!;
     private readonly StackPanel _builtIn = new() { Spacing = 8 };
     private readonly StackPanel _connected = new() { Spacing = 8 };
     private readonly TextBlock _profileDetails = new() { TextWrapping = TextWrapping.Wrap, Opacity = .75 };
@@ -26,10 +27,11 @@ public sealed partial class AiLyricsSettingsCard
     private long _listRevision;
     private bool IsBuiltIn => _editor.Settings.Lyrics.TranslationSource == LyricsTranslationSource.BuiltIn;
     internal ComboBox SourceSelector => _source;
+    internal FrameworkElement ProfileControl => _profileRow.Visibility == Visibility.Visible ? _profiles : _profileAdd;
 
     private void CreateConnectionControls(StackPanel body)
     {
-        void Choice(StackPanel parent, ComboBox control, string key)
+        Grid Choice(StackPanel parent, ComboBox control, string key)
         {
             var row = new Grid();
             row.ColumnDefinitions.Add(new());
@@ -40,6 +42,7 @@ public sealed partial class AiLyricsSettingsCard
             AutomationProperties.SetAutomationId(control, key);
             row.Children.Add(control);
             parent.Children.Add(SettingsLayout.Row(row));
+            return row;
         }
         Button Action(string key, RoutedEventHandler handler)
         {
@@ -56,7 +59,7 @@ public sealed partial class AiLyricsSettingsCard
         Choice(body, _source, "TranslationSource");
         _profiles.PlaceholderText = _strings.Get("TranslationChoose");
         _profiles.SelectionChanged += OnProfileSelected;
-        Choice(_connected, _profiles, "TranslationProfile");
+        _profileRow = Choice(_connected, _profiles, "TranslationProfile");
         _connected.Children.Add(_profileDetails);
         var actions = new DownloadActionPanel();
         _profileAdd = Action("TranslationAdd", (_, _) => StartOperation((generation, token) => EditProfileAsync(false, generation, token)));
@@ -221,11 +224,14 @@ public sealed partial class AiLyricsSettingsCard
 
     private void BeginLoadProfiles(LyricsTranslationSource source)
     {
-        _shownSource = source;
         var revision = ++_listRevision;
         _loadingProfiles = true;
-        _profiles.Items.Clear();
-        _profileDetails.Text = string.Empty;
+        if (_shownSource != source)
+        {
+            _profiles.Items.Clear();
+            _profileDetails.Text = string.Empty;
+        }
+        _shownSource = source;
         if (_lifetime is not null && source != LyricsTranslationSource.BuiltIn)
             _ = LoadProfilesAsync(source, revision, _lifetime.Token);
         else _loadingProfiles = false;
@@ -238,6 +244,9 @@ public sealed partial class AiLyricsSettingsCard
         {
             var entries = await _service.Profiles.ListAsync(source, token);
             if (!Current()) return;
+            // Replace the items on one dispatcher turn. A same-source update
+            // should not collapse the row while reading protected metadata.
+            _profiles.Items.Clear();
             foreach (var entry in entries)
             {
                 var item = new ComboBoxItem { Content = entry.Connection.Name, Tag = entry };
@@ -282,15 +291,23 @@ public sealed partial class AiLyricsSettingsCard
         var item = _profiles.Items.OfType<ComboBoxItem>().FirstOrDefault(x =>
             x.Tag is TranslationProfileSummary entry && entry.Connection.Id == id);
         if (!_loadingProfiles) _profiles.SelectedItem = item;
-        _profiles.IsEnabled = !_busy && !_loadingProfiles && _profiles.Items.Count > 0;
+        var hasChoices = _profiles.Items.Count > 0;
+        var hasSelection = id != Guid.Empty && !_loadingProfiles;
+        // Before the first save there is nothing to choose, edit or remove.
+        // A damaged active profile still needs an accessible removal action.
+        _profileRow.Visibility = hasChoices ? Visibility.Visible : Visibility.Collapsed;
+        _profiles.IsEnabled = !_busy && !_loadingProfiles && hasChoices;
         _profileAdd.IsEnabled = !_busy;
+        _profileEdit.Visibility = item is null ? Visibility.Collapsed : Visibility.Visible;
+        _profileDelete.Visibility = hasSelection ? Visibility.Visible : Visibility.Collapsed;
         _profileEdit.IsEnabled = !_busy && item is not null;
-        _profileDelete.IsEnabled = !_busy && id != Guid.Empty;
+        _profileDelete.IsEnabled = !_busy && hasSelection;
         _profileDetails.Text = item?.Tag is TranslationProfileSummary selected
             ? selected.Connection.Model + " · " + selected.Connection.BaseUrl :
-            _loadingProfiles ? string.Empty : _strings.Get("TranslationNotConfigured");
+            hasSelection && !_busy ? _strings.Get("TranslationStorageError") : string.Empty;
         _profileDetails.Visibility = _profileDetails.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        var error = _service.ServiceFailure;
+        var error = source == LyricsTranslationSource.CloudApi && item?.Tag is TranslationProfileSummary { HasKey: false }
+            ? TranslationFailure.MissingKey : _service.ServiceFailure;
         _serviceStatus.Text = error != TranslationFailure.None ? _strings.Get(TranslationError.Key(error)) :
             settings.AiTranslationEnabled ? _service.TranslationState switch
             {
