@@ -13,9 +13,9 @@ Official website: https://airanluo-dot.github.io/DropSpace/
 
 DropSpace **1.3.0** brings the Dynamic Island to the Windows 11 taskbar. Dock it on any edge, read lyrics vertically, or show the time when the Island is idle. [1.3.0 release notes](.github/release-notes/v1.3.0.md)
 
-The current Beta target is `v1.4.0-beta.5` (Beta 5). Choose Hy-MT3, an external local service or a cloud API in Music → AI lyrics. Built-in translation remains the default source. Lyrics handle irregular Apple Music updates and more bilingual song titles. Island search opens from the magnifier and the collapse arrow follows the dock. [Beta release notes](.github/release-notes/v1.4.0-beta.5.md)
+The current Beta target is `v1.4.0-beta.6` (Beta 6). Music recognizes an available translation model when the saved size is missing. Apple Music track changes handle out-of-order playback updates. [Beta release notes](.github/release-notes/v1.4.0-beta.6.md)
 
-v1.4.0-beta.4 is the immediate upgrade baseline for this release. Beta 5 keeps schema 7. [Upgrade and rollback guidance](.github/release-notes/v1.4.0-beta.5.md#before-you-upgrade)
+v1.4.0-beta.5 is the immediate upgrade baseline for this release. Beta 6 keeps schema 7. [Upgrade and rollback guidance](.github/release-notes/v1.4.0-beta.6.md#before-you-upgrade)
 
 Current downloads are listed on the [official Releases page](https://github.com/airanluo-dot/DropSpace/releases). The optional Beta channel receives Stable and prerelease versions, ordered by numeric sequence without downgrading. Historical Preview releases retain their original names.
 

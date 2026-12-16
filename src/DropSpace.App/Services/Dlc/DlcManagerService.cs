@@ -115,7 +115,11 @@ public sealed class DlcManagerService : IAsyncDisposable
 
     public Task RefreshAsync(bool force = false) => Task.Run(() => RefreshCoreAsync(force));
 
-    private async Task RefreshCoreAsync(bool force)
+    // Enabling a model must see files published since the last inventory.
+    // Skip driver probes and unrelated DLC when checking just the model tiers.
+    internal Task RefreshModelsAsync() => Task.Run(() => RefreshCoreAsync(force: true, modelsOnly: true));
+
+    private async Task RefreshCoreAsync(bool force, bool modelsOnly = false)
     {
         lock (_sync)
         {
@@ -146,6 +150,7 @@ public sealed class DlcManagerService : IAsyncDisposable
                 }
                 foreach (var (provider, package) in catalog)
                 {
+                    if (modelsOnly && provider is not AiModelDlcProvider) continue;
                     _lifetime.Token.ThrowIfCancellationRequested();
                     DlcPackageSnapshot? previous;
                     lock (_sync) _snapshots.TryGetValue(package.Id, out previous);
@@ -168,11 +173,12 @@ public sealed class DlcManagerService : IAsyncDisposable
                 }
                 lock (_sync)
                 {
-                    _lastRefresh = Stopwatch.GetTimestamp();
+                    if (!modelsOnly) _lastRefresh = Stopwatch.GetTimestamp();
                 }
                 _logger.LogDebug("DLC inventory refreshed: {PackageCount} packages in {ElapsedMilliseconds} ms.",
                     catalog.Length, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
                 lock (_sync) { if (!_refreshPending) break; }
+                modelsOnly = false;
             } while (true);
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }

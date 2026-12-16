@@ -458,7 +458,7 @@ export const experimentalBetaVersion = 'v0.3.2-beta.7';
 export const stableHostExperimentalModelsStatus = 'owner-authorized-stable-host-experimental-models';
 export const stableHostExperimentalModelsVersion = 'v1.2.2';
 export const betaHostExperimentalModelsStatus = 'owner-authorized-beta-host-experimental-models';
-export const betaHostExperimentalModelsVersion = 'v1.4.0-beta.5';
+export const betaHostExperimentalModelsVersion = 'v1.4.0-beta.6';
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const hashPattern = /^[a-f0-9]{64}$/;
 const rootDirectory = fileURLToPath(new URL('../', import.meta.url));
@@ -974,8 +974,9 @@ function timestamp(value, label) {
 // This decision covers exactly two new official weights in this Beta. It
 // cannot reuse a host-only review, certify semantics or authorize a Stable.
 const modelUpgradeStatus = 'owner-directed-experimental-model-upgrade';
+const modelUpgradeVersion = 'v1.4.0-beta.5';
 function validateModelUpgrade(root, report, scope) {
-  const release = 'v1.4.0-beta.5';
+  const release = modelUpgradeVersion;
   assert.equal(scope.releaseVersion, release);
   assert.equal(report.publicationAuthorization?.releaseVersion, release);
   assert.equal(report.publicationAuthorization?.reference, report.ownerDecision?.path);
@@ -1056,7 +1057,8 @@ function validateExperimentalBeta(root, report, scope, reviewedAt) {
   const authorizedHost = stableHost || betaHost;
   const upgrade = report.kind === modelUpgradeStatus;
   if (upgrade) validateModelUpgrade(root, report, scope);
-  const authorizedVersion = upgrade ? 'v1.4.0-beta.5' : stableHost ? stableHostExperimentalModelsVersion : betaHost ? betaHostExperimentalModelsVersion : experimentalBetaVersion;
+  const modelBaseline = betaHost ? modelUpgradeVersion : experimentalBetaVersion;
+  const authorizedVersion = upgrade ? modelUpgradeVersion : stableHost ? stableHostExperimentalModelsVersion : betaHost ? betaHostExperimentalModelsVersion : experimentalBetaVersion;
   assert.equal(scope.releaseVersion, authorizedVersion, 'Experimental model authorization is release-specific');
   if (authorizedHost) {
     assert.equal(report.publicationAuthorization?.releaseVersion, authorizedVersion);
@@ -1065,8 +1067,15 @@ function validateExperimentalBeta(root, report, scope, reviewedAt) {
     nonempty(decision, 'Owner release request');
     if (betaHost) assert.ok(decision.includes(authorizedVersion), 'Owner release request must name the exact Beta host');
     const previous = JSON.parse(readEvidence(root, report.carriedForwardFrom, 'Historical model acceptance').toString('utf8'));
-    assert.equal(previous.scope.releaseVersion, experimentalBetaVersion);
-    assert.equal(previous.kind, experimentalBetaStatus);
+    assert.equal(previous.scope.releaseVersion, modelBaseline);
+    assert.equal(previous.kind, betaHost ? modelUpgradeStatus : experimentalBetaStatus);
+    if (betaHost) {
+      // The first host-only release after the Hy-MT3 upgrade must retain
+      // that decision, its exact native producer and both model identities.
+      validateModelUpgrade(root, previous, previous.scope);
+      assert.deepEqual(report.runtimeArtifact, previous.runtimeArtifact);
+      assert.deepEqual(report.runtimeManifest, previous.runtimeManifest);
+    }
     assert.deepEqual(report.userAcceptance, previous.userAcceptance, 'Do not invent new model acceptance');
     assert.deepEqual(report.models, previous.models, 'Host publication must preserve original model observations');
     assert.deepEqual(report.acceptedLimitations, previous.acceptedLimitations, 'Host publication must retain experimental limitations');
@@ -1075,10 +1084,10 @@ function validateExperimentalBeta(root, report, scope, reviewedAt) {
   }
   assert.equal(report.semanticApproved, false, 'Experimental Beta must not claim semantic approval');
   assert.equal(scope.executionLimits.wholeSongSeconds, 600, 'Owner acceptance covers the 600-second processing ceiling');
-  assert.equal(report.userAcceptance?.releaseVersion, upgrade ? authorizedVersion : experimentalBetaVersion, 'Owner acceptance must name this exact Beta');
+  assert.equal(report.userAcceptance?.releaseVersion, upgrade ? authorizedVersion : modelBaseline, 'Owner acceptance must match the model release');
   assert.equal(report.userAcceptance?.acceptsIncompleteModelValidation, true, 'Explicit acceptance of incomplete model validation is required');
   assert.ok(report.acceptedLimitations.length > 0, 'Experimental Beta needs disclosed limitations');
-  if (!upgrade) assert.deepEqual(scope.shippingModels.map(model => model.id), ['hy-mt2-18-q8-plain-beta', 'hy-mt2-7b-q8-plain-beta'], 'Owner acceptance covers only the existing Q8 models');
+  if (!upgrade && !betaHost) assert.deepEqual(scope.shippingModels.map(model => model.id), ['hy-mt2-18-q8-plain-beta', 'hy-mt2-7b-q8-plain-beta'], 'Owner acceptance covers only the existing Q8 models');
   assert.match(readText(root, 'src/DropSpace.Core/Models/NativeIslandSettings.cs'), /public bool AiTranslationEnabled \{ get; init; \}\s*\n/, 'AI must remain off by default');
   assert.deepEqual(report.models?.map(({ id, sha256, bytes }) => ({ id, sha256, bytes })), scope.shippingModels, 'Every shipping model needs an honest validation record');
   for (const model of report.models) {

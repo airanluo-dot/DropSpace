@@ -7,6 +7,7 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private MediaSessionSnapshot _session = MediaSessionSnapshot.Empty;
     private MediaTimelineSnapshot? _lastNativeTimeline, _retiredTimeline;
+    private long? _appleCounterReset;
     private double _position;
     private double _displayLead;
     private long _anchor;
@@ -139,31 +140,60 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
         return Math.Clamp(position + elapsed, minimum, Math.Max(minimum, maximum));
     }
 
+    private bool ContinuesOutgoingCounter(MediaTimelineSnapshot old, MediaTimelineSnapshot current, bool waiting)
+    {
+        if (!current.HasReportedPosition) return true;
+        var advance = (current.Position - old.Position).TotalSeconds;
+        if (advance < 0 || current.Position <= current.Start) return false;
+        if (advance == 0) return waiting || current.LastUpdated > _session.LastUpdated || current.Position > current.End;
+        var elapsed = current.LastUpdated - old.LastUpdated;
+        return (waiting || current.Duration == old.Duration) && elapsed >= TimeSpan.Zero &&
+            elapsed <= MaximumEstimatedObservationGap && Math.Abs(advance - elapsed.TotalSeconds * Rate(old)) < 1;
+    }
+
     public void Update(MediaSessionSnapshot session)
     {
         var tick = Timestamp;
         var now = _time.GetUtcNow();
-        var sameTrack = _hasSnapshot && _session.IsSameTrack(session);
         var timeline = session.Timeline;
-        // SMTC can publish a new title while still returning the previous
-        // song's exact position and timestamp. Never project that sample
-        // onto the new lyrics, including during cover/album follow-ups.
-        // A fresh timestamp, a changed position or a different publisher
-        // immediately restores ordinary native authority.
+        var samePublisher = _session.IsActive && session.IsActive && _session.SessionId == session.SessionId &&
+            _session.SourceAppUserModelId == session.SourceAppUserModelId;
+        var apple = MediaProcessIdentityPolicy.IsAppleMusic(session.SourceAppUserModelId);
+        // A duration correction can change lyric lookup evidence without
+        // changing clock ownership. Keep the watermark for late samples.
+        var sameTrack = _hasSnapshot && (_session.IsSameTrack(session) ||
+            apple && samePublisher && _session.TrackIdentity == session.TrackIdentity);
+        var titleChanged = !string.Equals(session.TrackTitle, _session.TrackTitle, StringComparison.OrdinalIgnoreCase);
         var awaitingNewTimeline = _retiredTimeline is not null;
-        if (awaitingNewTimeline || !sameTrack)
+        var outgoing = _retiredTimeline ?? _lastNativeTimeline;
+        var handoff = samePublisher && (titleChanged || awaitingNewTimeline);
+
+        // Apple can deliver the reset before the title. Keep that already-running
+        // counter (including a nonzero overlap), even through album/length updates.
+        var repeated = outgoing is not null && timeline.Position == outgoing.Position &&
+            timeline.LastUpdated == outgoing.LastUpdated;
+        if (apple && samePublisher && repeated && !awaitingNewTimeline && (!titleChanged ||
+            _appleCounterReset is { } reset && _time.GetElapsedTime(reset, tick) <= MaximumEstimatedObservationGap))
         {
-            var old = _retiredTimeline ?? _lastNativeTimeline;
-            var carried = old is not null && session.IsActive && _session.IsActive &&
-                old.Position > old.Start && timeline.Position == old.Position && timeline.LastUpdated == old.LastUpdated &&
-                session.SessionId == _session.SessionId && session.SourceAppUserModelId == _session.SourceAppUserModelId &&
-                (_retiredTimeline is not null || !string.Equals(session.TrackTitle, _session.TrackTitle, StringComparison.OrdinalIgnoreCase));
-            _retiredTimeline = carried ? old : null;
+            if (titleChanged) ClearAcceptedSeek();
+            sameTrack = true;
+            handoff = false;
         }
+
+        // When the title arrives first, a timestamp refresh
+        // or one more tick of the old counter does not start the new song.
+        if (awaitingNewTimeline || !sameTrack)
+            _retiredTimeline = handoff && outgoing is not null && outgoing.Position > outgoing.Start &&
+                (repeated || apple && ContinuesOutgoingCounter(outgoing, timeline, awaitingNewTimeline))
+                ? outgoing : null;
+
         var previousNative = sameTrack ? _lastNativeTimeline : null;
         var previousReport = previousNative ?? (sameTrack ? _session.Timeline : null);
-        var positionChangedWithoutTimestamp = previousReport?.LastUpdated == timeline.LastUpdated &&
-            previousReport.Position != timeline.Position;
+        // A reset that reuses the old song's timestamp happened at the new
+        // read, not several seconds before the user skipped.
+        var positionChangedWithoutTimestamp =
+            (previousReport?.LastUpdated == timeline.LastUpdated && previousReport.Position != timeline.Position) ||
+            (apple && handoff && outgoing is not null && timeline.LastUpdated <= outgoing.LastUpdated);
         // A paused sample does not age out. Some SMTC publishers also keep their timestamp
         // fixed while publishing new positions, including after an explicit seek.
         var validTimelineTimestamp = timeline.LastUpdated.Year >= 2000 && timeline.LastUpdated <= now.AddMinutes(5) &&
@@ -185,6 +215,11 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
             timeline.LastUpdated.Year < 2000 && !timeline.BoundsFromPreviousSnapshot &&
             timeline.End > timeline.Start && timeline.Position >= timeline.Start && timeline.Position <= timeline.End;
         var native = !late && _retiredTimeline is null && (validTimelineTimestamp || undatedChange) && timeline.HasReportedPosition;
+        if (!apple || !samePublisher || titleChanged) _appleCounterReset = null;
+        else if (native && !awaitingNewTimeline && _acceptedSeek is null && outgoing is not null &&
+            timeline.Position < outgoing.Position && (timeline.Duration != outgoing.Duration ||
+                timeline.Position - timeline.Start <= MaximumEstimatedObservationGap))
+            _appleCounterReset = tick;
         // A repeated read stamp gives no evidence of queue latency. It is
         // common for a state-only event to reuse the previous snapshot.
         var readAt = validSessionTimestamp && (!sameTrack || session.LastUpdated > _session.LastUpdated)
@@ -238,8 +273,7 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
                 session.PlaybackState != _session.PlaybackState &&
                 timeline.Position == previousNative.Position && timeline.LastUpdated == previousNative.LastUpdated;
             var nativeSeconds = Math.Max(0, session.Timeline.Position.TotalSeconds);
-            var appleSeconds = !observedSeek && MediaProcessIdentityPolicy.IsAppleMusic(session.SourceAppUserModelId) &&
-                timeline.PlaybackRate == 1 && wholeSecond;
+            var appleSeconds = !observedSeek && apple && timeline.PlaybackRate == 1 && wholeSecond;
             var advance = (timeline.Position - (previousNative?.Position ?? TimeSpan.Zero)).TotalSeconds;
             var lag = interpolated - nativeSeconds;
             var trailingAppleTick = appleSeconds && previousNative is not null &&
@@ -268,15 +302,14 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
                 position += Math.Clamp((now - observation).TotalSeconds, 0, 86_400) * rate;
                 // There is no evidence of a fixed lag at attach. A whole-second
                 // observation is consistent with any phase inside that second,
-                // even after sparse updates. Retain the historical grace for
-                // late individual ticks around a pause. Reverse seeks and loops
-                // have negative advance and must establish a new anchor.
+                // even after sparse updates. Extending this tolerance to three
+                // seconds while playing could keep an old track's lead forever.
+                // The grace for split stop/resume messages is separate.
                 if (!observedSeek && wholeSecond && previousNative is not null &&
                     _session.PlaybackState == MediaPlaybackState.Playing && advance >= 0 &&
                     (advance <= 1 || previousNative.Position.Ticks % TimeSpan.TicksPerSecond == 0))
                 {
-                    var tolerance = appleSeconds && advance is > 0 and <= 2 ? 3 : 1;
-                    if (interpolated >= position && interpolated - position < tolerance) position = interpolated;
+                    if (interpolated >= position && interpolated - position < 1) position = interpolated;
                 }
 
                 // Native traces also show a few milliseconds of negative
@@ -302,7 +335,9 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
         }
         else position += afterRead;
         _displayLead = lead;
-        _position = position; _anchor = tick; _session = session; _hasSnapshot = true;
+        _position = position; _anchor = tick;
+        _session = late && apple ? session with { Timeline = previousNative! } : session;
+        _hasSnapshot = true;
         _lastObservedPosition = position + lead; _lastObservation = _anchor;
         if (!late) IsEstimated = !native || undatedChange;
         _lastNativeTimeline = native ? timeline : previousNative;
