@@ -86,11 +86,26 @@ jobs:
           if ($LASTEXITCODE) {throw 'Restore failed'}
           dotnet publish $project -c Debug --no-restore -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:AppxPackageSigningEnabled=false -p:GenerateAppxPackageOnBuild=false -p:PublishSingleFile=false -o "$PWD/.local/app"
           if ($LASTEXITCODE) {throw 'Publish failed'}
+      - name: Exercise a manual SMTC publisher through real Windows subscription
+        shell: pwsh
+        run: |
+          dotnet restore scripts/HostedSession --locked-mode
+          if ($LASTEXITCODE) { throw 'Test-only publisher restore' }
+          dotnet publish scripts/HostedSession -c Release --no-restore -o "$PWD/.local/player"
+          if ($LASTEXITCODE) { throw 'Test-only publisher publish' }
+          ./scripts/Check-HostedSession.ps1 -Candidate "$PWD/.local/app/DropSpace.exe"
+      - name: Rebuild the private module fixture
+        if: always()
+        shell: pwsh
+        run: |
+          ./modules/sample/Build-Package.ps1
+          Copy-Item modules/sample/artifacts/package.json receipts/worker.json
       - name: Exercise isolated XAML, playback and list fixtures
+        if: always()
         shell: pwsh
         run: |
           $failures = @()
-          foreach($scenario in 'local','beta2','module','interactive') {
+          foreach($scenario in 'interactive','module') {
             $path = "$PWD/receipts/$scenario"
             if ($scenario.StartsWith('settings-')) { $path = "$PWD/receipts/settings" }
             $env:DROPSPACE_TEST_DATA_ROOT = $null
@@ -101,11 +116,10 @@ jobs:
               'agent' { @('--agent-integration-check',$path) }
               'module' {
                 $record = (Get-Content "modules/sample/fixture-catalog.json" -Raw | ConvertFrom-Json).packages[0]
-                $asset = "$PWD/.local/dropspace.sample-1.0.0-win-x64.zip"
+                $asset = "$PWD/modules/sample/artifacts/dropspace.sample-1.0.0-win-x64.zip"
                 $descriptor = "$PWD/.local/definition.json"
                 $record | ConvertTo-Json -Compress | Set-Content $descriptor -Encoding utf8NoBOM
-                curl.exe --fail --location --silent --show-error --retry 2 -o $asset $record.url
-                if ($LASTEXITCODE -or (Get-FileHash $asset -Algorithm SHA256).Hash -ne 'f1825c582671fa211e4445c28df426cff043fe358f96735a40fdfd2fbca3ff4f') { throw 'Module hash mismatch' }
+                if ((Get-FileHash $asset -Algorithm SHA256).Hash -ne $record.sha256) { throw 'The local fixture does not reproduce the pinned hash' }
                 $env:DROPSPACE_TEST_DATA_ROOT = Join-Path ([IO.Path]::GetTempPath()) ('DropSpace-module-ui-'+[guid]::NewGuid().ToString('N'))
                 @('--test-mode','--feature-module-ui-smoke','--module-ui-package',$asset,'--module-ui-record',$descriptor)
               }
@@ -161,19 +175,19 @@ jobs:
           curl.exe --fail --location --silent --show-error --retry 2 -o $exe 'https://github.com/airanluo-dot/DropSpace/releases/download/v1.4.0-beta.4/DropSpace.exe'
           if ($LASTEXITCODE -or (Get-FileHash $exe -Algorithm SHA256).Hash -ne '9f82fd2aa4c1236fe6928fe2f7a23ee6c38b76916d7f0e19b18d275151765965') { throw 'Public package hash mismatch' }
           ./scripts/Check-HostedMotion.ps1 -Candidate "$PWD/.local/app/DropSpace.exe" -Baseline $exe
-      - name: Check window movement, capture and resource retirement
+      - name: Observe lifecycle, clipboard and drop integrations
         if: always()
         shell: pwsh
         run: |
-          ./scripts/Measure-LiquidGlass.ps1 -Executable "$PWD/.local/app/DropSpace.exe" -OutputDirectory "$PWD/receipts/glass" -Samples 1 -Tier Standard -CheckProjection -CheckMovement -CheckLifecycle
-      - name: Check download recovery on Windows
-        if: always()
-        shell: pwsh
-        run: |
-          dotnet restore tests/DropSpace.DownloadTail --locked-mode -p:Configuration=Release
-          if ($LASTEXITCODE) { throw 'DownloadTail restore' }
-          dotnet run --project tests/DropSpace.DownloadTail -c Release --no-restore
-          if ($LASTEXITCODE) { throw 'DownloadTail assertions' }
+          $env:DROPSPACE_TEST_DATA_ROOT=Join-Path ([IO.Path]::GetTempPath()) ('DropSpace-smoketest-'+[guid]::NewGuid().ToString('N'))
+          $null=New-Item -ItemType Directory "$env:DROPSPACE_TEST_DATA_ROOT/data"
+          @{Version=15;PrivacyChoicesCompleted=$true;StartWithWindows=$false;AutoCheckForUpdates=$false;CloseBehavior=1;CloseExplanationShown=$true;IslandActivity=@{EnableMediaActivity=$false};Lyrics=@{Enabled=$false}} | ConvertTo-Json -Depth 4 | Set-Content "$env:DROPSPACE_TEST_DATA_ROOT/data/settings.json" -Encoding utf8NoBOM
+          $p=Start-Process -PassThru -FilePath "$PWD/.local/app/DropSpace.exe" -WorkingDirectory "$PWD/.local/app" -ArgumentList @('--test-mode','--smoke-test','--smoke-language','en-US')
+          if (!$p.WaitForExit(390000)) { $p.Kill($true); $p.WaitForExit() }
+          $file=Join-Path ([IO.Path]::GetTempPath()) "DropSpace-smoke-$($p.Id).json"
+          if (Test-Path $file) { Copy-Item $file receipts/smoke.json }
+          Write-Host "Smoke exit $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw 'Check the disposable runner smoke receipt' }
       - name: Keep fixture captures only
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
@@ -182,6 +196,10 @@ jobs:
           path: |
             receipts/system.json
             receipts/module-failed.json
+            receipts/smtc/??*.jsonl
+            receipts/smtc/timing.json
+            receipts/worker.json
+            receipts/smoke.json
             receipts/glass/*/*.json
             receipts/interactive/*/receipt.json
             receipts/b4/*

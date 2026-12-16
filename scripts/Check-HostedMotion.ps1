@@ -59,7 +59,13 @@ public static class MotionProbe {
 '@
 function Wait-Receipt([string]$path, $process, [int]$seconds=50) {
  $sw=[Diagnostics.Stopwatch]::StartNew()
- while (!(Test-Path $path)) {
+ while ($true) {
+  if (Test-Path $path) {
+   try {
+    $reader=[IO.File]::Open($path,'Open','Read','None')
+    try { if($reader.Length -gt 0) {break} } finally {$reader.Dispose()}
+   } catch [IO.IOException] { }
+  }
   if($process.HasExited -or $sw.Elapsed.TotalSeconds -gt $seconds) { throw "Missing $([IO.Path]::GetFileName($path)) after $($sw.Elapsed.TotalSeconds)" }
   [System.Windows.Forms.Application]::DoEvents()
   Start-Sleep -Milliseconds 40
