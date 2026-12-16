@@ -83,10 +83,11 @@ jobs:
       - name: Build the self-contained isolated Windows app
         shell: pwsh
         run: |
-          $target = "$PWD/src/DropSpace.App/Services/Diagnostics/AgentIntegrationCheck.cs"
-          Copy-Item scripts/HostedConnectionView.cs,scripts/ExerciseFullPreferences.cs src/DropSpace.App/Services/Diagnostics/
+          $target = "$PWD/src/DropSpace.App/Services/Diagnostics/MusicVisualSmoke.cs"
           $code = [IO.File]::ReadAllText($target)
-          $code = $code.Replace('            var catalogue = await ClientAsync("Catalog");', '            await ExerciseConnectionView(services, page, output, Check); await WalkNativePreferences(services, page, window, Check);' + [Environment]::NewLine + '            var catalogue = await ClientAsync("Catalog");')
+          $probe = [IO.File]::ReadAllText("$PWD/scripts/GlyphProbe.txt")
+          $code = $code.Replace('            stage = "compact-render-lifecycle";', '            await CheckIconGridAsync(host,output); stage = "compact-render-lifecycle";')
+          $code = $code.Replace('    private static void CheckArtworkSlot(', $probe + [Environment]::NewLine + '    private static void CheckArtworkSlot(')
           [IO.File]::WriteAllText($target, $code)
           $project = 'src/DropSpace.App/DropSpace.App.csproj'
           dotnet restore $project --locked-mode -p:Configuration=Debug -p:Platform=x64 -p:SelfContained=true -p:WindowsAppSDKSelfContained=true -p:PublishSingleFile=false
@@ -98,7 +99,7 @@ jobs:
         shell: pwsh
         run: |
           $failures = @()
-          foreach($scenario in 'agent') {
+          foreach($scenario in 'en-US') {
             $path = "$PWD/receipts/$scenario"
             if ($scenario.StartsWith('settings-')) { $path = "$PWD/receipts/settings" }
             $env:DROPSPACE_TEST_DATA_ROOT = $null

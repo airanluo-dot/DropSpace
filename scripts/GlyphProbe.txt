@@ -1,0 +1,56 @@
+    private static async Task CheckIconGridAsync(Window host, string output)
+    {
+        string[] symbols = ["arrow.clockwise", "arrow.down.circle", "arrow.up.arrow.down", "arrow.up.forward.square", "arrow.up.left.and.arrow.down.right", "backward.end.fill", "battery.75percent", "bell.fill", "calendar", "calendar.day.timeline.left", "chevron.backward", "chevron.down", "chevron.up", "chevron.left", "chevron.right", "clipboard", "clipboard.badged", "clipboard.fill", "clock", "cpu", "curlybraces", "desktopcomputer", "disc.grooves", "doc", "doc.on.clipboard", "doc.on.doc", "doc.zipper", "ellipsis.circle", "eraser", "eye", "folder", "forward.end.fill", "gearshape", "gearshape.fill", "globe", "internaldrive", "link", "lock.shield", "magnifyingglass", "minus.magnifyingglass", "moon", "music.note", "network", "number", "opticaldisc.fill", "paintpalette", "paperplane", "pause", "pause.circle.fill", "pause.fill", "photo", "photo.on.rectangle", "pin", "pin.fill", "play", "play.circle.fill", "play.fill", "plus.forwardslash.minus", "plus.magnifyingglass", "power", "puzzlepiece.extension", "qrcode", "quote.bubble", "speaker.fill", "speaker.slash.fill", "speaker.wave.2.fill", "speaker.wave.3.fill", "square.and.pencil", "stopwatch", "text.alignleft", "timer", "translate", "trash", "tray", "tray.and.arrow.down", "tray.fill", "xmark", "xmark.circle"];
+        foreach(var dark in new[]{true,false})
+        {
+            var root=CreateRoot(dark?ElementTheme.Dark:ElementTheme.Light,960,672);
+            var grid=new Canvas();
+            root.Children.Add(grid);
+            for(int i=0;i<symbols.Length;i++)for(int quality=0;quality<3;quality++)
+            {
+                var symbol=new DropSpaceSymbol{SymbolKey=symbols[i],IconSize=quality==0?16:quality==1?24:32};
+                var cell=new Grid{Width=48,Height=48,Children={symbol}};
+                Canvas.SetLeft(cell,(i%20)*48);
+                Canvas.SetTop(cell, (quality*4+i/20)*48);
+                grid.Children.Add(cell);
+            }
+            for(int col=0;col<20;col++)for(int row=0;row<2;row++)
+            {
+                var icon=row==0?"opticaldisc.fill":"disc.grooves";
+                var tile=new Grid {Width=48,Height=48};
+                var size=new[]{16d,20d,23d,24d,26d}[col%5];
+                var item=new DropSpaceSymbol{SymbolKey=icon,IconSize=size,Opacity=col%10<5?1:.4};
+                if(col>=10)tile.Children.Add(new Viewbox{Width=42,Height=42,Child=new Grid{Width=24,Height=24,Children={item}}});
+                else tile.Children.Add(item);
+                Canvas.SetLeft(tile,col*48); Canvas.SetTop(tile,(row+12)*48);grid.Children.Add(tile);
+            }
+            SetFixture(host,root);
+            host.AppWindow.MoveAndResize(new RectInt32(0, 0, 992,736));
+            host.Activate();
+            await WaitForLayoutAsync(root);
+            await Task.Delay(400);
+            var scale=root.XamlRoot.RasterizationScale;
+            var name="icons-"+(dark?"dark":"light");
+            var bitmap = new RenderTargetBitmap();
+            await bitmap.RenderAsync(root).AsTask().WaitAsync(TimeSpan.FromSeconds(15));
+            var buffer = await bitmap.GetPixelsAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(15));
+            var pixels = new byte[buffer.Length];
+            using (var reader = DataReader.FromBuffer(buffer)) reader.ReadBytes(pixels);
+            if (bitmap.PixelWidth <= 0 || bitmap.PixelHeight <= 0 ||
+                pixels.LongLength != (long)bitmap.PixelWidth * bitmap.PixelHeight * 4 ||
+                !MusicVisualSmokeOptions.HasPixelContent(pixels))
+                throw new InvalidOperationException("The native pixel capture is empty, blank, uniform, or incomplete.");
+            using var encoded = new InMemoryRandomAccessStream();
+            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, encoded);
+            encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
+                (uint)bitmap.PixelWidth, (uint)bitmap.PixelHeight, 96 * scale, 96 * scale, pixels);
+            await encoder.FlushAsync();
+            encoded.Seek(0);
+            using var pngReader = new DataReader(encoded.GetInputStreamAt(0));
+            await pngReader.LoadAsync(checked((uint)encoded.Size));
+            var png = new byte[checked((int)encoded.Size)];
+            pngReader.ReadBytes(png);
+            await File.WriteAllBytesAsync(Path.Combine(output, name + ".png"), png);
+
+        }
+    }
