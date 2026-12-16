@@ -10,6 +10,7 @@ on:
         default: windows
         options:
           - windows
+          - windows-ui
           - website
           - share-worker
 
@@ -48,3 +49,64 @@ jobs:
         with:
           node-version: 24
       - run: npm test --prefix share-worker
+
+  windows-ui:
+    name: Isolated desktop qualification (verification branch only)
+    if: inputs.platform == 'windows-ui' && github.ref == 'refs/heads/verify/windows-beta7-focus'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: 10.0.401
+
+      - name: Prepare an isolated desktop with a per-worktree profile
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Disposable desktop only'}
+          $null=New-Item -Type Directory .local,receipts
+          [IO.File]::WriteAllText("$PWD/.local/preview-id",[guid]::NewGuid().ToString('N'))
+          git rev-parse HEAD:src
+          $target="$PWD/src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.Edges.cs"
+          $s=[IO.File]::ReadAllText($target)
+          $marker='        var settings = media.Settings;'
+          if(!$s.Contains($marker)){throw 'Lost test hook'}
+          [IO.File]::WriteAllText($target,$s.Replace($marker,'        await overlay.CaptureAnchors(receipt.Output, token);'+[Environment]::NewLine+$marker))
+          Copy-Item scripts/Beta7DockProbe.txt src/DropSpace.App/Beta7DockProbe.cs
+          $fixture="$PWD/src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.Fixture.cs"
+          $s=[IO.File]::ReadAllText($fixture)
+          [IO.File]::WriteAllText($fixture,$s.Replace('PrivacyChoicesCompleted = true,','OverlayMotion = OverlayMotionPreference.Full, PrivacyChoicesCompleted = true,'))
+      - name: Stage the exact offline language identifier
+        shell: pwsh
+        run: ./scripts/Stage-LyricsLanguageModel.ps1
+      - name: Build the self-contained isolated Windows app
+        id: isolated
+        shell: pwsh
+        run: |
+          $project = 'src/DropSpace.App/DropSpace.App.csproj'
+          dotnet restore $project --locked-mode -p:Configuration=Debug -p:Platform=x64 -p:SelfContained=true -p:WindowsAppSDKSelfContained=true -p:PublishSingleFile=false
+          if ($LASTEXITCODE) {throw 'Restore failed'}
+          dotnet publish $project -c Debug --no-restore -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:AppxPackageSigningEnabled=false -p:GenerateAppxPackageOnBuild=false -p:PublishSingleFile=false -o "$PWD/.local/app"
+          if ($LASTEXITCODE) {throw 'Publish failed'}
+
+      - name: Exercise taskbar resize and page transitions
+        shell: pwsh
+        run: |
+          $p=Start-Process -PassThru -FilePath "$PWD/.local/app/DropSpace.exe" -WorkingDirectory "$PWD/.local/app" -ArgumentList @('--beta-ui-diagnostics','--beta-ui-output',"$PWD/receipts/edges",'--beta-ui-scenario','island-edges')
+          if(!$p.WaitForExit(150000)){ $p.Kill($true);throw 'Timed out' }
+          if($p.ExitCode -ne 0){throw "Inspect UI result $($p.ExitCode)"}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: beta7-ui-${{ github.run_id }}
+          path: |
+            receipts/edges/anchors.json
+            receipts/edges/receipt.json
+            receipts/edges/stage.json
+            receipts/edges/*-desktop.png
+            receipts/*.json
+            receipts/*.png
+          retention-days: 3
