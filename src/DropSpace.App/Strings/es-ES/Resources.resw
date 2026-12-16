@@ -877,7 +877,7 @@ La descarga no activa la IA ni cambia el modelo seleccionado o el modo de GPU.</
   <data name="QqMusicStateExpired" xml:space="preserve"><value>El inicio de sesión expiró. Por favor inicia sesión nuevamente.</value></data>
   <data name="QqMusicStateRejected" xml:space="preserve"><value>No se puede conectar a QQ Music. Vuelve a intentarlo más tarde.</value></data>
   <data name="QqMusicStateSaved" xml:space="preserve"><value>Iniciado sesión</value></data>
-  <data name="QqMusicStateSignedOut" xml:space="preserve"><value>Inicia sesión para obtener letras de QQ Music</value></data>
+  <data name="QqMusicStateSignedOut" xml:space="preserve"><value>Puedes buscar letras sin iniciar sesión. Al iniciar sesión, podrías obtener más resultados.</value></data>
   <data name="QqMusicStateStorageError" xml:space="preserve"><value>No se puede restaurar el inicio de sesión. Por favor inicia sesión nuevamente.</value></data>
   <data name="QqMusicUseLogin" xml:space="preserve"><value>Guardar</value></data>
   <data name="QqMusicLoginReady" xml:space="preserve"><value>Iniciado sesión</value></data>

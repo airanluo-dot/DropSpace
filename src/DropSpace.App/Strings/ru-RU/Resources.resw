@@ -877,7 +877,7 @@
   <data name="QqMusicStateExpired" xml:space="preserve"><value>Срок действия входа истек. Пожалуйста, войдите снова.</value></data>
   <data name="QqMusicStateRejected" xml:space="preserve"><value>Невозможно подключиться к QQ Music. Повторите попытку позже.</value></data>
   <data name="QqMusicStateSaved" xml:space="preserve"><value>Вошёл в систему</value></data>
-  <data name="QqMusicStateSignedOut" xml:space="preserve"><value>Войдите, чтобы получить тексты песен от QQ Music</value></data>
+  <data name="QqMusicStateSignedOut" xml:space="preserve"><value>Поиск текстов доступен без входа. После входа результатов может быть больше.</value></data>
   <data name="QqMusicStateStorageError" xml:space="preserve"><value>Не удалось восстановить вход. Пожалуйста, войдите снова.</value></data>
   <data name="QqMusicUseLogin" xml:space="preserve"><value>Сохранить</value></data>
   <data name="QqMusicLoginReady" xml:space="preserve"><value>Вошёл в систему</value></data>

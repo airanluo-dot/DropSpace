@@ -146,12 +146,7 @@ public sealed partial class LrclibLyricsProvider(LyricsHttpClient http) : IProgr
         var duration = Number(item, "duration");
         // Retain the same row's bilingual names through ordinary admission
         // and cache validation, not just the conflicting-original check.
-        var (name, alternate) = NamePair(title);
-        string[] aliases = DifferentScripts(name, alternate) &&
-            LyricsCandidateRules.SameReleaseTitle(query.Album, album) &&
-            LyricsMatcher.DurationError(query, duration) <= 1 &&
-            !LyricsMatcher.HasFeaturedArtistCredit(title)
-                ? [name, alternate] : [];
+        var aliases = CatalogueTitles.ReleaseAliases(query, title, album, duration);
         var score = LyricsMatcher.CandidateScore(query, title, artist, album, duration, null, aliases);
         return new(title, artist, album, duration, score, Text(item, "id"), query.TrackIdentity)
             { TitleAliases = aliases };

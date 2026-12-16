@@ -877,7 +877,7 @@
   <data name="QqMusicStateExpired" xml:space="preserve"><value>サインインの有効期限が切れました。再度サインインしてください。</value></data>
   <data name="QqMusicStateRejected" xml:space="preserve"><value>QQ Music に接続できません。後でもう一度試してください。</value></data>
   <data name="QqMusicStateSaved" xml:space="preserve"><value>サインインしました</value></data>
-  <data name="QqMusicStateSignedOut" xml:space="preserve"><value>QQ Music から歌詞を取得するにはサインインしてください</value></data>
+  <data name="QqMusicStateSignedOut" xml:space="preserve"><value>ログインなしでも歌詞を検索できます。ログインすると検索結果が増える場合があります。</value></data>
   <data name="QqMusicStateStorageError" xml:space="preserve"><value>サインインを復元できません。再度サインインしてください。</value></data>
   <data name="QqMusicUseLogin" xml:space="preserve"><value>保存</value></data>
   <data name="QqMusicLoginReady" xml:space="preserve"><value>サインインしました</value></data>

@@ -237,6 +237,35 @@ public sealed class PlaybackReplayTests
     }
 
     [TestMethod]
+    [DataRow(120, 4)]
+    [DataRow(45, 120)]
+    public void DelayedNativeConfirmationDoesNotRewindTheAcceptedWord(int target, int start)
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        var first = time.Read(start);
+        clock.Update(first);
+        clock.AcceptSeek(first, TimeSpan.FromSeconds(target), time.GetUtcNow());
+        time.At = .14;
+        var shown = clock.Position;
+        time.At = .15;
+        clock.Update(time.Read(target));
+        Assert.IsFalse(clock.IsAwaitingSeek);
+        Assert.IsTrue(clock.Position >= shown);
+        time.At = .17;
+        clock.Update(time.Read(target));
+        Assert.IsTrue(clock.Position > shown);
+        shown = clock.Position;
+        time.At = .2;
+        clock.Update(time.Read(target + .05));
+        Assert.IsTrue(clock.Position > shown);
+        time.At = .9;
+        Assert.AreEqual(target + .75, clock.Position.TotalSeconds, .0001);
+        clock.Update(time.Read(target - .2));
+        Assert.AreEqual(target - .2, clock.Position.TotalSeconds, .0001);
+    }
+
+    [TestMethod]
     public void StalePausedReportDoesNotRevokeAcceptedSeekOrLeakItAcrossSessions()
     {
         var time = new Replay();

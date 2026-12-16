@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DropSpace.Core.Lyrics;
 using static DropSpace.Infrastructure.Lyrics.LyricsHttpClient;
+using static DropSpace.Infrastructure.Lyrics.CatalogueTitles;
 
 namespace DropSpace.Infrastructure.Lyrics;
 
@@ -83,20 +84,6 @@ public sealed partial class LrclibLyricsProvider
     {
         var text = Text(row, "syncedLyrics");
         return ParseBody(row, string.IsNullOrWhiteSpace(text) ? Text(row, "plainLyrics") : text);
-    }
-
-    private static (string Name, string Alternate) NamePair(string text)
-    {
-        var open = text.LastIndexOf('(');
-        return open > 0 && text.EndsWith(')') ? (text[..open].Trim(), text[(open + 1)..^1].Trim()) : (text, "");
-    }
-
-    private static bool DifferentScripts(string first, string second)
-    {
-        if (string.IsNullOrWhiteSpace(second)) return false;
-        static bool Latin(string text) => text.Any(char.IsLetter) && text.Where(char.IsLetter).All(c => c <= '\u024f');
-        static bool Other(string text) => text.Count(c => char.IsLetter(c) && c > '\u024f') >= 2;
-        return Latin(first) && Other(second) || Latin(second) && Other(first);
     }
 
     // Character windows tolerate line splitting, punctuation and timestamp changes.

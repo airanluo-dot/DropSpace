@@ -3240,8 +3240,8 @@
       "1d7f7973d0747ed856d6526d2993e50be935234d59dd8a4fb96fbe7cb2540786"
     ],
     "QqMusicStateSignedOut": [
-      "1e342910c96f380536c2ac5f6ef8b5b014172d1f6786d09055c1725fd6510e17",
-      "480091cbe22f53e4abd2baf05f93d174e2c288639ec9ee3c723332c425f44a74"
+      "d0e407b03fae84157e16d4b9af8bdc0ae68bf057f42fa40f006878452222d483",
+      "d02bd8b4d389b405e909569c190f741dc35c14c60f1beaa8f4502d7e24398e83"
     ],
     "QqMusicStateStorageError": [
       "ee983e682fd5368f50eea0cf381759867ccc16cd5be4502b4ad7a89c33285a43",
@@ -4408,8 +4408,8 @@
       "b936f5bc4a694673975380a57e20ac838bb5dd7c00c28fe6ffb829a231646418"
     ]
   },
-  "reviewedBy": "Codex, group action, counts and pin undo messages",
-  "reviewedAt": "2026-12-16T15:19:07.866Z",
+  "reviewedBy": "Codex, group actions, counts, pin undo and optional QQ Music sign-in",
+  "reviewedAt": "2026-12-16T15:40:29.150Z",
   "initialReviewMethod": "app_resources: initial machine-assisted UI translations with regional/context/high-risk review; authored installer custom UI; no automatic semantic certification",
   "latestReviewScope": {
     "ids": [
@@ -4420,9 +4420,10 @@
       "UndoPinnedOne",
       "UndoUnpinnedOne",
       "UndoPinned",
-      "UndoUnpinned"
+      "UndoUnpinned",
+      "QqMusicStateSignedOut"
     ],
-    "reviewedBy": "Codex, group action, counts and pin undo messages",
-    "reviewedAt": "2026-12-16T15:19:07.866Z"
+    "reviewedBy": "Codex, group actions, counts, pin undo and optional QQ Music sign-in",
+    "reviewedAt": "2026-12-16T15:40:29.150Z"
   }
 }

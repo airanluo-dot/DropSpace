@@ -877,7 +877,7 @@
   <data name="QqMusicStateExpired" xml:space="preserve"><value>登入已過期。請重新登入。</value></data>
   <data name="QqMusicStateRejected" xml:space="preserve"><value>無法連線到 QQ Music。稍後再試。</value></data>
   <data name="QqMusicStateSaved" xml:space="preserve"><value>已登入</value></data>
-  <data name="QqMusicStateSignedOut" xml:space="preserve"><value>登入以取得 QQ Music 的歌詞</value></data>
+  <data name="QqMusicStateSignedOut" xml:space="preserve"><value>不登入也能搜尋歌詞，登入後可能有更多結果。</value></data>
   <data name="QqMusicStateStorageError" xml:space="preserve"><value>無法還原登入。請重新登入。</value></data>
   <data name="QqMusicUseLogin" xml:space="preserve"><value>儲存</value></data>
   <data name="QqMusicLoginReady" xml:space="preserve"><value>已登入</value></data>

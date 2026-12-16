@@ -206,6 +206,9 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
         var initial = _retiredTimeline is null ? timeline.Position : timeline.Start;
         var position = sameTrack ? ReadPosition(_position, _anchor, delivery, tick) : Math.Max(0, initial.TotalSeconds);
         var observedSeek = sameTrack && native && _acceptedSeek is { } seek && IsNewSeekObservation(previousReport, timeline, seek);
+        var confirmingPosition = observedSeek && !transportChanged && _acceptedSeek is { } pending &&
+            pending.Target == timeline.Position && !IsSeekEstimate
+            ? ReadPosition(pending.AnchorPosition, pending.Anchor, at: tick) : (double?)null;
         if (!sameTrack || !session.IsActive || !session.CanSeek || observedSeek) ClearAcceptedSeek();
         else if (_acceptedSeek is { } awaiting && transportChanged)
         {
@@ -281,9 +284,20 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
                 // title/timeline pair resolves. Reconcile only a reversal of
                 // an already observed frame below the 100 ms long-frame
                 // threshold. Even a tiny actual reverse seek stays immediate.
-                var difference = interpolated + lead - position;
-                lead = continuing && (awaitingNewTimeline || previousNative is not null && advance > 0) &&
-                    lastObservedPosition > position && difference is > 0 and < .1 ? difference : 0;
+                var correction = interpolated - position;
+                var difference = correction + lead;
+                var forward = awaitingNewTimeline || previousNative is not null && advance > 0;
+                // A precise next sample may arrive while a prior correction
+                // is still being paid back. It must not drop the balance.
+                lead = continuing && forward && difference is > 0 and <= .25 &&
+                    (lead > 0 && correction < .1 || lastObservedPosition > position && difference < .1)
+                        ? difference : 0;
+                // A player can accept a drag, then publish the exact target
+                // after the highlight has already advanced. Settle that small
+                // lead within one second of playback. A different target,
+                // a late estimate or a transport change cannot take this path.
+                if (confirmingPosition is { } shown && shown - position is > 0 and <= .25)
+                    lead = shown - position;
             }
         }
         else position += afterRead;

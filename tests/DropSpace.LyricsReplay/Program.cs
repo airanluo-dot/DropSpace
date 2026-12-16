@@ -108,6 +108,7 @@ try
     Check(file.Document.Provider == LocalLrc && file.Document.Lines[0].Start == TimeSpan.FromSeconds(29.75) &&
         transport.Requests.Count == count, "Local LRC across scripts stays offline");
 
+    await QqCatalogueChecks.RunAsync(root.FullName, Check, token);
     var clock = new CatalogueClock();
     var sessionSource = new NetEaseLyricsProvider(new(client), clock);
     await sessionSource.QueryAsync(query, token);
