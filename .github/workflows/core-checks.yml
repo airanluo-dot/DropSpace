@@ -10,6 +10,7 @@ on:
         default: windows
         options:
           - windows
+          - windows-ui
           - website
           - share-worker
 
@@ -48,3 +49,77 @@ jobs:
         with:
           node-version: 24
       - run: npm test --prefix share-worker
+
+  windows-ui:
+    name: Isolated desktop qualification (verification branch only)
+    if: inputs.platform == 'windows-ui' && github.ref == 'refs/heads/verify/windows-beta5-ui'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: 10.0.401
+      - name: Prepare a private preview and verify the two offline suites
+        shell: pwsh
+        run: |
+          $null = New-Item -ItemType Directory -Path .local,receipts
+          [IO.File]::WriteAllText("$PWD/.local/preview-id",[Guid]::NewGuid().ToString("N"))
+          [ordered]@{ commit = (git rev-parse HEAD); app = (git rev-parse HEAD:src); interactive = [Environment]::UserInteractive; os = [Environment]::OSVersion.Version.ToString() } | ConvertTo-Json | Set-Content receipts/system.json
+          Get-Content receipts/system.json
+          dotnet restore tests/DropSpace.Core.Tests --locked-mode -p:Configuration=Release
+          if ($LASTEXITCODE) {throw 'Core restore'}
+          dotnet test tests/DropSpace.Core.Tests -c Release --no-restore
+          if ($LASTEXITCODE) {throw 'Core assertions'}
+          dotnet restore tests/DropSpace.LyricsReplay --locked-mode -p:Configuration=Release
+          if ($LASTEXITCODE) {throw 'Lyrics restore'}
+          dotnet run --project tests/DropSpace.LyricsReplay -c Release --no-restore
+          if ($LASTEXITCODE) {throw 'Lyrics assertions'}
+      - name: Build the self-contained isolated Windows app
+        shell: pwsh
+        run: |
+          $project = 'src/DropSpace.App/DropSpace.App.csproj'
+          dotnet restore $project --locked-mode -p:Configuration=Debug -p:Platform=x64 -p:SelfContained=true -p:WindowsAppSDKSelfContained=true
+          if ($LASTEXITCODE) {throw 'Restore failed'}
+          dotnet publish $project -c Debug --no-restore -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:AppxPackageSigningEnabled=false -p:GenerateAppxPackageOnBuild=false -p:PublishSingleFile=false -o "$PWD/.local/app"
+          if ($LASTEXITCODE) {throw 'Publish failed'}
+      - name: Exercise isolated XAML, playback and list fixtures
+        shell: pwsh
+        run: |
+          $failures = @()
+          foreach($scenario in 'interlude','batch-selection','overlay-lifecycle','portrait','beta2','local') {
+            $path = "$PWD/receipts/$scenario"
+            $params = switch ($scenario) {
+              {$_ -in 'interlude','portrait','beta2'} { @('--music-window-check',$path,'--music-check-focus',$scenario) }
+              'local' { @('--local-delivery-check',$path) }
+              default { @('--beta-ui-diagnostics','--beta-ui-output',$path,'--beta-ui-scenario',$scenario) }
+            }
+            $p = Start-Process -PassThru -FilePath "$PWD/.local/app/DropSpace.exe" -WorkingDirectory "$PWD/.local/app" -ArgumentList $params
+            $sw=[Diagnostics.Stopwatch]::StartNew()
+            while (!$p.HasExited -and $sw.Elapsed.TotalSeconds -lt 145) {
+              if ((Test-Path "$path/ready.txt") -and !(Test-Path "$path/finish.txt")) { Set-Content "$path/finish.txt" "done" }
+              Start-Sleep -Milliseconds 300
+            }
+            if(!$p.HasExited) { $p.Kill($true); $p.WaitForExit() }
+            $p.Refresh()
+            Write-Host "$scenario exited with $($p.ExitCode) in $($sw.ElapsedMilliseconds) ms"
+            if ($p.ExitCode -ne 0) { $failures += $scenario }
+          }
+          if ($failures.Count) {throw "Review failures: $failures"}
+      - name: Keep fixture captures only
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: beta5-ui-${{ github.run_id }}
+          path: |
+            receipts/system.json
+            receipts/*/*.png
+            receipts/*/receipt.json
+            receipts/*/stage.json
+            receipts/*/checks.json
+            receipts/*/current.json
+            receipts/*/*-check/*.json
+            receipts/*/*-check/*.png
+          retention-days: 4
