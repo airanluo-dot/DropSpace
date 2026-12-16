@@ -6,7 +6,7 @@ requires new review; an App version alone never creates a new CUDA archive ident
 import re
 
 REPOSITORY = "airanluo-dot/DropSpace"
-RUNTIME_ID = "llama-cpp-v0.5.0-cuda13-win-x64-v1"
+RUNTIME_ID = "llama-cpp-v0.5.0-cuda13-win-x64-v2"
 COMPONENT_TAG = "cuda-" + RUNTIME_ID
 ARCHIVE_NAME = "DropSpace-CUDA-" + RUNTIME_ID + ".zip"
 ARCHIVE_URL = "https://github.com/" + REPOSITORY + "/releases/download/" + COMPONENT_TAG + "/" + ARCHIVE_NAME
