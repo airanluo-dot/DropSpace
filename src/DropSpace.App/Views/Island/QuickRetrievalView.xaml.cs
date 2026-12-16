@@ -209,7 +209,7 @@ public sealed partial class QuickRetrievalView : UserControl
     }
     private void MoveSelection(int delta)
     {
-        if (_viewModel is not { } view || view.Items.Count == 0) return;
+        if (_viewModel is not { ResultsCurrent: true } view || view.Items.Count == 0) return;
         var current = view.SelectedItem is { } selected ? view.Items.IndexOf(selected) : -1;
         view.SelectedItem = view.Items[Math.Clamp(current + delta, 0, view.Items.Count - 1)];
         Results.ScrollIntoView(view.SelectedItem);
@@ -248,7 +248,7 @@ public sealed partial class QuickRetrievalView : UserControl
     private async void OnPreview(object sender, RoutedEventArgs args) => await OpenPreviewAsync();
     private async Task OpenPreviewAsync()
     {
-        if (!_active || _viewModel is not { SelectedItem: { } card } view) return;
+        if (!_active || _viewModel is not { ResultsCurrent: true, SelectedItem: { } card } view) return;
         CancelPreviewRead();
         using var request = new CancellationTokenSource();
         _previewRead = request;
@@ -302,7 +302,7 @@ public sealed partial class QuickRetrievalView : UserControl
     }
     private bool TryPopulateDragData(DataPackage data, IReadOnlyList<ItemCardViewModel> cards)
     {
-        if (cards.Count != 1 || cards[0].Item.Status != ItemStatus.Available) return false;
+        if (_viewModel?.ResultsCurrent != true || cards.Count != 1 || cards[0].Item.Status != ItemStatus.Available) return false;
         var card = cards[0];
         // Recheck the exact snapshot at the gesture. A metadata-only existence
         // check would allow a still-open writer or an overwrite before its FSW event.

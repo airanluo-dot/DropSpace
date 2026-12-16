@@ -446,7 +446,8 @@ internal static partial class BetaUiDiagnostics
         void Sample(object? sender, object args)
         {
             frames++;
-            conflict |= search.IsHitTestVisible == pages.IsHitTestVisible;
+            conflict |= search.IsHitTestVisible == pages.IsHitTestVisible ||
+                Math.Min(search.Opacity, pages.Opacity) > .167;
             if (search.Opacity is > 0 and < 1 && pages.Opacity is > 0 and < 1 &&
                 search.RenderTransform is ScaleTransform { ScaleX: > .94 and < 1 }) moving++;
         }

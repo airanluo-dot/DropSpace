@@ -25,7 +25,7 @@
     </Grid>
     <Grid Grid.Row="2" Background="Transparent">
     <Grid x:Name="ResultsPanel">
-      <ListView x:Name="Results" ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedItem, Mode=TwoWay}"
+      <ListView x:Name="Results" IsHitTestVisible="{Binding ResultsCurrent}" ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedItem, Mode=TwoWay}"
           SelectionMode="Single" CanDragItems="True" DragItemsStarting="OnDragStarting" DragItemsCompleted="OnDragCompleted"
           IsItemClickEnabled="True" ItemClick="OnResultClick">
         <ListView.ItemContainerTransitions>
