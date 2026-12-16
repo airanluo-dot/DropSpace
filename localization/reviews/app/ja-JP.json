@@ -4390,16 +4390,20 @@
     "AgentNewName": [
       "6b985e0b2269102386e191c250567bd9df61b02ec906b2b2d4d081871bd13162",
       "c77e5e055a9d75ab1dc06ef1fba97f21a3a7a3d003ccbf88b6843989d1476bd0"
+    ],
+    "UnpinBatch": [
+      "757ed4d5ddb0d8d5a795232a206b7e6db2a19ed62c5966ee84b5fee94454bf68",
+      "0e88698e08c79376b84ae63f2e796cc5c77307423587dc126ad6c24d70a20404"
     ]
   },
-  "reviewedBy": "Codex: per-agent data categories, read-only mode and control warnings",
-  "reviewedAt": "2026-12-14T11:21:18.088Z",
+  "reviewedBy": "Codex, Windows 1.4 Beta 5 group unpin action",
+  "reviewedAt": "2026-12-16T15:07:06.067Z",
   "initialReviewMethod": "app_resources: initial machine-assisted UI translations with regional/context/high-risk review; authored installer custom UI; no automatic semantic certification",
   "latestReviewScope": {
     "ids": [
-      "AgentNewName"
+      "UnpinBatch"
     ],
-    "reviewedBy": "Codex: per-agent data categories, read-only mode and control warnings",
-    "reviewedAt": "2026-12-14T11:21:18.088Z"
+    "reviewedBy": "Codex, Windows 1.4 Beta 5 group unpin action",
+    "reviewedAt": "2026-12-16T15:07:06.067Z"
   }
 }

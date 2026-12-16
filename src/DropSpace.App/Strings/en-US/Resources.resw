@@ -285,6 +285,7 @@
   <data name="CollapseBatch" xml:space="preserve"><value>Collapse</value></data>
   <data name="ExpandBatch" xml:space="preserve"><value>Expand</value></data>
   <data name="PinBatchButton.Content" xml:space="preserve"><value>Pin group</value></data>
+  <data name="UnpinBatch" xml:space="preserve"><value>Unpin group</value></data>
   <data name="RemoveBatchButton.Content" xml:space="preserve"><value>Remove group</value></data>
   <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>Dock on the Windows 11 taskbar</value></data>
   <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>The Island opens toward the desktop from the current taskbar edge.</value></data>

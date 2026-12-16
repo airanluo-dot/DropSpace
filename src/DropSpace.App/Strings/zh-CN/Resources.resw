@@ -285,6 +285,7 @@
   <data name="CollapseBatch" xml:space="preserve"><value>收起</value></data>
   <data name="ExpandBatch" xml:space="preserve"><value>展开</value></data>
   <data name="PinBatchButton.Content" xml:space="preserve"><value>固定整组</value></data>
+  <data name="UnpinBatch" xml:space="preserve"><value>取消固定整组</value></data>
   <data name="RemoveBatchButton.Content" xml:space="preserve"><value>移除整组</value></data>
   <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>停靠在 Windows 11 任务栏</value></data>
   <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>灵动岛沿当前任务栏停靠，向桌面内侧展开。</value></data>

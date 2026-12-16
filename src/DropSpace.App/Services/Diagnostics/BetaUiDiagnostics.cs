@@ -161,7 +161,7 @@ internal static partial class BetaUiDiagnostics
                 }
                 if (selection.RunBatch)
                     await RunCaseAsync("batch-collapse-selection", receipt,
-                        () => CheckBatchAsync(page!, main, repository, receipt, token));
+                        () => CheckBatchAsync(page!, main, repository, strings, receipt, token));
                 var scenarioNamesMatch = receipt.Scenarios.Select(scenario => scenario.Name).SequenceEqual(receipt.ExpectedScenarios);
                 var captureNamesMatch = receipt.Captures.Select(capture => capture.File).Order(StringComparer.Ordinal)
                     .SequenceEqual(receipt.ExpectedCaptures.Order(StringComparer.Ordinal));
@@ -479,7 +479,7 @@ internal static partial class BetaUiDiagnostics
     }
 
     private static async Task CheckBatchAsync(MainPage page, MainViewModel main, IItemRepository repository,
-        BetaUiDiagnosticReceipt receipt, CancellationToken token)
+        IAppStringLocalizer strings, BetaUiDiagnosticReceipt receipt, CancellationToken token)
     {
         Stage(receipt, "batch-seed-and-realize");
         var anchorItem = await repository.AddSpaceTextAsync(new("Diagnostic trailing row 中文检索", Guid.NewGuid().ToString("N"),
@@ -577,5 +577,29 @@ internal static partial class BetaUiDiagnostics
             main.Items[0].Id == anchor.Id && main.SearchText == "中文检索", token);
         search.Text = string.Empty;
         await WaitAtStageAsync(receipt, "search-cleared", () => main.SearchText.Length == 0 && main.Items.Count == 4, token);
+
+        // Filter to the only pinned member. The first action still pins its
+        // hidden siblings. Only then can a click unpin the entire group.
+        var pinnedMember = main.Items.Single(card => card.BatchMetadata?.ItemIndex == 1);
+        await main.TogglePinAsync(pinnedMember, token);
+        search.Text = pinnedMember.Title;
+        Button? GroupButton(string key)
+        {
+            if (main.Items.Count != 1 || main.Items[0].Id != pinnedMember.Id ||
+                list.ContainerFromItem(main.Items[0]) is not ListViewItem current) return null;
+            return Descendants(current).OfType<Button>().FirstOrDefault(button => button.IsEnabled &&
+                Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(button) == "PinGroup" &&
+                button.Content is string label && label == strings.Get(key));
+        }
+        await WaitAtStageAsync(receipt, "filtered-pin", () => GroupButton("PinBatchButton.Content") is not null, token);
+        Invoke(GroupButton("PinBatchButton.Content")!);
+        await WaitAtStageAsync(receipt, "filtered-unpin", () => GroupButton("UnpinBatch") is not null, token);
+        Require((await repository.QueryDropBatchSelectionAsync(batch, token)).AllPinned,
+            "The group action failed to pin members hidden by search.");
+        await CaptureAsync(page, "batch-filtered-pinned", receipt, token);
+        Invoke(GroupButton("UnpinBatch")!);
+        await WaitAtStageAsync(receipt, "filtered-pin-again", () => GroupButton("PinBatchButton.Content") is not null, token);
+        Require((await repository.QueryDropBatchAsync(batch, token)).All(item => !item.IsPinned),
+            "Unpinning a group skipped a member hidden by search.");
     }
 }

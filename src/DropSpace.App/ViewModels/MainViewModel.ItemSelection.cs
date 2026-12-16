@@ -204,9 +204,47 @@ public sealed partial class MainViewModel
                 SetMemberVisibility(card, isHeader || expanded, ref checks);
             }
         }
+        RefreshBatchPinActions(_changedBatches);
         PublishRows(replace);
         _changedBatches.Clear();
         BatchVisibilityChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void RefreshBatchPinActions(IReadOnlyCollection<Guid> ids)
+    {
+        if (_disposed || ids.Count == 0) return;
+        Dictionary<Guid, (ItemCardViewModel Header, int Revision)>? pending = null;
+        foreach (var id in ids)
+        {
+            if (!_projectedBatches.TryGetValue(id, out var group) ||
+                group.Find(card => card.IsBatchHeader) is not { } header) continue;
+            // Any unpinned member proves Pin. Only a complete projection
+            // proves Unpin, especially in search results and on Pinned.
+            if (!group.TrueForAll(card => card.IsPinned)) header.SetBatchPinState(false);
+            else if (group.Count == header.BatchMetadata?.ItemCount) header.SetBatchPinState(true);
+            else
+            {
+                header.SetBatchPinState(null);
+                (pending ??= [])[id] = (header, header.BatchPinRevision);
+            }
+        }
+        if (pending is not null)
+            TrackBackgroundTask(ResolveAsync(pending, _lifetimeCancellation.Token), "group pin labels");
+
+        async Task ResolveAsync(Dictionary<Guid, (ItemCardViewModel Header, int Revision)> requests, CancellationToken token)
+        {
+            IReadOnlySet<Guid>? pinned = null;
+            try { pinned = await _repository.QueryFullyPinnedBatchesAsync(requests.Keys, token); }
+            finally
+            {
+                // A failed read must not leave the action permanently disabled.
+                // Pin is safe because a click rechecks the entire group first.
+                if (!_disposed && !token.IsCancellationRequested)
+                    foreach (var (id, (header, revision)) in requests)
+                        if (header.BatchPinRevision == revision && header.IsBatchHeader && IsProjectedCard(header))
+                            header.SetBatchPinState(pinned?.Contains(id) == true);
+            }
+        }
     }
 
     public ItemSelectionSnapshot ResolveActionSelection(

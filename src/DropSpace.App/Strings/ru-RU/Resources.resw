@@ -283,6 +283,7 @@
   <data name="CollapseBatch" xml:space="preserve"><value>Свернуть</value></data>
   <data name="ExpandBatch" xml:space="preserve"><value>Развернуть</value></data>
   <data name="PinBatchButton.Content" xml:space="preserve"><value>Закрепить группу</value></data>
+  <data name="UnpinBatch" xml:space="preserve"><value>Открепить группу</value></data>
   <data name="RemoveBatchButton.Content" xml:space="preserve"><value>Удалить группу</value></data>
   <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>Закрепить на панели задач Windows 11</value></data>
   <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>Остров раскрывается от панели задач к центру рабочего стола.</value></data>
