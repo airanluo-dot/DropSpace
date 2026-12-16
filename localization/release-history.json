@@ -1,5 +1,24 @@
 [
   {
+    "tag": "v1.4.0-beta.7",
+    "date": "2026-12-16",
+    "en": [
+      "Click timed lyrics to seek in the Music window.",
+      "All widgets have three sizes and a new two-row layout.",
+      "Place the Island near edges and keep docked artwork steady."
+    ],
+    "zh-CN": [
+      "音乐视窗可点歌词跳转，也能单独显示译文。",
+      "小组件新增两行默认排布，全部支持三种尺寸。",
+      "灵动岛展开时自动避开边缘，任务栏封面不再跳动。"
+    ],
+    "zh-TW": [
+      "音樂視窗可點選歌詞跳轉，也能單獨顯示譯文。",
+      "小工具預設排成兩列，全部支援三種尺寸。",
+      "動態島展開時自動避開邊緣，工作列封面保持穩定。"
+    ]
+  },
+  {
     "tag": "v1.4.0-beta.6",
     "date": "2026-12-16",
     "en": [

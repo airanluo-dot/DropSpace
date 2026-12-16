@@ -13,13 +13,13 @@ Official website: https://airanluo-dot.github.io/DropSpace/
 
 DropSpace **1.3.0** brings the Dynamic Island to the Windows 11 taskbar. Dock it on any edge, read lyrics vertically, or show the time when the Island is idle. [1.3.0 release notes](.github/release-notes/v1.3.0.md)
 
-The current Beta target is `v1.4.0-beta.6` (Beta 6). Music recognizes an available translation model when the saved size is missing. Apple Music track changes handle out-of-order playback updates. [Beta release notes](.github/release-notes/v1.4.0-beta.6.md)
+The current Beta target is `v1.4.0-beta.7` (Beta 7). Place the compact Island at the edge of the screen, pick one of three sizes for any widget and jump to a timed line in the Music window. The window and the Island can show translations independently. [Beta release notes](.github/release-notes/v1.4.0-beta.7.md)
 
-v1.4.0-beta.5 is the immediate upgrade baseline for this release. Beta 6 keeps schema 7. [Upgrade and rollback guidance](.github/release-notes/v1.4.0-beta.6.md#before-you-upgrade)
+v1.4.0-beta.6 is the immediate upgrade baseline for this release. Beta 7 keeps schema 7. [Upgrade and rollback guidance](.github/release-notes/v1.4.0-beta.7.md#before-you-upgrade)
 
 Current downloads are listed on the [official Releases page](https://github.com/airanluo-dot/DropSpace/releases). The optional Beta channel receives Stable and prerelease versions, ordered by numeric sequence without downgrading. Historical Preview releases retain their original names.
 
-[v0.3.2-beta.1](.github/release-notes/v0.3.2-beta.1.md) introduced optional official feature modules. The host owns navigation, settings and Island presentation; a module supplies an independent worker, declarations and its own data. Existing built-in behavior, independent CUDA component delivery and optional AI translation off by default remain.
+[v0.3.2-beta.1](.github/release-notes/v0.3.2-beta.1.md) introduced optional official feature modules. The host owns navigation, settings and Island presentation; a module supplies an independent worker, declarations and its own data. The host still manages independent CUDA and model downloads.
 
 The [module guide](docs/dev/feature-modules.md), [release notes](.github/release-notes/v1.0.0.md) and [execution ledger](docs/dev/v1-release-2026-10-22.md) describe actual capabilities and validation boundaries. Actual publication is established by the exact integrated-main Windows producer and final Release/website readback.
 
@@ -41,7 +41,7 @@ visibility over exclusive fullscreen games or the Windows secure desktop/UAC pro
 
 Fresh installations enable online lyrics with NetEase first, no backup, and remaining-provider
 search enabled. Existing choices are retained, and users can disable online lookup or use Local LRC.
-Local AI is separately opt-in and does not make the whole App network-free. Beta 1 removed the redundant
+New installations enable built-in AI translation. Inference requires a model you choose to download. External services and cloud APIs require separate setup. Beta 1 removed the redundant
 drag compatibility settings card without changing drag behavior. Compatibility still
 depends on the source application's public Windows drag support.
 

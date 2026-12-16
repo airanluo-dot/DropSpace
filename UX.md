@@ -2,7 +2,11 @@
 
 ## v0.3.1 Beta16 native-translation priority
 
-AI lyrics retain the existing opt-in switch, model controls and progressive display.
+AI lyrics retain the generation switch, model controls and progressive display.
+New installations enable built-in translation and both display switches. A
+download is still required for local inference. Music and the Island share
+Show secondary lyrics. The Music window has a separate Translation switch.
+A timed line in that window seeks to its displayed start if the player allows it.
 The independently saved translation target is permanently Simplified Chinese or English;
 an explicitly chosen target survives interface switching. Before a manual choice, Chinese
 interfaces default to Chinese and all other interfaces to English. Originals already in that
@@ -66,9 +70,9 @@ timeline or controls cannot be established; stale pre-restart sessions cannot im
 Use the existing side rails for Widgets → Music → Files → Clipboard. Hide the
 left rail on Widgets and the right rail on Clipboard. Playback updates retain
 the selected expanded page. A drag temporarily presents the Files drop target.
-The widget editor uses 4 rows by 8 columns; size choices list supported shapes
-instead of accepting arbitrary dimensions. Small settings and capture-control
-widgets have 1 by 1 forms; CPU/memory needs at least 2 by 1. Empty slots stay empty.
+The widget editor uses 4 rows by 8 columns. All widgets offer 1×1, 2×1 and 2×2.
+The default fills the first two rows with a clock, two wide cards and eight
+small shortcuts and indicators. Saved arrangements and empty slots stay intact.
 Dragging changes widget position; selecting a widget shows an accent border,
 bold label and accessible selected status. Adding from the library scans vacant
 contiguous cells and never moves existing widgets. Insufficient space shows a
@@ -106,7 +110,7 @@ not repeat the first sung line's translation when timestamps coincide.
 
 ## Widget controls (local development after v0.3.2-beta.3)
 
-The Music window widget is an optional 1-by-1 library entry. Activating it opens or restores
+The default layout includes the Music window widget. Activating it opens or restores
 the single independent music window without changing playback or rearranging existing widgets.
 The opt-in Island setting hides automatic island presentations while that window is visible;
 minimizing or closing it restores the current presence rules, not the previous expanded state.
@@ -236,7 +240,7 @@ An enabled right-button hold must remain valid until placement editing starts.
 Releasing the button, hiding or suppressing the island, or disabling the gesture
 retires its pending request. The explicit Settings entry can still open the editor.
 
-Settings keeps the precise X/Y editor and adds **Adjust Island Position…** for the selected monitor. Activating it arms only that monitor's visible Dynamic Island; every other monitor island is hidden and its native drop target is revoked until the edit ends. The fixed host remains no-activate and no full-screen overlay is created. A pointer press on the island captures the pointer, movement previews physical-pixel deltas converted to monitor-local DIP from the currently clamped projection, including the visible surface's Smart-mode offset, and the hint says “Drag to move · Esc to cancel”. Release commits the unclamped user coordinates once through the normal settings transaction and switches that monitor to Custom. Escape restores the saved entry without writing settings. Smart Drag candidate creation, probe verification, and Classic activation surfaces are suppressed for the edit. Runtime-only display identities remain Automatic-only and show a localized explanation while Custom, X/Y, Apply, and Adjust are disabled.
+Settings keeps the precise X/Y editor and adds **Adjust Island Position…** for the selected monitor. Activating it arms only that monitor's visible Dynamic Island; every other monitor island is hidden and its native drop target is revoked until the edit ends. The fixed host remains no-activate and no full-screen overlay is created. A pointer press on the island captures the pointer, movement previews physical-pixel deltas converted to monitor-local DIP from the currently clamped projection, including the visible surface's Smart-mode offset, and the hint says “Drag to move · Esc to cancel”. Only the compact footprint limits dragging. Release presents Apply and Cancel beside the compact body. Apply saves the projected coordinates and switches that monitor to Custom. Standard expansion stays centered below its top edge when space permits. At an obstructed edge, the Island opens toward the available space on that axis. Escape restores the saved entry without writing settings. Smart Drag candidate creation, probe verification, and Classic activation surfaces are suppressed for the edit. Runtime-only display identities remain Automatic-only and show a localized explanation while Custom, X/Y, Apply, and Adjust are disabled.
 
 ## Settings
 

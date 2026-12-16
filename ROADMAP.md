@@ -1,10 +1,10 @@
 # DropSpace Roadmap
 
-## Release target: v1.4.0-beta.6
+## Release target: v1.4.0-beta.7
 
-The current Beta target is `v1.4.0-beta.6` (Beta 6). Music recognizes an available translation model when the saved size is missing. Apple Music track changes handle out-of-order playback updates. [Beta release notes](.github/release-notes/v1.4.0-beta.6.md)
+The current Beta target is `v1.4.0-beta.7` (Beta 7). Place the compact Island at the edge of the screen, pick one of three sizes for any widget and jump to a timed line in the Music window. The window and the Island can show translations independently. [Beta release notes](.github/release-notes/v1.4.0-beta.7.md)
 
-v1.4.0-beta.5 is the immediate upgrade baseline for this release. Beta 6 keeps schema 7. [Upgrade and rollback guidance](.github/release-notes/v1.4.0-beta.6.md#before-you-upgrade)
+v1.4.0-beta.6 is the immediate upgrade baseline for this release. Beta 7 keeps schema 7. [Upgrade and rollback guidance](.github/release-notes/v1.4.0-beta.7.md#before-you-upgrade)
 
 ## Previous release v1.3.0
 
@@ -165,7 +165,7 @@ have actual desktop playback, pause/resume, switching and lyrics evidence.
 
 ## Current implementation snapshot
 
-v1.4.0-beta.6 is the current Beta target. Schema 7 adds indexes for the existing search, file references and batch operations. The Windows host keeps the current module interface, optional runtime packages and visual settings.
+v1.4.0-beta.7 is the current Beta target. Schema 7 adds indexes for the existing search, file references and batch operations. The Windows host keeps the current module interface, optional runtime packages and visual settings.
 
 v1.3.0 is the current Windows Stable release.
 
