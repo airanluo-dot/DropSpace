@@ -42,6 +42,7 @@ internal sealed class TranslationProfileEditor
     private CancellationToken _lifetime;
     private bool _changing;
     private bool _listed;
+    private string? _clearedHint;
     private string _lastDefaultName = string.Empty;
     private TranslationAccess? _accepted;
 
@@ -90,7 +91,9 @@ internal sealed class TranslationProfileEditor
         if (existing is not null) _password.Password = existing.RevealKey(existing.Connection);
         _preset.SelectionChanged += OnPresetChanged;
         var observedAddress = _address.Text;
-        _address.TextChanged += (_, _) =>
+        // Retire the old credential synchronously. A queued TextChanged
+        // notification could otherwise be overtaken by Submit or Test.
+        _address.TextChanging += (_, _) =>
         {
             if (!_changing && observedAddress != _address.Text) RetireAddress();
             observedAddress = _address.Text;
@@ -100,9 +103,7 @@ internal sealed class TranslationProfileEditor
         _reveal.Unchecked += (_, _) => _password.PasswordRevealMode = PasswordRevealMode.Hidden;
         _forget = ActionButton("TranslationRemoveKey", (_, _) =>
         {
-            _password.Password = string.Empty;
-            _reveal.IsChecked = false;
-            Status(strings.Get("TranslationRemoveKeyHint"));
+            ClearCredential("TranslationRemoveKeyHint");
         });
         _forget.IsEnabled = existing?.HasKey == true;
         _list = ActionButton("TranslationCheck", async (_, _) => await ProbeAsync(false));
@@ -110,7 +111,9 @@ internal sealed class TranslationProfileEditor
         _password.PasswordChanged += (_, _) =>
         {
             _forget.IsEnabled = _password.Password.Length != 0;
+            if (_forget.IsEnabled) _clearedHint = null;
             InvalidateModels();
+            if (_clearedHint is not null) Status(strings.Get(_clearedHint));
         };
         _model.DropDownOpened += async (_, _) =>
         {
@@ -242,11 +245,18 @@ internal sealed class TranslationProfileEditor
 
     private void RetireAddress()
     {
-        var hadKey = _password.Password.Length > 0;
-        _password.Password = string.Empty;
+        if (_password.Password.Length > 0) ClearCredential("TranslationKeyCleared");
+        else InvalidateModels();
+    }
+
+    private void ClearCredential(string hint)
+    {
         _reveal.IsChecked = false;
+        _clearedHint = hint;
+        _password.Password = string.Empty;
+        _forget.IsEnabled = false;
         InvalidateModels();
-        if (hadKey) Status(_strings.Get("TranslationKeyCleared"));
+        Status(_strings.Get(hint));
     }
 
     private void InvalidateModels()
