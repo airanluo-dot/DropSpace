@@ -107,12 +107,14 @@ internal static partial class AgentIntegrationCheck
             await Observe("default", s => Displayed(s, "General") && !Listed(s, "Relay") && !Listed(s, "Devices"));
             await Preferences("preferences before explicit navigation");
             await Open("Relay", "open hidden Relay", "Relay", s => !Listed(s, "Devices") &&
-                Array.IndexOf(s.Items, "Relay") == Array.IndexOf(s.Items, "Shortcuts") + 1);
+                Array.IndexOf(s.Items, "Relay") == Array.IndexOf(s.Items, "DLC") + 1 &&
+                Array.IndexOf(s.Items, "Relay") == Array.IndexOf(s.Items, "Agents") - 1);
             await Open("Relay", "repeat Relay", "Relay", s => s.Items.Count(k => k == "Relay") == 1);
             await execute("settings.patch", new { patch = new { retentionDays = 31 } });
             await Observe("unrelated settings refresh", s => Displayed(s, "Relay") && Listed(s, "Relay"));
             await Open("Devices", "replace Relay with Devices", "Devices", s => !Listed(s, "Relay") &&
-                Array.IndexOf(s.Items, "Devices") == Array.IndexOf(s.Items, "Updates") - 1);
+                Array.IndexOf(s.Items, "Devices") == Array.IndexOf(s.Items, "DLC") + 1 &&
+                Array.IndexOf(s.Items, "Devices") == Array.IndexOf(s.Items, "Agents") - 1);
             await Open("Devices", "repeat Devices", "Devices", s => s.Items.Count(k => k == "Devices") == 1);
             await execute("settings.patch", new { patch = new { retentionDays = 32 } });
             await Observe("refresh Devices", s => Displayed(s, "Devices") && !Listed(s, "Relay"));

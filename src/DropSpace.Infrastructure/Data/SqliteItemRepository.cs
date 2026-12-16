@@ -235,10 +235,13 @@ public sealed partial class SqliteItemRepository(
         if (source == ItemSource.Space)
         {
             await using var lookup = CreateSpaceLookup(connection, null);
-            if (await ReuseSpaceFileAsync(lookup, candidate.NormalizedPath, cancellationToken).ConfigureAwait(false) is { } existingId)
+            if (await ReuseSpaceFileAsync(lookup, candidate.NormalizedPath, cancellationToken).ConfigureAwait(false) is { } existing)
             {
                 logger.LogInformation("An existing Space reference was reused instead of creating a duplicate.");
-                return (await GetWithConnectionAsync(connection, existingId, CancellationToken.None).ConfigureAwait(false))!;
+                // An active duplicate is a cancellable read. Re-adding a
+                // pending removal has already committed its restoration.
+                return (await GetWithConnectionAsync(connection, existing.Id,
+                    existing.Restored ? CancellationToken.None : cancellationToken).ConfigureAwait(false))!;
             }
         }
 
@@ -1464,7 +1467,7 @@ public sealed partial class SqliteItemRepository(
         return command;
     }
 
-    private static async Task<Guid?> ReuseSpaceFileAsync(SqliteCommand lookup, string normalizedPath,
+    private static async Task<(Guid Id, bool Restored)?> ReuseSpaceFileAsync(SqliteCommand lookup, string normalizedPath,
         CancellationToken cancellationToken)
     {
         lookup.Parameters["@path"].Value = normalizedPath;
@@ -1473,7 +1476,7 @@ public sealed partial class SqliteItemRepository(
         {
             if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false)) return null;
             id = ReadGuid(reader, 0);
-            if (!reader.GetBoolean(1)) return id;
+            if (!reader.GetBoolean(1)) return (id, false);
         }
 
         // Re-adding during Undo restores only this reference. Its siblings
@@ -1486,7 +1489,7 @@ public sealed partial class SqliteItemRepository(
             """;
         restore.Parameters.AddWithValue("@id", ToBytes(id));
         await restore.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        return id;
+        return (id, true);
     }
 
     private const string InsertBaseItemSql = """
