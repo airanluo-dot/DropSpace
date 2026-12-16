@@ -485,11 +485,11 @@
         },
         {
           "path": "src/DropSpace.Infrastructure/Lyrics/NetEaseLyricsProvider.cs",
-          "sha256": "b0be6e0072d2494ceb71c6130301ac4595d497182dbeee013c107fcfccf37e66"
+          "sha256": "3e30aac7160f5476ad1112abac5d534e3150dcd63ade1edd0f16edf291fb65e4"
         },
         {
           "path": "src/DropSpace.Infrastructure/Lyrics/NetEaseResponseCache.cs",
-          "sha256": "0e98c11e299428ef1fed1f00d9dc82eb9b07bf340f1149a6a63df1bffe386081"
+          "sha256": "790d7e18caf9066f531a0fc68a14fac27fe73f7883470d1d1913f4f54d27532e"
         },
         {
           "path": "src/DropSpace.Infrastructure/Lyrics/LyricsDiagnostic.cs",
@@ -693,7 +693,7 @@
         },
         {
           "path": "src/DropSpace.App/Services/Diagnostics/MusicVisualSmoke.cs",
-          "sha256": "62d9ce0f0ed0e0e6172a28ef7d02a9bfd9bc89ac654871db810cbb0288e7cce7"
+          "sha256": "bc798209db32cc822b8b700c1724b3b25dbbe37c82041e350fc1a8b9c17a165f"
         },
         {
           "path": "src/DropSpace.App/Services/Diagnostics/MusicVisualSmokeOptions.cs",
@@ -1660,7 +1660,7 @@
           "sha256": "234d351f36b7049ff1f9778fe538e032cbe0337188fbc5020332de28bec2d698"
         }
       ],
-      "sha256": "77324ce764cc66bad4f270ed2ad458a2184df6b9131507022450f52ac8457cf7"
+      "sha256": "f5f1e84a3fc4fab10e47a1c23b105b9b1c8759556b9d7194de1cb459a0029ad9"
     },
     "fixtureAdmission": {
       "path": "scripts/plain-hy-production-evidence/source48-admission-v12.json",
@@ -3104,6 +3104,6 @@
   },
   "review": {
     "path": "scripts/ai-model-qa/evidence/v1.4.0-beta.5-host-review.json",
-    "sha256": "e2a6ac408098e1438d2151a49849d0db7f1827164d995c6b2125e0d08a990386"
+    "sha256": "3fc1ac396fda36c4f9de5c7b5f824f1707cee9a866cdeaed0d49ea56fb9c1eef"
   }
 }
