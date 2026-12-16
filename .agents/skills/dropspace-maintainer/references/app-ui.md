@@ -11,6 +11,11 @@
   the view that owns presentation. The production lookup selects Rules.
   [Playback and provider checks](../../../../docs/dev/1.4-beta5-verification.md)
   distinguish session timing, recording identity, translation and visible output.
+- `AiLyricsSettingsCard.Connections.cs` and `TranslationProfileEditor.cs` own
+  translation preferences. Follow `AiLyricsService` to `LyricsTranslationProvider.cs`,
+  `ChatTranslationClient.cs` and `TranslationProfileStore.cs`. The built-in runner and
+  optional CUDA packages use reviewed files in `scripts/ai-model-qa/evidence`.
+  See [credential and network boundaries](../../../../PRIVACY.md).
 - Compact and expanded Island views live in `src/DropSpace.App/Views/Island`.
   `OverlayWindow.xaml.cs` and App services handle placement, input and motion.
   Windows Graphics Capture and glass shaders live in `src/DropSpace.MusicBackground/LiquidGlass`.

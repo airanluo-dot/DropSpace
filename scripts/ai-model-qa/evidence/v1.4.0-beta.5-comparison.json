@@ -1,0 +1,174 @@
+{
+  "schemaVersion": 1,
+  "kind": "offline-synthetic-line-review",
+  "semanticApproved": false,
+  "notes": [
+    "Two disjoint synthetic sets. Output wording shared by multiple models was graded once per source.",
+    "Codes hid model labels during review. One evaluator. Ambiguous results are reported separately.",
+    "Major includes a changed meaning or relationship. Minor includes awkward wording. Numbers are one-based within each set.",
+    "A previous major case whose replacement was ambiguous is excluded from resolved. No Windows GPU speed or full-song quality inference."
+  ],
+  "rows": [
+    {
+      "setSize": 60,
+      "tier": "1.8B",
+      "previous": {
+        "minor": 16,
+        "ok": 32,
+        "major": 8,
+        "ambiguous": 4
+      },
+      "current": {
+        "ok": 37,
+        "major": 9,
+        "minor": 13,
+        "ambiguous": 1
+      },
+      "previousMajor": [
+        6,
+        8,
+        9,
+        44,
+        47,
+        48,
+        55,
+        56
+      ],
+      "currentMajor": [
+        5,
+        6,
+        9,
+        44,
+        47,
+        48,
+        49,
+        52,
+        55
+      ],
+      "newMajor": [
+        5,
+        49,
+        52
+      ],
+      "resolved": [
+        8,
+        56
+      ]
+    },
+    {
+      "setSize": 60,
+      "tier": "7B",
+      "previous": {
+        "minor": 9,
+        "ok": 44,
+        "major": 4,
+        "ambiguous": 3
+      },
+      "current": {
+        "minor": 8,
+        "ok": 44,
+        "major": 5,
+        "ambiguous": 3
+      },
+      "previousMajor": [
+        5,
+        43,
+        44,
+        54
+      ],
+      "currentMajor": [
+        5,
+        6,
+        13,
+        24,
+        44
+      ],
+      "newMajor": [
+        6,
+        13,
+        24
+      ],
+      "resolved": [
+        43,
+        54
+      ]
+    },
+    {
+      "setSize": 64,
+      "tier": "1.8B",
+      "previous": {
+        "ok": 42,
+        "minor": 13,
+        "major": 9
+      },
+      "current": {
+        "minor": 15,
+        "ok": 39,
+        "major": 9,
+        "ambiguous": 1
+      },
+      "previousMajor": [
+        7,
+        12,
+        13,
+        28,
+        41,
+        46,
+        54,
+        56,
+        57
+      ],
+      "currentMajor": [
+        7,
+        12,
+        23,
+        28,
+        32,
+        41,
+        46,
+        54,
+        56
+      ],
+      "newMajor": [
+        23,
+        32
+      ],
+      "resolved": [
+        13,
+        57
+      ]
+    },
+    {
+      "setSize": 64,
+      "tier": "7B",
+      "previous": {
+        "major": 5,
+        "minor": 10,
+        "ok": 48,
+        "ambiguous": 1
+      },
+      "current": {
+        "major": 3,
+        "minor": 11,
+        "ok": 50
+      },
+      "previousMajor": [
+        1,
+        7,
+        27,
+        28,
+        54
+      ],
+      "currentMajor": [
+        1,
+        7,
+        27
+      ],
+      "newMajor": [],
+      "resolved": [
+        28,
+        54
+      ]
+    }
+  ]
+}

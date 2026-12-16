@@ -33,7 +33,7 @@ and their historical evidence describe those releases only.
 ## DLC inventory and execution verification
 
 DLC presentation uses read-only file metadata: the catalog's hash-addressed model
-filename and exact size, and the App-bound CUDA manifest/descriptor's required
+filename and exact size, and the reviewed CUDA component manifest's required
 files, licenses and exact sizes. Owned partials are still counted for removal and
 resume. An installed inventory entry is not an integrity certificate. Model
 resolution, CUDA worker leases and download/install publication retain their full
@@ -52,27 +52,21 @@ inspection never calls runtime materialization or reads model/DLL payloads.
 
 `AiLyricsService` receives a contextual verified package resolver and an inference backend through
 DI. Cache preflight belongs to that backend; one strategy cannot consume another strategy's cache.
-The default AI model for this Beta remains pinned Tencent Hy-MT2 1.8B Q8_0. A separately pinned
-Tencent Hy-MT2 7B Q8_0 is available as an optional explicit-consent download; it does not replace
-the default or automatically download on selection while AI is off. Both use the same frozen
-official per-line plaintext template and sampler. AI remains off by default. Older Standard/Compact
-settings normalize to Q8 without downloading or deleting anything; their descriptors remain only
-for local artifact inspection/removal. The legacy JSON runner/backend implementation is retained but
-is not selected by production DI or offered as an approved alternative.
+The default source is the built-in runner. New model downloads use Tencent's original
+Hy-MT3 1.8B and 7B Q8_0 weights. An installed Hy-MT2 Q8_0 of the corresponding tier
+can continue until replacement. No update deletes downloaded models, changes GPU
+preferences or triggers a silent transfer. The older Q4 and IQ3 files remain removable.
 
-`PlainHyLyricsProtocol` versions the exact target/source template, sampler, host mapping, acceptance
-policy, selected Q8 model digest, trusted embedded runtime-manifest digest, and app-owned track/provider/timing
-identity. No IDs, JSON schema, context/reviewer metadata, or gold source-language labels reach the
-model. `RunPlainAsync` uses a single code-owned argument builder, no `-j`, four CPU threads, the
-shared native admission gate, a model-specific process memory budget (3 GiB for the default 1.8B;
-12 GiB only for the verified 7B profile), 60-second line deadline, and retained
-process cleanup ownership. Before every new CPU process, after prior-owner exit and while holding
-that gate, the host requires both available physical RAM and available commit to exceed or equal the
-selected process budget plus 1 GiB (4 GiB for 1.8B; 13 GiB for 7B). Missing measurements or insufficient
-memory leave source lyrics available without starting CPU inference. GPU fallback takes a fresh
-measurement; an existing resident is reused without demanding a second model allocation. These
-conservative thresholds are not measured peaks or a guarantee for a 16 GB machine. Vocabulary-only
-tokenization does not inherit the whole-model admission requirement.
+CPU, AVX2 and Vulkan executables are embedded, extracted on demand by their own hash
+and verified under retained read handles. The resident path avoids staging the
+one-shot completion CLI. Each cold worker validates the selected weight file and
+retains its read lease until process exit. Every ready frame must confirm the protocol,
+actual backend and model profile. The worker uses four CPU threads and a 3 GiB or
+12 GiB process cap. CPU admission also requires 1 GiB of reserve in both physical
+and commit headroom. The host checks before reading a cold CPU model and again under
+the inference gate before launching. Rejected resource admission preserves useful
+progress and does not count as a failed model response. Cold readiness and first
+generation have separate bounded deadlines of 60 seconds.
 The whole-song processing ceiling is 600 seconds (10 minutes), independent of audio duration.
 Track changes, disabling AI and user cancellation still cancel immediately. A timeout restores
 source/provider lyrics and never caches a partial song; the ceiling is not a performance claim.
@@ -89,15 +83,30 @@ cancelled, or failed output never becomes a complete translation or persistent p
 No-useful complete outcomes are memoized only in a bounded 64-entry, ten-minute session cache tied to
 the current clear generation. Existing matching provider translations take precedence.
 
-The 7B cache and resolved-package identities include its own verified model hash. Model changes
-cancel and drain the previous native owner before replacement; the native worker confirms the
-selected resource profile and applies separate current-free-memory GPU admission. Existing 1.8B
-identity serialization and launch arguments remain unchanged, while any changed runtime-manifest
-digest still invalidates prior cache identity. CI rebuilds the private worker from the candidate
-checkout before embedding its freshly verified binaries; publication additionally requires exact
-reviewed runtime and per-model evidence. Header/source compatibility and synthetic process tests
-are distinct from real 7B quality, latency or 16 GB GPU qualification. See the
-[optional 7B integration record](docs/dev/hy-mt2-7b-optional-profile.md).
+Built-in cache keys follow the resident ABI, verified weight, prompt, sampler, recording,
+source timing, language admission and mapping version. Previous Q8 cache entries have
+a read-only compatibility path for their corresponding weights. A different model
+or an unrelated provider cannot supply a cache hit.
+
+### Connected translations
+
+The Music preference card and its native editor use the same settings rows,
+keyboard navigation and disclosure as the rest of the app. Only source and active
+profile IDs enter settings. The protected profile store uses immutable snapshots
+and Windows Credential Manager. The Agent settings projection omits connection data.
+HTTP access is confined to the user-selected service. See [privacy](PRIVACY.md).
+
+The built-in and connected implementations share `ILyricsTranslationProvider`,
+whole-track admission, timed-row scheduling, validated publication and a common cache.
+The service adapter sends one line or a bounded batch with local IDs. Unknown IDs,
+duplicates, missing lines and truncated responses fail validation. Concurrent
+batches complete through the same ordered progress reconciler. The maximum is three
+concurrent HTTP requests. The client never retries a translation with ambiguous
+delivery. Only explicit 429 refusals qualify for the optional bounded retry policy.
+Cache partitions distinguish source, endpoint, account, model, language, prompt and
+generation parameters. Unchanged saves keep the current profile. Changing sources
+retires old work and drains the native process. Native package maintenance cannot
+resubmit a connected request.
 
 The unregistered CT2 candidate resolver/backend remains independently executable with explicitly
 injected reviewed route references and a source identifier. Its safe default always abstains on
@@ -624,9 +633,13 @@ NetEase actions retain restart consent, deployment receipts, rollback and verifi
 The Microsoft runtime is a shared Windows component: registry inventory is lightweight
 and DropSpace does not offer its removal or count it as exclusively owned storage.
 
-CUDA build metadata must match AssemblyInformationalVersion's release and exact source
-commit. `Test-CudaBuildBinding.ps1` fails the build on stale descriptors before compilation;
-restaging metadata preserves the unchanged component manifest/cache identity and installed bytes.
+The schema 3 CUDA descriptor belongs to the component. It records protocol and
+profile, platform and exact hashes for the worker, libraries, notices and archives.
+`Test-CudaBuildBinding.ps1` checks the embedded copies against reviewed originals.
+The App requests only missing worker or cuBLAS archives. Compatible prior files
+are verified and copied locally, keeping rollback possible. The public full archive
+remains available for inspection. The source commit is recorded in build evidence
+and the App publication receipt. It does not participate in worker activation.
 
 ## Official optional feature modules
 

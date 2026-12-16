@@ -1,5 +1,19 @@
 # DropSpace Feature Catalogue
 
+## Windows 1.4 Beta 5 translation sources
+
+Choose a translation source in Music → AI lyrics. The built-in option uses
+Hy-MT3 1.8B or 7B Q8_0 with CPU, Vulkan, or optional CUDA 13. Existing Hy-MT2
+Q8_0 users can keep listening while deciding whether to download a new model.
+
+External local servers and cloud APIs share an OpenAI-compatible model list and
+chat-completions client. Presets cover LM Studio, Ollama, llama.cpp, LocalAI,
+vLLM, OpenAI, DeepSeek, Gemini, Qwen, GLM and OpenRouter. A custom base URL
+and manual model ID work without discovery. Multiple saved profiles, a connection
+test and a short translation test are available. Advanced options control timeout,
+retries, concurrent requests, batch size, context, temperature and output length.
+The current session shows usage when reported by the service.
+
 ## Windows 1.4 Beta 3 album duet matching
 
 When a player reports one track artist, a catalogue duet may qualify if that artist

@@ -2,7 +2,7 @@
 
 ## Release target: v1.4.0-beta.5
 
-The current Beta target is `v1.4.0-beta.5` (Beta 5). Lyrics handle irregular Apple Music updates and more bilingual song titles. Island search opens from the magnifier and the collapse arrow follows the dock. [Beta release notes](.github/release-notes/v1.4.0-beta.5.md)
+The current Beta target is `v1.4.0-beta.5` (Beta 5). Choose Hy-MT3, an external local service or a cloud API in Music → AI lyrics. Built-in translation remains the default source. Lyrics handle irregular Apple Music updates and more bilingual song titles. Island search opens from the magnifier and the collapse arrow follows the dock. [Beta release notes](.github/release-notes/v1.4.0-beta.5.md)
 
 v1.4.0-beta.4 is the immediate upgrade baseline for this release. Beta 5 keeps schema 7. [Upgrade and rollback guidance](.github/release-notes/v1.4.0-beta.5.md#before-you-upgrade)
 
