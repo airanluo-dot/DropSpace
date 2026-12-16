@@ -284,7 +284,7 @@ public sealed partial class AiLyricsSettingsCard : UserControl
             _openDlc();
     }
 
-    private const string CudaId = DropSpace.Infrastructure.Lyrics.CudaLyricsRuntimePackage.RuntimeId;
+    private const string CudaId = DropSpace.Infrastructure.Lyrics.CudaLyricsRuntimePackage.PackageId;
     private bool CudaAvailable => _dlc.Packages.Any(item => item.Package.Id == CudaId && item.Installation?.CanDownload == true);
     private bool ShouldOfferCuda() => IsBuiltIn && CudaAvailable && _editor.Settings.Lyrics.AiLyricsGpuAccelerationEnabled &&
         _editor.Settings.Lyrics.AiLyricsGpuBackend != LyricsGpuBackend.Vulkan &&
