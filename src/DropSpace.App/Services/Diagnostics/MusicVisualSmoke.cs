@@ -344,6 +344,33 @@ internal static class MusicVisualSmoke
         var reopenRenders = expanded.RenderCount - before;
         if (reopenRenders != 1 || expanded.HasPendingSeekWork || Math.Abs(progress.Value - media.PositionSeconds) > .01)
             failures.Add("Rapid expanded hide/re-open lost its frame or retained the old seek preview.");
+
+        var layout = (Grid)expanded.FindName("LayoutRoot");
+        var titlePanel = (StackPanel)expanded.FindName("MetadataPanel");
+        var header = (Grid)expanded.FindName("TrackHeader");
+        var hint = (TextBlock)expanded.FindName("EmptyText");
+        var saved = media.Settings;
+        media.Settings = saved with { IslandActivity = saved.IslandActivity with { ShowArtwork = false, ShowSpectrum = false } };
+        expanded.RefreshForPresentation();
+        root.UpdateLayout();
+        var textBounds = titlePanel.TransformToVisual(header).TransformBounds(new Windows.Foundation.Rect(0, 0,
+            titlePanel.ActualWidth, titlePanel.ActualHeight));
+        if (header.ActualWidth <= 0 || Math.Abs(textBounds.Left) > 1 || Math.Abs(textBounds.Width - header.ActualWidth) > 1)
+            failures.Add("Hidden artwork or spectrum still reserved space in the track header.");
+        media.Session = MediaSessionSnapshot.Empty;
+        expanded.RefreshForPresentation();
+        root.UpdateLayout();
+        var hintCenter = hint.TransformToVisual(layout).TransformPoint(new Windows.Foundation.Point(hint.ActualWidth / 2, hint.ActualHeight / 2));
+        if (header.Visibility != Visibility.Collapsed || hint.Visibility != Visibility.Visible ||
+            hint.ActualWidth <= 0 || Math.Abs(hintCenter.X - layout.ActualWidth / 2) > 1 ||
+            Math.Abs(hintCenter.Y - (layout.ActualHeight - layout.Padding.Bottom) / 2) > 1)
+            failures.Add("The no-session hint did not center in the usable Island surface.");
+        media.Settings = saved;
+        media.Session = original;
+        expanded.RefreshForPresentation();
+        root.UpdateLayout();
+        if (header.Visibility != Visibility.Visible || hint.Visibility != Visibility.Collapsed)
+            failures.Add("The empty music hint survived a new session.");
         SetFixture(window, null);
         return new(hiddenRenders, reopenRenders, preparedRenders, seekWorkRetired, failures);
     }

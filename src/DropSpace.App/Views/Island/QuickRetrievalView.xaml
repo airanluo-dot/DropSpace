@@ -55,7 +55,7 @@
           </DataTemplate>
         </ListView.ItemTemplate>
       </ListView>
-      <TextBlock services:XamlResourceOverride.Uid="RetrievalEmpty" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center"
+      <TextBlock services:XamlResourceOverride.Uid="RetrievalEmpty" TextAlignment="Center" IsHitTestVisible="False" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center"
           MaxWidth="420" Visibility="{Binding Empty, Converter={StaticResource BoolToVisibilityConverter}}"/>
     </Grid>
       <Grid x:Name="PreviewPanel" Visibility="Collapsed" RowSpacing="10">

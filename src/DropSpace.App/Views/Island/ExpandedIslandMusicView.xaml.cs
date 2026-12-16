@@ -207,7 +207,8 @@ public sealed partial class ExpandedIslandMusicView : UserControl
                 TranslatedLyric.FontSize = _view.Settings.Lyrics.TranslationFontSize;
                 NextLyric.FontSize = _view.Settings.Lyrics.OriginalFontSize * (13d / 16d);
                 Progress.Visibility = _view.Settings.IslandActivity.ShowProgress ? Visibility.Visible : Visibility.Collapsed;
-                var empty = string.IsNullOrEmpty(_view.Title);
+                var empty = string.IsNullOrWhiteSpace(_view.Title);
+                TrackHeader.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
                 EmptyText.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
                 var showArtwork = !empty && _view.Settings.IslandActivity.ShowArtwork;
                 ArtworkHost.Visibility = showArtwork ? Visibility.Visible : Visibility.Collapsed;
@@ -229,7 +230,7 @@ public sealed partial class ExpandedIslandMusicView : UserControl
                 PlaybackStatus.Visibility = TimelineStatus.Visibility == Visibility.Visible || ControlError.Visibility == Visibility.Visible
                     ? Visibility.Visible : Visibility.Collapsed;
                 AutomationProperties.SetName(PlayPause, _view.PlayPauseLabel);
-                Spectrum.Visibility = _view.Settings.IslandActivity.ShowSpectrum && _view.HasSpectrumPresentation ? Visibility.Visible : Visibility.Collapsed;
+                Spectrum.Visibility = !empty && _view.Settings.IslandActivity.ShowSpectrum && _view.HasSpectrumPresentation ? Visibility.Visible : Visibility.Collapsed;
             }
             RenderSpectrum();
         }
@@ -262,8 +263,7 @@ public sealed partial class ExpandedIslandMusicView : UserControl
         var playbackHeight = ControlsRow.Visibility == Visibility.Visible ? Math.Max(84, PlaybackPanel.DesiredSize.Height) : 0;
         var artworkSide = Math.Clamp(LayoutRoot.ActualHeight - LayoutRoot.Padding.Bottom - gap * 2 - playbackHeight - lyricHeight, 56, 100);
         if (Math.Abs(ArtworkHost.Height - artworkSide) > .1) ArtworkHost.Height = artworkSide;
-        var artworkWidth = ArtworkHost.Visibility == Visibility.Visible ? artworkSide : 0;
-        if (Math.Abs(ArtworkColumn.Width.Value - artworkWidth) > .1) ArtworkColumn.Width = new GridLength(artworkWidth);
+        if (Math.Abs(ArtworkHost.Width - artworkSide) > .1) ArtworkHost.Width = artworkSide;
         void Font(TextBlock text, double size) { if (Math.Abs(text.FontSize - size) > .1) text.FontSize = size; }
         Font(TrackTitle, Math.Clamp(artworkSide * .22, 18, 22));
         Font(TrackDetails, Math.Clamp(artworkSide * .18, 12, 14));
