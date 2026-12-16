@@ -9,19 +9,80 @@ on:
         default: false
         type: boolean
 
+      native_runtime:
+        description: Optional compilation only, without publishing
+        required: false
+        type: choice
+        default: none
+        options:
+          - none
+          - cpu-vulkan
+          - cuda
+
       expected_commit:
-        description: Exact reviewed main commit required for publication
+        description: Exact checkout commit required for publication or native compilation
         required: false
         type: string
 
 concurrency:
   # Validation must never occupy the publication queue. Publication remains
   # serialized and non-cancellable within its own lane.
-  group: dropspace-release-${{ github.ref }}-${{ inputs.publish == true && 'publish' || 'validation' }}
+  group: dropspace-release-${{ github.ref }}-${{ inputs.publish == true && 'publish' || inputs.native_runtime || 'validation' }}
   cancel-in-progress: false
 
 jobs:
+  build-model-runtime:
+    name: Compile selected native translation component
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.publish == false &&
+      inputs.native_runtime != '' && inputs.native_runtime != 'none' &&
+      github.repository == 'airanluo-dot/DropSpace'
+    permissions:
+      contents: read
+    runs-on: windows-2025
+    timeout-minutes: 285
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Bind the requested component to this exact checkout
+        env:
+          EXPECTED: ${{ inputs.expected_commit }}
+        shell: pwsh
+        run: |
+          if($env:EXPECTED -cne $env:GITHUB_SHA -or (git rev-parse HEAD).Trim() -cne $env:EXPECTED){throw 'Specify the exact producer commit.'}
+      - name: Compile the CPU, AVX2 and Vulkan workers
+        if: inputs.native_runtime == 'cpu-vulkan'
+        shell: pwsh
+        run: ./scripts/Build-ResidentDistribution.ps1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: inputs.native_runtime == 'cpu-vulkan'
+        with:
+          name: ai-candidate-runtime-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/ai-runtime/win-x64/*
+          if-no-files-found: error
+          retention-days: 90
+      - name: Compile the separately installed CUDA 13 worker
+        if: inputs.native_runtime == 'cuda'
+        shell: pwsh
+        run: ./scripts/Build-CudaDistribution.ps1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: inputs.native_runtime == 'cuda'
+        with:
+          name: cuda-candidate-runtime-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/cuda-distribution/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 45
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: native-${{ inputs.native_runtime }}-inventory-${{ github.run_id }}
+          path: artifacts/build-inventory/*
+          if-no-files-found: error
+          retention-days: 90
+
   validate-release:
+    if: inputs.native_runtime == '' || inputs.native_runtime == 'none'
     name: Build and validate release bundle
     # The release lane uses the named Windows Server 2025 image so a moving
     # windows-latest image cannot silently change produced bytes.
