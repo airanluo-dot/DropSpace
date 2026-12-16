@@ -31,6 +31,36 @@ namespace DropSpace.App.Services.Diagnostics;
 /// <summary>Real WinUI control pixels with synthetic data; no native media/clipboard runtime is started.</summary>
 internal static class MusicVisualSmoke
 {
+    private static void CheckArtworkSlot(Border slot, MediaViewModel media, List<string> failures)
+    {
+        if (slot.Child is not Grid { Children.Count: 2 } content || content.Children[0] is not Viewbox disc ||
+            content.Children[1] is not Image cover || disc.IsHitTestVisible)
+        {
+            failures.Add("The cover and its decorative fallback must share one slot.");
+            return;
+        }
+        var original = media.Artwork;
+        var width = slot.ActualWidth;
+        var height = slot.ActualHeight;
+        try
+        {
+            media.Artwork = null;
+            slot.UpdateLayout();
+            if (disc.Visibility != Visibility.Visible || cover.Source is not null || disc.ActualWidth <= 0)
+                failures.Add("A track without artwork left an empty cover slot.");
+            media.Artwork = new WriteableBitmap(2, 2);
+            slot.UpdateLayout();
+            if (disc.Visibility != Visibility.Collapsed || cover.Source is null ||
+                slot.ActualWidth != width || slot.ActualHeight != height)
+                failures.Add("Late cover artwork retained the disc or moved the track header.");
+            media.Artwork = null;
+            slot.UpdateLayout();
+            if (disc.Visibility != Visibility.Visible || cover.Source is not null)
+                failures.Add("A missing next cover retained previous artwork.");
+        }
+        finally { media.Artwork = original; }
+    }
+
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
     private static readonly string[] Cases = ["normal"];
 
@@ -205,6 +235,7 @@ internal static class MusicVisualSmoke
         await WaitForLayoutAsync(root);
 
         var artwork = (Border)compact.FindName("ArtworkHost");
+        CheckArtworkSlot(artwork, media, failures);
         var meter = (CapsuleSpectrumView)compact.FindName("SpectrumBars");
         var bars = meter.Bars.ToArray();
         foreach (var scale in new[] { 0.5, 1.0, 1.25, 2.0 })
@@ -348,6 +379,7 @@ internal static class MusicVisualSmoke
         var layout = (Grid)expanded.FindName("LayoutRoot");
         var titlePanel = (StackPanel)expanded.FindName("MetadataPanel");
         var header = (Grid)expanded.FindName("TrackHeader");
+        CheckArtworkSlot((Border)expanded.FindName("ArtworkHost"), media, failures);
         var hint = (TextBlock)expanded.FindName("EmptyText");
         var saved = media.Settings;
         media.Settings = saved with { IslandActivity = saved.IslandActivity with { ShowArtwork = false, ShowSpectrum = false } };
