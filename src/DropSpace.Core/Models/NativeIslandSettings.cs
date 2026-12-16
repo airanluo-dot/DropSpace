@@ -3,6 +3,7 @@ namespace DropSpace.Core.Models;
 public enum LyricsMode { Online, LocalLrc }
 public enum LyricsProviderKind { NetEase, QqMusic, Kugou, Lrclib, Amll, LocalLrc }
 public enum LyricsGpuBackend { Automatic, Vulkan, Cuda }
+public enum LyricsTranslationSource { BuiltIn, LocalService, CloudApi }
 public enum LyricsSelectionMode { Rules, AiAssisted, AiRanked }
 
 public sealed record IslandActivitySettings
@@ -22,13 +23,26 @@ public sealed record LyricsSettings
 {
     public long CacheMaximumBytes { get; init; } = 1_000_000_000;
     public bool AiTranslationEnabled { get; init; }
+    public LyricsTranslationSource TranslationSource { get; init; }
+    // IDs refer to per-user protected profiles. No addresses, tokens or drafts
+    // are serialized into settings, exported preferences or Agent responses.
+    public Guid LocalTranslationProfile { get; init; }
+    public Guid CloudTranslationProfile { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid ActiveTranslationProfile => TranslationSource switch
+    {
+        LyricsTranslationSource.LocalService => LocalTranslationProfile,
+        LyricsTranslationSource.CloudApi => CloudTranslationProfile,
+        _ => Guid.Empty,
+    };
     // AI itself remains opt-in. When enabled, prefer verified GPU acceleration with CPU fallback.
     public bool AiLyricsGpuAccelerationEnabled { get; init; } = true;
     public LyricsGpuBackend AiLyricsGpuBackend { get; init; } = LyricsGpuBackend.Automatic;
-    public string AiModelId { get; init; } = "hy-mt2-18-q8-plain-beta";
+    public string AiModelId { get; init; } = "hy-mt3-18-q8-plain-beta";
     // Retired diagnostic compatibility slot; never read or written in settings JSON.
     [System.Text.Json.Serialization.JsonIgnore]
-    public string AiSelectionModelId { get; init; } = "hy-mt2-18-q8-plain-beta";
+    public string AiSelectionModelId { get; init; } = "hy-mt3-18-q8-plain-beta";
     public Lyrics.LyricsGlowMode GlowMode { get; init; }
     // Missing in older settings: keep the full surrounding halo.
     public bool SimplifiedGlow { get; init; }

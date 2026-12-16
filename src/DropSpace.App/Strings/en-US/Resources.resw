@@ -660,6 +660,65 @@ Nothing will be opened automatically.</value></data>
   <data name="LyricsOriginalFontPreview" xml:space="preserve"><value>The song goes on through the quiet night.</value></data>
   <data name="LyricsTranslationFontPreview" xml:space="preserve"><value>Preview of translated lyrics</value></data>
   <data name="LyricsResetFonts" xml:space="preserve"><value>Reset lyric sizes</value></data>
+  <data name="TranslationSource" xml:space="preserve"><value>Translation source</value></data>
+  <data name="TranslationBuiltIn" xml:space="preserve"><value>Built-in local model</value></data>
+  <data name="TranslationLocal" xml:space="preserve"><value>External local service</value></data>
+  <data name="TranslationCloud" xml:space="preserve"><value>Cloud API</value></data>
+  <data name="TranslationProfile" xml:space="preserve"><value>Connection</value></data>
+  <data name="TranslationChoose" xml:space="preserve"><value>Choose a connection</value></data>
+  <data name="TranslationAdd" xml:space="preserve"><value>Add connection</value></data>
+  <data name="TranslationEdit" xml:space="preserve"><value>Edit connection</value></data>
+  <data name="TranslationDelete" xml:space="preserve"><value>Delete connection</value></data>
+  <data name="TranslationDeleteConfirm" xml:space="preserve"><value>Delete this connection and its stored API key? Translation will stop until you choose another connection.</value></data>
+  <data name="TranslationUse" xml:space="preserve"><value>Save and use</value></data>
+  <data name="TranslationContinue" xml:space="preserve"><value>Continue</value></data>
+  <data name="TranslationService" xml:space="preserve"><value>Service</value></data>
+  <data name="TranslationCustom" xml:space="preserve"><value>Custom</value></data>
+  <data name="TranslationProfileName" xml:space="preserve"><value>Connection name</value></data>
+  <data name="TranslationAddress" xml:space="preserve"><value>Base URL</value></data>
+  <data name="TranslationApiKey" xml:space="preserve"><value>API key</value></data>
+  <data name="TranslationOptionalKey" xml:space="preserve"><value>API key (optional)</value></data>
+  <data name="TranslationShowKey" xml:space="preserve"><value>Show key</value></data>
+  <data name="TranslationRemoveKey" xml:space="preserve"><value>Clear key</value></data>
+  <data name="TranslationRemoveKeyHint" xml:space="preserve"><value>Saving removes this key from the device.</value></data>
+  <data name="TranslationKeyCleared" xml:space="preserve"><value>The address changed. Enter the key for this service.</value></data>
+  <data name="TranslationModelId" xml:space="preserve"><value>Model ID</value></data>
+  <data name="TranslationModelHint" xml:space="preserve"><value>Choose a model or enter its ID</value></data>
+  <data name="TranslationCheck" xml:space="preserve"><value>Test connection</value></data>
+  <data name="TranslationTest" xml:space="preserve"><value>Test translation</value></data>
+  <data name="TranslationConnecting" xml:space="preserve"><value>Contacting the service…</value></data>
+  <data name="TranslationConnected" xml:space="preserve"><value>Connected · {0} models</value></data>
+  <data name="TranslationTrialResult" xml:space="preserve"><value>Sample translation · {0}</value></data>
+  <data name="TranslationAdvanced" xml:space="preserve"><value>Advanced options</value></data>
+  <data name="TranslationTimeout" xml:space="preserve"><value>Timeout (seconds)</value></data>
+  <data name="TranslationRetries" xml:space="preserve"><value>Retry limit</value></data>
+  <data name="TranslationConcurrency" xml:space="preserve"><value>Parallel requests</value></data>
+  <data name="TranslationBatch" xml:space="preserve"><value>Lines per request</value></data>
+  <data name="TranslationContext" xml:space="preserve"><value>Previous lines for context</value></data>
+  <data name="TranslationTemperature" xml:space="preserve"><value>Temperature</value></data>
+  <data name="TranslationMaxTokens" xml:space="preserve"><value>Output token limit</value></data>
+  <data name="TranslationDefault" xml:space="preserve"><value>Default</value></data>
+  <data name="TranslationCloudWarning" xml:space="preserve"><value>Lyrics and context go directly to the selected provider. Translation and sample requests may incur charges.</value></data>
+  <data name="TranslationLocalWarning" xml:space="preserve"><value>Lyrics go to the specified computer. HTTP sends lyrics and keys unencrypted. Use HTTPS on a shared network.</value></data>
+  <data name="TranslationRetryHint" xml:space="preserve"><value>Only explicit rate limits trigger translation retries. A timeout never resends a translation.</value></data>
+  <data name="TranslationUsage" xml:space="preserve"><value>Session tokens · {0} in · {1} out · {2} total</value></data>
+  <data name="TranslationPreviousTier" xml:space="preserve"><value>Using the installed {0} until you download {1}.</value></data>
+  <data name="TranslationPreviousPurpose" xml:space="preserve"><value>Available for offline use until the new model is installed.</value></data>
+  <data name="TranslationNotConfigured" xml:space="preserve"><value>Add or choose a connection.</value></data>
+  <data name="TranslationInvalidAddress" xml:space="preserve"><value>Check the base URL. Local services require a local address. Cloud services require HTTPS.</value></data>
+  <data name="TranslationInvalidOptions" xml:space="preserve"><value>Check the model ID and connection options.</value></data>
+  <data name="TranslationMissingKey" xml:space="preserve"><value>Enter the API key for this service.</value></data>
+  <data name="TranslationStorageError" xml:space="preserve"><value>Could not access the protected connection. Recreate it in this Windows account.</value></data>
+  <data name="TranslationAccessDenied" xml:space="preserve"><value>Access denied. Check the key and permissions.</value></data>
+  <data name="TranslationModelUnavailable" xml:space="preserve"><value>Model unavailable. Check the model ID and API path.</value></data>
+  <data name="TranslationRateLimited" xml:space="preserve"><value>Rate limit reached. Try again later.</value></data>
+  <data name="TranslationInsufficientBalance" xml:space="preserve"><value>Insufficient balance or quota.</value></data>
+  <data name="TranslationTimedOut" xml:space="preserve"><value>The request timed out. The translation was not resent.</value></data>
+  <data name="TranslationUnreachable" xml:space="preserve"><value>Cannot connect. Check the address and whether the service is running.</value></data>
+  <data name="TranslationInvalidResponse" xml:space="preserve"><value>Invalid response. For translation, try one line and no context.</value></data>
+  <data name="TranslationRequestRejected" xml:space="preserve"><value>Request rejected. Check the API path and options.</value></data>
+  <data name="TranslationRedirect" xml:space="preserve"><value>Redirect blocked. Enter the final address directly.</value></data>
+  <data name="TranslationUnavailable" xml:space="preserve"><value>Translation service temporarily unavailable.</value></data>
   <data name="AiLyricsTitle" xml:space="preserve"><value>AI lyrics</value></data>
   <data name="AiLyricsEnabled" xml:space="preserve"><value>Use AI lyric translation</value></data>
   <data name="AiLyricsGpuAcceleration" xml:space="preserve"><value>GPU acceleration</value></data>
@@ -668,8 +727,8 @@ Nothing will be opened automatically.</value></data>
   <data name="AiLyricsModel" xml:space="preserve"><value>Translation model</value></data>
   <data name="AiLyricsStandardModel" xml:space="preserve"><value>Previous standard model (Q4)</value></data>
   <data name="AiLyricsSmallerModel" xml:space="preserve"><value>Previous compact model (IQ3)</value></data>
-  <data name="AiLyricsPlainBetaModel" xml:space="preserve"><value>Hy-MT2 1.8B Q8_0</value></data>
-  <data name="AiLyricsLargePlainBetaModel" xml:space="preserve"><value>Hy-MT2 7B Q8_0</value></data>
+  <data name="AiLyricsPlainBetaModel" xml:space="preserve"><value>Hy-MT3 1.8B Q8_0</value></data>
+  <data name="AiLyricsLargePlainBetaModel" xml:space="preserve"><value>Hy-MT3 7B Q8_0</value></data>
   <data name="AiLyricsLargePlainBetaHelp" xml:space="preserve"><value>Larger model; requires more memory and GPU memory.</value></data>
   <data name="AiLyricsPlainBetaHelp" xml:space="preserve"><value>Local translation model.</value></data>
   <data name="AiLyricsLegacyModels" xml:space="preserve"><value>Previous model files</value></data>

@@ -315,7 +315,7 @@
         "reason": "Original lyric sample is fixed content and excluded from UI translation"
       },
       "AiLyricsPlainBetaModel": {
-        "value": "Hy-MT2 1.8B Q8_0",
+        "value": "Hy-MT3 1.8B Q8_0",
         "languages": [
           "zh-CN",
           "zh-TW",
@@ -330,7 +330,7 @@
         "reason": "Provider/model/API/channel/format identifier or coordinate axis"
       },
       "AiLyricsLargePlainBetaModel": {
-        "value": "Hy-MT2 7B Q8_0",
+        "value": "Hy-MT3 7B Q8_0",
         "languages": [
           "zh-CN",
           "zh-TW",

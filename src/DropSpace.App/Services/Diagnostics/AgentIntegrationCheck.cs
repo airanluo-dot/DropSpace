@@ -103,6 +103,72 @@ internal static partial class AgentIntegrationCheck
             Check(!commands.EnumerateArray().Any(c => c.GetProperty("name").GetString()?.StartsWith("music.qq_", StringComparison.Ordinal) == true),
                 "The live catalog exposes no account operations for the anonymous lyrics provider");
             await File.WriteAllTextAsync(Path.Combine(output, "catalog.json"), commands.GetRawText());
+            // No service is contacted. Exercise the real Windows profile vault
+            // and the broadest Agent grant using a fresh, disposable value.
+            var ai = services.GetRequiredService<DropSpace.App.Services.Media.AiLyricsService>();
+            var initial = main.Settings;
+            var localId = Guid.NewGuid();
+            var cloudId = Guid.NewGuid();
+            var synthetic = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+            var localProfile = new DropSpace.Core.Lyrics.TranslationConnection(localId, LyricsTranslationSource.LocalService,
+                "Offline fixture", "custom", "http://localhost:1234/v1", "demo");
+            var cloudProfile = new DropSpace.Core.Lyrics.TranslationConnection(cloudId, LyricsTranslationSource.CloudApi,
+                "Cloud fixture", "custom", "https://example.invalid/v1", "demo");
+            try
+            {
+                await ai.Profiles.SaveAsync(new(localProfile, null), default);
+                await ai.Profiles.SaveAsync(new(cloudProfile, synthetic), default);
+                var reopened = await ai.Profiles.OpenAsync(cloudId, LyricsTranslationSource.CloudApi, default);
+                Check(reopened.RevealKey(cloudProfile) == synthetic &&
+                    !JsonSerializer.Serialize(reopened).Contains(synthetic, StringComparison.Ordinal),
+                    "Windows credentials stay outside serialized service data");
+                var isolated = false;
+                try { _ = reopened.RevealKey(cloudProfile with { BaseUrl = "https://other.invalid/v1" }); }
+                catch (DropSpace.Core.Lyrics.TranslationServiceException) { isolated = true; }
+                Check(isolated, "A changed address cannot borrow a saved credential");
+                foreach (var source in new[] { LyricsTranslationSource.LocalService, LyricsTranslationSource.CloudApi,
+                    LyricsTranslationSource.BuiltIn, LyricsTranslationSource.CloudApi })
+                {
+                    await main.UpdateSettingsAsync(main.Settings with { Lyrics = initial.Lyrics with {
+                        TranslationSource = source, LocalTranslationProfile = localId, CloudTranslationProfile = cloudId,
+                        AiTranslationEnabled = false } });
+                    var persisted = (await store.LoadAsync()).Lyrics;
+                    Check(persisted.TranslationSource == source && persisted.CloudTranslationProfile == cloudId &&
+                        persisted.LocalTranslationProfile == localId && persisted.AiModelId == initial.Lyrics.AiModelId &&
+                        persisted.AiLyricsGpuBackend == initial.Lyrics.AiLyricsGpuBackend &&
+                        persisted.AiLyricsGpuAccelerationEnabled == initial.Lyrics.AiLyricsGpuAccelerationEnabled,
+                        $"Switch to {source} preserves both profiles and the local model preferences");
+                }
+                foreach (var response in new[] { await ExecuteAsync("settings.get", new { }),
+                    await ExecuteAsync("settings.patch", new { patch = new { lyrics = new { aiTranslationEnabled = false } } }),
+                    await ExecuteAsync("ai.status", new { }) })
+                {
+                    var raw = response.GetRawText();
+                    Check(!raw.Contains(synthetic, StringComparison.Ordinal) && !raw.Contains("example.invalid", StringComparison.Ordinal) &&
+                        !raw.Contains(cloudId.ToString(), StringComparison.OrdinalIgnoreCase) &&
+                        !raw.Contains(localId.ToString(), StringComparison.OrdinalIgnoreCase) &&
+                        !raw.Contains("translationProfile", StringComparison.OrdinalIgnoreCase),
+                        "Full Agent response excludes translation connections and credentials");
+                }
+                foreach (var field in new[] { "apiKey", "translationSource", "cloudTranslationProfile", "localTranslationProfile" })
+                {
+                    var nested = new Dictionary<string, string> { [field] = "invalid" };
+                    var blocked = await ClientAsync("Execute", JsonSerializer.Serialize(
+                        new { command = "settings.patch", arguments = new { patch = new { lyrics = nested } } }));
+                    Check(blocked.ExitCode != 0, "Generic settings merge cannot access protected translation fields");
+                }
+                Check(!commands.EnumerateArray().Any(c => c.GetProperty("name").GetString() is { } command &&
+                    (command.Contains("credential", StringComparison.OrdinalIgnoreCase) ||
+                    command.Contains("api_key", StringComparison.OrdinalIgnoreCase) ||
+                    command.StartsWith("translation.", StringComparison.Ordinal))),
+                    "No API credential capability appears in the command catalogue");
+            }
+            finally
+            {
+                await ai.Profiles.DeleteAsync(cloudId, default);
+                await ai.Profiles.DeleteAsync(localId, default);
+                await main.UpdateSettingsAsync(initial);
+            }
             var item = await ExecuteAsync("space.add_text", new { text = "Agent 中文集成验收🙂\n" + string.Join('\n', Enumerable.Range(1, 80).Select(i => $"第 {i} 行：同一资料对象。")) });
             var id = item.GetProperty("id").GetGuid();
             Check(id != Guid.Empty, "Agent writes a real shared Space object using the existing owner");

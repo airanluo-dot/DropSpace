@@ -28,7 +28,7 @@ public sealed class PlainHyLyricsPackageResolver(AiModelPackageService models, A
         LyricsDocument source, string targetLanguage, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var descriptor = AiLyricsModelCatalog.FindSelectable(selectionId);
+        var descriptor = AiLyricsModelCatalog.FindRunnable(selectionId);
         if (descriptor is null) return null;
         source = LyricsLanguagePolicy.IdentifyProviderTranslations(source);
         if (LyricsLanguagePolicy.EligibleIndices(source, targetLanguage).Length == 0) return null;
@@ -93,14 +93,15 @@ public sealed class PlainHyLyricsCoordinator(AiLyricsCache cache)
             infer, token, TimeSpan.FromSeconds(PlainHyLyricsProtocol.WholeSongSeconds), progress);
 
     internal async Task<LyricsTranslationResult> TranslateWithBudgetAsync(LyricsQuery query, LyricsDocument source,
-        string targetLanguage, string identity, long generation, Func<string, CancellationToken, Task<string>> infer,
-        CancellationToken token, TimeSpan songBudget, LyricsTranslationProgressContext? progress = null)
+        string targetLanguage, string identity, long generation, Func<string, CancellationToken, Task<string>>? infer,
+        CancellationToken token, TimeSpan songBudget, LyricsTranslationProgressContext? progress = null,
+        ConnectedTranslationProvider? service = null)
     {
         using var measured = PlainLyricsMetrics.Measure(PlainLyricsMetrics.Stage.Song);
         try
         {
             var result = await TranslateSongAsync(query, source, targetLanguage, identity, generation,
-                infer, token, songBudget, progress).ConfigureAwait(false);
+                infer, token, songBudget, progress, service).ConfigureAwait(false);
             measured.Complete(result.Outcome switch
             {
                 LyricsTranslationOutcome.Translated => PlainLyricsMetrics.Outcome.Success,
@@ -118,14 +119,15 @@ public sealed class PlainHyLyricsCoordinator(AiLyricsCache cache)
     }
 
     private async Task<LyricsTranslationResult> TranslateSongAsync(LyricsQuery query, LyricsDocument source,
-        string targetLanguage, string identity, long generation, Func<string, CancellationToken, Task<string>> infer,
-        CancellationToken token, TimeSpan songBudget, LyricsTranslationProgressContext? progress)
+        string targetLanguage, string identity, long generation, Func<string, CancellationToken, Task<string>>? infer,
+        CancellationToken token, TimeSpan songBudget, LyricsTranslationProgressContext? progress,
+        ConnectedTranslationProvider? service)
     {
         var started = Stopwatch.GetTimestamp();
         var firstUseful = false;
         if (songBudget <= TimeSpan.Zero || songBudget > TimeSpan.FromSeconds(PlainHyLyricsProtocol.WholeSongSeconds))
             throw new ArgumentOutOfRangeException(nameof(songBudget));
-        ArgumentNullException.ThrowIfNull(infer);
+        if (service is null) ArgumentNullException.ThrowIfNull(infer);
         token.ThrowIfCancellationRequested();
         source = LyricsLanguagePolicy.IdentifyProviderTranslations(source);
         source = LyricsLanguagePolicy.RemoveIneligibleLocalTranslations(source, targetLanguage);
@@ -150,6 +152,7 @@ public sealed class PlainHyLyricsCoordinator(AiLyricsCache cache)
         var segments = LyricsLanguagePolicy.EligibleSegments(source, targetLanguage);
         var outputs = new Dictionary<int, string>(indices.Length);
         var acceptedSegments = new PlainLyricsSegmentMemo();
+        var ready = service is null ? null : new Queue<(int Id, string Text)>();
         var pending = indices.Where(id => source.Lines[id].TranslationState != LyricsLineTranslationState.Translated).ToHashSet();
         foreach (var id in indices.Where(id => !pending.Contains(id))) outputs[id] = source.Lines[id].Secondary!;
         LyricsRequestTrace.Active?.Write("ai-line-admission", new { policy = LyricsLanguagePolicy.Version,
@@ -174,39 +177,63 @@ public sealed class PlainHyLyricsCoordinator(AiLyricsCache cache)
                 if (!IsCurrent()) return new(source, LyricsTranslationOutcome.NoUsefulTranslation);
                 // Re-read after each inference: a seek reprioritizes only remaining IDs, without
                 // restarting the request, losing earlier IDs or generating duplicate translations.
-                var id = NextLine(source, pending, progress?.Position ?? TimeSpan.MinValue);
-                var segmentOutputs = new List<string>();
-                foreach (var segment in segments[id])
+                int id;
+                string output;
+                if (service is not null)
                 {
-                    budget.Token.ThrowIfCancellationRequested();
-                    if (!IsCurrent()) return new(source, LyricsTranslationOutcome.NoUsefulTranslation);
-                    var prompt = PlainHyLyricsProtocol.BuildPrompt(segment, targetLanguage);
-                    var segmentKey = PlainLyricsSegmentMemo.CreateKey(prompt, targetLanguage, identity);
-                    string segmentOutput;
-                    if (acceptedSegments.TryGet(segmentKey, out var reused))
+                    if (ready!.Count == 0)
                     {
-                        segmentOutput = reused;
-                        PlainLyricsMetrics.Count(PlainLyricsMetrics.Event.SegmentHit);
-                    }
-                    else
-                    {
-                        using var call = PlainLyricsMetrics.Measure(PlainLyricsMetrics.Stage.Infer);
-                        try
+                        var remaining = new HashSet<int>(pending);
+                        var ids = new List<int>(service.WindowSize);
+                        var position = progress?.Position ?? TimeSpan.MinValue;
+                        while (ids.Count < service.WindowSize && remaining.Count > 0)
                         {
-                            segmentOutput = await infer(prompt, budget.Token).ConfigureAwait(false);
-                            call.Complete();
+                            var nextId = NextLine(source, remaining, position);
+                            ids.Add(nextId);
+                            remaining.Remove(nextId);
                         }
-                        catch (OperationCanceledException) { call.Complete(PlainLyricsMetrics.Outcome.Cancelled); throw; }
+                        var window = await service.TranslateRowsAsync(segments, ids, targetLanguage, identity,
+                            acceptedSegments, budget.Token).ConfigureAwait(false);
+                        for (var i = 0; i < ids.Count; i++) ready.Enqueue((ids[i], window[i]));
                     }
-                    budget.Token.ThrowIfCancellationRequested();
-                    if (!IsCurrent()) return new(source, LyricsTranslationOutcome.NoUsefulTranslation);
-                    if (!PlainHyLyricsProtocol.IsCompleteLine(segmentOutput)) return Failed("invalid-worker-output");
-                    segmentOutputs.Add(segmentOutput.Trim());
-                    // Independent segment admission permits reuse even within a multi-segment row.
-                    // A later row/song failure discards this request-local memo without persistence.
-                    acceptedSegments.Remember(segmentKey, segment, segmentOutput.Trim());
+                    (id, output) = ready.Dequeue();
                 }
-                var output = string.Join(" ", segmentOutputs);
+                else
+                {
+                    id = NextLine(source, pending, progress?.Position ?? TimeSpan.MinValue);
+                    var segmentOutputs = new List<string>();
+                    foreach (var segment in segments[id])
+                    {
+                        budget.Token.ThrowIfCancellationRequested();
+                        if (!IsCurrent()) return new(source, LyricsTranslationOutcome.NoUsefulTranslation);
+                        var prompt = PlainHyLyricsProtocol.BuildPrompt(segment, targetLanguage);
+                        var segmentKey = PlainLyricsSegmentMemo.CreateKey(prompt, targetLanguage, identity);
+                        string segmentOutput;
+                        if (acceptedSegments.TryGet(segmentKey, out var reused))
+                        {
+                            segmentOutput = reused;
+                            PlainLyricsMetrics.Count(PlainLyricsMetrics.Event.SegmentHit);
+                        }
+                        else
+                        {
+                            using var call = PlainLyricsMetrics.Measure(PlainLyricsMetrics.Stage.Infer);
+                            try
+                            {
+                                segmentOutput = await infer!(prompt, budget.Token).ConfigureAwait(false);
+                                call.Complete();
+                            }
+                            catch (OperationCanceledException) { call.Complete(PlainLyricsMetrics.Outcome.Cancelled); throw; }
+                        }
+                        budget.Token.ThrowIfCancellationRequested();
+                        if (!IsCurrent()) return new(source, LyricsTranslationOutcome.NoUsefulTranslation);
+                        if (!PlainHyLyricsProtocol.IsCompleteLine(segmentOutput)) return Failed("invalid-worker-output");
+                        segmentOutputs.Add(segmentOutput.Trim());
+                        // Independent segment admission permits reuse even within a multi-segment row.
+                        // A later row/song failure discards this request-local memo without persistence.
+                        acceptedSegments.Remember(segmentKey, segment, segmentOutput.Trim());
+                    }
+                    output = string.Join(" ", segmentOutputs);
+                }
                 budget.Token.ThrowIfCancellationRequested();
                 if (!IsCurrent()) return new(source, LyricsTranslationOutcome.NoUsefulTranslation);
                 // Preserve the complete response. Never crop extra lines, explanations or broken output
@@ -259,6 +286,10 @@ public sealed class PlainHyLyricsCoordinator(AiLyricsCache cache)
             // validated rows and native translations; only pending rows fail. The
             // failure returns before the complete-song validation/cache commit.
             return Failed(budget.IsCancellationRequested ? "translation-deadline" : "worker-deadline");
+        }
+        catch (TranslationServiceException error)
+        {
+            return Failed("translation-service-" + error.Failure) with { ServiceFailure = error.Failure };
         }
         catch (InferenceResourcesUnavailableException)
         {
@@ -357,20 +388,26 @@ public sealed class PlainHyLyricsBackend(PlainHyLyricsCoordinator coordinator, I
     public const string BackendId = "hy-q8-plain-beta-v1";
     public string Id => BackendId;
 
-    public Task<LyricsTranslationResult?> TryGetCachedResultAsync(string selectionId, LyricsQuery query,
+    public async Task<LyricsTranslationResult?> TryGetCachedResultAsync(string selectionId, LyricsQuery query,
         LyricsDocument source, string targetLanguage, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         source = LyricsLanguagePolicy.IdentifyProviderTranslations(source);
-        var model = AiLyricsModelCatalog.FindSelectable(selectionId);
+        var model = AiLyricsModelCatalog.FindRunnable(selectionId);
         if (model is null ||
             LyricsLanguagePolicy.EligibleIndices(source, targetLanguage).Length == 0)
-            return Task.FromResult<LyricsTranslationResult?>(null);
+            return null;
         string identity;
         try { identity = PlainHyRuntimeIdentity.For(runtime, cuda, model.Sha256); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
-        { return Task.FromResult<LyricsTranslationResult?>(null); }
-        return coordinator.TryGetCachedAsync(query, source, targetLanguage, identity, token);
+        { return null; }
+        var result = await coordinator.TryGetCachedAsync(query, source, targetLanguage, identity, token).ConfigureAwait(false);
+        if (result is not null || !AiLyricsModelCatalog.IsPrevious(model)) return result;
+        // Only the identical legacy model can consume Beta 4's manifest-based
+        // key. Current profiles are never populated from a different recording,
+        // source, target, or weight file.
+        var old = PlainHyRuntimeIdentity.Previous(model.Sha256);
+        return await coordinator.TryGetCachedAsync(query, source, targetLanguage, old, token).ConfigureAwait(false);
     }
 
     public Task<LyricsTranslationResult> TranslateAsync(AiLyricsResolvedPackage package, LyricsQuery query,
@@ -387,7 +424,7 @@ public sealed class PlainHyLyricsBackend(PlainHyLyricsCoordinator coordinator, I
         // Unannotated legacy packages remain the original 1.8B profile only. New resolutions
         // carry both catalog ID and verified bytes; neither may silently select another model.
         var model = package.ModelId is null && package.VerifiedModelSha256 is null
-            ? AiLyricsModelCatalog.ExperimentalPlain : AiLyricsModelCatalog.FindSelectable(package.ModelId ?? string.Empty);
+            ? AiLyricsModelCatalog.ExperimentalPlain : AiLyricsModelCatalog.FindRunnable(package.ModelId ?? string.Empty);
         if (model is null || (package.VerifiedModelSha256 is not null &&
                 !string.Equals(package.VerifiedModelSha256, model.Sha256, StringComparison.OrdinalIgnoreCase)) ||
             (package.ModelId is not null && package.VerifiedModelSha256 is null) ||
@@ -405,17 +442,22 @@ public sealed class PlainHyLyricsBackend(PlainHyLyricsCoordinator coordinator, I
 
 internal static class PlainHyRuntimeIdentity
 {
-    internal static string For(AiLyricsRuntimePackage runtime, CudaLyricsRuntimePackage? cuda, string modelHash)
+    // Cache identity follows the inference protocol, prompt, sampler and
+    // model. Repackaging the same worker or updating an unrelated backend
+    // must not evict a complete validated translation.
+    private static readonly string ProtocolIdentity = Convert.ToHexStringLower(
+        System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(
+            PersistentPlainLyricsRunner.ResidentProfileId + "/" + PersistentPlainLyricsRunner.ProtocolVersion)));
+
+    internal static string For(AiLyricsRuntimePackage runtime, CudaLyricsRuntimePackage? cuda, string modelHash) =>
+        PlainHyLyricsProtocol.InferenceIdentity(ProtocolIdentity, modelHash);
+
+    internal static string Previous(string modelHash)
     {
-        var identity = runtime.GetManifestCacheIdentity();
-        if (cuda is not null)
-        {
-            string cudaIdentity;
-            try { cudaIdentity = cuda.GetManifestCacheIdentity(); }
-            catch (FileNotFoundException) { return PlainHyLyricsProtocol.InferenceIdentity(identity, modelHash); }
-            identity = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
-                Encoding.UTF8.GetBytes(identity + ":cuda:" + cudaIdentity)));
-        }
-        return PlainHyLyricsProtocol.InferenceIdentity(identity, modelHash);
+        const string engine = "b492e2f0413449d69e0e37536b941e9e30c2b31c692732a5385ae8c9c6f9deab";
+        const string accelerator = "da8742d806541edf452061eec408f645be704445952a93895bc8e9d6a200215a";
+        var old = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+            Encoding.UTF8.GetBytes(engine + ":cuda:" + accelerator)));
+        return PlainHyLyricsProtocol.InferenceIdentity(old, modelHash);
     }
 }

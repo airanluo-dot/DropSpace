@@ -168,7 +168,7 @@ int main(int argc, char ** argv) {
             send({{"protocol", 1}, {"profile", "hy-q8-plain-resident-v1"}}); return 0;
         }
         if (argc < 5 || std::string(argv[1]) != "--model" || std::string(argv[3]) != "--mode") return 64;
-        auto model_profile = dropspace::model_profile::hy_mt2_1_8b_q8;
+        auto model_profile = dropspace::model_profile::hy_mt3_1_8b_q8;
         bool timings_enabled = false, prefix_enabled = false, profile_selected = false;
         for (int i = 5; i < argc; ++i) {
             const std::string option = argv[i];

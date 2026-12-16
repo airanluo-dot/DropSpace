@@ -53,6 +53,16 @@ public sealed class AiModelPackageService : IDisposable
         return await VerifyAsync(path, model, token, beforeVerification).ConfigureAwait(false) ? path : null;
     }
 
+    // Prefer the requested download. A missing replacement may reuse the
+    // previous tier only. Its complete hash is still verified before launch.
+    public string ResolveInstalledSelection(string selected)
+    {
+        var previous = AiLyricsModelCatalog.PreviousFor(selected);
+        if (previous is null || AiLyricsModelCatalog.FindSelectable(selected) is not { } current ||
+            File.Exists(Path.Combine(_root, current.Sha256 + ".gguf"))) return selected;
+        return File.Exists(Path.Combine(_root, previous.Sha256 + ".gguf")) ? previous.Id : selected;
+    }
+
     public bool HasArtifacts(string modelId)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -160,7 +170,7 @@ public sealed class AiModelPackageService : IDisposable
     }
 
     private string PartPath(AiLyricsModelDescriptor model, AiModelDeliveryManifest.Part part) =>
-        Path.Combine(_root, $"{model.Sha256}.{AiModelDeliveryManifest.Identity[..16]}.part{part.Order:D3}");
+        Path.Combine(_root, $"{model.Sha256}.{AiModelDeliveryManifest.For(model)[..16]}.part{part.Order:D3}");
 
     private IEnumerable<string> OwnedArtifacts(AiLyricsModelDescriptor model)
     {

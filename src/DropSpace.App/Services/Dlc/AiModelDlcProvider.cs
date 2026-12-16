@@ -11,6 +11,7 @@ public sealed class AiModelDlcProvider(AiLyricsService service) : IDlcPackagePro
     public IReadOnlyList<DlcPackageDescriptor> Packages { get; } = AiLyricsModelCatalog.All
         .Concat(AiLyricsModelCatalog.Legacy).Select(model => new DlcPackageDescriptor(
             model.Id, model.Name,
+            AiLyricsModelCatalog.IsPrevious(model) ? "TranslationPreviousPurpose" :
             model.Id == AiLyricsModelCatalog.ExperimentalLargePlain.Id ? "DlcLargeModelPurpose" :
             AiLyricsModelCatalog.FindSelectable(model.Id) is not null ? "DlcModelPurpose" : "DlcLegacyModelPurpose",
             model.Bytes, AiLyricsModelCatalog.FindSelectable(model.Id) is not null,

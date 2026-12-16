@@ -164,13 +164,20 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
     internal static IReadOnlyList<string> BuildArguments(string modelPath, bool gpu, string verifiedModelSha256, string gpuBackend)
     {
         if (gpuBackend is not ("vulkan" or "cuda")) throw new ArgumentOutOfRangeException(nameof(gpuBackend));
-        var model = AiLyricsModelCatalog.FindSelectableByHash(verifiedModelSha256) ??
+        var model = AiLyricsModelCatalog.FindRunnableByHash(verifiedModelSha256) ??
             throw new InvalidDataException("The resident plaintext runtime requires a pinned model.");
         var arguments = new List<string> { "--model", Path.GetFullPath(modelPath), "--mode", gpu ? gpuBackend : "cpu" };
-        if (model == AiLyricsModelCatalog.ExperimentalLargePlain)
-            arguments.AddRange(["--model-profile", "hy-mt2-7b-q8"]);
+        if (model != AiLyricsModelCatalog.ExperimentalPlain)
+            arguments.AddRange(["--model-profile", WorkerProfile(model)]);
         return arguments.AsReadOnly();
     }
+
+    private static string WorkerProfile(AiLyricsModelDescriptor model) =>
+        model == AiLyricsModelCatalog.ExperimentalPlain ? "hy-mt3-1.8b-q8" :
+        model == AiLyricsModelCatalog.ExperimentalLargePlain ? "hy-mt3-7b-q8" :
+        model == AiLyricsModelCatalog.PreviousPlain ? "hy-mt2-1.8b-q8" :
+        model == AiLyricsModelCatalog.PreviousLargePlain ? "hy-mt2-7b-q8" :
+        throw new InvalidDataException("Unknown resident model.");
 
     public async Task<string> RunPlainAsync(string executablePath, string modelPath, string prompt, string stagingDirectory,
         CancellationToken cancellationToken, string verifiedModelSha256)
@@ -178,7 +185,7 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(modelPath);
         ArgumentNullException.ThrowIfNull(prompt);
-        var model = AiLyricsModelCatalog.FindSelectableByHash(verifiedModelSha256) ??
+        var model = AiLyricsModelCatalog.FindRunnableByHash(verifiedModelSha256) ??
             throw new InvalidDataException("The resident plaintext runtime requires a verified Hy Q8 model.");
         if (Encoding.UTF8.GetByteCount(prompt) is 0 or > PlainHyLyricsProtocol.MaximumPromptBytes)
             throw new InvalidDataException("Prompt exceeds the resident runtime budget.");
@@ -497,7 +504,7 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
             // The old worker has fully exited and this owner holds the global gate.
             // GPU fallback gets a fresh reading here; an existing resident is reused
             // without pretending that its already allocated weights are still free RAM.
-            if (!gpu || actualBackend == "cuda" && model == AiLyricsModelCatalog.ExperimentalPlain)
+            if (!gpu || actualBackend == "cuda" && !AiLyricsModelCatalog.IsLarge(model))
                 CpuInferenceMemoryPolicy.EnsureAvailable(memoryBudget, _readMemorySnapshot);
             token.ThrowIfCancellationRequested();
             _logger.LogInformation("Local lyrics worker launch: backend={Backend}; model={ModelId}; hostMemoryLimitBytes={Limit}; systemReserveBytes={Reserve}.",
@@ -518,9 +525,8 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
                 (!ready.RootElement.TryGetProperty("componentId", out var component) ||
                     component.GetString() != CudaLyricsRuntimePackage.RuntimeId))
                 throw new InvalidDataException("Unexpected CUDA component handshake.");
-            if (model == AiLyricsModelCatalog.ExperimentalLargePlain &&
-                (!ready.RootElement.TryGetProperty("modelProfile", out var profile) || profile.GetString() != "hy-mt2-7b-q8"))
-                throw new InvalidDataException("The resident worker did not confirm the selected 7B resource profile.");
+            if (!ready.RootElement.TryGetProperty("modelProfile", out var profile) || profile.GetString() != WorkerProfile(model))
+                throw new InvalidDataException("The resident worker did not confirm the selected model profile.");
             _session.Device = ready.RootElement.TryGetProperty("device", out var device) ? device.Clone() : null;
             _session.IsReady = true;
             _logger.LogInformation("Local lyrics runtime ready: backend={Backend}; model={ModelId}; protocol={Protocol}.",
@@ -547,7 +553,7 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
             Volatile.Write(ref _lastFailure, null);
         }
         _logger.LogInformation("Local lyrics inference completed: operation={Operation}; backend={Backend}; model={ModelId}; cpuFallback={CpuFallback}; preferenceGeneration={Generation}.",
-            operation, observed.Backend, AiLyricsModelCatalog.FindSelectableByHash(observed.ModelSha256)?.Id,
+            operation, observed.Backend, AiLyricsModelCatalog.FindRunnableByHash(observed.ModelSha256)?.Id,
             observed.UsedCpuFallback, observed.PreferenceGeneration);
         ExecutionStatusChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -591,7 +597,7 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
         // Preserve the original GPU cause when the CPU fallback also fails.
         if (gpu || LastFailure is null) Volatile.Write(ref _lastFailure, failure);
         _logger.LogWarning("Local lyrics runtime failed: requested={Requested}; attempted={Attempted}; model={ModelId}; utc={Time}; phase={Phase}; reason={Reason}; hresult={HResult}; exitCode={ExitCode}; hostTerminated={HostTerminated}; cpuFallback={CpuFallback}; generation={Generation}.",
-            failure.RequestedBackend, failure.AttemptedBackend, AiLyricsModelCatalog.FindSelectableByHash(modelHash)?.Id,
+            failure.RequestedBackend, failure.AttemptedBackend, AiLyricsModelCatalog.FindRunnableByHash(modelHash)?.Id,
             failure.OccurredAt, session?.IsReady == true ? "inference" : "startup", reason, error.HResult,
             exitCode, hostStopped, fallback, failure.PreferenceGeneration);
         ExecutionStatusChanged?.Invoke(this, EventArgs.Empty);

@@ -49,7 +49,7 @@ public static class PlainHyLyricsProtocol
     {
         if (runtimeManifestSha256.Length != 64 || !runtimeManifestSha256.All(Uri.IsHexDigit))
             throw new ArgumentException("A pinned runtime manifest identity is required.", nameof(runtimeManifestSha256));
-        var model = AiLyricsModelCatalog.FindSelectableByHash(verifiedModelSha256) ??
+        var model = AiLyricsModelCatalog.FindRunnableByHash(verifiedModelSha256) ??
             throw new ArgumentException("A selectable pinned plaintext model identity is required.", nameof(verifiedModelSha256));
         return Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
