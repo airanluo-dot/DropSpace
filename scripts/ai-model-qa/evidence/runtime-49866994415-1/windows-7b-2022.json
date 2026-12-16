@@ -1,0 +1,77 @@
+[
+  {
+    "Id": "hy-mt3-7b-q8-plain-beta",
+    "Bytes": 8725748608,
+    "Sha256": "f116ef733c802630375183ba5f6c8f92506f2d354ed708f5b2b9efb7cf621849",
+    "snapshot": {
+      "AvailablePhysicalBytes": 14395805696,
+      "AvailableCommitBytes": 17597030400
+    }
+  },
+  {
+    "variant": "cpu",
+    "locked": true,
+    "corrected": true
+  },
+  {
+    "variant": "cpu",
+    "pass": 0,
+    "denied": true,
+    "backend": "cpu",
+    "LastExecutionUsedCpuFallback": false,
+    "ms": 78523,
+    "replyChars": 11,
+    "PeakWorkingSet64": 9341411328,
+    "PrivateMemorySize64": 9682370560
+  },
+  {
+    "variant": "cpu",
+    "pass": 1,
+    "denied": true,
+    "backend": "cpu",
+    "LastExecutionUsedCpuFallback": false,
+    "ms": 44574,
+    "replyChars": 6,
+    "PeakWorkingSet64": 9341411328,
+    "PrivateMemorySize64": 9682370560
+  },
+  {
+    "variant": "cpu",
+    "interrupted": true,
+    "stopped": true,
+    "unlocked": true
+  },
+  {
+    "variant": "avx2",
+    "locked": true,
+    "corrected": true
+  },
+  {
+    "variant": "avx2",
+    "pass": 0,
+    "denied": true,
+    "backend": "cpu",
+    "LastExecutionUsedCpuFallback": false,
+    "ms": 33416,
+    "replyChars": 11,
+    "PeakWorkingSet64": 9341353984,
+    "PrivateMemorySize64": 9682378752
+  },
+  {
+    "variant": "avx2",
+    "pass": 1,
+    "denied": true,
+    "backend": "cpu",
+    "LastExecutionUsedCpuFallback": false,
+    "ms": 5674,
+    "replyChars": 6,
+    "PeakWorkingSet64": 9341362176,
+    "PrivateMemorySize64": 9682386944
+  },
+  {
+    "variant": "avx2",
+    "interrupted": true,
+    "stopped": true,
+    "unlocked": true
+  }
+]
