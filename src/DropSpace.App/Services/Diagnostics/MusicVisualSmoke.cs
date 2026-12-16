@@ -97,6 +97,7 @@ internal static class MusicVisualSmoke
         Directory.CreateDirectory(output);
         var captures = new List<CaptureEvidence>();
         var lyricsLayoutChecks = new List<LyricsLayoutEvidence>();
+        var longLyrics = new List<object>();
         var compactRenderChecks = new List<CompactRenderEvidence>();
         var expandedRenderChecks = new List<ExpandedRenderEvidence>();
         var uiErrors = new List<string>();
@@ -148,6 +149,12 @@ internal static class MusicVisualSmoke
             expandedRenderChecks.Add(await CheckExpandedRenderLifecycleAsync(host, strings));
             stage = "lyrics-layout-regressions";
             await CheckLyricsLayoutsAsync(host, strings, lyricsLayoutChecks);
+            stage = "long-lyrics";
+            var playback = CreateFixture(strings, "long-lyrics");
+            var lyricsPage = new MusicPage(services.GetRequiredService<NativeSettingsEditor>(), playback, sessions,
+                experience, services.GetRequiredService<MediaApplicationIconService>(), strings, 0,
+                services.GetRequiredService<Services.Dlc.DlcManagerService>(), () => { });
+            await CheckLongLyricsAsync(host, lyricsPage, playback, longLyrics);
             foreach (var theme in new[] { ElementTheme.Light, ElementTheme.Dark })
             foreach (var scenario in Cases)
             {
@@ -195,7 +202,7 @@ internal static class MusicVisualSmoke
                 os = Environment.OSVersion.VersionString,
                 capturedAtUtc = DateTimeOffset.UtcNow,
                 evidenceKind = "native-winui-control-render-target-bitmap",
-                dataSource = "synthetic-only", captures, lyricsLayoutChecks, compactRenderChecks, expandedRenderChecks, uiErrors,
+                dataSource = "synthetic-only", captures, lyricsLayoutChecks, longLyrics, compactRenderChecks, expandedRenderChecks, uiErrors,
                 limitations = new[]
                 {
                     "Component captures use real controls in a diagnostic host, not the production overlay HWND or main-window shell.",
@@ -723,6 +730,79 @@ internal static class MusicVisualSmoke
             return capture;
         }
         finally { SetFixture(window, null); }
+    }
+
+    private static async Task CheckLongLyricsAsync(Window host, MusicPage page, MediaViewModel media,
+        List<object> results)
+    {
+        var root = CreateRoot(ElementTheme.Dark, 780, 660);
+        root.Children.Add(page);
+        page.SetActive(true);
+        SetFixture(host, root);
+        try
+        {
+            host.AppWindow.MoveAndResize(new RectInt32(0, 0, 812, 724));
+            host.Activate();
+            var lines = Enumerable.Range(0, 2_400).Select(i => new LyricsLine(TimeSpan.FromSeconds(i),
+                TimeSpan.FromSeconds(i + 1), $"Original {i}" + (i % 13 == 0 ? new string('W', 90) : ""), null, [])).ToArray();
+            media.Settings = media.Settings with { LyricsTranslationTarget = LyricsTranslationTarget.English };
+            media.SetLyricsDocument(new(lines, LyricsProviderKind.LocalLrc));
+            void Select(int index)
+            {
+                media.Position = media.Session.Timeline.Start + lines[index].Start;
+                media.SetLyricFrame(new(lines[index], -1, 0, 1), index);
+            }
+            Select(903);
+            await WaitForLayoutAsync(root);
+            var viewer = Descendants(page).OfType<ScrollViewer>().Single(v => v.Content is ItemsRepeater);
+            var rows = (ItemsRepeater)viewer.Content;
+            var y = viewer.TransformToVisual(page.Scroller).TransformPoint(new Point()).Y;
+            page.Scroller.ChangeView(null, y - 32, null, true);
+            await WaitForLayoutAsync(root);
+            var pageOffset = page.Scroller.VerticalOffset;
+            async Task CheckAsync(string phase, int index)
+            {
+                Select(index);
+                await WaitForLayoutAsync(root);
+                var row = rows.TryGetElement(index) as StackPanel;
+                var pos = row?.TransformToVisual(viewer).TransformPoint(new Point()).Y;
+                var realized = VisualTreeHelper.GetChildrenCount(rows);
+                var secondary = row?.Children.Count > 1 ? (TextBlock)row.Children[1] : null;
+                var translation = secondary?.Visibility == Visibility.Visible ? secondary.Text : null;
+                results.Add(new { phase, index, realized, pos, height = row?.ActualHeight, viewer.VerticalOffset,
+                    viewer.ViewportHeight, viewer.ExtentHeight, outside = page.Scroller.VerticalOffset });
+                if (row is null || row.Opacity != 1 || ((TextBlock)row.Children[0]).Text != lines[index].Text ||
+                    translation != lines[index].Secondary || realized is < 1 or > 120 ||
+                    pos < -1 || pos + row.ActualHeight > viewer.ViewportHeight + 1 ||
+                    Math.Abs(page.Scroller.VerticalOffset - pageOffset) > 1)
+                    throw new InvalidOperationException($"Invalid long lyric viewport during {phase} at {index}.");
+            }
+            await CheckAsync("mid-song", 903);
+            await CheckAsync("forward", 2_150);
+            lines = lines.Select((line, i) => line with { Secondary = $"Translation {i}", TranslationLanguage = "en" }).ToArray();
+            media.SetLyricsDocument(new(lines, LyricsProviderKind.LocalLrc));
+            await CheckAsync("translation", 2_150);
+            await CheckAsync("reverse", 12);
+            await CheckAsync("last", lines.Length - 1);
+            media.Session = media.Session with { TrackTitle = "Another track" };
+            lines = lines.Select((line, i) => line with { Text = $"Next {i}", Secondary = null }).ToArray();
+            media.SetLyricsDocument(new(lines, LyricsProviderKind.LocalLrc));
+            await CheckAsync("same-size", 0);
+            page.SetActive(false);
+            Select(1_123);
+            await WaitForPresentationFrameAsync(root);
+            page.SetActive(true);
+            await CheckAsync("resume", 1_123);
+            viewer.ChangeView(null, 0, null, true);
+            await WaitForLayoutAsync(root);
+            if (viewer.VerticalOffset > 1) throw new InvalidOperationException("Manual lyric scrolling was undone.");
+            await CheckAsync("follow", 1_124);
+        }
+        finally
+        {
+            page.SetActive(false);
+            SetFixture(host, null);
+        }
     }
 
     private static async Task WaitForLayoutAsync(FrameworkElement root)
