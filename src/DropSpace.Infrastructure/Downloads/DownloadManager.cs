@@ -144,7 +144,7 @@ public sealed class DownloadManager : IAsyncDisposable
             var item = new Work(new()
             {
                 Id = request.TaskId, Request = request, OutputPath = reservation.OutputPath,
-                CreatedAt = DateTimeOffset.UtcNow, State = DownloadTaskState.Queued
+                CreatedAt = DateTimeOffset.UtcNow, State = DownloadTaskState.Queued, Stage = DownloadStage.Queued, RunId = 1
             });
             item.Reservation = reservation;
             try { await _persistence.EnqueueCriticalAsync(item.Snapshot).ConfigureAwait(false); }
@@ -166,7 +166,7 @@ public sealed class DownloadManager : IAsyncDisposable
                 throw;
             }
             lock (_sync) { _work.Add(request.TaskId, item); _order.Add(item); }
-            Start(item);
+            Start(item, item.Snapshot);
         }
         finally { _actions.Release(); }
         Changed?.Invoke(this, EventArgs.Empty);
@@ -428,8 +428,16 @@ public sealed class DownloadManager : IAsyncDisposable
                 if (item.Snapshot.State is not (DownloadTaskState.Paused or DownloadTaskState.Failed)) return;
                 await ObserveRunAsync(item.Run).ConfigureAwait(false);
                 if (await ReconcileCommittedAsync(item, _lifetime.Token).ConfigureAwait(false)) return;
-                await SetAsync(item, DownloadTaskState.Queued).ConfigureAwait(false);
-                Start(item);
+                // Do not leave an unstartable Queued row if a full disk or
+                // locked journal rejects the new run. Keep Retry available
+                // until the same run ID and state can be persisted and started.
+                var queued = item.Snapshot with
+                {
+                    State = DownloadTaskState.Queued, Stage = DownloadStage.Queued, RunId = item.Snapshot.RunId + 1,
+                    ErrorCode = null, FinalSha256 = null, ActiveConnections = 0, BytesPerSecond = 0, UpdatedAt = DateTimeOffset.UtcNow,
+                };
+                await _persistence.EnqueueCriticalAsync(queued).ConfigureAwait(false);
+                Start(item, queued);
             }
             else
             {
@@ -454,14 +462,14 @@ public sealed class DownloadManager : IAsyncDisposable
             return item.StopCallbacks ??= stop.CancelAsync();
         }
     }
-    private void Start(Work item)
+    private void Start(Work item, DownloadTaskSnapshot queued)
     {
         var stop = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         var token = stop.Token;
         lock (_sync)
         {
             item.Stop = stop; item.StopCallbacks = null;
-            item.Snapshot = item.Snapshot with { RunId = item.Snapshot.RunId + 1, ErrorCode = null, Stage = DownloadStage.Queued, FinalSha256 = null };
+            item.Snapshot = queued;
         }
         item.Run = Task.Run(() => RunAsync(item, stop, token));
     }
@@ -469,6 +477,9 @@ public sealed class DownloadManager : IAsyncDisposable
     {
         try
         {
+            // A run waiting for a transfer slot may not publish progress
+            // for minutes. Announce it with its cancellation owner in place.
+            NotifyTask(item.Snapshot);
             var request = item.Snapshot.Request;
             if (item.Reservation is { } oldReservation && !File.Exists(oldReservation.MarkerPath)) item.Reservation = null;
             item.Reservation ??= await _reservations.ReserveAsync(request.TaskId, request.OutputDirectory, Path.GetFileName(item.Snapshot.OutputPath), token).ConfigureAwait(false);
