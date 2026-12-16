@@ -83,6 +83,11 @@ jobs:
       - name: Build the self-contained isolated Windows app
         shell: pwsh
         run: |
+          $target = "$PWD/src/DropSpace.App/Services/Diagnostics/AgentIntegrationCheck.cs"
+          Copy-Item scripts/HostedConnectionView.cs src/DropSpace.App/Services/Diagnostics/
+          $code = [IO.File]::ReadAllText($target)
+          $code = $code.Replace('            var catalogue = await ClientAsync("Catalog");', '            await ExerciseConnectionView(services, page, output, Check);' + [Environment]::NewLine + '            var catalogue = await ClientAsync("Catalog");')
+          [IO.File]::WriteAllText($target, $code)
           $project = 'src/DropSpace.App/DropSpace.App.csproj'
           dotnet restore $project --locked-mode -p:Configuration=Debug -p:Platform=x64 -p:SelfContained=true -p:WindowsAppSDKSelfContained=true -p:PublishSingleFile=false
           if ($LASTEXITCODE) {throw 'Restore failed'}
