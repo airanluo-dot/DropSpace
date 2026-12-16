@@ -9,6 +9,7 @@ namespace DropSpace.App.Controls;
 internal sealed partial class WidgetFace : Panel
 {
     public static CornerRadius Radius => new(12);
+    public const double ShortcutIconSize = 20;
     private const double Gap = 2;
     private readonly RectangleGeometry _bounds = new();
     private readonly bool _captionBelow;

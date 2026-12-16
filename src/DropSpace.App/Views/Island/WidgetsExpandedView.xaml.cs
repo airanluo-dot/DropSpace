@@ -241,7 +241,7 @@ public sealed partial class WidgetsExpandedView : UserControl
                 var busy = false;
                 var button = new Button { Content = content, MinWidth = 0, MinHeight = 0, Padding = new(4), HorizontalContentAlignment = HorizontalAlignment.Stretch, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
                 AutomationProperties.SetName(button, view.Text("Widget" + placement.Id + ".Text"));
-                var icon = new DropSpaceSymbol { SymbolKey = NativeWidgetIcons.SymbolKey(placement.Id) };
+                var icon = new DropSpaceSymbol { SymbolKey = NativeWidgetIcons.SymbolKey(placement.Id), IconSize = WidgetFace.ShortcutIconSize };
                 AutomationProperties.SetLiveSetting(value, AutomationLiveSetting.Polite);
                 if (placement.Id == NativeWidgetId.PinnedItems) title.Text = view.Text("PageTitlePinned");
                 if (placement.Id == NativeWidgetId.MusicWindow) title.Text = view.Text("PageTitleMusic");
@@ -328,7 +328,7 @@ public sealed partial class WidgetsExpandedView : UserControl
             }
             else if (placement.Id == NativeWidgetId.Settings)
             {
-                var icon = new DropSpaceSymbol { SymbolKey = NativeWidgetIcons.SymbolKey(placement.Id), IconSize = 20 };
+                var icon = new DropSpaceSymbol { SymbolKey = NativeWidgetIcons.SymbolKey(placement.Id), IconSize = WidgetFace.ShortcutIconSize };
                 title.Text = _view.Text("PageTitleSettings");
                 icon.HorizontalAlignment = HorizontalAlignment.Center;
                 content.SetPrimary(icon);
@@ -514,6 +514,7 @@ public sealed partial class WidgetsExpandedView : UserControl
         {
             stopwatch.SymbolKey = _view.StopwatchRunning ? "pause.fill" : "play.fill";
             AutomationProperties.SetName(_stopwatchButton, _view.StopwatchActionLabel);
+            ToolTipService.SetToolTip(_stopwatchButton, _view.StopwatchActionLabel);
         }
         if (_clipboardButton is not null && _clipboardAction is not null && ActionChanged(NativeWidgetId.ClipboardPause, _view.ClipboardPaused))
         {

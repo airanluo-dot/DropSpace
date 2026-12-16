@@ -95,7 +95,7 @@ internal sealed class MusicLyricRow : Grid
             var button = _seekButton = new LyricSeekButton();
             button.Click += (_, _) =>
             {
-                if (!button.Moved && button.IsLoaded && button.Visibility == Visibility.Visible)
+                if (!button.SuppressClick && button.IsLoaded && button.Visibility == Visibility.Visible)
                     SeekRequested?.Invoke(this);
             };
             Children.Add(button);
@@ -448,7 +448,8 @@ internal sealed class MusicLyricRow : Grid
 internal sealed partial class LyricSeekButton : Button
 {
     private Point? _origin;
-    internal bool Moved { get; private set; }
+    private bool _canceled;
+    internal bool SuppressClick { get; private set; }
 
     internal LyricSeekButton()
     {
@@ -462,21 +463,21 @@ internal sealed partial class LyricSeekButton : Button
 
     internal void CancelPress()
     {
-        if (_origin.HasValue) Moved = true;
+        if (_origin.HasValue) _canceled = true;
     }
 
     protected override void OnPointerPressed(PointerRoutedEventArgs e)
     {
         _origin = e.GetCurrentPoint(null).Position;
-        Moved = false;
+        _canceled = false;
         base.OnPointerPressed(e);
     }
 
     private void CheckMovement(PointerRoutedEventArgs e)
     {
-        if (_origin is not { } start || Moved) return;
+        if (_origin is not { } start || _canceled) return;
         var at = e.GetCurrentPoint(null).Position;
-        Moved = Math.Abs(at.X - start.X) > 4 || Math.Abs(at.Y - start.Y) > 4;
+        _canceled = Math.Abs(at.X - start.X) > 4 || Math.Abs(at.Y - start.Y) > 4;
     }
 
     protected override void OnPointerMoved(PointerRoutedEventArgs e)
@@ -488,15 +489,18 @@ internal sealed partial class LyricSeekButton : Button
     protected override void OnPointerReleased(PointerRoutedEventArgs e)
     {
         CheckMovement(e);
-        base.OnPointerReleased(e);
+        // Scope suppression to this release. A canceled touch must never
+        // disable a later keyboard or automation invocation.
+        SuppressClick = _canceled;
         _origin = null;
-        Moved = false;
+        try { base.OnPointerReleased(e); }
+        finally { SuppressClick = false; }
     }
 
-    protected override void OnPointerCanceled(PointerRoutedEventArgs e)
+    protected override void OnPointerCaptureLost(PointerRoutedEventArgs e)
     {
+        CancelPress();
         _origin = null;
-        Moved = false;
-        base.OnPointerCanceled(e);
+        base.OnPointerCaptureLost(e);
     }
 }
