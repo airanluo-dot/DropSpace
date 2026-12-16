@@ -90,10 +90,15 @@ jobs:
         shell: pwsh
         run: |
           $failures = @()
-          foreach($scenario in 'island-edges','batch-selection','local','timer-visual','overlay-lifecycle','timers') {
+          foreach($scenario in 'batch-selection','timers','baseline','interactive','settings-navigation','settings-restart','agent') {
             $path = "$PWD/receipts/$scenario"
+            if ($scenario.StartsWith('settings-')) { $path = "$PWD/receipts/settings" }
             $env:DROPSPACE_TEST_DATA_ROOT = $null
+            $probeSent = $false
             $params = switch ($scenario) {
+              {$_ -in 'baseline','interactive'} { @('--music-window-check',$path,'--music-check-focus',$scenario) }
+              {$_ -in 'settings-navigation','settings-restart'} { @('--agent-integration-check',$path,'--agent-check-focus',$scenario) }
+              'agent' { @('--agent-integration-check',$path) }
               {$_ -in 'en-US','zh-CN'} {
                 $env:DROPSPACE_TEST_DATA_ROOT = Join-Path ([IO.Path]::GetTempPath()) ('DropSpace-visual-'+[guid]::NewGuid().ToString('N'))
                 @('--test-mode','--music-visual-smoke','--smoke-language',$scenario)
@@ -104,8 +109,22 @@ jobs:
             }
             $p = Start-Process -PassThru -FilePath "$PWD/.local/app/DropSpace.exe" -WorkingDirectory "$PWD/.local/app" -ArgumentList $params
             $sw=[Diagnostics.Stopwatch]::StartNew()
-            while (!$p.HasExited -and $sw.Elapsed.TotalSeconds -lt 145) {
-              if ((Test-Path "$path/ready.txt") -and !(Test-Path "$path/finish.txt")) { Set-Content "$path/finish.txt" "done" }
+            while (!$p.HasExited -and $sw.Elapsed.TotalSeconds -lt 220) {
+              if ((Test-Path "$path/ready.txt") -and !(Test-Path "$path/finish.txt")) {
+                if($scenario -eq 'interactive' -and !$probeSent){
+                  $probeSent = $true
+                  foreach($command in 'session-probe','beta2-performance'){
+                    $result = "$path/command-result.json"
+                    [IO.File]::Delete($result)
+                    [IO.File]::WriteAllText("$path/command.tmp",(@{name=$command} | ConvertTo-Json -Compress))
+                    [IO.File]::Move("$path/command.tmp","$path/control.json")
+                    $limit=$sw.Elapsed.TotalSeconds+102
+                    while (!(Test-Path $result) -and !$p.HasExited -and $sw.Elapsed.TotalSeconds -lt $limit){ Start-Sleep -Milliseconds 300 }
+                    if(Test-Path $result){ Copy-Item $result "$path/$command-result.json" }
+                  }
+                }
+                Set-Content "$path/finish.txt" "done"
+              }
               Start-Sleep -Milliseconds 300
             }
             if(!$p.HasExited) { $p.Kill($true); $p.WaitForExit() }
@@ -127,6 +146,10 @@ jobs:
             receipts/*/*.png
             receipts/*/receipt.json
             receipts/*/manifest.json
+            receipts/interactive/*-result.json
+            receipts/interactive/session-probe/receipt.json
+            receipts/interactive/beta2-performance/receipt.json
+            receipts/settings/settings-*.json
             receipts/*/stage.json
             receipts/*/checks.json
             receipts/*/current.json
