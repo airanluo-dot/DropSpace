@@ -41,11 +41,11 @@ jobs:
           if-no-files-found: error
   load:
     if: inputs.platform == 'hosted-worker' && github.repository == 'airanluo-dot/DropSpace' && github.ref == 'refs/heads/build/windows-beta5-hy-mt3'
-    runs-on: windows-2025
+    runs-on: windows-2022
     strategy:
       fail-fast: false
       matrix:
-        tier: [small, 7b]
+        tier: [7b]
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
