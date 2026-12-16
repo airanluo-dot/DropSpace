@@ -52,7 +52,25 @@ function Run-Installer($exe,$flags) {
  if ($p.ExitCode -ne 0) { throw "Installer failed $($p.ExitCode)" }
 }
 function Read-Store(){
- $answer=python -c "import sqlite3,pathlib,sys,json; db=sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri()+'?mode=ro', uri=True); print(json.dumps(dict(schema=db.execute('pragma user_version').fetchone()[0], check=db.execute('pragma quick_check').fetchone()[0], ids=[v[0] for v in db.execute('select hex(id) from items where title like ? order by id',('dropspacefixture7%',))])))" "$root/data/dropspace.db"
+ $answer=@'
+import ctypes, sqlite3, pathlib, sys, json
+db = sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri()+'?mode=ro', uri=True)
+ordinal = ctypes.windll.kernel32.CompareStringOrdinal
+ordinal.argtypes = [ctypes.c_wchar_p, ctypes.c_int, ctypes.c_wchar_p, ctypes.c_int, ctypes.c_int]
+def compare(a,b):
+    res = ordinal(a, -1, b, -1, 1)
+    if res == 0: raise OSError('CompareStringOrdinal failed')
+    return res-2
+db.create_collation('DROPSPACE_PATH',compare)
+print(json.dumps(dict(
+    schema=db.execute('pragma user_version').fetchone()[0],
+    check=db.execute('pragma integrity_check').fetchone()[0],
+    orphans=len(db.execute('pragma foreign_key_check').fetchall()),
+    ids=[v[0] for v in db.execute('select hex(id) from items where title like ? order by id',('dropspacefixture7%',))],
+    files=[v[0] for v in db.execute('select hex(item_id) from file_references where original_path = ? collate DROPSPACE_PATH order by item_id',(sys.argv[2].upper(),))]
+)))
+db.close()
+'@ | python - "$root/data/dropspace.db" "$sentinel"
  if ($LASTEXITCODE -ne 0){throw 'Isolated DB read failed'}
  return $answer|ConvertFrom-Json
 }
@@ -73,6 +91,10 @@ function Exercise-Installed([string]$build,[string]$setup,[string]$sha){
   if($build -eq 'beta4'){
     Set-Clipboard -Value ('dropspacefixture7-'+[guid]::NewGuid().ToString("N"))
     Start-Sleep -Seconds 3
+    $env:TEST_SENTINEL=$sentinel
+    powershell.exe -NoLogo -NoProfile -Sta -Command 'Add-Type -AssemblyName System.Windows.Forms; $paths=[Collections.Specialized.StringCollection]::new(); $null=$paths.Add($env:TEST_SENTINEL); [Windows.Forms.Clipboard]::SetFileDropList($paths)'
+    if ($LASTEXITCODE -ne 0) { throw 'File clipboard fixture failed' }
+    Start-Sleep -Seconds 4
   }
   $w=[TestUpgrade]::Window($p.Id)
   if(!$w -or ![TestUpgrade]::Post($w,16,0,0)){throw "No active main"}
@@ -81,8 +103,8 @@ function Exercise-Installed([string]$build,[string]$setup,[string]$sha){
  }finally{if(!$p.HasExited){$p.Kill($true);$p.WaitForExit()}}
  $database=Read-Store
  $saved=Get-Content "$root/data/settings.json" -Raw|ConvertFrom-Json
- $summary[$build]=[ordered]@{hash=$hash; exit=$p.ExitCode;schema=$database.schema;check=$database.check;captured=$database.ids.Count;title=$saved.LaunchPage;provider=$saved.Lyrics.Provider;backup=$saved.Lyrics.BackupProvider;delay=$saved.Lyrics.DelayMilliseconds;secondary=$saved.Lyrics.SecondaryLyrics}
- if($database.check -ne 'ok' -or $database.schema -ne 7 -or $saved.Lyrics.DelayMilliseconds -ne -379 -or $saved.Lyrics.Provider -ne 1 -or $saved.Lyrics.BackupProvider -ne 3 -or !$saved.Lyrics.SecondaryLyrics){throw "Incompatible storage in $build"}
+ $summary[$build]=[ordered]@{hash=$hash; exit=$p.ExitCode;schema=$database.schema;check=$database.check;captured=$database.ids.Count;files=$database.files.Count;orphans=$database.orphans;title=$saved.LaunchPage;provider=$saved.Lyrics.Provider;backup=$saved.Lyrics.BackupProvider;delay=$saved.Lyrics.DelayMilliseconds;secondary=$saved.Lyrics.SecondaryLyrics}
+ if($database.orphans -ne 0 -or $database.check -ne 'ok' -or $database.schema -ne 7 -or $saved.Lyrics.DelayMilliseconds -ne -379 -or $saved.Lyrics.Provider -ne 1 -or $saved.Lyrics.BackupProvider -ne 3 -or !$saved.Lyrics.SecondaryLyrics){throw "Incompatible storage in $build"}
  return $database
 }
 $old="$work/DropSpaceSetup.exe"
@@ -92,9 +114,10 @@ try{
  $a=Exercise-Installed beta4 $old '9f82fd2aa4c1236fe6928fe2f7a23ee6c38b76916d7f0e19b18d275151765965'
  $b=Exercise-Installed beta5 "$Bundle/DropSpaceSetup.exe" (Get-FileHash "$Bundle/DropSpace.exe").Hash
  $summary.sameItem=$a.ids.Count -eq 1 -and $b.ids.Count -eq 1 -and $a.ids[0] -ceq $b.ids[0]
+ $summary.sameFile=$a.files.Count -eq 1 -and $b.files.Count -eq 1 -and $a.files[0] -ceq $b.files[0]
  $summary.legacyUnchanged=(Get-FileHash $legacy).Hash -eq $legacyHash
  $summary.externalUnchanged=(Get-FileHash $sentinel).Hash -eq $expected
- if(!$summary.sameItem -or !$summary.legacyUnchanged -or !$summary.externalUnchanged){throw "Upgrade verification failed"}
+ if(!$summary.sameFile -or !$summary.sameItem -or !$summary.legacyUnchanged -or !$summary.externalUnchanged){throw "Upgrade verification failed"}
 }finally{
  try{
    $uninstall="$dest/uninstall/unins000.exe"
