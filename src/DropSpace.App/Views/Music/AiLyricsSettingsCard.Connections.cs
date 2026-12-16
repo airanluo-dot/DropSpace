@@ -150,8 +150,24 @@ public sealed partial class AiLyricsSettingsCard
         var dialog = new TranslationProfileEditor(_strings, _service.Connections, source,
             LyricsTranslationTargetPolicy.ToLanguageTag(settings.LyricsTranslationTarget), existing);
         var entry = await dialog.ShowAsync(XamlRoot, token);
-        if (entry is null || !IsCurrent(generation)) return;
-        await _service.Profiles.SaveAsync(entry, token);
+        if (entry is null) return;
+        var draft = entry.Connection.Id;
+        if (!IsCurrent(generation))
+        {
+            _service.Connections.ForgetUsage(draft);
+            return;
+        }
+        if (existing is not null)
+        {
+            entry = entry.AsEditOf(existing);
+            if (ReferenceEquals(entry, existing))
+            {
+                _service.Connections.CombineUsage(draft, oldId);
+                return;
+            }
+        }
+        try { await _service.Profiles.SaveAsync(entry, token); }
+        catch { _service.Connections.ForgetUsage(draft); throw; }
         var id = entry.Connection.Id;
         try
         {
@@ -172,7 +188,8 @@ public sealed partial class AiLyricsSettingsCard
             else if (existing is not null)
             {
                 await _service.Profiles.DeleteAsync(oldId, CancellationToken.None);
-                _service.Connections.ForgetUsage(oldId);
+                if (entry.Connection.CachePartition != Guid.Empty) _service.Connections.CombineUsage(oldId, id);
+                else _service.Connections.ForgetUsage(oldId);
             }
             if (IsCurrent(generation)) BeginLoadProfiles(source);
         }

@@ -30,6 +30,16 @@ public sealed class TranslationAccess
         value.Contains("Bearer " + _key, StringComparison.OrdinalIgnoreCase) ||
         _key.Length >= 8 && value.Contains(_key, StringComparison.Ordinal));
 
+    public TranslationAccess AsEditOf(TranslationAccess previous)
+    {
+        var prior = previous.Connection;
+        var normalized = Connection with { Id = prior.Id, CachePartition = prior.CachePartition };
+        if (!prior.SameCredentialScope(normalized) || _key != previous._key) return this;
+        if (normalized == prior) return previous;
+        var partition = prior.CachePartition == Guid.Empty ? prior.Id : prior.CachePartition;
+        return new TranslationAccess(Connection with { CachePartition = partition }, _key);
+    }
+
     public string RevealKey(TranslationConnection intended)
     {
         if (!Connection.SameCredentialScope(intended))

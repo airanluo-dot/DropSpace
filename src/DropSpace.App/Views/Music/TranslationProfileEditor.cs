@@ -246,7 +246,11 @@ internal sealed class TranslationProfileEditor
     private void RetireAddress()
     {
         if (_password.Password.Length > 0) ClearCredential("TranslationKeyCleared");
-        else InvalidateModels();
+        else
+        {
+            _reveal.IsChecked = false;
+            InvalidateModels();
+        }
     }
 
     private void ClearCredential(string hint)
