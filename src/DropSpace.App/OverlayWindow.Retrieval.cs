@@ -66,10 +66,13 @@ public sealed partial class OverlayWindow
 
         // Search unfolds about the magnifier in the upper-right toolbar.
         // The two layout rectangles stay fixed; only their ink changes.
+        // Fade the outgoing text early. At crossover neither set of
+        // labels can obscure the other at more than 1/6 opacity.
+        static double Ink(double depth) => depth * depth * (1 + 2 * depth) / 3;
         var rest = 1 - p;
-        ExpandedPages.Opacity = rest * (.4 + .6 * rest);
+        ExpandedPages.Opacity = Ink(rest);
         PagesDepth.ScaleX = PagesDepth.ScaleY = 1 - .018 * p;
-        RetrievalView.Opacity = p * (.6 + .4 * p);
+        RetrievalView.Opacity = Ink(p);
         SearchDepth.ScaleX = SearchDepth.ScaleY = 1 - .05 * rest;
     }
 

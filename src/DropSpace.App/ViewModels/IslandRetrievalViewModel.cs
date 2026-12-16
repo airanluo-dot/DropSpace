@@ -49,11 +49,14 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
     private readonly CardRows _rows = [];
     public ObservableCollection<ItemCardViewModel> Items => _rows;
     public string Status => _status.Render(_strings);
-    public bool Empty => Items.Count == 0;
-    public bool HasSelection => SelectedItem is not null;
-    public bool CanReference => SelectedItem is { } selected && ReferenceWindowService.CanOpen(selected.Item);
-    public bool CanKeep => SelectedItem?.Item.Source == ItemSource.Recent;
-    public bool CanCopyPath => SelectedItem?.Item.File is not null;
+    // Keep the rows still during composition and debounce, but never
+    // announce a miss or act on the last query on the user's behalf.
+    public bool ResultsCurrent { get; private set; }
+    public bool Empty => ResultsCurrent && Items.Count == 0;
+    public bool HasSelection => ResultsCurrent && SelectedItem is not null;
+    public bool CanReference => ResultsCurrent && SelectedItem is { } selected && ReferenceWindowService.CanOpen(selected.Item);
+    public bool CanKeep => ResultsCurrent && SelectedItem?.Item.Source == ItemSource.Recent;
+    public bool CanCopyPath => ResultsCurrent && SelectedItem?.Item.File is not null;
     public string Query
     {
         get => _query;
@@ -69,10 +72,23 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
         get => _selected;
         set
         {
-            if (!SetProperty(ref _selected, value)) return;
-            OnPropertyChanged(nameof(HasSelection));
-            OnPropertyChanged(nameof(CanReference)); OnPropertyChanged(nameof(CanKeep)); OnPropertyChanged(nameof(CanCopyPath));
+            if (SetProperty(ref _selected, value)) NotifyActions();
         }
+    }
+
+    private void NotifyActions()
+    {
+        OnPropertyChanged(nameof(HasSelection));
+        OnPropertyChanged(nameof(CanReference)); OnPropertyChanged(nameof(CanKeep)); OnPropertyChanged(nameof(CanCopyPath));
+    }
+
+    private void SetResultsCurrent(bool current)
+    {
+        if (ResultsCurrent == current) return;
+        ResultsCurrent = current;
+        OnPropertyChanged(nameof(ResultsCurrent));
+        OnPropertyChanged(nameof(Empty));
+        NotifyActions();
     }
 
     public void SetVisible(object owner, bool visible)
@@ -98,6 +114,7 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
     {
         if (!_dispatcher.HasThreadAccess) { _dispatcher.TryEnqueue(() => RequestRefresh(reset, immediate)); return; }
         if (_disposed) return;
+        if (reset || immediate && Items.Count == 0) SetResultsCurrent(false);
         _resetPending |= reset;
         if (_owners.Count == 0 || _interactions > 0) { _pending = true; return; }
         // A passive arrival before the query starts will already be included.
@@ -142,7 +159,8 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
             ApplyResults(items, reset);
             // An interrupted search (drag, IME, hide or passive arrival)
             // must still replace the previous order on its next successful read.
-            if (revision == _revision) _resetPending = false;
+            if (revision != _revision) return;
+            _resetPending = false;
             // Only this query's previous failure is repaired by a successful read.
             // Passive arrivals must not erase copy/validation/action feedback.
             if (_statusFromRefresh)
@@ -151,14 +169,22 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
                 _status = AppUiMessage.Empty;
                 OnPropertyChanged(nameof(Status));
             }
-            OnPropertyChanged(nameof(Empty)); OnPropertyChanged(nameof(CanKeep)); OnPropertyChanged(nameof(CanReference));
-            OnPropertyChanged(nameof(CanCopyPath));
+            if (!ResultsCurrent) SetResultsCurrent(true);
+            else
+            {
+                OnPropertyChanged(nameof(Empty));
+                NotifyActions();
+            }
         }
         catch (OperationCanceledException) { }
         catch (Exception exception)
         {
             _logger.LogWarning(exception, "Island retrieval query failed.");
-            if (revision == _revision) SetStatus("SearchUnavailable", fromRefresh: true);
+            if (revision == _revision)
+            {
+                if (Items.Count == 0) SetResultsCurrent(false);
+                SetStatus("SearchUnavailable", fromRefresh: true);
+            }
         }
     }
 
@@ -206,7 +232,7 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
 
     public async Task<bool> CopyAsync(bool pathOnly = false)
     {
-        if (SelectedItem is not { } card) return false;
+        if (!ResultsCurrent || SelectedItem is not { } card) return false;
         try
         {
             var item = await ValidateAsync(card);
@@ -220,7 +246,7 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
 
     public async Task<PreviewDescriptor?> PreviewAsync(CancellationToken cancellationToken = default)
     {
-        if (SelectedItem is not { } card) return null;
+        if (!ResultsCurrent || SelectedItem is not { } card) return null;
         try
         {
             var item = await ValidateAsync(card, cancellationToken);
@@ -243,21 +269,21 @@ public sealed class IslandRetrievalViewModel : ObservableObject, IDisposable
 
     public async Task OpenReferenceAsync()
     {
-        if (SelectedItem is not { } card) return;
+        if (!ResultsCurrent || SelectedItem is not { } card) return;
         try { if (await ValidateAsync(card) is { } item) await _reference.OpenAsync(item); }
         catch (Exception exception) { ReportFailure(exception); }
     }
 
     public async Task KeepAsync()
     {
-        if (SelectedItem is not { } card || card.Item.Source != ItemSource.Recent) return;
+        if (!ResultsCurrent || SelectedItem is not { } card || card.Item.Source != ItemSource.Recent) return;
         try { await _recent.RetainAsync(card.Id); await _main.RefreshRetainedRetrievalAsync(); RequestRefresh(); }
         catch (Exception exception) { ReportFailure(exception); }
     }
 
     public async Task RemoveAsync()
     {
-        if (SelectedItem is not { } card) return;
+        if (!ResultsCurrent || SelectedItem is not { } card) return;
         try
         {
             if (card.Item.Source == ItemSource.Recent) await _recent.RemoveAsync(card.Id);
