@@ -90,7 +90,7 @@ jobs:
         shell: pwsh
         run: |
           $failures = @()
-          foreach($scenario in 'island-edges','zh-CN','en-US','timer-visual') {
+          foreach($scenario in 'island-edges','batch-selection','local','timer-visual','overlay-lifecycle','timers') {
             $path = "$PWD/receipts/$scenario"
             $env:DROPSPACE_TEST_DATA_ROOT = $null
             $params = switch ($scenario) {
