@@ -48,11 +48,32 @@ public sealed partial class MainViewModel
     private int _publishedCount;
     private bool _appendOnly = true;
 
+    // Items stays in query/cursor order (newest first). A batch is written
+    // in drop order, so using that order directly places its header last.
+    // Only arrange the projected members, never the full folded payload.
+    private IEnumerable<ItemCardViewModel> DisplayRows()
+    {
+        foreach (var card in Items)
+        {
+            if (card.BatchMetadata is not { ItemCount: > 1 } batch)
+            {
+                yield return card;
+                continue;
+            }
+            if (!card.IsBatchHeader) continue;
+            yield return card;
+            if (!card.IsBatchExpanded && !KeepsBatchSlot(card)) continue;
+            var group = _projectedBatches[batch.DropBatchId];
+            foreach (var member in group.Where(IncludeRow).OrderBy(row => row.BatchMetadata!.ItemIndex))
+                if (!ReferenceEquals(member, card)) yield return member;
+        }
+    }
+
     private void PublishRows(bool replace = false)
     {
         if (replace)
         {
-            _rows.ReplacePage(Items.Where(IncludeRow));
+            _rows.ReplacePage(_projectedBatches.Count == 0 ? Items : DisplayRows());
         }
         else if (_appendOnly && _changedBatches.Count == 0)
         {
@@ -66,11 +87,18 @@ public sealed partial class MainViewModel
                 if (!IsProjectedCard(_rows[i]) || !IncludeRow(_rows[i]))
                     _rows.RemoveAt(i);
             var index = 0;
-            foreach (var card in Items)
+            HashSet<ItemCardViewModel>? retained = null;
+            foreach (var card in DisplayRows())
             {
-                if (!IncludeRow(card)) continue;
                 if (index == _rows.Count) _rows.Add(card);
-                else if (!ReferenceEquals(_rows[index], card)) _rows.Insert(index, card);
+                else if (!ReferenceEquals(_rows[index], card))
+                {
+                    // A later page can replace a provisional header while its
+                    // old card survives. Move that card instead of duplicating it.
+                    if (_changedBatches.Count > 0) retained ??= new(_rows, ReferenceEqualityComparer.Instance);
+                    if (retained?.Contains(card) == true) _rows.Move(_rows.IndexOf(card), index);
+                    else _rows.Insert(index, card);
+                }
                 index++;
             }
         }
@@ -133,7 +161,8 @@ public sealed partial class MainViewModel
         var inPlace = members.Count <= _foldedSlots.Count && members.TrueForAll(KeepsBatchSlot);
         var expanded = !card.IsBatchExpanded;
         if (!inPlace && expanded) ReserveSlots(members, card, expanded);
-        _batchExpansion[batchId] = expanded;
+        if (expanded) _batchExpansion[batchId] = true;
+        else _batchExpansion.Remove(batchId);
         foreach (var member in members)
         {
             member.IsBatchExpanded = expanded;

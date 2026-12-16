@@ -463,6 +463,9 @@ internal static partial class BetaUiDiagnostics
         Invoke(Toggle());
         await WaitAtStageAsync(receipt, "batch-expanded-members-realized", () => cards.All(card => card.IsBatchMemberVisible) &&
             cards.All(card => list.ContainerFromItem(card) is ListViewItem { ActualHeight: > 0, Visibility: Visibility.Visible }), token);
+        var displayed = list.Items.Cast<ItemCardViewModel>().Where(card => card.DropBatchId == batch).ToArray();
+        Require(displayed.SequenceEqual(cards.OrderBy(card => card.BatchMetadata!.ItemIndex)) &&
+            ReferenceEquals(displayed[0], header), "Expanded cards did not follow the header in original drop order.");
         foreach (var card in cards) list.SelectedItems.Add(card);
         Require(list.SelectedItems.Count == 3, "The real ListView did not accept the expanded multi-selection.");
         var containers = cards.Select(card => (ListViewItem)list.ContainerFromItem(card)).ToArray();

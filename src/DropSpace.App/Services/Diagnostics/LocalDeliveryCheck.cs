@@ -134,7 +134,7 @@ internal static partial class LocalDeliveryCheck
             Check((await repository.GetAsync(image.Id))?.Source == ItemSource.Space, "Keep retains the same item identity in Space");
             BetaUiDiagnosticFixture.CheckDisplayedVersion(services.GetRequiredService<ReleaseBuildInfo>().CurrentVersion, main.CurrentVersionText, Check);
             await VerifyRetrievalAsync(services, host, checks);
-            await File.WriteAllTextAsync(Path.Combine(output, "checks.json"), JsonSerializer.Serialize(new { status = "passed", checks }, new JsonSerializerOptions { WriteIndented = true }));
+            await File.WriteAllTextAsync(Path.Combine(output, "checks.json"), JsonSerializer.Serialize(new { status = "awaiting-cleanup", checks }, new JsonSerializerOptions { WriteIndented = true }));
             await File.WriteAllTextAsync(Path.Combine(output, "ready.txt"), "Manual UI check ready; Ctrl+Alt+F11 opens the actual island. Create finish.txt here to close this isolated session.");
             // Leave actual controls available for computer-use verification, with a bounded lifetime.
             var holdUntil = DateTime.UtcNow.AddMinutes(40);
@@ -153,17 +153,31 @@ internal static partial class LocalDeliveryCheck
         catch (Exception error)
         {
             failure = error;
-            await File.WriteAllTextAsync(Path.Combine(output, "checks.json"), JsonSerializer.Serialize(new { status = "failed", checks, error = error.ToString() }, new JsonSerializerOptions { WriteIndented = true }));
         }
         finally
         {
-            if (services is not null)
+            try
             {
-                services.GetService<ReferenceWindowService>()?.Dispose();
-                services.GetService<OverlayWindowService>()?.Dispose();
-                await services.GetRequiredService<DownloadManager>().ShutdownAsync();
-                await services.DisposeAsync();
+                if (services is not null)
+                {
+                    // As in normal shutdown, release UI owners before async DI
+                    // disposal can continue on a thread-pool thread.
+                    (host?.Content as MainPage)?.Retire();
+                    services.GetService<Media.MusicWindowService>()?.Dispose();
+                    services.GetService<ReferenceWindowService>()?.Dispose();
+                    services.GetService<OverlayWindowService>()?.Dispose();
+                    await services.GetRequiredService<DownloadManager>().ShutdownAsync();
+                    await services.DisposeAsync();
+                }
             }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                failure = failure is null ? error : new AggregateException(failure, error);
+            }
+            await File.WriteAllTextAsync(Path.Combine(output, "checks.json"), JsonSerializer.Serialize(new
+            {
+                status = failure is null ? "passed" : "failed", checks, error = failure?.ToString(),
+            }, new JsonSerializerOptions { WriteIndented = true }));
             host?.Close();
         }
         return failure is null ? 0 : 1;
