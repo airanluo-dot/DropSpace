@@ -877,7 +877,7 @@ Le téléchargement n’active pas l’IA et ne modifie ni le modèle sélection
   <data name="QqMusicStateExpired" xml:space="preserve"><value>La connexion a expiré. Veuillez vous reconnecter.</value></data>
   <data name="QqMusicStateRejected" xml:space="preserve"><value>Impossible de se connecter à QQ Music. Réessayez plus tard.</value></data>
   <data name="QqMusicStateSaved" xml:space="preserve"><value>Connecté</value></data>
-  <data name="QqMusicStateSignedOut" xml:space="preserve"><value>Connectez-vous pour obtenir les paroles de QQ Music</value></data>
+  <data name="QqMusicStateSignedOut" xml:space="preserve"><value>La recherche de paroles est accessible sans connexion. Se connecter peut donner plus de résultats.</value></data>
   <data name="QqMusicStateStorageError" xml:space="preserve"><value>Impossible de restaurer la connexion. Veuillez vous reconnecter.</value></data>
   <data name="QqMusicUseLogin" xml:space="preserve"><value>Enregistrer</value></data>
   <data name="QqMusicLoginReady" xml:space="preserve"><value>Connecté</value></data>

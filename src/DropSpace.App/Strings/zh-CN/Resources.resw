@@ -879,7 +879,7 @@
   <data name="QqMusicStateExpired" xml:space="preserve"><value>登录已过期，请重新登录。</value></data>
   <data name="QqMusicStateRejected" xml:space="preserve"><value>暂时无法连接 QQ 音乐，请稍后重试。</value></data>
   <data name="QqMusicStateSaved" xml:space="preserve"><value>已登录</value></data>
-  <data name="QqMusicStateSignedOut" xml:space="preserve"><value>登录后可获取 QQ 音乐歌词</value></data>
+  <data name="QqMusicStateSignedOut" xml:space="preserve"><value>不登录也能搜词，登录后结果可能更全。</value></data>
   <data name="QqMusicStateStorageError" xml:space="preserve"><value>无法恢复登录，请重新登录。</value></data>
   <data name="QqMusicUseLogin" xml:space="preserve"><value>保存</value></data>
   <data name="QqMusicLoginReady" xml:space="preserve"><value>登录成功</value></data>
