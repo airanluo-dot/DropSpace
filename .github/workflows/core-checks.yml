@@ -10,6 +10,7 @@ on:
         default: windows
         options:
           - windows
+          - windows-setup
           - website
           - share-worker
 
@@ -48,3 +49,39 @@ jobs:
         with:
           node-version: 24
       - run: npm test --prefix share-worker
+
+  setup-only:
+    name: Isolated setup wizard QA
+    if: inputs.platform == 'windows-setup' && github.ref == 'refs/heads/verify/windows-beta5-setup' && github.repository == 'airanluo-dot/DropSpace'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Compile the real Inno script and language files with a harmless fixture payload
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Disposable Windows VM only'}
+          $null=New-Item -Type Directory -Path .local,receipts
+          $compiler=& ./scripts/Install-InnoSetup.ps1 | Select-Object -Last 1
+          . ./scripts/ReleaseVersion.ps1
+          $release=Get-DropSpaceReleaseInfo (Get-Content RELEASE_VERSION -Raw).Trim()
+          $cmd=@("/DAppVersion=$($release.SemanticVersion)","/DVersionInfoVersion=$($release.FileVersion)","/DVersionCode=$($release.VersionCode)","/DSourceExe=$env:WINDIR/System32/whoami.exe","/DOutputDir=$PWD/.local","$PWD/installer/DropSpace.iss")
+          & $compiler @cmd
+          if($LASTEXITCODE){throw 'Compile failed'}
+      - name: Exercise startup, isolation and silent update
+        shell: pwsh
+        run: |
+          ./scripts/Verify-SetupChoice.ps1 -File "$PWD/.local/DropSpaceSetup.exe"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: setup-qa-${{ github.run_id }}
+          path: |
+            receipts/*.json
+            receipts/*.png
+          retention-days: 3
