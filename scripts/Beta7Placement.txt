@@ -1,0 +1,88 @@
+using DropSpace.App.Services;
+using DropSpace.Core.Models;
+using DropSpace.Core.Island;
+using DropSpace.Core.Overlay;
+using Windows.Foundation;
+using System.Text.Json;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+
+namespace DropSpace.App;
+
+public sealed partial class OverlayWindow
+{
+    internal async Task ProbePlacement(string output, Func<string,FrameworkElement?,Task> capture, CancellationToken stop)
+    {
+        var saved=_mediaViewModel.Settings;
+        _mediaViewModel.Settings=saved with { IslandAppearance=saved.IslandAppearance with {TaskbarLeft=false,Resident=true,IdleDisplay=IslandIdleDisplay.Logo} };
+        _experience.UpdateSettings(_mediaViewModel.Settings.IslandAppearance,true);
+        _experience.Collapse();
+        var readings=new List<object>();
+        var side="";
+        var phase="";
+        OverlayCustomPlacement? committed=null;
+        void Observe(object? sender,object args) {
+            if (_resolvedPlacement.Anchor is not {} origin || _nativeRegionController.LastApplied is not {IsEmpty:false} r)return;
+            var rect=Surface.TransformToVisual(Root).TransformBounds(new Rect(0,0,Surface.ActualWidth,Surface.ActualHeight));
+            var x=AppWindow.Position.X-_monitor.EffectiveWorkLeft;
+            var y=AppWindow.Position.Y-_monitor.EffectiveWorkTop;
+            readings.Add(new{side,phase,edit=_placementEditActive,tool=PlacementTools.IsOpen,
+                native=new[]{x+r.LeftPixels,y+r.TopPixels,r.WidthPixels,r.HeightPixels},
+                visual=new[]{x+rect.X*_monitor.Scale,y+rect.Y*_monitor.Scale,rect.Width*_monitor.Scale,rect.Height*_monitor.Scale},
+                anchor=origin,arrow=DiagnosticChevrons.Collapse,
+                preview=_placementEdit.Preview,saved=committed,
+                work=new[]{_monitor.EffectiveWorkWidth,_monitor.EffectiveWorkHeight}});
+        }
+        void Save(object? s,OverlayPlacementEditEventArgs ev)=>committed=ev.Placement;
+        async Task Show(OverlayState mode,OverlayMonitorPlacement custom)
+        {
+            if(mode==OverlayState.Expanded)_experience.Open(IslandPage.Widgets);else _experience.Collapse();
+            ApplySnapshot(_viewModel.Snapshot with {State=mode},true,true,_viewModel.FileDragWakeMode, custom);
+            await WaitForMotionSettledAsync(stop).WaitAsync(TimeSpan.FromSeconds(6), stop);
+            await Task.Delay(160,stop);Observe(null,EventArgs.Empty);
+        }
+        PlacementCommitted+=Save;
+        try{
+            foreach(var it in new[]{("mid",0,0),("nw",-3000,-3000),("se",3000,3000),("sw",-3000,3000),("ne",3000,-3000)}){
+                side=it.Item1;phase="start";committed=null;
+                var center=new OverlayMonitorPlacement(OverlayPlacementMode.Custom,_monitor.EffectiveWorkWidth/(2*_monitor.Scale),
+                    _monitor.EffectiveWorkHeight/(3*_monitor.Scale));
+                await Show(OverlayState.Compact,center);
+                var initial=GetProjectedPlacement(center);
+                BeginPlacementEdit(initial,initial);
+                await Task.Delay(150,stop);
+                if(!_placementEdit.TryBeginDrag(new(0,0)))throw new Exception("Unable to begin edit");
+                PlacementTools.IsOpen=false;
+                _placementEdit.Move(new(it.Item2,it.Item3),_monitor.Scale);
+                if(!PresentPlacementEdit())throw new Exception("Cannot present");
+                _placementEdit.EndDrag();
+                PlacementConfirmActions.Visibility=Visibility.Visible;
+                ShowPlacementTools();phase="preview";await Task.Delay(300,stop);Observe(null,EventArgs.Empty);
+                if(side is "nw" or "se"){
+                    await capture(side+"-preview",null);
+                    await capture(side+"-tools",CancelPlacementButton);
+                }
+                OnConfirmPlacementClicked(PlacementConfirmActions,new RoutedEventArgs());
+                if(committed is null||_placementEditActive||PlacementTools.IsOpen)throw new Exception("Confirmation did not close");
+                var custom=new OverlayMonitorPlacement(OverlayPlacementMode.Custom,committed.X,committed.Y);
+                phase="compact";await Show(OverlayState.Compact,custom);
+                CompositionTarget.Rendering+=Observe;
+                try{
+                    phase="open";await Show(OverlayState.Expanded,custom);
+                    if(side is "nw" or "se")await capture(side+"-open",null);
+                    phase="close";await Show(OverlayState.Compact,custom);
+                }finally{CompositionTarget.Rendering-=Observe;}
+                if(side=="mid"){
+                    BeginPlacementEdit(committed,committed);var prior=committed;committed=null;
+                    CancelPlacementEdit();
+                    if(committed is not null||IsPlacementEditing||PlacementTools.IsOpen)throw new Exception("Cancel lost state");
+                }
+            }
+        }finally{
+            await File.WriteAllTextAsync(Path.Combine(output,"placement.json"),JsonSerializer.Serialize(readings));
+            PlacementCommitted-=Save;
+            _mediaViewModel.Settings=saved;_experience.UpdateSettings(saved.IslandAppearance,true);
+        }
+    }
+}
