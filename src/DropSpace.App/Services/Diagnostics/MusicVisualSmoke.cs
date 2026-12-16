@@ -216,6 +216,46 @@ internal static class MusicVisualSmoke
         Background = new SolidColorBrush(theme == ElementTheme.Dark ? Microsoft.UI.Colors.Black : Microsoft.UI.Colors.White),
     };
 
+    private static async Task CheckNativeSizeSymbolAsync(Window host, List<string> failures)
+    {
+        // A valid PathIcon.Data and correct layout dimensions do not prove
+        // that the compositor actually painted a glyph. Test both property
+        // orders and a size change back to the original outline dimensions.
+        var root = CreateRoot(ElementTheme.Dark, 96, 48);
+        var first = new DropSpaceSymbol { SymbolKey = "opticaldisc.fill", IconSize = 24 };
+        var second = new DropSpaceSymbol { IconSize = 24, SymbolKey = "opticaldisc.fill" };
+        root.ColumnDefinitions.Add(new());
+        root.ColumnDefinitions.Add(new());
+        Grid.SetColumn(second, 1);
+        root.Children.Add(first);
+        root.Children.Add(second);
+        SetFixture(host, root);
+        host.Activate();
+        await WaitForLayoutAsync(root);
+        foreach (var side in new[] { 24, 16, 24, 32 })
+        {
+            first.IconSize = second.IconSize = side;
+            await WaitForPresentationFrameAsync(root);
+            var bitmap = new RenderTargetBitmap();
+            await bitmap.RenderAsync(root).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+            var buffer = await bitmap.GetPixelsAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+            var pixels = new byte[buffer.Length];
+            using (var reader = DataReader.FromBuffer(buffer)) reader.ReadBytes(pixels);
+            int left = 0, right = 0;
+            for (int offset = 0; offset < pixels.Length; offset += 4)
+            {
+                if (pixels[offset + 3] == 0 || pixels[offset] < 32 && pixels[offset + 1] < 32 && pixels[offset + 2] < 32)
+                    continue;
+                if (offset / 4 % bitmap.PixelWidth < bitmap.PixelWidth / 2) left++;
+                else right++;
+            }
+            var expectedSide = side * root.XamlRoot.RasterizationScale;
+            if (Math.Min(left, right) < .25 * expectedSide * expectedSide)
+                failures.Add($"The {side} DIP disc did not render in both property orders ({left}, {right} pixels).");
+        }
+        SetFixture(host, null);
+    }
+
     private static async Task<CompactRenderEvidence> CheckCompactRenderLifecycleAsync(Window window, IAppStringLocalizer strings)
     {
         var failures = new List<string>();
@@ -226,6 +266,7 @@ internal static class MusicVisualSmoke
         };
         media.IsReducedMotion = true; // Observe settled capsule geometry at exact target levels.
         media.Spectrum = new SpectrumFrame(AudioCaptureMode.ProcessLoopback, [0, .2, .4, .6, .8, 1], 1);
+        await CheckNativeSizeSymbolAsync(window, failures);
         var compact = new MediaCompactView { ViewModel = media, Width = 280, Height = 64 };
         var scaleHost = new Viewbox { Child = compact, Stretch = Stretch.Uniform, UseLayoutRounding = false };
         var root = CreateRoot(ElementTheme.Dark, 560, 180);
