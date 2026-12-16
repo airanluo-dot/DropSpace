@@ -34,26 +34,42 @@ if ($state.Minimum -ne 0 -or $state.Maximum -ne 282 -or $area.Width -lt 200 -or 
 $y=[int]($area.Top+$area.Height/2)
 function Move-Fixture([int]$x){
   if(![PointerFixture]::Owned($AppId,$x,$y)){ throw "Unexpected surface occluding fixture" }
-  [System.Windows.Forms.Cursor]::Position=[System.Drawing.Point]::new($x,$y)
+  $screen=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  [PointerFixture]::mouse_event(0x8001, [uint32](65535*$x/($screen.Width-1)), [uint32](65535*$y/($screen.Height-1)), 0,[UIntPtr]::Zero)
 }
 $start=[int]($area.Left+11+($area.Width-22)*$player.Current.Value/282)
 $end=[int]($area.Left+11+($area.Width-22)*120/282)
 $before=$player.Current.Value
+Write-Host "Fixture slider $area, position $before, x from $start to $end at y $y"
 Move-Fixture $start
-Start-Sleep -Milliseconds 55
+Start-Sleep -Milliseconds 120
+$records=@()
 $time=[DateTimeOffset]::UtcNow
 try{
   [PointerFixture]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+  Start-Sleep -Milliseconds 120
   foreach ($i in 1..12){
     Move-Fixture ([int]($start+($end-$start)*$i/12))
-    Start-Sleep -Milliseconds 22
+    Start-Sleep -Milliseconds 55
+    $x=[System.Windows.Forms.Cursor]::Position.X
+    $records+=@([ordered]@{x=$x;buttons=[int][System.Windows.Forms.Control]::MouseButtons;value=$player.Current.Value})
+    Write-Host "Move $i to $x yields $($player.Current.Value)"
+    if($i -in 3,9) {
+      $frame=[System.Drawing.Bitmap]::new(([int]$area.Width),([int]$area.Height))
+      $g=[System.Drawing.Graphics]::FromImage($frame)
+      try {
+        $g.CopyFromScreen(([int]$area.Left),([int]$area.Top),0,0,$frame.Size)
+        $frame.Save("$Folder/slider-$i.png",[System.Drawing.Imaging.ImageFormat]::Png)
+      } finally {$g.Dispose();$frame.Dispose()}
+    }
   }
 } finally { [PointerFixture]::mouse_event(4,0,0,0,[UIntPtr]::Zero) }
 $up=[DateTimeOffset]::UtcNow
 Start-Sleep -Milliseconds 600
 $first=$player.Current.Value
 $seek=[DateTimeOffset]::UtcNow
+Write-Host "First reported value $first"
 $player.SetValue(45)
 Start-Sleep -Milliseconds 660
 $second=$player.Current.Value
-@{ begin=$time.ToString('o');release=$up.ToString('o'); second=$seek.ToString('o'); before=$before; afterDrag=$first; afterSecond=$second; width=$area.Width }|ConvertTo-Json|Set-Content "$Folder/controls.json" -Encoding UTF8
+@{ begin=$time.ToString('o');release=$up.ToString('o'); second=$seek.ToString('o'); before=$before; afterDrag=$first; afterSecond=$second; width=$area.Width; movements=$records }|ConvertTo-Json -Depth 5|Set-Content "$Folder/controls.json" -Encoding UTF8

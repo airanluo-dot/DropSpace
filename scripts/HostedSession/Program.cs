@@ -113,11 +113,11 @@ try
     }
     File.WriteAllText(Path.Combine(path,"seek.txt"), "fixture controls");
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(14));
+    var received = new List<double>();
     for (int i=0; i<2; i++)
     {
         var requested = await requests.Reader.ReadAsync(timeout.Token);
-        if (i == 0 && Math.Abs(requested.TotalSeconds - 120) > 4 || i == 1 && Math.Abs(requested.TotalSeconds - 45) > .5)
-            throw new InvalidOperationException("The app sent an unexpected seek");
+        received.Add(requested.TotalSeconds);
         await Task.Delay(150);
         Position(requested.TotalSeconds);
         await Task.Delay(60);
@@ -125,6 +125,8 @@ try
     }
     await Task.Delay(800);
     if (requests.Reader.TryPeek(out _)) throw new InvalidOperationException("Duplicate seek");
+    if (Math.Abs(received[0] - 120) > 4 || Math.Abs(received[1] - 45) > .5)
+        throw new InvalidOperationException("Unexpected seek position");
     Status(MediaPlaybackStatus.Stopped);
     controls.IsEnabled = false;
     Emit(new { complete = true });
