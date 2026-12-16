@@ -173,7 +173,9 @@ public sealed partial class MainViewModel
         {
             if (!current.TryUpdate(item)) return false;
             RefreshPrimaryQuickActions(current);
-            return pinnedOnly && !current.IsPinned && RemoveMainProjectionCard(current);
+            if (pinnedOnly && !current.IsPinned) return RemoveMainProjectionCard(current);
+            if (current.DropBatchId is { } batchId) RefreshBatchPinActions([batchId]);
+            return false;
         }
         if (!pinnedOnly || !item.IsPinned) return false;
         if (HasMoreItems && _projectionCursor is { } cursor &&

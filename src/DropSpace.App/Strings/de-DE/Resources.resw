@@ -283,6 +283,7 @@
   <data name="CollapseBatch" xml:space="preserve"><value>Einklappen</value></data>
   <data name="ExpandBatch" xml:space="preserve"><value>Erweitern</value></data>
   <data name="PinBatchButton.Content" xml:space="preserve"><value>Gruppe anheften</value></data>
+  <data name="UnpinBatch" xml:space="preserve"><value>Gruppe lösen</value></data>
   <data name="RemoveBatchButton.Content" xml:space="preserve"><value>Gruppe entfernen</value></data>
   <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>An der Windows 11-Taskleiste andocken</value></data>
   <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>Die Dynamic Island öffnet sich von der Taskleiste aus zur Bildschirmmitte hin.</value></data>

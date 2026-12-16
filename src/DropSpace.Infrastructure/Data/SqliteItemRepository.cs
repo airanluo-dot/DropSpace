@@ -769,6 +769,35 @@ public sealed partial class SqliteItemRepository(
         ORDER BY i.created_at_utc, i.id
         """;
 
+    // One indexed probe per uncertain header in one read. Find a single
+    // unpinned counterexample without joining payloads or paging the group.
+    public Task<IReadOnlySet<Guid>> QueryFullyPinnedBatchesAsync(
+        IReadOnlyCollection<Guid> dropBatchIds, CancellationToken cancellationToken = default) =>
+        Task.Run<IReadOnlySet<Guid>>(async () =>
+        {
+            var result = new HashSet<Guid>();
+            if (dropBatchIds.Count == 0) return result;
+            await using var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT batch.value FROM json_each(@ids) AS batch
+                WHERE EXISTS (
+                    SELECT 1 FROM items i
+                    WHERE i.pending_delete_token IS NULL AND i.metadata_json IS NOT NULL
+                      AND CASE WHEN json_valid(i.metadata_json) THEN json_extract(i.metadata_json, '$.DropBatchId') END = batch.value
+                ) AND NOT EXISTS (
+                    SELECT 1 FROM items i
+                    WHERE i.pending_delete_token IS NULL AND i.metadata_json IS NOT NULL AND i.is_pinned = 0
+                      AND CASE WHEN json_valid(i.metadata_json) THEN json_extract(i.metadata_json, '$.DropBatchId') END = batch.value
+                );
+                """;
+            command.Parameters.AddWithValue("@ids", JsonSerializer.Serialize(dropBatchIds));
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                result.Add(Guid.Parse(reader.GetString(0)));
+            return result;
+        }, cancellationToken);
+
     // Pin and remove target the entire stored batch, even when the UI shows
     // only one page. Neither operation needs the five payload joins or bodies.
     public Task<DropBatchSelection> QueryDropBatchSelectionAsync(

@@ -616,7 +616,7 @@ public sealed partial class MainPage : Page
 
     private async void OnPinBatchClicked(object sender, RoutedEventArgs args)
     {
-        if (GetCard(sender) is { } card)
+        if (GetCard(sender) is { BatchPinReady: true } card)
         {
             await RunAsync(() => _viewModel.ToggleBatchPinAsync(card));
         }

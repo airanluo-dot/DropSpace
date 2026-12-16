@@ -88,6 +88,11 @@ public interface IItemRepository
         return new ItemQueryPage(items, null, false);
     }
 
+    /// <summary>Resolves whole-group pin actions for incomplete search or cursor pages.</summary>
+    Task<IReadOnlySet<Guid>> QueryFullyPinnedBatchesAsync(
+        IReadOnlyCollection<Guid> dropBatchIds,
+        CancellationToken cancellationToken = default);
+
     Task<DropBatchSelection> QueryDropBatchSelectionAsync(
         Guid dropBatchId,
         CancellationToken cancellationToken = default);

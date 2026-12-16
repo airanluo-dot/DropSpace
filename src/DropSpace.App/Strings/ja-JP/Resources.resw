@@ -283,6 +283,7 @@
   <data name="CollapseBatch" xml:space="preserve"><value>折りたたむ</value></data>
   <data name="ExpandBatch" xml:space="preserve"><value>拡大する</value></data>
   <data name="PinBatchButton.Content" xml:space="preserve"><value>グループをピン留め</value></data>
+  <data name="UnpinBatch" xml:space="preserve"><value>グループのピン留めを解除</value></data>
   <data name="RemoveBatchButton.Content" xml:space="preserve"><value>グループの削除</value></data>
   <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>Windows 11 のタスクバーに配置</value></data>
   <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>タスクバーの位置に合わせて、デスクトップの内側に展開します。</value></data>

@@ -931,13 +931,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             await TogglePinAsync(card, cancellationToken);
             return;
         }
+        if (card.BatchPinned is not { } displayedState) return;
         var members = await _repository.QueryDropBatchSelectionAsync(batchId, cancellationToken);
         if (members.Ids.Count == 0)
         {
             return;
         }
 
-        await _pinItems.ToggleAsync(members, cancellationToken);
+        // The group may have changed between a click and this read. Never
+        // perform the opposite of the action displayed when it was pressed.
+        if (members.AllPinned == displayedState)
+            await _pinItems.ToggleAsync(members, cancellationToken);
         await ReloadAsync(cancellationToken);
         await PublishSpaceProjectionChangedAsync(cancellationToken);
     }

@@ -283,6 +283,7 @@
   <data name="CollapseBatch" xml:space="preserve"><value>접기</value></data>
   <data name="ExpandBatch" xml:space="preserve"><value>펼치기</value></data>
   <data name="PinBatchButton.Content" xml:space="preserve"><value>그룹 고정</value></data>
+  <data name="UnpinBatch" xml:space="preserve"><value>그룹 고정 해제</value></data>
   <data name="RemoveBatchButton.Content" xml:space="preserve"><value>그룹 삭제</value></data>
   <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>Windows 11 작업 표시줄에 고정</value></data>
   <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>아일랜드가 현재 작업 표시줄에서 바탕 화면 안쪽으로 펼쳐집니다.</value></data>

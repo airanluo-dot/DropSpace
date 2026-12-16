@@ -283,6 +283,7 @@
   <data name="CollapseBatch" xml:space="preserve"><value>Recolher</value></data>
   <data name="ExpandBatch" xml:space="preserve"><value>Expandir</value></data>
   <data name="PinBatchButton.Content" xml:space="preserve"><value>Fixar grupo</value></data>
+  <data name="UnpinBatch" xml:space="preserve"><value>Desafixar grupo</value></data>
   <data name="RemoveBatchButton.Content" xml:space="preserve"><value>Remover grupo</value></data>
   <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>Fixar na barra de tarefas do Windows 11</value></data>
   <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>A ilha se expande da barra de tarefas em direção ao centro da área de trabalho.</value></data>
