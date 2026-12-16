@@ -20,7 +20,8 @@ public static class WakeCheck{
  }
 }
 '@
-$previous="$PWD/.local/previous.exe"
+$null=New-Item -ItemType Directory "$PWD/.local/older"
+$previous="$PWD/.local/older/DropSpace.exe"
 curl.exe --fail --location --silent --show-error --retry 2 -o $previous 'https://github.com/airanluo-dot/DropSpace/releases/download/v1.4.0-beta.4/DropSpace.exe'
 if($LASTEXITCODE -or (Get-FileHash $previous).Hash -ne '9f82fd2aa4c1236fe6928fe2f7a23ee6c38b76916d7f0e19b18d275151765965'){throw 'Unexpected baseline'}
 $report=[ordered]@{}
@@ -53,7 +54,7 @@ foreach($build in 'b4','b5'){
  $publisher=Start-Process -PassThru -FilePath "$PWD/.local/player/HostedSession.exe" -ArgumentList @("$root/transport","stacks")
  $trace="$root/stacks.jsonl";$timer=[Diagnostics.Stopwatch]::StartNew();$app=$null;$window=[IntPtr]::Zero
  $list=[Collections.Generic.List[object]]::new()
- $info=[ordered]@{}
+ $info=[ordered]@{stage="launch";progress=@();songs=@()}
  $report[$build]=$info
  try{
   while(!(Test-Path "$root/transport/ready.txt")){
@@ -63,11 +64,14 @@ foreach($build in 'b4','b5'){
   $env:DROPSPACE_TEST_DATA_ROOT=$root
   $env:DROPSPACE_LYRICS_TRACE=$trace
   $app=Start-Process -PassThru -FilePath $exe -WorkingDirectory (Split-Path $exe) -ArgumentList @('--test-mode','--smoke-language','en-US')
-  while($window -eq [IntPtr]::Zero){
-    if($app.HasExited -or $timer.Elapsed.TotalSeconds -gt 55){throw 'No window'}
-    Start-Sleep -Milliseconds 320
-    $window=[OwnScreen]::FindOwnedWindow($app.Id)
+  $info.stage='wait-for-frozen-lyric'
+  while(!(Test-Path $trace) -or !(Select-String -LiteralPath $trace -SimpleMatch '"stage":"ui-source"' -Quiet)){
+    if($app.HasExited -or $timer.Elapsed.TotalSeconds -gt 50){throw "Window not ready for $build, exited $($app.HasExited)"}
+    Start-Sleep -Milliseconds 200
   }
+  $window=[OwnScreen]::FindOwnedWindow($app.Id)
+  if($window -eq [IntPtr]::Zero){throw 'Missing music window'}
+  $info.stage='measuring'
   $null=[OwnScreen]::ShowWindowAsync($window,3)
   Start-Sleep -Seconds 3
   Set-Content "$root/transport/start.txt" "begin"
@@ -83,6 +87,7 @@ foreach($build in 'b4','b5'){
   $info.peakWorking=$app.PeakWorkingSet64
   $info.cpu=$app.TotalProcessorTime.TotalMilliseconds
   $info.handles=$app.HandleCount
+  $info.stage="completed"
  }finally{
   if($app -and !$app.HasExited){
     if($window -ne [IntPtr]::Zero){$null=[OwnScreen]::Post($window,16,0,0)}
@@ -93,11 +98,15 @@ foreach($build in 'b4','b5'){
   $env:DROPSPACE_LYRICS_TRACE=$null
   $env:DROPSPACE_TEST_DATA_ROOT=$null
   $info.samples=$list.ToArray()
+  if(Test-Path "$root/transport/publisher.jsonl"){
   $info.songs=@(Get-Content "$root/transport/publisher.jsonl" |ForEach-Object {$rec=$_|ConvertFrom-Json -DateKind Offset;if($rec.data.metadata -and $rec.data.metadata -ne 'Init'){@{id=$rec.data.metadata;ms=$rec.time.ToUnixTimeMilliseconds()}}})
+  }
+  if(Test-Path $trace){
   $info.progress=@(Get-Content $trace |ForEach-Object{$row=$_|ConvertFrom-Json -DateKind Offset
        if($row.stage -eq 'ui-source' -or ($row.request -eq 'playback' -and $row.data.frameMs -gt 80)){
         @{time=$row.time.ToUnixTimeMilliseconds();stage=$row.stage;lines=$row.data.lines;gap=$row.data.frameMs}
        }})
+  }
   $report|ConvertTo-Json -Depth 8|Set-Content receipts/density.json
  }
  Start-Sleep -Seconds 2
