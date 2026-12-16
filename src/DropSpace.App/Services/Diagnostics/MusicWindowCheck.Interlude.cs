@@ -115,6 +115,51 @@ internal static partial class MusicWindowCheck
             check(media.LyricsStatusText.Length > 0 &&
                 JsonSerializer.SerializeToElement(window.LayoutSnapshot).GetProperty("EmptyLyricStatus").GetString() == media.LyricsStatusText,
                 "lyrics", "The empty window presents the shared lookup status", null);
+
+            var longTrack = Enumerable.Range(0, 2_400).Select(i =>
+            {
+                var start = At(i * 8 + 5);
+                var end = start + At(2);
+                var text = $"Line {i}";
+                return new LyricsLine(start, end, text, null, [new(text, start, end)]);
+            }).ToArray();
+            media.Session = media.Session with { PlaybackState = MediaPlaybackState.Paused,
+                Timeline = media.Session.Timeline with { End = At(19_208) } };
+            document = new(longTrack, LyricsProviderKind.LocalLrc);
+            media.SetLyricsDocument(document);
+            media.LyricsStatus = LyricsQueryStatus.Found;
+            async Task CheckJump(int index, string phase, bool gap = false, bool translation = false)
+            {
+                Position(index * 8 + (gap ? 10 : 5.5));
+                await Task.Delay(650);
+                var state = JsonSerializer.SerializeToElement(window.LayoutSnapshot);
+                var rows = state.GetProperty("RealizedLyricRows").GetInt32();
+                var actual = state.GetProperty("LyricAnchor").GetInt32();
+                var center = state.GetProperty("LyricAnchorCenter").GetDouble();
+                var height = state.GetProperty("LyricViewportHeight").GetDouble();
+                var highlighted = state.GetProperty("ActiveHighlightedCharacters").GetDouble();
+                var dots = state.GetProperty("InterludeDisplayed").GetBoolean();
+                var translated = state.GetProperty("ActiveTranslationDisplayed").GetBoolean();
+                check(actual == index && rows is > 0 and < 100 && center > 0 && Math.Abs(center - height / 2) < 3 &&
+                    dots == gap && translated == translation && (gap ? highlighted == 0 : highlighted > 0),
+                    "long-lyrics", phase, new { index, actual, rows, center, height, highlighted, dots, translated });
+            }
+            await CheckJump(2_159, "Seek to a timed word beyond the former page boundary");
+            await CheckJump(17, "Recycle the interlude anchor on a backwards seek", gap: true);
+            await CheckJump(2_399, "Return to the last timed word");
+            media.IsReducedMotion = true;
+            Position(9_505);
+            Position(5);
+            await CheckJump(2_001, "Rapid position changes with reduced motion");
+            longTrack = longTrack.Select((line, i) => line with { Secondary = $"译文 {i}", TranslationLanguage = "zh-CN" }).ToArray();
+            document = new(longTrack, LyricsProviderKind.LocalLrc);
+            media.SetLyricsDocument(document);
+            await CheckJump(2_001, "Keep the highlighted word centered when its translation arrives", translation: true);
+            music.SetLyricsVisible(false);
+            Position(30);
+            await Task.Delay(100);
+            music.SetLyricsVisible(true);
+            await CheckJump(3, "Reveal a different translated line while paused", translation: true);
         }
         finally { islandHost.Close(); }
     }

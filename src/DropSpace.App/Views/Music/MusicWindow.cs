@@ -318,6 +318,7 @@ public sealed partial class MusicWindow : Window
         get
         {
             _root.UpdateLayout();
+            FrameworkElement? anchor = _interludeIndex >= 0 ? _interlude : _rows[_activeLyric];
             return new
             {
                 RootWidth = _root.ActualWidth, RootHeight = _root.ActualHeight,
@@ -338,6 +339,8 @@ public sealed partial class MusicWindow : Window
                 LyricScrollableHeight = _lyricsScroll.ScrollableHeight,
                 ActiveHighlightedCharacters = _rows[_activeLyric]?.HighlightedCharacters ?? 0,
                 RealizedLyricRows = _rows.Realized.Count,
+                LyricAnchorCenter = anchor is { IsLoaded: true } ?
+                    anchor.TransformToVisual(_lyricsScroll).TransformPoint(new Point(0, anchor.ActualHeight / 2)).Y : -1,
                 LyricEffects = _rows.Realized.Where(r => r.Value.EffectReady)
                     .Select(r => new { Index = r.Key, r.Value.BlurAmount }).OrderBy(r => r.Index).ToArray(),
                 LyricEffectFailures = _rows.Realized.Values.Select(row => row.EffectFailure).Where(value => value is not null).Distinct().ToArray(),
