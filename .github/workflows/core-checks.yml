@@ -89,9 +89,14 @@ jobs:
         shell: pwsh
         run: |
           $failures = @()
-          foreach($scenario in 'interlude','batch-selection','overlay-lifecycle','portrait','beta2','local') {
+          foreach($scenario in 'island-edges','zh-CN','en-US','timer-visual') {
             $path = "$PWD/receipts/$scenario"
+            $env:DROPSPACE_TEST_DATA_ROOT = $null
             $params = switch ($scenario) {
+              {$_ -in 'en-US','zh-CN'} {
+                $env:DROPSPACE_TEST_DATA_ROOT = Join-Path ([IO.Path]::GetTempPath()) ('DropSpace-visual-'+[guid]::NewGuid().ToString('N'))
+                @('--test-mode','--music-visual-smoke','--smoke-language',$scenario)
+              }
               {$_ -in 'interlude','portrait','beta2'} { @('--music-window-check',$path,'--music-check-focus',$scenario) }
               'local' { @('--local-delivery-check',$path) }
               default { @('--beta-ui-diagnostics','--beta-ui-output',$path,'--beta-ui-scenario',$scenario) }
@@ -104,6 +109,9 @@ jobs:
             }
             if(!$p.HasExited) { $p.Kill($true); $p.WaitForExit() }
             $p.Refresh()
+            if($env:DROPSPACE_TEST_DATA_ROOT -and (Test-Path "$env:DROPSPACE_TEST_DATA_ROOT/captures")) {
+              Copy-Item "$env:DROPSPACE_TEST_DATA_ROOT/captures" -Destination $path -Recurse
+            }
             Write-Host "$scenario exited with $($p.ExitCode) in $($sw.ElapsedMilliseconds) ms"
             if ($p.ExitCode -ne 0) { $failures += $scenario }
           }
@@ -117,6 +125,7 @@ jobs:
             receipts/system.json
             receipts/*/*.png
             receipts/*/receipt.json
+            receipts/*/manifest.json
             receipts/*/stage.json
             receipts/*/checks.json
             receipts/*/current.json
