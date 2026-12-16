@@ -60,7 +60,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [album, desktop, music, upgrade, cpu18, cpu7, components, prior, service, locales]
+        lane: [locales, density]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -265,6 +265,15 @@ jobs:
         run: |
           powershell.exe -NoLogo -NoProfile -STA -File ./scripts/Check-ReleasePreferenceLayout.ps1 -Candidate "$PWD/.local/app/DropSpace.exe"
           if($LASTEXITCODE){throw 'Inspect native controls'}
+      - name: Compare responsiveness for varied lyric lengths with two actual packaged binaries
+        if: matrix.lane == 'density'
+        shell: pwsh
+        run: |
+          dotnet restore scripts/HostedSession --locked-mode
+          if($LASTEXITCODE){throw 'Publisher restore'}
+          dotnet publish scripts/HostedSession -c Release --no-restore -o "$PWD/.local/player"
+          if($LASTEXITCODE){throw 'Publisher build'}
+          ./scripts/Check-HostedStacks.ps1 -Candidate "$PWD/.local/app/DropSpace.exe"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:

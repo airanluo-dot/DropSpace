@@ -49,13 +49,17 @@ function Wait-Control($name){
     throw "Missing $name"
 }
 function Expand-Section($name){
-    foreach($node in $root.FindAll($all,(New-Object Windows.Automation.PropertyCondition($byName,$name)))){
-      $pattern=$null
-      if($node.Current.ProcessId -eq $app.Id -and $node.TryGetCurrentPattern($expand,[ref]$pattern)){
-        if($pattern.Current.ExpandCollapseState -ne 'Expanded'){$pattern.Expand()}
-        return
+    $timer=[Diagnostics.Stopwatch]::StartNew()
+    do{
+      foreach($node in $root.FindAll($all,(New-Object Windows.Automation.PropertyCondition($byName,$name)))){
+        $pattern=$null
+        if($node.Current.ProcessId -eq $app.Id -and $node.TryGetCurrentPattern($expand,[ref]$pattern)){
+          if($pattern.Current.ExpandCollapseState -ne 'Expanded'){$pattern.Expand()}
+          return
+        }
       }
-    }
+      Start-Sleep -Milliseconds 110
+    }while($timer.Elapsed.TotalMilliseconds -lt 4500)
     throw "Unavailable expander $name"
 }
 function Capture-View([string]$suffix){
