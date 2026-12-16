@@ -11,6 +11,7 @@ on:
         options:
           - windows
           - windows-ui
+          - windows-connections
           - windows-baseline
           - website
           - share-worker
@@ -194,4 +195,75 @@ jobs:
             receipts/*/receipt.json
             receipts/*/checks.json
             receipts/*/*-check/*.json
+          retention-days: 4
+
+  windows-connections:
+    name: Functional loopback and temporary trust stores
+    if: inputs.platform == 'windows-connections' && github.ref == 'refs/heads/verify/windows-beta5-ui'
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: b75fcf0d1e9058a2c67788510c99c195b4395f8b
+          path: .local/archive
+          sparse-checkout: tests/DropSpace.Infrastructure.Tests
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: 10.0.401
+      - name: Exercise only the isolated local protocols and stores against the candidate
+        shell: pwsh
+        run: |
+          $project="scripts/ConnectionChecks"
+          $src=".local/archive/tests/DropSpace.Infrastructure.Tests"
+          $fixtureNames=@(
+            'ClipboardWireBudgetTests.cs',
+            'DropLinkAuthenticationMiddlewareTests.cs',
+            'DropLinkChunkLedgerTests.cs',
+            'DropLinkClientCancellationNativeSmokeTests.cs',
+            'DropLinkNonceCacheTests.cs',
+            'DropLinkPairingAdmissionTests.cs',
+            'DropLinkPairingProtocolTests.cs',
+            'DropLinkReplayCacheTests.cs',
+            'DropLinkReplayLifetimeTests.cs',
+            'DropLinkSingleFlightTests.cs',
+            'InternetShareByteBudgetTests.cs',
+            'InternetShareRevokeStoreTests.cs',
+            'NearbyShareAdmissionTests.cs',
+            'NearbyShareManagementTests.cs',
+            'NearbyShareRangeTests.cs',
+            'NetworkRoundTwoRegressionTests.cs',
+            'PairingRoundTripNativeTests.cs',
+            'PairingShutdownRegressionTests.cs',
+            'PeerTrustLifecycleTests.cs',
+            'Preview16NetworkPolicyTests.cs',
+            'TransferSourceByteBoundaryTests.cs',
+            'WindowsDnsSdDiscoveryTests.cs'
+          )
+          foreach ($file in $fixtureNames) {Copy-Item "$src/$file" $project}
+          dotnet restore $project --locked-mode
+          if($LASTEXITCODE){throw 'Archived fixture build dependencies'}
+          dotnet test $project -c Release --no-restore --logger "trx;LogFileName=connections.trx" --results-directory "$PWD/.local/results" *> "$PWD/.local/test.log"
+          $code = $LASTEXITCODE
+          if(!(Test-Path .local/results/connections.trx)){
+            Get-Content .local/test.log|Select-String 'error CS' |Select-Object -First 10
+            throw 'No execution result'
+          }
+          $xml=[xml](Get-Content .local/results/connections.trx -Raw)
+          $results=foreach($result in $xml.TestRun.Results.UnitTestResult) {
+            $case=$xml.TestRun.TestDefinitions.UnitTest | Where-Object { $_.id -eq $result.testId } | Select-Object -First 1
+            [ordered]@{test=$result.testName;group=$case.TestMethod.className;status=$result.outcome;elapsed=$result.duration;failure=($result.Output.ErrorInfo.Message -split '\r?\n'|Select-Object -First 1)}
+          }
+          $results|ConvertTo-Json -Depth 4 | Set-Content connections.json
+          $results | Group-Object -Property {$_.status} | ForEach-Object {Write-Host $_.Name $_.Count}
+          if($code){throw 'Review recorded outcomes'}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: connections-${{ github.run_id }}
+          path: connections.json
           retention-days: 4
