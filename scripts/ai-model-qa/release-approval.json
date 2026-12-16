@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "status": "owner-directed-experimental-model-upgrade",
-  "reason": "Explicit Beta selection of both original Tencent Hy-MT3 Q8_0 profiles. Earlier model experiments have stopped. Two synthetic sets have mixed results. The selected weights have no general quality certification. Native and network receipts cover particular implementations and environments.",
+  "status": "owner-authorized-beta-host-experimental-models",
+  "reason": "Windows Beta 6 resolves offline model availability before activation and keeps Apple Music track changes from reusing outgoing playback time. The two optional Hy-MT3 downloads, their model observations and limitations, runtime, inference settings, prompts and execution limits remain those of Beta 5.",
   "scope": {
-    "releaseVersion": "v1.4.0-beta.5",
+    "releaseVersion": "v1.4.0-beta.6",
     "shippingModels": [
       {
         "id": "hy-mt3-18-q8-plain-beta",
@@ -392,7 +392,7 @@
         },
         {
           "path": "src/DropSpace.App/Services/Dlc/DlcManagerService.cs",
-          "sha256": "75c55fa8d1892470d1bb4dd43a88ed294c896a24dcd8405b9ec62698f9042194"
+          "sha256": "f47adf2d9a21374b499a87c62f5adeff948e539608c34f19f035a224b0761f10"
         },
         {
           "path": "src/DropSpace.App/Views/Settings/DlcPage.cs",
@@ -444,7 +444,7 @@
         },
         {
           "path": "scripts/test-ai-release-approval.mjs",
-          "sha256": "26e1f9a755fb596177434d1f4d834b4327fd5720439b17a1c2bda98bbbfd68a3"
+          "sha256": "ccfdc53b581ab786b17164826614ec3e9d0d128a6eb2d97fe76b69d0c70cd20b"
         },
         {
           "path": "scripts/ai-model-qa/evidence/runtime-37095011004-1/runtime-manifest.json",
@@ -512,7 +512,7 @@
         },
         {
           "path": "src/DropSpace.Core/Media/MediaPlaybackClock.cs",
-          "sha256": "5e6bf5e643ea1a105a31f25994abb4369495afd5240df9b0e8e4eac84201b7e1"
+          "sha256": "bb76f0492d9ceec623cae91cc2a963bf6f396461b76e604f36263f79a4b0ef45"
         },
         {
           "path": "src/DropSpace.Core/Media/SpectrumFreshnessPolicy.cs",
@@ -876,7 +876,7 @@
         },
         {
           "path": "src/DropSpace.App/Views/Music/AiLyricsSettingsCard.cs",
-          "sha256": "f9a22a6501ace7600bb369e9788d1a15b891dda3aff513f6d459ec3ceda87807"
+          "sha256": "faad882d4b33a4a9a77b8799d09804d6f29725c8dd4c0783162b75b53a5949c9"
         },
         {
           "path": "src/DropSpace.App/Views/Island/MediaCompactView.xaml.cs",
@@ -1767,7 +1767,7 @@
           "sha256": "325cb518304185cc3f7c619ed151f2ecea54a1c0ef1636040a763b1d2217dc6b"
         }
       ],
-      "sha256": "7edb62087acd48592be05a46bb42762e1b66df12d69c37b4ab5620ce481b59ef"
+      "sha256": "3e6772496705395c51eec8f2ddd8e1b48b02ecaa4b0dd7203bce9cfda43c998c"
     },
     "fixtureAdmission": {
       "path": "scripts/plain-hy-production-evidence/source48-admission-v12.json",
@@ -3210,7 +3210,7 @@
     }
   },
   "review": {
-    "path": "scripts/ai-model-qa/evidence/v1.4.0-beta.5-model-upgrade.json",
-    "sha256": "27943b729ad60cde201a4a5d4714c63b2dd2e82064f0e43d60b43c398fa0fcd2"
+    "path": "scripts/ai-model-qa/evidence/v1.4.0-beta.6-host-review.json",
+    "sha256": "5b0bf6a4d9a432f73c4df2337d3b992089df699a97a43c7b385c31436cc4ac86"
   }
 }

@@ -1,5 +1,21 @@
 [
   {
+    "tag": "v1.4.0-beta.6",
+    "date": "2026-12-16",
+    "en": [
+      "AI lyrics can use the one model you have installed.",
+      "Apple Music lyrics follow track changes more reliably."
+    ],
+    "zh-CN": [
+      "只安装一款模型也能开启 AI 歌词翻译。",
+      "减少 Apple Music 切歌后的歌词错位。"
+    ],
+    "zh-TW": [
+      "只安裝一款模型也能啟用 AI 歌詞翻譯。",
+      "減少 Apple Music 換歌後歌詞不同步的情況。"
+    ]
+  },
+  {
     "tag": "v1.4.0-beta.5",
     "date": "2026-12-16",
     "en": [
