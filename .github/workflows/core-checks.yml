@@ -11,6 +11,7 @@ on:
         options:
           - windows
           - windows-ui
+          - windows-baseline
           - website
           - share-worker
 
@@ -131,4 +132,54 @@ jobs:
             receipts/*/current.json
             receipts/*/*-check/*.json
             receipts/*/*-check/*.png
+          retention-days: 4
+
+  windows-baseline:
+    name: Read back public Beta 4 desktop behavior
+    if: inputs.platform == 'windows-baseline' && github.ref == 'refs/heads/verify/windows-beta5-ui'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - name: Check the published portable SHA-256
+        shell: pwsh
+        run: |
+          $exe = "$PWD/DropSpace.exe"
+          curl.exe --fail --location --silent --show-error --retry 2 -o $exe 'https://github.com/airanluo-dot/DropSpace/releases/download/v1.4.0-beta.4/DropSpace.exe'
+          if ($LASTEXITCODE -or (Get-FileHash $exe -Algorithm SHA256).Hash -ne '9f82fd2aa4c1236fe6928fe2f7a23ee6c38b76916d7f0e19b18d275151765965') { throw 'Public package hash mismatch' }
+      - name: Collect isolated public-build observations
+        shell: pwsh
+        run: |
+          $null = New-Item -Type Directory receipts
+          $failures = @()
+          foreach($scenario in 'local','batch-selection','interlude','overlay-lifecycle','portrait','beta2') {
+            $path = "$PWD/receipts/$scenario"
+            $params = switch ($scenario) {
+              {$_ -in 'interlude','portrait','beta2'} { @('--music-window-check',$path,'--music-check-focus',$scenario) }
+              'local' { @('--local-delivery-check',$path,'--smoke-test') }
+              default { @('--beta-ui-diagnostics','--beta-ui-output',$path,'--beta-ui-scenario',$scenario) }
+            }
+            $p = Start-Process -PassThru -FilePath "$PWD/DropSpace.exe" -ArgumentList $params
+            $sw=[Diagnostics.Stopwatch]::StartNew()
+            while (!$p.HasExited -and $sw.Elapsed.TotalSeconds -lt 145) {
+              if ((Test-Path "$path/ready.txt") -and !(Test-Path "$path/finish.txt")) { Set-Content "$path/finish.txt" "done" }
+              Start-Sleep -Milliseconds 300
+            }
+            if(!$p.HasExited) { $p.Kill($true); $p.WaitForExit() }
+            $p.Refresh()
+            $marker=Join-Path ([IO.Path]::GetTempPath()) "DropSpace-smoke-$($p.Id).json"
+            if(Test-Path $marker) { Copy-Item $marker "$PWD/receipts/$scenario-marker.json" }
+            Write-Host "$scenario exited with $($p.ExitCode) in $($sw.ElapsedMilliseconds) ms"
+            if ($p.ExitCode -ne 0) { $failures += $scenario }
+          }
+          Write-Host "Baseline nonzero exits: $failures"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: beta4-reference-${{ github.run_id }}
+          path: |
+            receipts/*-marker.json
+            receipts/*/*.png
+            receipts/*/receipt.json
+            receipts/*/checks.json
+            receipts/*/*-check/*.json
           retention-days: 4
