@@ -4566,18 +4566,50 @@
     "DlcCudaReuse": [
       "b8695fdc259be6f9dad7b6e287e4347e0536ee1ca7a55157faa836002a92e402",
       "a5b6a0eb35c975eb2bf1f3b8a337421133eed5ed281e5daaeb432c4f0d07c958"
+    ],
+    "Installer.CustomMessages.CleanInstallGroup": [
+      "2d3d7c0e4a9614ee14c01df3a1166989f4c5bbc1b100e000afa5496e43876dc1",
+      "77661d88fc711661151453f8ad1b8d2c1d36810893173c9270a149cc0d05145a"
+    ],
+    "Installer.CustomMessages.CleanInstallTask": [
+      "bf596372be4c31ec06f8d9d214e3b667bcadf1f314107e3a2cfe67908432eb5c",
+      "dc08b20e3d234357f87ed773668d10ebfdc5e883e45e342c9d11eec3a75923c5"
+    ],
+    "Installer.CustomMessages.CleanInstallWarning": [
+      "fc1d520bbdb462db06e6de2cc6c4d5309b9cb26dd6fdf33749f57e88799d5ce4",
+      "6010814fd15806402a86ce1185f0342bef00778d941f17595bcd305e74526717"
+    ],
+    "Installer.CustomMessages.CleanInstallFailed": [
+      "cf8e601e496e017723f20253fa26ceee5267a9c03d1316d0f1c2d01887a8d96e",
+      "761f07db55d6a643bbbbc57f21c17abfe042a4f10bed6add65cc63bef7fe89d7"
+    ],
+    "Installer.CustomMessages.CleanInstallTitle": [
+      "3ce760dd9a8a268ae3dacb031882b63aa3961ac5eae8603b629a64d3439e0dee",
+      "a7e455738ffe0383a1182d5dfbb3aea3b44fbe770f56ad194dab9abdbe6e580e"
+    ],
+    "Installer.CustomMessages.CleanInstallProceed": [
+      "0b23500dcd11b2c367c28c3408efa1bb208816b5f41570fef9bb4ab4823f0e70",
+      "7fb61ecc906b7b3c781549f53092397bbaf1ce33a79f5c401912da326107faaa"
+    ],
+    "Installer.CustomMessages.CleanInstallBlocked": [
+      "24426606056867f2a43f7ef7ef543756c4ca7f2f58e319143bc737ce35d4a63e",
+      "6d26a987b52a42450dca51a4aa85355e3f579f36e949eeb5680fead87c505fae"
     ]
   },
-  "reviewedBy": "Codex, pt-BR CUDA worker update, verified library reuse and full repair sizes",
-  "reviewedAt": "2026-12-16T19:09:17.273Z",
+  "reviewedBy": "Codex, pt-BR installer opt-in, shared-data warning, explicit confirmation and recovery messages",
+  "reviewedAt": "2026-12-16T20:56:24.156Z",
   "initialReviewMethod": "app_resources: initial machine-assisted UI translations with regional/context/high-risk review; authored installer custom UI; no automatic semantic certification",
   "latestReviewScope": {
     "ids": [
-      "DlcUpdateWorker",
-      "DlcUpdateAvailable",
-      "DlcCudaReuse"
+      "Installer.CustomMessages.CleanInstallGroup",
+      "Installer.CustomMessages.CleanInstallTask",
+      "Installer.CustomMessages.CleanInstallWarning",
+      "Installer.CustomMessages.CleanInstallFailed",
+      "Installer.CustomMessages.CleanInstallTitle",
+      "Installer.CustomMessages.CleanInstallProceed",
+      "Installer.CustomMessages.CleanInstallBlocked"
     ],
-    "reviewedBy": "Codex, pt-BR CUDA worker update, verified library reuse and full repair sizes",
-    "reviewedAt": "2026-12-16T19:09:17.273Z"
+    "reviewedBy": "Codex, pt-BR installer opt-in, shared-data warning, explicit confirmation and recovery messages",
+    "reviewedAt": "2026-12-16T20:56:24.156Z"
   }
 }
