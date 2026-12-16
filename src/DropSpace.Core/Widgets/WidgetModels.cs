@@ -42,14 +42,17 @@ public sealed class WidgetLayout : IEquatable<WidgetLayout>
 
     public static WidgetLayout Default { get; } = new(
         [
-            new(NativeWidgetId.Clock, 0, 0, 2, 1),
-            new(NativeWidgetId.Calendar, 2, 0, 2, 2),
-            new(NativeWidgetId.ResourceUsage, 4, 0, 2, 1),
-            new(NativeWidgetId.Settings, 0, 1, 1, 1),
-            new(NativeWidgetId.Battery, 6, 0, 2, 1),
-            new(NativeWidgetId.Uptime, 4, 1, 2, 1),
-            new(NativeWidgetId.Stopwatch, 0, 2, 2, 1),
-            new(NativeWidgetId.ClipboardPause, 7, 1, 1, 1),
+            new(NativeWidgetId.Clock, 0, 0, 2, 2),
+            new(NativeWidgetId.Calendar, 2, 0, 2, 1),
+            new(NativeWidgetId.ResourceUsage, 2, 1, 2, 1),
+            new(NativeWidgetId.MusicWindow, 4, 0, 1, 1),
+            new(NativeWidgetId.PinnedItems, 5, 0, 1, 1),
+            new(NativeWidgetId.Calculator, 6, 0, 1, 1),
+            new(NativeWidgetId.Settings, 7, 0, 1, 1),
+            new(NativeWidgetId.ClipboardPause, 4, 1, 1, 1),
+            new(NativeWidgetId.Stopwatch, 5, 1, 1, 1),
+            new(NativeWidgetId.Battery, 6, 1, 1, 1),
+            new(NativeWidgetId.DiskSpace, 7, 1, 1, 1),
         ],
         new(NativeWidgetId.Clock, null, NativeWidgetId.ResourceUsage));
 

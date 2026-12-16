@@ -72,7 +72,7 @@ internal static partial class MusicWindowCheck
                 // reloads the persisted settings, including delay and preview intent.
                 Lyrics = new()
                 {
-                    Enabled = true, SecondaryLyrics = true,
+                    Enabled = true, SecondaryLyrics = true, ShowMusicWindowTranslation = true,
                     DelayMilliseconds = focus == "interlude" ? 500 : 0,
                     ShowMusicWindowNextLyric = focus == "interlude",
                 },
@@ -209,9 +209,11 @@ internal static partial class MusicWindowCheck
             await music.SetTranslationEnabledAsync(false);
             await Task.Delay(200);
             var saved = await services.GetRequiredService<ISettingsService>().LoadAsync();
-            Check(!saved.Lyrics.SecondaryLyrics && !main.Settings.Lyrics.SecondaryLyrics && !media.Settings.Lyrics.SecondaryLyrics &&
+            Check(!saved.Lyrics.ShowMusicWindowTranslation && !main.Settings.Lyrics.ShowMusicWindowTranslation &&
+                !media.Settings.Lyrics.ShowMusicWindowTranslation && saved.Lyrics.SecondaryLyrics && media.Settings.Lyrics.SecondaryLyrics &&
+                saved.Lyrics.AiTranslationEnabled == settings.Lyrics.AiTranslationEnabled &&
                 !Layout().GetProperty("TranslationDisplayed").GetBoolean(), "real-settings-synthetic-projection",
-                "Translation toggle persists through the existing settings transaction and updates the shared preference");
+                "Window visibility persists without changing the Island or AI translation preference");
             await SnapshotAsync("original");
             await music.SetTranslationEnabledAsync(true);
 

@@ -123,7 +123,7 @@ internal sealed class OverlayMaterialController : IDisposable
     public void SetCornerRadius(CornerRadius radius) => _fallback.CornerRadius = radius;
 
     internal void SetGeometry(OverlayFrameGeometry frame, int hostWidth, int hostHeight,
-        TaskbarDockSlot? slot, double expandedProgress, bool morphing)
+        OverlayFrameAnchor? slot, double expandedProgress, bool morphing)
     {
         var geometry = frame.Region;
         var dpi = frame.DpiScale;

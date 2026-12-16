@@ -28,7 +28,7 @@ public readonly record struct OverlayFrameGeometry(
     public static OverlayFrameGeometry Create(
         OverlayMotionValues values,
         double hostWidthDips,
-        double dpiScale)
+        double dpiScale, OverlayFrameAnchor? anchor = null)
     {
         if (!double.IsFinite(dpiScale) || dpiScale <= 0)
             throw new ArgumentOutOfRangeException(nameof(dpiScale));
@@ -43,6 +43,10 @@ public readonly record struct OverlayFrameGeometry(
             values.TopRadius * surfaceScale,
             values.BottomRadius * surfaceScale,
             dpiScale);
+        if (anchor is { } pin)
+            return new(region with { LeftPixels = pin.Left(region.WidthPixels),
+                TopPixels = pin.Top(region.HeightPixels) }, dpiScale, surfaceScale);
+
         // Retain the existing rounded bounds and integer placement. XAML compensates for
         // the half-pixel center when host and body widths have different parity.
         region = region with
@@ -52,29 +56,6 @@ public readonly record struct OverlayFrameGeometry(
                 (values.TopOffset + values.Height * (1 - surfaceScale) / 2) * dpiScale),
         };
         return new OverlayFrameGeometry(region, dpiScale, surfaceScale);
-    }
-
-    /// <summary>
-    /// Anchors the projected body to the inward-facing corner of the taskbar slot.
-    /// Pin the rounded pixel edges on every frame, including a reversed spring or drop pulse.
-    /// </summary>
-    public static OverlayFrameGeometry CreateAnchored(
-        OverlayMotionValues values,
-        double hostWidthDips,
-        double dpiScale,
-        int anchorX, int anchorY, bool fromRight, bool fromBottom, bool centered = false)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(anchorX);
-        ArgumentOutOfRangeException.ThrowIfNegative(anchorY);
-        var frame = Create(values, hostWidthDips, dpiScale);
-        return frame with
-        {
-            Region = frame.Region with
-            {
-                LeftPixels = centered ? anchorX - frame.Region.WidthPixels / 2 : fromRight ? anchorX - frame.Region.WidthPixels : anchorX,
-                TopPixels = fromBottom ? anchorY - frame.Region.HeightPixels : anchorY,
-            },
-        };
     }
 
     private static int RoundPixels(double pixels) =>

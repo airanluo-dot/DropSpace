@@ -583,6 +583,7 @@
   <data name="WidgetsEditorHelp" xml:space="preserve"><value>Нажмите на виджет ниже, чтобы добавить его. Выберите виджет, чтобы изменить размер или переместить его мышью либо клавишами со стрелками.</value></data>
   <data name="WidgetsExpandedMode" xml:space="preserve"><value>Развернуто · 4 строки × 8 столбцов</value></data>
   <data name="LyricsSecondary" xml:space="preserve"><value>Показать второстепенные тексты песен</value></data>
+  <data name="LyricsSecondaryHint" xml:space="preserve"><value>Включите, чтобы видеть перевод на странице «Музыка» и на динамическом острове.</value></data>
   <data name="WidgetSettingsName" xml:space="preserve"><value>Ярлык настроек</value></data>
   <data name="WidgetBattery.Text" xml:space="preserve"><value>Питание</value></data>
   <data name="ClipboardIslandPin.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Переключить закрепление</value></data>
@@ -753,7 +754,8 @@
   <data name="AiLyricsNotNow" xml:space="preserve"><value>Не сейчас</value></data>
   <data name="AiLyricsChecking" xml:space="preserve"><value>Проверка загруженных моделей…</value></data>
   <data name="AiLyricsReady" xml:space="preserve"><value>Скачано · готово к использованию</value></data>
-  <data name="AiLyricsNeedsDownload" xml:space="preserve"><value>Загрузите эту модель, прежде чем включать перевод AI.</value></data>
+  <data name="AiLyricsNeedsDownload" xml:space="preserve"><value>Скачайте эту модель для локального перевода.</value></data>
+  <data name="AiLyricsInstalledAlternative" xml:space="preserve"><value>Модель {0} установлена. Выберите её в списке выше.</value></data>
   <data name="AiLyricsDownloading" xml:space="preserve"><value>Загрузка модели... Предыдущий прогресс возобновляется, когда он доступен.</value></data>
   <data name="AiLyricsVerifying" xml:space="preserve"><value>Загрузка получена. Проверяем модель…</value></data>
   <data name="AiLyricsDownloadComplete" xml:space="preserve"><value>Модель скачана и проверена. Готова к использованию.</value></data>
@@ -789,7 +791,7 @@
   <data name="AiLyricsTranslating" xml:space="preserve"><value>Локальный перевод… Первый полный перевод может занять несколько минут. Завершенные переводы отображаются построчно; незаконченные строки сохраняют оригинальный текст.</value></data>
   <data name="AiLyricsTemporarilyUnavailable" xml:space="preserve"><value>Перевод AI временно недоступен. Оригинальные тексты песен не изменены.</value></data>
   <data name="AiLyricsTranslationComplete" xml:space="preserve"><value>Перевод с ИИ готов.</value></data>
-  <data name="LyricsOnlinePrivacyHelp" xml:space="preserve"><value>При получении текстов песен из Интернета название текущей песни, исполнитель, альбом и длительность отправляются включённым источникам текстов песен. При новой установке первым используется NetEase; резервный источник не задан, а поиск в остальных источниках включён. Вы можете отключить тексты песен, сменить источники или выбрать «Локальный LRC» для чтения без подключения к сети. AI-перевод всегда выполняется на вашем устройстве.</value></data>
+  <data name="LyricsOnlinePrivacyHelp" xml:space="preserve"><value>При получении текстов песен из Интернета название текущей песни, исполнитель, альбом и длительность отправляются включённым источникам текстов песен. При новой установке первым используется NetEase; резервный источник не задан, а поиск в остальных источниках включён. Вы можете отключить тексты песен, сменить источники или выбрать «Локальный LRC» для чтения без подключения к сети. Встроенная модель переводит на вашем устройстве. Если выбрать внешний сервис или облачный API, тексты песен будут отправлены этому сервису.</value></data>
   <data name="AiLyricsClearingCache" xml:space="preserve"><value>Очистка кэша текстов песен…</value></data>
   <data name="FirstRunPrivacyTitle" xml:space="preserve"><value>Выберите, что работает в фоновом режиме</value></data>
   <data name="FirstRunPrivacyBody" xml:space="preserve"><value>Временное пространство работает без записи истории буфера обмена. Если включить запись, DropSpace сохраняет скопированный текст, изображения и ссылки на файлы локально, в том числе после закрытия окна в системный трей. В разделах «Буфер обмена» и «Настройки» можно приостановить запись, очистить историю и изменить срок хранения. Закрытие окна в трей не завершает работу приложения. Выберите «Выйти», чтобы остановить DropSpace. Эти параметры можно изменить позже.</value></data>
@@ -1082,6 +1084,7 @@
   <data name="MusicWindowShowLyrics" xml:space="preserve"><value>Показать текст песни</value></data>
   <data name="MusicWindowHideLyrics" xml:space="preserve"><value>Скрыть текст песни</value></data>
   <data name="MusicWindowTranslation" xml:space="preserve"><value>Перевод</value></data>
+  <data name="MusicWindowSeekLine" xml:space="preserve"><value>Перейти к {0}</value></data>
   <data name="MusicWindowNoArtwork" xml:space="preserve"><value>Нет обложки</value></data>
   <data name="MusicWindowNoTranslation" xml:space="preserve"><value>Для этой композиции перевод недоступен.</value></data>
   <data name="MusicWindowSeekUnavailable" xml:space="preserve"><value>Этот проигрыватель не поддерживает переход к точной позиции воспроизведения.</value></data>

@@ -583,6 +583,7 @@ Es wird nichts automatisch geöffnet.</value></data>
   <data name="WidgetsEditorHelp" xml:space="preserve"><value>Klicke unten auf ein Widget, um es hinzuzufügen. Wähle es aus, um die Größe zu ändern oder es per Maus oder Pfeiltasten zu verschieben.</value></data>
   <data name="WidgetsExpandedMode" xml:space="preserve"><value>Erweitert · 4 Zeilen × 8 Spalten</value></data>
   <data name="LyricsSecondary" xml:space="preserve"><value>Sekundäre Liedtexte anzeigen</value></data>
+  <data name="LyricsSecondaryHint" xml:space="preserve"><value>Aktivieren, um Übersetzungen auf der Musikseite und in der Dynamic Island anzuzeigen.</value></data>
   <data name="WidgetSettingsName" xml:space="preserve"><value>Verknüpfung zu Einstellungen</value></data>
   <data name="WidgetBattery.Text" xml:space="preserve"><value>Energie</value></data>
   <data name="ClipboardIslandPin.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Anheften umschalten</value></data>
@@ -753,7 +754,8 @@ Ein Modell wird auf diesen Computer heruntergeladen. Die Internetverbindung wird
   <data name="AiLyricsNotNow" xml:space="preserve"><value>Nicht jetzt</value></data>
   <data name="AiLyricsChecking" xml:space="preserve"><value>Heruntergeladene Modelle werden überprüft…</value></data>
   <data name="AiLyricsReady" xml:space="preserve"><value>Heruntergeladen · einsatzbereit</value></data>
-  <data name="AiLyricsNeedsDownload" xml:space="preserve"><value>Laden Sie dieses Modell herunter, bevor Sie die KI-Übersetzung aktivieren.</value></data>
+  <data name="AiLyricsNeedsDownload" xml:space="preserve"><value>Laden Sie dieses Modell für die lokale Übersetzung herunter.</value></data>
+  <data name="AiLyricsInstalledAlternative" xml:space="preserve"><value>{0} ist installiert. Sie können das Modell oben auswählen.</value></data>
   <data name="AiLyricsDownloading" xml:space="preserve"><value>Das Modell wird heruntergeladen… Der vorherige Fortschritt wird fortgesetzt, sofern verfügbar.</value></data>
   <data name="AiLyricsVerifying" xml:space="preserve"><value>Download erhalten. Überprüfung des Modells…</value></data>
   <data name="AiLyricsDownloadComplete" xml:space="preserve"><value>Modell heruntergeladen und überprüft. Gebrauchsfertig.</value></data>
@@ -789,7 +791,7 @@ Ein Modell wird auf diesen Computer heruntergeladen. Die Internetverbindung wird
   <data name="AiLyricsTranslating" xml:space="preserve"><value>Lokal übersetzen… Die erste vollständige Übersetzung kann mehrere Minuten dauern. Abgeschlossene Übersetzungen werden Zeile für Zeile angezeigt. Unvollendete Zeilen behalten den Originaltext bei.</value></data>
   <data name="AiLyricsTemporarilyUnavailable" xml:space="preserve"><value>Die KI-Übersetzung ist vorübergehend nicht verfügbar. Der Originaltext bleibt unverändert.</value></data>
   <data name="AiLyricsTranslationComplete" xml:space="preserve"><value>KI-Übersetzung bereit.</value></data>
-  <data name="LyricsOnlinePrivacyHelp" xml:space="preserve"><value>Online-Liedtexte senden den Titel des aktuellen Lieds, den Interpreten, das Album und die Dauer an Ihre aktivierten Liedtextquellen. Bei Neuinstallationen wird NetEase bevorzugt; es ist keine Ersatzquelle festgelegt und die Suche in anderen Quellen ist aktiviert. Sie können Liedtexte deaktivieren, die Quellen ändern oder „Lokal LRC“ für die Offline-Anzeige wählen. Die KI-Übersetzung läuft immer auf Ihrem Gerät.</value></data>
+  <data name="LyricsOnlinePrivacyHelp" xml:space="preserve"><value>Online-Liedtexte senden den Titel des aktuellen Lieds, den Interpreten, das Album und die Dauer an Ihre aktivierten Liedtextquellen. Bei Neuinstallationen wird NetEase bevorzugt; es ist keine Ersatzquelle festgelegt und die Suche in anderen Quellen ist aktiviert. Sie können Liedtexte deaktivieren, die Quellen ändern oder „Lokal LRC“ für die Offline-Anzeige wählen. Das integrierte Modell übersetzt auf Ihrem Gerät. Wenn Sie einen externen Dienst oder eine Cloud-API wählen, erhält dieser Anbieter die Liedtexte.</value></data>
   <data name="AiLyricsClearingCache" xml:space="preserve"><value>Liedtextcache wird geleert…</value></data>
   <data name="FirstRunPrivacyTitle" xml:space="preserve"><value>Wählen Sie aus, was im Hintergrund ausgeführt wird</value></data>
   <data name="FirstRunPrivacyBody" xml:space="preserve"><value>Der Temporäre Bereich funktioniert ohne Zwischenablageaufzeichnung. Wenn Sie die Aufzeichnung aktivieren, speichert DropSpace kopierte Texte, Bilder und Dateiverweise lokal, auch wenn das Fenster in den Infobereich minimiert ist. Sie können die Aufzeichnung pausieren, den Verlauf löschen und die Aufbewahrung unter Zwischenablage und Einstellungen ändern. Beim Minimieren in den Infobereich läuft DropSpace weiter; wählen Sie „Beenden“, um DropSpace zu beenden. Sie können diese Auswahl später ändern.</value></data>
@@ -1082,6 +1084,7 @@ Der Download aktiviert die KI nicht und ändert weder das ausgewählte Modell no
   <data name="MusicWindowShowLyrics" xml:space="preserve"><value>Liedtext anzeigen</value></data>
   <data name="MusicWindowHideLyrics" xml:space="preserve"><value>Liedtext ausblenden</value></data>
   <data name="MusicWindowTranslation" xml:space="preserve"><value>Übersetzung</value></data>
+  <data name="MusicWindowSeekLine" xml:space="preserve"><value>Zu {0} springen</value></data>
   <data name="MusicWindowNoArtwork" xml:space="preserve"><value>Kein Cover</value></data>
   <data name="MusicWindowNoTranslation" xml:space="preserve"><value>Für diesen Titel ist keine Übersetzung verfügbar.</value></data>
   <data name="MusicWindowSeekUnavailable" xml:space="preserve"><value>Dieser Player unterstützt keine genaue Wiedergabeposition zum Spulen.</value></data>

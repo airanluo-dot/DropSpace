@@ -64,15 +64,18 @@ public sealed partial class MediaCompactView : UserControl
     private double _taskbarPadding;
     private bool _vertical;
     private bool _floatingVertical;
-    internal void SetTaskbarLayout(double height, double padding, bool vertical = false, bool floatingVertical = false)
+    private bool _reverseAlong;
+    internal void SetTaskbarLayout(double height, double padding, bool vertical = false, bool floatingVertical = false, bool reverseAlong = false)
     {
-        if (_taskbarHeight == height && _taskbarPadding == padding && _vertical == vertical && _floatingVertical == floatingVertical) return;
+        if (_taskbarHeight == height && _taskbarPadding == padding && _vertical == vertical &&
+            _floatingVertical == floatingVertical && _reverseAlong == reverseAlong) return;
         _floatingVertical = floatingVertical;
         _verticalLayout = null;
         _horizontalLayout = null;
-        if (_vertical != vertical)
+        if (_vertical != vertical || _reverseAlong != reverseAlong)
         {
             _vertical = vertical;
+            _reverseAlong = reverseAlong;
             _prefixWidths.Clear();
             _textWidth = 0;
             _secondaryMeasureInvalid = true;
@@ -83,10 +86,13 @@ public sealed partial class MediaCompactView : UserControl
             Layout.RowDefinitions[1].Height = vertical ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
             Layout.Padding = new Thickness(0);
             Layout.Height = double.NaN;
-            Grid.SetRow(SpectrumBars, vertical ? 2 : 0);
+            // Swap only the end pieces. Song text retains its reading direction.
+            Grid.SetRow(ArtworkHost, vertical && reverseAlong ? 2 : 0);
+            Grid.SetRow(SpectrumBars, vertical && !reverseAlong ? 2 : 0);
             ArtworkHost.Margin = SpectrumBars.Margin = new Thickness(0);
             Grid.SetColumnSpan(ArtworkHost, vertical ? 3 : 1);
-            Grid.SetColumn(SpectrumBars, vertical ? 0 : 2);
+            Grid.SetColumn(ArtworkHost, !vertical && reverseAlong ? 2 : 0);
+            Grid.SetColumn(SpectrumBars, vertical || reverseAlong ? 0 : 2);
             Grid.SetColumnSpan(SpectrumBars, vertical ? 3 : 1);
         }
         _taskbarHeight = height;
@@ -265,7 +271,9 @@ public sealed partial class MediaCompactView : UserControl
         var endPadding = docked ? CompactMusicMetrics.DockedPadding(layout.Height, layout.Width) : CompactMusicMetrics.FloatingEndPadding;
         var cross = _secondaryFits ? (_stackLyricsAlongLength ? Math.Max(VerticalOriginal.CrossSize, VerticalSecondary.CrossSize) : bothWidth)
             : _primaryFits ? VerticalOriginal.CrossSize : 0;
-        if (!layout.Artwork || !layout.Spectrum)
+        if (docked)
+            endPadding = Math.Max(endPadding, CompactStackLayout.EndInset(layout.Width, layout.Padding));
+        else if (!layout.Artwork || !layout.Spectrum)
             endPadding = Math.Max(endPadding, CompactStackLayout.EndInset(layout.Width, layout.Padding, cross));
         _verticalMetrics = CompactMusicMetrics.Create(layout.Width, layout.Height, endPadding, docked, layout.Artwork, layout.Spectrum);
         var measured = _stackLyricsAlongLength ? VerticalOriginal.Advance + _columnGap + VerticalSecondary.Advance :
@@ -302,8 +310,10 @@ public sealed partial class MediaCompactView : UserControl
         Layout.Height = length;
         Layout.Padding = new Thickness(0, frame.EndPadding, 0, frame.EndPadding);
         ArtworkHost.Width = ArtworkHost.Height = SpectrumBars.Width = SpectrumBars.Height = frame.Accessory;
-        ArtworkHost.Margin = new Thickness(0, 0, 0, layout.Artwork ? frame.Gap : 0);
-        SpectrumBars.Margin = new Thickness(0, layout.Spectrum ? frame.Gap : 0, 0, 0);
+        var before = new Thickness(0, 0, 0, frame.Gap);
+        var after = new Thickness(0, frame.Gap, 0, 0);
+        ArtworkHost.Margin = _reverseAlong ? after : before;
+        SpectrumBars.Margin = _reverseAlong ? before : after;
         var showText = _primaryFits && frame.Viewport >= VerticalOriginal.MinimumAdvance;
         var showSecondary = showText && _secondaryFits && frame.Viewport >= VerticalSecondary.MinimumAdvance;
         var originalLength = frame.Viewport;

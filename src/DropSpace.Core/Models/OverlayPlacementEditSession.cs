@@ -16,8 +16,6 @@ public enum OverlayPlacementEditState
 public sealed class OverlayPlacementEditSession
 {
     public static readonly TimeSpan HoldDuration = TimeSpan.FromMilliseconds(400);
-    public const double EditorWidth = 400;
-    public const double EditorHeight = 96;
     private OverlayCustomPlacement _original = new(0, 0);
     private OverlayCustomPlacement _preview = new(0, 0);
     private OverlayCustomPlacement _dragOrigin = new(0, 0);
@@ -71,6 +69,15 @@ public sealed class OverlayPlacementEditSession
             _dragOrigin.X + (pointer.X - _pointerStart.X) / monitorScale,
             _dragOrigin.Y + (pointer.Y - _pointerStart.Y) / monitorScale);
         return _preview;
+    }
+
+    // Display and persist the same projected point. Keep the original
+    // pointer delta while dragging and rebase only on release.
+    public void ApplyProjection(OverlayCustomPlacement position)
+    {
+        if (State == OverlayPlacementEditState.Inactive) return;
+        _preview = position;
+        if (State == OverlayPlacementEditState.Armed) _dragOrigin = position;
     }
 
     public void EndDrag()

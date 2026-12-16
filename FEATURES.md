@@ -1,5 +1,13 @@
 # DropSpace Feature Catalogue
 
+## Windows 1.4 Beta 7 music and translation
+
+In the Music window, select a timed line to seek when the player supports the
+progress slider. The window controls its own translation visibility. Show
+secondary lyrics applies to Music and the Island. Both display options and
+built-in AI translation start enabled on new installations. Inference needs a
+verified model. Upgrades preserve the old visibility and generation choices.
+
 ## Windows 1.4 Beta 5 translation sources
 
 Choose a translation source in Music → AI lyrics. The built-in option uses
@@ -34,7 +42,7 @@ The rule does not change provider budgets, model behavior or local LRC files.
 - LRCLIB searches after an unusable exact response. Repeated endpoint failures receive bounded
   temporary backoff; manual refresh can retry transient failures but respects rate limiting.
 - Existing wrong-artist, incomplete-collaboration, version, language and duration rejection,
-  source switches, offline local lyrics, native translation priority and opt-in AI are retained.
+  source switches, offline local lyrics, native translation priority and optional AI are retained.
 
 ## v0.3.1 Beta16 AI lyrics
 
@@ -78,7 +86,7 @@ results remain in `docs/dev/netease-enhancement.md`; this catalogue does not est
 ## Beta 26 amended scope
 
 - Four island pages: Widgets → Music → Files → Clipboard, without wrapping at either end.
-- Widget editor: 8 columns × 4 rows, add/remove/move/reset, and supported size choices per widget. Existing saved arrangements are preserved.
+- Widget editor: 8 columns × 4 rows, add/remove/move/reset, and 1×1, 2×1 and 2×2 choices for every widget. Existing saved arrangements are preserved.
 - Real clock, calendar, CPU/memory, battery/AC and uptime data; stopwatch start/pause/reset; settings and clipboard recording controls.
 - Clipboard page: most recent 20 canonical records with copy, pin/unpin, remove from DropSpace, pause/resume, and full-history navigation.
 - Music settings retain provider, translation, timing, artwork, spectrum and explicit player allowlist choices. No valid native timeline means estimated position and unavailable seeking, not a fabricated seek capability.
@@ -99,7 +107,7 @@ This document is the behavior contract. MVP and V1.1 boundaries come from `PRODU
 
 - Smart Drag lifecycle signals are reliable under burst pressure: `PointerMoved` may coalesce, while press/release/cancel/completion/probe signals enter an unbounded critical lane without hook-thread blocking.
 - Dynamic Island placement is per-monitor in settings schema 9. A monitor with no placement entry remains Automatic; Reset removes only the selected monitor's entry; runtime clamping never overwrites saved coordinates.
-- The Settings Island Placement section includes **Adjust Island Position…**. It keeps the selected island no-activate, translates physical pointer movement into monitor-local DIP preview coordinates, commits once on release, and cancels without persistence on Escape.
+- The Settings Island Placement section includes **Adjust Island Position…**. It keeps the selected island no-activate, translates physical pointer movement into monitor-local DIP preview coordinates, previews the compact body on release, saves the visible position on Apply and cancels without persistence on Escape.
 - Monitor placement keys are derived from stable DisplayConfig target identities, with process-lifetime HMONITOR handles retained only for native calls and best-effort schema-8 migration.
 
 ## v0.3.0-preview.4 targeted placement fix

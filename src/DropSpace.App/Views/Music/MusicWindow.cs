@@ -137,6 +137,7 @@ public sealed partial class MusicWindow : Window
         _media = media; _editor = editor; _strings = strings; _volume = volume; _logger = logger;
         _rows = new("MusicWindowLyricsRow", 26, PrepareLyricRow, UpdateLyricRow, RecycleLyricRow);
         _rows.View.Margin = new Thickness(0, 80, 12, 100);
+        _rows.View.TabFocusNavigation = KeyboardNavigationMode.Once;
         _seekCommit = Timer(120, OnSeekCommit);
         _volumeCommit = Timer(100, (_, _) => { if (!_volumeWriting && _queuedVolume is not null) _ = WriteVolumeAsync(); });
         _manualFollowTimer = Timer(5_000, (_, _) => CompleteManualScroll());
@@ -304,7 +305,7 @@ public sealed partial class MusicWindow : Window
     }
 
     public MusicWindowState GetState() => new(!_closed, _minimized, _lyricsVisible,
-        _media.Settings.Lyrics.SecondaryLyrics, _media.Session.TrackIdentity, _media.IsPlaying,
+        _media.Settings.Lyrics.ShowMusicWindowTranslation, _media.Session.TrackIdentity, _media.IsPlaying,
         _seek.IsEnabled, _coverScale, _background.IsReady, CanRender && !_media.IsReducedMotion,
         _background.FrameCount, _background.PresentedFrameCount, _background.IsRendering, _background.LastFault,
         _portrait, _controlsVisible, _transitionRunning, _transitionGeneration, _transitionProgress,
@@ -460,18 +461,18 @@ public sealed partial class MusicWindow : Window
     public async Task SetTranslationEnabledAsync(bool enabled)
     {
         if (_closed) return;
-        if (_translation.IsEnabled && _editor.Settings.Lyrics.SecondaryLyrics == enabled)
+        if (_translation.IsEnabled && _editor.Settings.Lyrics.ShowMusicWindowTranslation == enabled)
         {
             _translation.IsChecked = enabled;
             return;
         }
         _translation.IsEnabled = false;
-        try { await _editor.UpdateAsync(settings => settings with { Lyrics = settings.Lyrics with { SecondaryLyrics = enabled } }); }
+        try { await _editor.UpdateAsync(settings => settings with { Lyrics = settings.Lyrics with { ShowMusicWindowTranslation = enabled } }); }
         finally
         {
             if (!_closed)
             {
-                _translation.IsEnabled = true; _translation.IsChecked = _editor.Settings.Lyrics.SecondaryLyrics;
+                _translation.IsEnabled = true; _translation.IsChecked = _editor.Settings.Lyrics.ShowMusicWindowTranslation;
                 _lyricsDirty = true; RequestRender();
             }
         }
@@ -891,7 +892,7 @@ public sealed partial class MusicWindow : Window
             UpdateSpectrum();
             if (!PresentsLyrics) return;
             var presentation = _media.LyricPresentation;
-            if (_lyricsDirty)
+            if (_lyricsDirty || _lyricsOptions.SeekDuration != _media.LyricSeekDuration)
             {
                 _lyricsDirty = false;
                 RefreshLyrics();
@@ -909,7 +910,7 @@ public sealed partial class MusicWindow : Window
         _noArtworkText.Text = _strings.Get("MusicWindowNoArtwork");
         AutomationProperties.SetName(_translation, _strings.Get("MusicWindowTranslation"));
         ToolTipService.SetToolTip(_translation, _strings.Get("MusicWindowTranslation"));
-        _translation.IsChecked = _media.Settings.Lyrics.SecondaryLyrics;
+        _translation.IsChecked = _media.Settings.Lyrics.ShowMusicWindowTranslation;
         RefreshLyricsToggle();
         AutomationProperties.SetName(_previous, _strings.Get("MediaPrevious.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"));
         AutomationProperties.SetName(_next, _strings.Get("MediaNext.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"));
@@ -977,12 +978,17 @@ public sealed partial class MusicWindow : Window
             !_media.Settings.Lyrics.Enabled ? _strings.Get("MusicWindowLyricsDisabled") :
             _media.LyricsStatusText;
         var target = LyricsTranslationTargetPolicy.ToLanguageTag(_media.Settings.LyricsTranslationTarget);
-        var options = LyricsRowOptions.From(_media.Settings);
+        var options = LyricsRowOptions.From(_media.Settings) with
+        {
+            SecondaryLyrics = _media.Settings.Lyrics.ShowMusicWindowTranslation,
+            SeekDuration = _media.LyricSeekDuration,
+            SeekDelay = _media.Settings.Lyrics.DelayMilliseconds,
+        };
         if (_lyricsOptions != options) { _lyricsOptions = options; _lastCentered = -1; }
         if (_rows.Update(lines, _media.TrackRevision, options))
             _lastCentered = -1;
         _lyricFocusDirty = true;
-        var noTranslation = hasLyrics && _media.Settings.Lyrics.SecondaryLyrics && _media.CanReportMissingTranslation(target)
+        var noTranslation = hasLyrics && _media.Settings.Lyrics.ShowMusicWindowTranslation && _media.CanReportMissingTranslation(target)
             && !lines.Any(line => !string.IsNullOrWhiteSpace(LyricsDisplayPolicy.SecondaryPresentation(line, target, true, _media.Settings.Lyrics.ShowAiLyricsLabel)));
         var timingStatus = _media.LyricsStatus == LyricsQueryStatus.Found ? _media.LyricsStatusText : string.Empty;
         _translationStatus.Text = string.Join(Environment.NewLine, new[] { timingStatus,
@@ -1040,6 +1046,7 @@ public sealed partial class MusicWindow : Window
         RequestRender();
         if (slot.Children.Count != 0) return (MusicLyricRow)slot.Children[0];
         var row = new MusicLyricRow(CreateLyricBlur);
+        row.SeekRequested += OnLyricSeek;
         row.SizeChanged += (_, _) => { _lastCentered = -1; _lyricFocusDirty = true; RequestRender(); };
         slot.Children.Add(row);
         return row;
@@ -1063,10 +1070,27 @@ public sealed partial class MusicWindow : Window
         if (index == _interludeIndex) AttachInterlude(row);
         var secondary = LyricsDisplayPolicy.SecondaryPresentation(line,
             LyricsTranslationTargetPolicy.ToLanguageTag(_media.Settings.LyricsTranslationTarget),
-            _media.Settings.Lyrics.Enabled && _media.Settings.Lyrics.SecondaryLyrics, _media.Settings.Lyrics.ShowAiLyricsLabel);
+            _media.Settings.Lyrics.Enabled && _media.Settings.Lyrics.ShowMusicWindowTranslation, _media.Settings.Lyrics.ShowAiLyricsLabel);
         row.Update(line, secondary, Math.Clamp(_media.Settings.Lyrics.OriginalFontSize * 1.6, 28, 46),
             Math.Clamp(_media.Settings.Lyrics.TranslationFontSize * 1.4, 18, 30));
+        var target = LyricsDisplayPolicy.SeekSeconds(line.Start, _lyricsOptions.SeekDuration, _lyricsOptions.SeekDelay);
+        row.SetSeekTarget(index, _media.TrackRevision, target is { } seconds
+            ? _strings.Format("MusicWindowSeekLine", MediaViewModel.FormatSeconds((long)seconds)) : null);
     }
+
+    private void OnLyricSeek(MusicLyricRow row)
+    {
+        if (!CanRender || !_lyricsVisible || !_lyricsHitTest || !_seek.IsEnabled || _seekInteraction.IsDragging ||
+            row.Track != _media.TrackRevision || !ReferenceEquals(_rows[row.Index], row)) return;
+        var lines = _media.LyricsLines;
+        if ((uint)row.Index >= (uint)lines.Count || lines[row.Index].Start != row.Start ||
+            LyricsDisplayPolicy.SeekSeconds(row.Start, _media.LyricSeekDuration,
+                _media.Settings.Lyrics.DelayMilliseconds) is not { } seconds) return;
+
+        CancelSeek();
+        ExecuteSeek(_seekInteraction.Commit(seconds), fromLyric: true);
+    }
+
     private void RefreshLyricFocus()
     {
         _lyricFocusDirty = false;
@@ -1236,12 +1260,20 @@ public sealed partial class MusicWindow : Window
         if (!CanRender || _seekInteraction.IsDragging || _queuedSeek is not { } value) return;
         _queuedSeek = null; ExecuteSeek(_seekInteraction.Commit(value));
     }
-    private async void ExecuteSeek(double value)
+    private async void ExecuteSeek(double value, bool fromLyric = false)
     {
         var revision = _seekInteraction.Revision;
         // The session may change after input but before the next rendered frame.
         if (CanRender && _trackRevision == _media.TrackRevision && _media.SeekCommand.CanExecute(value))
+        {
             await _media.SeekCommand.ExecuteAsync(value);
+            if (fromLyric && CanRender && _trackRevision == _media.TrackRevision &&
+                revision == _seekInteraction.Revision && _media.ControlError.Length == 0)
+            {
+                ResetManualScroll();
+                _lastCentered = -1;
+            }
+        }
         _seekInteraction.FinishRequest(revision);
         RequestRender();
     }

@@ -1,10 +1,13 @@
-## Windows 1.4 Beta 5 online lyrics
+## Windows 1.4 Beta 7 lyrics and translation
 
 Fresh installations enable online lyrics with NetEase as the preferred provider, no backup,
 and remaining-provider search enabled. Queries send the current song title, artist, album
 and duration to providers allowed by these controls. Users can disable lyrics or select
-Local LRC to avoid online lookup. Existing explicit settings are preserved. AI translation
-is independently opt-in. The default source runs locally after a consented model download.
+Local LRC to avoid online lookup. Existing explicit settings are preserved. Fresh installs enable the built-in AI translation
+preference. It runs locally after you download a model. Choosing a local server
+or cloud API requires separate confirmation and sends lyrics to that service.
+Hiding translations in a view leaves generation enabled. To stop translation
+requests, turn off AI lyric translation in Music.
 QQ Music lookups are anonymous. If the public desktop catalogue returns a
 filtered empty list, DropSpace may use QQ Music's own search suggestions,
 track IDs and album listings. The app no longer opens a QQ login window or

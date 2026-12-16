@@ -118,6 +118,7 @@ public static class SettingsChangePolicy
         SearchRemainingProviders = Pick(baseline.SearchRemainingProviders, requested.SearchRemainingProviders, latest.SearchRemainingProviders),
         ShowMusicWindowNextLyric = Pick(baseline.ShowMusicWindowNextLyric, requested.ShowMusicWindowNextLyric, latest.ShowMusicWindowNextLyric),
         SecondaryLyrics = Pick(baseline.SecondaryLyrics, requested.SecondaryLyrics, latest.SecondaryLyrics),
+        ShowMusicWindowTranslation = Pick(baseline.ShowMusicWindowTranslation, requested.ShowMusicWindowTranslation, latest.ShowMusicWindowTranslation),
         ShowAiLyricsLabel = Pick(baseline.ShowAiLyricsLabel, requested.ShowAiLyricsLabel, latest.ShowAiLyricsLabel),
         WordSyncedHighlighting = Pick(baseline.WordSyncedHighlighting, requested.WordSyncedHighlighting, latest.WordSyncedHighlighting),
         DelayMilliseconds = Pick(baseline.DelayMilliseconds, requested.DelayMilliseconds, latest.DelayMilliseconds),

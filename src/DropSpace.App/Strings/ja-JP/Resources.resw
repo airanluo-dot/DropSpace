@@ -583,6 +583,7 @@
   <data name="WidgetsEditorHelp" xml:space="preserve"><value>下のウィジェットをクリックして追加します。選択するとサイズを変更したり、ドラッグや矢印キーで移動したりできます。</value></data>
   <data name="WidgetsExpandedMode" xml:space="preserve"><value>展開時・4行×8列</value></data>
   <data name="LyricsSecondary" xml:space="preserve"><value>二次歌詞を表示する</value></data>
+  <data name="LyricsSecondaryHint" xml:space="preserve"><value>オンにすると、音楽ページとダイナミックアイランドに訳文が表示されます。</value></data>
   <data name="WidgetSettingsName" xml:space="preserve"><value>設定のショートカット</value></data>
   <data name="WidgetBattery.Text" xml:space="preserve"><value>電源</value></data>
   <data name="ClipboardIslandPin.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>ピン留めを切り替える</value></data>
@@ -753,7 +754,8 @@
   <data name="AiLyricsNotNow" xml:space="preserve"><value>今ではありません</value></data>
   <data name="AiLyricsChecking" xml:space="preserve"><value>ダウンロードしたモデルを確認しています…</value></data>
   <data name="AiLyricsReady" xml:space="preserve"><value>ダウンロード済み、すぐに使用可能</value></data>
-  <data name="AiLyricsNeedsDownload" xml:space="preserve"><value>AI 翻訳をオンにする前に、このモデルをダウンロードしてください。</value></data>
+  <data name="AiLyricsNeedsDownload" xml:space="preserve"><value>ローカル翻訳にはこのモデルのダウンロードが必要です。</value></data>
+  <data name="AiLyricsInstalledAlternative" xml:space="preserve"><value>{0} はインストール済みです。上の一覧から選べます。</value></data>
   <data name="AiLyricsDownloading" xml:space="preserve"><value>モデルをダウンロード中… 利用可能な場合は、以前の進行状況が再開されます。</value></data>
   <data name="AiLyricsVerifying" xml:space="preserve"><value>ダウンロードを受け取りました。モデルを確認中…</value></data>
   <data name="AiLyricsDownloadComplete" xml:space="preserve"><value>モデルをダウンロードして検証しました。すぐに使用できます。</value></data>
@@ -789,7 +791,7 @@
   <data name="AiLyricsTranslating" xml:space="preserve"><value>ローカルで翻訳中… 最初の完全な翻訳には数分かかる場合があります。完成した翻訳は 1 行ずつ表示されます。未完成の行は元の歌詞を保持します。</value></data>
   <data name="AiLyricsTemporarilyUnavailable" xml:space="preserve"><value>AI 翻訳は一時的に利用できません。オリジナルの歌詞は変更されていません。</value></data>
   <data name="AiLyricsTranslationComplete" xml:space="preserve"><value>AI 翻訳の準備ができました。</value></data>
-  <data name="LyricsOnlinePrivacyHelp" xml:space="preserve"><value>オンライン歌詞では、現在の曲のタイトル、アーティスト、アルバム、再生時間を、有効にした歌詞プロバイダーに送信します。新規インストール時は NetEase を優先し、予備のプロバイダーは未設定で、ほかのプロバイダーの検索は有効です。歌詞を無効にしたり、プロバイダーを変更したり、オフラインで読むために「ローカル LRC」を選んだりできます。AI 翻訳は常にこのデバイス上で実行されます。</value></data>
+  <data name="LyricsOnlinePrivacyHelp" xml:space="preserve"><value>オンライン歌詞では、現在の曲のタイトル、アーティスト、アルバム、再生時間を、有効にした歌詞プロバイダーに送信します。新規インストール時は NetEase を優先し、予備のプロバイダーは未設定で、ほかのプロバイダーの検索は有効です。歌詞を無効にしたり、プロバイダーを変更したり、オフラインで読むために「ローカル LRC」を選んだりできます。内蔵モデルはこのデバイス上で翻訳します。外部サービスまたはクラウド API を選ぶと、歌詞はそのサービスに送信されます。</value></data>
   <data name="AiLyricsClearingCache" xml:space="preserve"><value>歌詞キャッシュを消去しています…</value></data>
   <data name="FirstRunPrivacyTitle" xml:space="preserve"><value>バックグラウンドで実行するものを選択する</value></data>
   <data name="FirstRunPrivacyBody" xml:space="preserve"><value>一時スペースは、クリップボードの記録を有効にしなくても使えます。有効にすると、DropSpace はコピーしたテキスト、画像、ファイルへの参照をローカルに保存します。ウィンドウを閉じてトレイに格納している間も記録は続きます。「クリップボード」と「設定」で、記録の一時停止、履歴の消去、保存期間の変更ができます。トレイへの格納ではアプリは終了しません。DropSpace を停止するには「終了」を選択してください。これらの設定は後から変更できます。</value></data>
@@ -1082,6 +1084,7 @@
   <data name="MusicWindowShowLyrics" xml:space="preserve"><value>歌詞を表示</value></data>
   <data name="MusicWindowHideLyrics" xml:space="preserve"><value>歌詞を非表示</value></data>
   <data name="MusicWindowTranslation" xml:space="preserve"><value>翻訳</value></data>
+  <data name="MusicWindowSeekLine" xml:space="preserve"><value>{0} に移動</value></data>
   <data name="MusicWindowNoArtwork" xml:space="preserve"><value>アートワークなし</value></data>
   <data name="MusicWindowNoTranslation" xml:space="preserve"><value>この曲の翻訳はありません。</value></data>
   <data name="MusicWindowSeekUnavailable" xml:space="preserve"><value>このプレーヤーは正確な位置へのシークに対応していません。</value></data>

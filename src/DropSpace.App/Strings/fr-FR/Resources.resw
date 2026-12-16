@@ -583,6 +583,7 @@ Aucun contenu ne sera ouvert automatiquement.</value></data>
   <data name="WidgetsEditorHelp" xml:space="preserve"><value>Cliquez sur un widget ci-dessous pour l’ajouter. Sélectionnez-le pour le redimensionner, le faire glisser ou le déplacer avec les flèches.</value></data>
   <data name="WidgetsExpandedMode" xml:space="preserve"><value>Développé · 4 lignes × 8 colonnes</value></data>
   <data name="LyricsSecondary" xml:space="preserve"><value>Afficher les paroles secondaires</value></data>
+  <data name="LyricsSecondaryHint" xml:space="preserve"><value>Activez cette option pour afficher les traductions sur la page Musique et dans la Dynamic Island.</value></data>
   <data name="WidgetSettingsName" xml:space="preserve"><value>Raccourci des paramètres</value></data>
   <data name="WidgetBattery.Text" xml:space="preserve"><value>Alimentation</value></data>
   <data name="ClipboardIslandPin.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Épingler ou détacher</value></data>
@@ -753,7 +754,8 @@ Un modèle sera téléchargé sur cet ordinateur. La connexion Internet sert uni
   <data name="AiLyricsNotNow" xml:space="preserve"><value>Pas maintenant</value></data>
   <data name="AiLyricsChecking" xml:space="preserve"><value>Vérification des modèles téléchargés…</value></data>
   <data name="AiLyricsReady" xml:space="preserve"><value>Téléchargé · prêt à l'emploi</value></data>
-  <data name="AiLyricsNeedsDownload" xml:space="preserve"><value>Téléchargez ce modèle avant d'activer la traduction IA.</value></data>
+  <data name="AiLyricsNeedsDownload" xml:space="preserve"><value>Téléchargez ce modèle pour traduire en local.</value></data>
+  <data name="AiLyricsInstalledAlternative" xml:space="preserve"><value>Le modèle {0} est installé. Sélectionnez-le ci-dessus pour l’utiliser.</value></data>
   <data name="AiLyricsDownloading" xml:space="preserve"><value>Téléchargement du modèle… La progression précédente reprend lorsqu'elle est disponible.</value></data>
   <data name="AiLyricsVerifying" xml:space="preserve"><value>Téléchargement reçu. Vérification du modèle…</value></data>
   <data name="AiLyricsDownloadComplete" xml:space="preserve"><value>Modèle téléchargé et vérifié. Prêt à l'emploi.</value></data>
@@ -789,7 +791,7 @@ Un modèle sera téléchargé sur cet ordinateur. La connexion Internet sert uni
   <data name="AiLyricsTranslating" xml:space="preserve"><value>Traduire localement… La première traduction complète peut prendre plusieurs minutes. Les traductions terminées apparaissent ligne par ligne ; les lignes inachevées conservent les paroles originales.</value></data>
   <data name="AiLyricsTemporarilyUnavailable" xml:space="preserve"><value>La traduction IA est temporairement indisponible. Les paroles originales sont inchangées.</value></data>
   <data name="AiLyricsTranslationComplete" xml:space="preserve"><value>Traduction IA prête.</value></data>
-  <data name="LyricsOnlinePrivacyHelp" xml:space="preserve"><value>Les paroles en ligne envoient le titre du morceau en cours, l’artiste, l’album et la durée aux sources de paroles que vous avez activées. Les nouvelles installations utilisent NetEase en priorité, sans source de secours et avec la recherche d’autres sources activée. Vous pouvez désactiver les paroles, changer de source ou choisir « Locale LRC » pour une lecture hors ligne. La traduction par IA s’effectue toujours sur votre appareil.</value></data>
+  <data name="LyricsOnlinePrivacyHelp" xml:space="preserve"><value>Les paroles en ligne envoient le titre du morceau en cours, l’artiste, l’album et la durée aux sources de paroles que vous avez activées. Les nouvelles installations utilisent NetEase en priorité, sans source de secours et avec la recherche d’autres sources activée. Vous pouvez désactiver les paroles, changer de source ou choisir « Locale LRC » pour une lecture hors ligne. Le modèle intégré traduit sur votre appareil. Si vous choisissez un service externe ou une API cloud, les paroles lui sont envoyées.</value></data>
   <data name="AiLyricsClearingCache" xml:space="preserve"><value>Effacement du cache des paroles…</value></data>
   <data name="FirstRunPrivacyTitle" xml:space="preserve"><value>Choisissez ce qui s'exécute en arrière-plan</value></data>
   <data name="FirstRunPrivacyBody" xml:space="preserve"><value>L’Espace temporaire fonctionne sans enregistrer le presse-papiers. Si vous activez cet enregistrement, DropSpace conserve localement les textes, images et références de fichiers copiés, même lorsque la fenêtre est réduite dans la zone de notification. Vous pouvez suspendre l’enregistrement, effacer l’historique et modifier la durée de conservation dans Presse-papiers et Paramètres. Réduire la fenêtre dans la zone de notification ne ferme pas DropSpace ; choisissez Quitter pour l’arrêter. Vous pourrez modifier ces choix plus tard.</value></data>
@@ -1082,6 +1084,7 @@ Le téléchargement n’active pas l’IA et ne modifie ni le modèle sélection
   <data name="MusicWindowShowLyrics" xml:space="preserve"><value>Afficher les paroles</value></data>
   <data name="MusicWindowHideLyrics" xml:space="preserve"><value>Masquer les paroles</value></data>
   <data name="MusicWindowTranslation" xml:space="preserve"><value>Traduction</value></data>
+  <data name="MusicWindowSeekLine" xml:space="preserve"><value>Aller à {0}</value></data>
   <data name="MusicWindowNoArtwork" xml:space="preserve"><value>Aucune pochette</value></data>
   <data name="MusicWindowNoTranslation" xml:space="preserve"><value>Aucune traduction n’est disponible pour ce titre.</value></data>
   <data name="MusicWindowSeekUnavailable" xml:space="preserve"><value>Ce lecteur ne permet pas de choisir une position de lecture précise.</value></data>

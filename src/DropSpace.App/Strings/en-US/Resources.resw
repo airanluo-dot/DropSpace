@@ -585,6 +585,7 @@ Nothing will be opened automatically.</value></data>
   <data name="WidgetsEditorHelp" xml:space="preserve"><value>Click a widget below to add it. Select a widget to resize it, drag it or move it with the arrow keys.</value></data>
   <data name="WidgetsExpandedMode" xml:space="preserve"><value>Expanded · 4 rows × 8 columns</value></data>
   <data name="LyricsSecondary" xml:space="preserve"><value>Show secondary lyrics</value></data>
+  <data name="LyricsSecondaryHint" xml:space="preserve"><value>Turn this on to show translations on the Music page and Dynamic Island.</value></data>
   <data name="WidgetSettingsName" xml:space="preserve"><value>Settings shortcut</value></data>
   <data name="WidgetBattery.Text" xml:space="preserve"><value>Power</value></data>
   <data name="ClipboardIslandPin.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Toggle pin</value></data>
@@ -755,7 +756,8 @@ This downloads a model to this computer. Your internet connection is used only f
   <data name="AiLyricsNotNow" xml:space="preserve"><value>Not now</value></data>
   <data name="AiLyricsChecking" xml:space="preserve"><value>Checking downloaded models…</value></data>
   <data name="AiLyricsReady" xml:space="preserve"><value>Downloaded · ready to use</value></data>
-  <data name="AiLyricsNeedsDownload" xml:space="preserve"><value>Download this model before turning on AI translation.</value></data>
+  <data name="AiLyricsNeedsDownload" xml:space="preserve"><value>Download this model for local translation.</value></data>
+  <data name="AiLyricsInstalledAlternative" xml:space="preserve"><value>{0} is installed. Select it above to use it.</value></data>
   <data name="AiLyricsDownloading" xml:space="preserve"><value>Downloading the model… Previous progress is resumed when available.</value></data>
   <data name="AiLyricsVerifying" xml:space="preserve"><value>Download received. Checking the model…</value></data>
   <data name="AiLyricsDownloadComplete" xml:space="preserve"><value>Model downloaded and verified. Ready to use.</value></data>
@@ -791,7 +793,7 @@ This downloads a model to this computer. Your internet connection is used only f
   <data name="AiLyricsTranslating" xml:space="preserve"><value>Translating locally… The first full translation may take several minutes. Completed translations appear line by line; unfinished lines keep the original lyrics.</value></data>
   <data name="AiLyricsTemporarilyUnavailable" xml:space="preserve"><value>AI translation is temporarily unavailable. Original lyrics are unchanged.</value></data>
   <data name="AiLyricsTranslationComplete" xml:space="preserve"><value>AI translation ready.</value></data>
-  <data name="LyricsOnlinePrivacyHelp" xml:space="preserve"><value>Online lyrics sends the current song title, artist, album, and duration to your enabled lyric sources. New installations use NetEase first, with no fallback source set and other-source search enabled. You can turn lyrics off, change sources, or choose Local LRC for offline reading. AI translation always runs on your device.</value></data>
+  <data name="LyricsOnlinePrivacyHelp" xml:space="preserve"><value>Online lyrics sends the current song title, artist, album, and duration to your enabled lyric sources. New installations use NetEase first, with no fallback source set and other-source search enabled. You can turn lyrics off, change sources, or choose Local LRC for offline reading. The built-in model translates on your device. If you choose an external service or cloud API, lyrics go to that service.</value></data>
   <data name="AiLyricsClearingCache" xml:space="preserve"><value>Clearing lyrics cache…</value></data>
   <data name="FirstRunPrivacyTitle" xml:space="preserve"><value>Choose what runs in the background</value></data>
   <data name="FirstRunPrivacyBody" xml:space="preserve"><value>Temporary Space works without clipboard recording. If enabled, DropSpace saves copied text, images and file references locally, including while its window is closed to the tray. You can pause recording, clear history and change retention in Clipboard and Settings. Closing to the tray does not exit; use Exit to stop DropSpace. These choices can be changed later.</value></data>
@@ -1084,6 +1086,7 @@ Downloading does not enable AI or change your selected model or GPU mode.</value
   <data name="MusicWindowShowLyrics" xml:space="preserve"><value>Show lyrics</value></data>
   <data name="MusicWindowHideLyrics" xml:space="preserve"><value>Hide lyrics</value></data>
   <data name="MusicWindowTranslation" xml:space="preserve"><value>Translation</value></data>
+  <data name="MusicWindowSeekLine" xml:space="preserve"><value>Jump to {0}</value></data>
   <data name="MusicWindowNoArtwork" xml:space="preserve"><value>No artwork</value></data>
   <data name="MusicWindowNoTranslation" xml:space="preserve"><value>Translation is not available for this track.</value></data>
   <data name="MusicWindowSeekUnavailable" xml:space="preserve"><value>This player does not provide an exact, seekable timeline.</value></data>

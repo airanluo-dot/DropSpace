@@ -2524,8 +2524,8 @@
       "a7aae1e57616905e0ed46650b57b97faaf611607a1ea8741081e0bcdd7b00a4c"
     ],
     "AiLyricsNeedsDownload": [
-      "50935b0d562481502208fc767dc8cb378a491693c0818de95661559c279a883e",
-      "437ae0360bb7e3196bfd4cd4aed88f76764eb364c9649abcd7fa297af4503597"
+      "2def5102c7d5cad41ab80218c229d25d37fe7b4f221adefc169be855a99de767",
+      "90fbc1a866c3568652c2aeac368d27eeb82d5c5621bdad8fbb459f1166b03aee"
     ],
     "AiLyricsDownloading": [
       "af37f3de484abf82943ac75bf379cd157983d031d4f39d31fe5679916f7fa600",
@@ -2668,8 +2668,8 @@
       "37f5a9edaa25e6bd2dacef35a7faff3429a53d0802b1b9fae418e5c14cc51bc6"
     ],
     "LyricsOnlinePrivacyHelp": [
-      "e5d2563c419d2e3b8fee0a59c3bdf301c0ee3d232599af7557e763a870003a16",
-      "1f599df24969e0b6c0c3360d866155fab7abb6bd67aa1938e9015cd65933f43a"
+      "3c11a893421976e550667eb8841ff750e6804d085bb99a792f7b6c33cc3c4ba9",
+      "bdb3f1864da7d8094aace1429156c08455f2ae1c19106368e39da531efd07499"
     ],
     "AiLyricsClearingCache": [
       "3b8ed8fe41a1f3328861729f626ae2c66cf4e1e8c5ac86de661b44b8e81d4abd",
@@ -4590,21 +4590,32 @@
     "Installer.CustomMessages.CleanInstallBlocked": [
       "24426606056867f2a43f7ef7ef543756c4ca7f2f58e319143bc737ce35d4a63e",
       "c883abeaa4bec3f80091fcbca1fb57fa41f65cecf35e1dcf9754375f36fa87a4"
+    ],
+    "LyricsSecondaryHint": [
+      "74293cb72de58a6b73a955de7f0fea2af9c91749bbff71636fb701155f574d95",
+      "7bb7a4d0ec0aa85480117eea828245b2137a98221a0c69e042fd4e9183e839ea"
+    ],
+    "AiLyricsInstalledAlternative": [
+      "337accee07f3cd0f1f45663a89bb111c7cf800576926f0568e4d0d8588a31be9",
+      "427beeb9583c0df2b44e63b76b7e64bd6f3dbb055abb61f11493fe8b3d65f7a7"
+    ],
+    "MusicWindowSeekLine": [
+      "8afb3d56764e228e2d1054829a053d94fe36b9e60e4ef5b1b3ff456b5a8355dd",
+      "74de2bfaa6a0387e739b1e326a04dd964d89637279b5a7ceb4e292fcf09ae7ba"
     ]
   },
-  "reviewedBy": "Codex, zh-TW installer opt-in, shared-data warning, explicit confirmation and recovery messages",
-  "reviewedAt": "2026-12-16T21:01:36.262Z",
+  "reviewedBy": "Codex, zh-TW lyric seeking, translation visibility, provider privacy and model availability",
+  "reviewedAt": "2026-12-16T22:59:31.858Z",
   "initialReviewMethod": "app_resources: initial machine-assisted UI translations with regional/context/high-risk review; authored installer custom UI; no automatic semantic certification",
   "latestReviewScope": {
     "ids": [
-      "Installer.CustomMessages.CleanInstallGroup",
-      "Installer.CustomMessages.CleanInstallTask",
-      "Installer.CustomMessages.CleanInstallWarning",
-      "Installer.CustomMessages.CleanInstallFailed",
-      "Installer.CustomMessages.CleanInstallTitle",
-      "Installer.CustomMessages.CleanInstallBlocked"
+      "LyricsSecondaryHint",
+      "AiLyricsNeedsDownload",
+      "AiLyricsInstalledAlternative",
+      "MusicWindowSeekLine",
+      "LyricsOnlinePrivacyHelp"
     ],
-    "reviewedBy": "Codex, zh-TW installer opt-in, shared-data warning, explicit confirmation and recovery messages",
-    "reviewedAt": "2026-12-16T21:01:36.262Z"
+    "reviewedBy": "Codex, zh-TW lyric seeking, translation visibility, provider privacy and model availability",
+    "reviewedAt": "2026-12-16T22:59:31.858Z"
   }
 }

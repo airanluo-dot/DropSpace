@@ -274,10 +274,11 @@ public sealed partial class WidgetEditorView : UserControl
             NativeWidgetId.Settings => _strings.Get("PageTitleSettings"),
             NativeWidgetId.ClipboardPause => _strings.Get("PageTitleClipboard"),
             NativeWidgetId.PinnedItems => _strings.Get("PageTitlePinned"),
+            NativeWidgetId.MusicWindow => _strings.Get("PageTitleMusic"),
             _ => label,
         };
         var content = new WidgetFace(new TextBlock { Text = caption, FontSize = 12 }, captionBelow: true);
-        content.SetPrimary(new DropSpaceSymbol { SymbolKey = NativeWidgetIcons.SymbolKey(id), IconSize = 19,
+        content.SetPrimary(new DropSpaceSymbol { SymbolKey = NativeWidgetIcons.SymbolKey(id), IconSize = WidgetFace.ShortcutIconSize,
             HorizontalAlignment = HorizontalAlignment.Center });
         var button = new Button { Content = content, CornerRadius = WidgetFace.Radius, VerticalContentAlignment = VerticalAlignment.Stretch, MinWidth = 0, MinHeight = 0, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(4), ManipulationMode = ManipulationModes.None };
         var motion = new TileMotion(button, _motionSettings);

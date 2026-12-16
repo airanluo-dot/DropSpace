@@ -458,7 +458,7 @@ export const experimentalBetaVersion = 'v0.3.2-beta.7';
 export const stableHostExperimentalModelsStatus = 'owner-authorized-stable-host-experimental-models';
 export const stableHostExperimentalModelsVersion = 'v1.2.2';
 export const betaHostExperimentalModelsStatus = 'owner-authorized-beta-host-experimental-models';
-export const betaHostExperimentalModelsVersion = 'v1.4.0-beta.6';
+export const betaHostExperimentalModelsVersion = 'v1.4.0-beta.7';
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const hashPattern = /^[a-f0-9]{64}$/;
 const rootDirectory = fileURLToPath(new URL('../', import.meta.url));
@@ -1070,7 +1070,7 @@ function validateExperimentalBeta(root, report, scope, reviewedAt) {
     assert.equal(previous.scope.releaseVersion, modelBaseline);
     assert.equal(previous.kind, betaHost ? modelUpgradeStatus : experimentalBetaStatus);
     if (betaHost) {
-      // The first host-only release after the Hy-MT3 upgrade must retain
+      // Host-only releases after the Hy-MT3 upgrade must retain
       // that decision, its exact native producer and both model identities.
       validateModelUpgrade(root, previous, previous.scope);
       assert.deepEqual(report.runtimeArtifact, previous.runtimeArtifact);
@@ -1088,7 +1088,16 @@ function validateExperimentalBeta(root, report, scope, reviewedAt) {
   assert.equal(report.userAcceptance?.acceptsIncompleteModelValidation, true, 'Explicit acceptance of incomplete model validation is required');
   assert.ok(report.acceptedLimitations.length > 0, 'Experimental Beta needs disclosed limitations');
   if (!upgrade && !betaHost) assert.deepEqual(scope.shippingModels.map(model => model.id), ['hy-mt2-18-q8-plain-beta', 'hy-mt2-7b-q8-plain-beta'], 'Owner acceptance covers only the existing Q8 models');
-  assert.match(readText(root, 'src/DropSpace.Core/Models/NativeIslandSettings.cs'), /public bool AiTranslationEnabled \{ get; init; \}\s*\n/, 'AI must remain off by default');
+  const preferences = readText(root, 'src/DropSpace.Core/Models/NativeIslandSettings.cs');
+  if (betaHost && authorizedVersion === 'v1.4.0-beta.7') {
+    assert.match(preferences, /public bool AiTranslationEnabled \{ get; init; \} = true;/, 'Fresh Beta 7 installs enable built-in translation');
+    assert.match(preferences, /public LyricsTranslationSource TranslationSource \{ get; init; \} = LyricsTranslationSource\.BuiltIn;/, 'New installs must stay offline for translation');
+    assert.match(readText(root, 'src/DropSpace.Infrastructure/Settings/JsonSettingsService.cs'),
+      /AiTranslationEnabled = lyricsFields\.Contains\(nameof\(LyricsSettings\.AiTranslationEnabled\)\) && previousLyrics\.AiTranslationEnabled/,
+      'Upgrades must preserve the old AI opt-in, including the old missing-field default');
+  } else {
+    assert.match(preferences, /public bool AiTranslationEnabled \{ get; init; \}\s*\n/, 'AI must remain off by default');
+  }
   assert.deepEqual(report.models?.map(({ id, sha256, bytes }) => ({ id, sha256, bytes })), scope.shippingModels, 'Every shipping model needs an honest validation record');
   for (const model of report.models) {
     assert.equal(model.verdict, 'unverified', 'Owner acceptance cannot mark an unverified model approved');

@@ -230,8 +230,10 @@ public sealed partial class WidgetsExpandedView : UserControl
                 TextTrimming = TextTrimming.CharacterEllipsis,
             };
             var launch = placement.Id is NativeWidgetId.Calculator or NativeWidgetId.PinnedItems or NativeWidgetId.MusicWindow;
-            var content = new WidgetFace(title, captionBelow: launch,
-                compactIcon: launch ? null : NativeWidgetIcons.SymbolKey(placement.Id));
+            var shortcut = launch || placement.Id is NativeWidgetId.Settings or NativeWidgetId.ClipboardPause;
+            var small = placement.ColumnSpan == 1;
+            var content = new WidgetFace(title, captionBelow: shortcut,
+                compactIcon: shortcut ? null : NativeWidgetIcons.SymbolKey(placement.Id));
             FrameworkElement tile;
             if (launch)
             {
@@ -239,11 +241,10 @@ public sealed partial class WidgetsExpandedView : UserControl
                 var busy = false;
                 var button = new Button { Content = content, MinWidth = 0, MinHeight = 0, Padding = new(4), HorizontalContentAlignment = HorizontalAlignment.Stretch, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
                 AutomationProperties.SetName(button, view.Text("Widget" + placement.Id + ".Text"));
-                var icon = new DropSpaceSymbol { SymbolKey = NativeWidgetIcons.SymbolKey(placement.Id) };
+                var icon = new DropSpaceSymbol { SymbolKey = NativeWidgetIcons.SymbolKey(placement.Id), IconSize = WidgetFace.ShortcutIconSize };
                 AutomationProperties.SetLiveSetting(value, AutomationLiveSetting.Polite);
                 if (placement.Id == NativeWidgetId.PinnedItems) title.Text = view.Text("PageTitlePinned");
                 if (placement.Id == NativeWidgetId.MusicWindow) title.Text = view.Text("PageTitleMusic");
-                button.VerticalContentAlignment = VerticalAlignment.Stretch;
                 var artwork = new Viewbox { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, Child = icon, HorizontalAlignment = HorizontalAlignment.Stretch };
                 content.SetPrimary(artwork);
                 Action? pendingFailureAnnouncement = null;
@@ -327,8 +328,11 @@ public sealed partial class WidgetsExpandedView : UserControl
             }
             else if (placement.Id == NativeWidgetId.Settings)
             {
-                var icon = new DropSpaceSymbol { SymbolKey = NativeWidgetIcons.SymbolKey(placement.Id), IconSize = 20 };
-                var button = new Button { Content = icon, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
+                var icon = new DropSpaceSymbol { SymbolKey = NativeWidgetIcons.SymbolKey(placement.Id), IconSize = WidgetFace.ShortcutIconSize };
+                title.Text = _view.Text("PageTitleSettings");
+                icon.HorizontalAlignment = HorizontalAlignment.Center;
+                content.SetPrimary(icon);
+                var button = new Button { Content = content, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
                 XamlResourceOverride.Apply(button, "WidgetSettingsAction");
                 button.Click += (_, _) => SettingsRequested?.Invoke(this, EventArgs.Empty); tile = button;
             }
@@ -385,12 +389,13 @@ public sealed partial class WidgetsExpandedView : UserControl
                     Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(durationButton, view.Text("WidgetTimerDurationHelp"));
                     ToolTipService.SetToolTip(durationButton, view.Text("WidgetTimerDuration") + "\n" + view.Text("WidgetTimerDurationHelp"));
                     _timerValueButtons[placement.Id] = durationButton;
-                    var controls = new Grid { ColumnSpacing = 4 };
-                    controls.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
-                    controls.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-                    controls.Children.Add(durationButton);
-                    Grid.SetColumn(timerButton, 1); controls.Children.Add(timerButton);
-                    content.SetPrimary(controls);
+                    if (small)
+                    {
+                        durationButton.MinHeight = 0;
+                        durationButton.Height = 24;
+                        durationButton.Padding = new Thickness(1, 0, 1, 0);
+                    }
+                    content.SetPrimary(TimerControls(durationButton, timerButton, small));
                 }
                 if (placement.Id == NativeWidgetId.Stopwatch)
                 {
@@ -398,13 +403,7 @@ public sealed partial class WidgetsExpandedView : UserControl
                     _stopwatchButton = new Button { Command = _view.StopwatchToggleCommand,
                         Content = new DropSpaceSymbol(), Style = (Style)Application.Current.Resources["DropSpaceIconButtonStyle"],
                         MinHeight = 32, Height = 32, Padding = new(6) };
-                    var controls = new Grid { ColumnSpacing = 4 };
-                    controls.ColumnDefinitions.Add(new());
-                    controls.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-                    controls.Children.Add(FitReading(value));
-                    Grid.SetColumn(_stopwatchButton, 1);
-                    controls.Children.Add(_stopwatchButton);
-                    content.SetPrimary(controls);
+                    content.SetPrimary(TimerControls(FitReading(value), _stopwatchButton, small));
                     var menu = new MenuFlyout(); var reset = new MenuFlyoutItem { Command = _view.StopwatchResetCommand };
                     XamlResourceOverride.Apply(reset, "StopwatchReset"); menu.Items.Add(reset); content.ContextFlyout = menu;
                 }
@@ -422,9 +421,12 @@ public sealed partial class WidgetsExpandedView : UserControl
                         HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
                     });
                     symbols.Children.Add(_clipboardAction);
+                    title.Text = _view.Text("PageTitleClipboard");
+                    symbols.HorizontalAlignment = HorizontalAlignment.Center;
+                    content.SetPrimary(symbols);
                     _clipboardButton = new Button
                     {
-                        Command = _view.ClipboardPauseCommand, Content = symbols, Padding = new(4),
+                        Command = _view.ClipboardPauseCommand, Content = content, Padding = new(4),
                         HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
                     };
                     tile = _clipboardButton;
@@ -439,6 +441,8 @@ public sealed partial class WidgetsExpandedView : UserControl
             }
             if (tile is Button action)
             {
+                action.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+                action.VerticalContentAlignment = VerticalAlignment.Stretch;
                 action.CornerRadius = WidgetFace.Radius;
                 action.MinWidth = action.MinHeight = 0;
                 action.Padding = new(4);
@@ -450,6 +454,34 @@ public sealed partial class WidgetsExpandedView : UserControl
         }
         RenderData();
     }
+    private static Grid TimerControls(FrameworkElement reading, Button action, bool small)
+    {
+        var controls = new Grid();
+        if (small)
+        {
+            // A single tile has 54 DIPs inside its padding. Keep both hit
+            // targets intact, including the duration menu above the action.
+            controls.RowSpacing = 2;
+            controls.RowDefinitions.Add(new() { Height = new GridLength(24) });
+            controls.RowDefinitions.Add(new() { Height = new GridLength(28) });
+            action.MinHeight = action.Height = 28;
+            action.Width = double.NaN;
+            action.HorizontalAlignment = HorizontalAlignment.Stretch;
+            action.Padding = new Thickness(4);
+            Grid.SetRow(action, 1);
+        }
+        else
+        {
+            controls.ColumnSpacing = 4;
+            controls.ColumnDefinitions.Add(new());
+            controls.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            Grid.SetColumn(action, 1);
+        }
+        controls.Children.Add(reading);
+        controls.Children.Add(action);
+        return controls;
+    }
+
     private static Viewbox FitReading(TextBlock value) => new()
     {
         Child = value, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly,
@@ -482,6 +514,7 @@ public sealed partial class WidgetsExpandedView : UserControl
         {
             stopwatch.SymbolKey = _view.StopwatchRunning ? "pause.fill" : "play.fill";
             AutomationProperties.SetName(_stopwatchButton, _view.StopwatchActionLabel);
+            ToolTipService.SetToolTip(_stopwatchButton, _view.StopwatchActionLabel);
         }
         if (_clipboardButton is not null && _clipboardAction is not null && ActionChanged(NativeWidgetId.ClipboardPause, _view.ClipboardPaused))
         {

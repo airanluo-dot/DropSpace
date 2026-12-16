@@ -29,6 +29,14 @@ public static class LyricsDisplayPolicy
         return Math.Clamp(scroll, 0, overflow);
     }
 
+    // The parser has already applied the file offset. Invert only the
+    // user's display delay and let the session add its absolute media start.
+    public static double? SeekSeconds(TimeSpan lineStart, TimeSpan duration, int delayMilliseconds)
+    {
+        var target = Math.Max(0, lineStart.TotalSeconds - Math.Clamp(delayMilliseconds, -30_000, 30_000) / 1000d);
+        return target < duration.TotalSeconds ? target : null;
+    }
+
     public static bool IntersectsViewport(double left, double top, double width, double height,
         double viewportWidth, double viewportHeight) =>
         double.IsFinite(left) && double.IsFinite(top) && double.IsFinite(width) && double.IsFinite(height) &&
