@@ -72,11 +72,7 @@ public sealed class MusicPage : UserControl
     }
     private readonly StackPanel _applications = new() { Spacing = 8 };
     private readonly TextBlock _folder = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly ItemsRepeater _lyricsRows = new()
-    {
-        Layout = new StackLayout { Spacing = 8 },
-        ItemTemplate = (DataTemplate)Application.Current.Resources["MusicPageLyricsRow"],
-    };
+    private readonly LyricsRowCollection<StackPanel> _lyricsRows;
     private readonly ScrollViewer _lyricsScroll;
     private readonly TextBlock _lyricsStatus = new() { TextWrapping = TextWrapping.Wrap, Opacity = 0.72 };
     private readonly MediaExpandedView _nowPlaying;
@@ -92,9 +88,6 @@ public sealed class MusicPage : UserControl
     private SourceList? _sourceList;
     private sealed record SourceList(IReadOnlyList<string> Available, string[] Allowed, bool Restricted,
         string Language, string[] Displayed);
-    private readonly Dictionary<int, StackPanel> _realizedLyrics = [];
-    private IReadOnlyList<LyricsLine> _displayedLines = [];
-    private LyricsRowOptions _rowOptions;
     private readonly MediaRenderQueue _refreshQueue;
     private bool _presentationActive;
     private long _lyricsTrackRevision = -1;
@@ -160,21 +153,10 @@ public sealed class MusicPage : UserControl
         playbackSurface.Children.Add(_nowPlaying); playbackSurface.Children.Add(_emptyPlayback);
         playback.Children.Add(playbackSurface);
         _body.Children.Add(CreateCard(playback, new Thickness(0)));
-        _lyricsRows.ElementPrepared += (_, args) =>
-        {
-            var row = (StackPanel)args.Element;
-            row.Tag = args.Index;
-            _realizedLyrics[args.Index] = row;
-            UpdateLyricRow(row, _displayedLines[args.Index]);
-            SetLyricActive(row, args.Index == _lastHighlightedLyric);
-        };
-        _lyricsRows.ElementClearing += (_, args) =>
-        {
-            if (args.Element is StackPanel { Tag: int index }) _realizedLyrics.Remove(index);
-        };
+        _lyricsRows = new("MusicPageLyricsRow", 8, slot => slot, UpdateLyricRow);
         _lyricsScroll = new ScrollViewer
         {
-            Content = _lyricsRows,
+            Content = _lyricsRows.View,
             MaxHeight = 360,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
@@ -533,30 +515,15 @@ public sealed class MusicPage : UserControl
         var current = _media.CurrentLyricIndex;
         var previous = _lastHighlightedLyric;
         _lastHighlightedLyric = current;
-        var options = LyricsRowOptions.From(_media.Settings);
-        var countChanged = lines.Count != _displayedLines.Count;
-        var changed = trackChanged || !ReferenceEquals(lines, _displayedLines) || options != _rowOptions;
+        var countChanged = lines.Count != _lyricsRows.Count;
         _lyricsTrackRevision = _media.TrackRevision;
-        _displayedLines = lines;
-        _rowOptions = options;
-
-        // Keep indices stable through incremental translations. Only the viewport and
-        // its small scroll buffer get native controls, even for a multi-hour recording.
-        if (countChanged)
-        {
-            _lyricsRows.ItemsSource = lines.Count == 0 ? null : Enumerable.Range(0, lines.Count).ToList();
-        }
-        else if (changed)
-        {
-            foreach (var (index, row) in _realizedLyrics)
-                UpdateLyricRow(row, lines[index]);
-        }
+        var changed = _lyricsRows.Update(lines, _media.TrackRevision, LyricsRowOptions.From(_media.Settings));
         if (previous != current)
         {
-            if (_realizedLyrics.TryGetValue(previous, out var oldRow)) SetLyricActive(oldRow, false);
-            if (_realizedLyrics.TryGetValue(current, out var newRow)) SetLyricActive(newRow, true);
+            if (_lyricsRows[previous] is { } oldRow) SetLyricActive(oldRow, false);
+            if (_lyricsRows[current] is { } newRow) SetLyricActive(newRow, true);
         }
-        if (trackChanged || countChanged || current < 0 || (changed && _realizedLyrics.ContainsKey(current)))
+        if (trackChanged || countChanged || current < 0 || (changed && _lyricsRows[current] is not null))
             _lastCenteredLyric = -1;
         if (_lyricsScroll.Visibility != Visibility.Visible || !_lyricsScroll.IsLoaded) return;
         if (current < 0 || current >= lines.Count)
@@ -568,12 +535,7 @@ public sealed class MusicPage : UserControl
 
         try
         {
-            // GetOrCreateElement establishes a layout anchor after an external seek.
-            // Scope positioning to the inner viewer so playback never moves settings.
-            var realized = _realizedLyrics.TryGetValue(current, out var row);
-            row ??= (StackPanel)_lyricsRows.GetOrCreateElement(current);
-            if (!realized || changed || row.ActualHeight <= 0) _lyricsRows.UpdateLayout();
-            if (row.ActualHeight <= 0) return;
+            if (_lyricsRows.ArrangeAt(current) is not { ActualHeight: > 0 } row) return;
             var point = row.TransformToVisual(_lyricsScroll).TransformPoint(new Point(0, 0));
             var target = Math.Max(0, _lyricsScroll.VerticalOffset + point.Y - _lyricsScroll.Padding.Top -
                 Math.Max(0, (_lyricsScroll.ViewportHeight - row.ActualHeight) / 2));
@@ -592,8 +554,9 @@ public sealed class MusicPage : UserControl
         RequestRefresh();
     }
 
-    private void UpdateLyricRow(StackPanel row, LyricsLine line)
+    private void UpdateLyricRow(int index, StackPanel row, LyricsLine line)
     {
+        SetLyricActive(row, index == _lastHighlightedLyric);
         var original = (TextBlock)row.Children[0];
         if (original.Text != line.Text) original.Text = line.Text;
         if (original.FontSize != _media.Settings.Lyrics.OriginalFontSize)
@@ -615,6 +578,7 @@ public sealed class MusicPage : UserControl
 
     private static void SetLyricActive(StackPanel row, bool active)
     {
+        if (row.Opacity == (active ? 1 : 0.58)) return;
         ((TextBlock)row.Children[0]).FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
         row.Opacity = active ? 1 : 0.58;
     }
