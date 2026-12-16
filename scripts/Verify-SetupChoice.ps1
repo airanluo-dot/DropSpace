@@ -14,3 +14,176 @@ function Install-Silent([string[]]$Params){
 Install-Silent @('/TASKS=cleaninstall')
 Install-Silent @('/TASKS=cleaninstall','/UPDATE')
 @{safe=$true}|ConvertTo-Json|Set-Content receipts/silent.json
+Add-Type -AssemblyName System.Drawing
+Add-Type @'
+using System;
+using System.Collections.Generic;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class UserWizard {
+  delegate bool Visit(IntPtr w,IntPtr p);
+  [DllImport("user32")]static extern bool EnumWindows(Visit fn,IntPtr p);
+  [DllImport("user32")]static extern bool EnumChildWindows(IntPtr parent,Visit fn,IntPtr p);
+  [DllImport("user32")]static extern bool IsWindowVisible(IntPtr w);
+  [DllImport("user32")]static extern int GetWindowThreadProcessId(IntPtr w,out int id);
+  [DllImport("user32",CharSet=CharSet.Unicode)]static extern int GetClassName(IntPtr w,StringBuilder name,int n);
+  [DllImport("user32",CharSet=CharSet.Unicode)]static extern int GetWindowText(IntPtr w,StringBuilder text,int n);
+  [DllImport("user32",EntryPoint="PostMessageW")]public static extern bool Post(IntPtr w,uint msg,int a,int b);
+  [DllImport("user32",EntryPoint="SendMessageW")]public static extern int Send(IntPtr w,uint msg,int a,int b);
+  [DllImport("user32")]public static extern int GetDlgCtrlID(IntPtr w);
+  [DllImport("user32")]public static extern bool SetForegroundWindow(IntPtr w);
+  [DllImport("user32")]static extern IntPtr GetForegroundWindow();
+  [DllImport("user32")]static extern bool GetWindowRect(IntPtr w,out Box b);
+  [StructLayout(LayoutKind.Sequential)]struct Box{public int l,t,r,b;}
+  public static int[] Rect(IntPtr w){
+    Box b;
+    if (GetForegroundWindow()!=w || !GetWindowRect(w,out b)||b.l<0||b.t<0||b.r>1024||b.b>768)return null;
+    return new[]{b.l,b.t,b.r-b.l,b.b-b.t};
+  }
+  public static string Kind(IntPtr w){var b=new StringBuilder(80);GetClassName(w,b,80);return b.ToString();}
+  public static string Caption(IntPtr w){var b=new StringBuilder(512);GetWindowText(w,b,512);return b.ToString().Replace("&","");}
+  public static int Pid(IntPtr w){int id;GetWindowThreadProcessId(w,out id);return id;}
+  public static IntPtr[] Visible(IntPtr owner,int pid){
+    var r=new List<IntPtr>();
+    Visit f=(w,a)=>{ if(IsWindowVisible(w)&&(pid==0||Pid(w)==pid))r.Add(w);return true;};
+    if(owner==IntPtr.Zero)EnumWindows(f,IntPtr.Zero);else EnumChildWindows(owner,f,IntPtr.Zero);
+    return r.ToArray();
+  }
+}
+'@
+function Wiz-Children([IntPtr]$Parent){ [UserWizard]::Visible($Parent,$script:owner) }
+function Wiz-Button([IntPtr]$Form,[string]$regex){
+ foreach($element in (Wiz-Children $Form)){
+   if([UserWizard]::Kind($element) -match 'Button$' -and [UserWizard]::Caption($element) -match $regex){return $element}
+ }
+ return [IntPtr]::Zero
+}
+function Wiz-Image([IntPtr]$Form,[string]$Tag){
+ $null=[UserWizard]::SetForegroundWindow($Form)
+ Start-Sleep -Milliseconds 260
+ $area=[UserWizard]::Rect($Form)
+ if(!$area){return}
+ $pic=[Drawing.Bitmap]::new($area[2],$area[3])
+ $g=[Drawing.Graphics]::FromImage($pic)
+ try{
+  $g.CopyFromScreen($area[0],$area[1],0,0,$pic.Size)
+  $pic.Save("$PWD/receipts/$Tag.png",[Drawing.Imaging.ImageFormat]::Png)
+ }finally{$g.Dispose();$pic.Dispose()}
+}
+function Wiz-Click([IntPtr]$Element){
+ if($Element -eq [IntPtr]::Zero -or [UserWizard]::Pid($Element) -ne $script:owner){throw 'Unexpected test control'}
+ $null=[UserWizard]::Post($Element,245,0,0)
+ Start-Sleep -Milliseconds 300
+}
+function Wiz-Start([string]$Tag,[string[]]$Params){
+ $script:job=Start-Process -FilePath $File -PassThru -ArgumentList (@('/LANG=english','/NORESTART',('/DIR="{0}"' -f $dest),("/LOG=`"$work/$Tag.log`""))+$Params)
+ $script:owner=0
+ $script:form=[IntPtr]::Zero
+ for($n=0;$n -lt 110;$n++){
+   Start-Sleep -Milliseconds 100
+   foreach($w in [UserWizard]::Visible([IntPtr]::Zero,0)){
+     if([UserWizard]::Kind($w) -eq 'TWizardForm' -and [UserWizard]::Caption($w) -match 'DropSpace'){
+        $id=[UserWizard]::Pid($w)
+        $child=Get-CimInstance Win32_Process -Filter "ProcessId=$id"
+        if($child.ParentProcessId -ne $job.Id -and $id -ne $job.Id){throw 'Unexpected wizard host'}
+        $script:owner=$id
+        $script:form=$w
+        return
+     }
+   }
+   if($script:job.HasExited){throw "Wizard exited $($job.ExitCode)"}
+ }
+ throw 'Cannot locate wizard'
+}
+function Wiz-Ready([string]$Tag,[bool]$Toggle){
+ $script:sawList=$false
+ for($n=0;$n -lt 6;$n++){
+   foreach($c in (Wiz-Children $script:form)){
+    if([UserWizard]::Kind($c) -eq 'TNewCheckListBox' -and !$script:sawList){
+      $script:sawList=$true
+      $count=[UserWizard]::Send($c,395,0,0)
+      Write-Host "$Tag tasks $count"
+      if($count -lt 4){throw 'Missing tasks'}
+      if($Toggle){
+        $null=[UserWizard]::Send($c,390,($count-1),0)
+        $null=[UserWizard]::Post($c,256,32,1)
+        $null=[UserWizard]::Post($c,257,32,1)
+      }
+      Wiz-Image $form "$Tag-choice"
+    }
+   }
+   $button=Wiz-Button $form '^Next'
+   if($button -eq [IntPtr]::Zero){break}
+   Wiz-Click $button
+ }
+ if(!$script:sawList){throw 'Installer choices unavailable'}
+ Wiz-Image $form "$Tag-ready"
+ $button=Wiz-Button $form '^Install$'
+ Wiz-Click $button
+}
+function Wiz-Dialog([string]$Tag,[int]$Answer){
+ for($n=0;$n -lt 40;$n++){
+  foreach($w in [UserWizard]::Visible([IntPtr]::Zero,$owner)){
+    if([UserWizard]::Kind($w) -ne '#32770'){continue}
+    $btn=Wiz-Button $w '^(Delete and install|Yes)$'
+    if(!$btn){continue}
+    Wiz-Image $w "$Tag-confirm"
+    Write-Host "$Tag default $([UserWizard]::Send($w,1024,0,0) -band 65535)"
+    if($Answer -eq 7){$btn=Wiz-Button $w '^(Cancel|No)$'}
+    Wiz-Click $btn
+    return
+  }
+  Start-Sleep -Milliseconds 120
+ }
+ throw 'Cannot locate confirmation'
+}
+function Wiz-Finish([string]$Tag){
+ for($n=0;$n -lt 140;$n++){
+   $done=Wiz-Button $form '^Finish$'
+   if($done){
+     Wiz-Click $done
+     if(!$job.WaitForExit(20000) -or $job.ExitCode){throw "Nonzero setup $($job.ExitCode)"}
+     return
+   }
+   Start-Sleep -Milliseconds 125
+ }
+ throw 'No finish action'
+}
+$work=Join-Path $env:RUNNER_TEMP ('setup-'+[guid]::NewGuid().ToString('N'))
+$null=New-Item -ItemType Directory $work
+$checks=[Collections.Generic.List[string]]::new()
+function Verify([bool]$Actual,[string]$Meaning){
+ if(!$Actual){throw $Meaning}
+ $checks.Add($Meaning)
+ Write-Host "OK $Meaning"
+ $checks|ConvertTo-Json -AsArray|Set-Content receipts/clean.json
+}
+try{
+ Wiz-Start 'interactive' @()
+ Wiz-Ready 'interactive' $true
+ Wiz-Dialog 'decline' 7
+ Verify (Test-Path "$root/data/marker.txt") 'Declining does not reset a profile'
+ Wiz-Click (Wiz-Button $form '^Install$')
+ Wiz-Dialog 'accept' 6
+ Wiz-Finish 'accept'
+ Verify (!(Test-Path $root)) 'The confirmed interactive reset clears the data root'
+ Verify (Test-Path "$dest/DropSpace.exe") 'New application payload remains installed'
+ $null=New-Item -ItemType Directory "$root/data"
+ [IO.File]::WriteAllText("$root/data/marker.txt","keep")
+ Wiz-Start 'again' @()
+ Wiz-Ready 'again' $false
+ Wiz-Finish 'again'
+ Verify (Test-Path "$root/data/marker.txt") 'Clean is not inherited on another interactive install'
+} catch {
+ foreach($w in [UserWizard]::Visible([IntPtr]::Zero,$script:owner)){
+   if($script:owner -eq 0){break}
+   Write-Host "Fixture surface $([UserWizard]::Kind($w))"
+   Wiz-Image $w ('failure-'+[UserWizard]::Kind($w))
+   foreach($c in (Wiz-Children $w)){
+     $name=[UserWizard]::Caption($c)
+     if([UserWizard]::Kind($c) -match 'Button|ListBox'){Write-Host "Control $([UserWizard]::Kind($c)) $([UserWizard]::GetDlgCtrlID($c)) $name"}
+   }
+ }
+ foreach($f in Get-ChildItem $work -Filter '*.log'){ Get-Content $f.FullName|Select-String -Pattern 'Error |failed|Exception|select|confirm|Clean|Script error|MsgBox' |ForEach-Object { $_.Line -replace '(?i)[a-z]:\\[^ ]+','PATH' }|Select-Object -Last 9 }
+ throw
+}
