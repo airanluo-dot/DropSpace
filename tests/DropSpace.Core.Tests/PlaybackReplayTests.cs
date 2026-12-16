@@ -1,0 +1,393 @@
+using DropSpace.Core.Lyrics;
+using DropSpace.Core.Media;
+using DropSpace.Core.Models;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using static DropSpace.Core.Media.MediaPlaybackState;
+
+namespace DropSpace.Core.Tests;
+
+[TestClass]
+public sealed class PlaybackReplayTests
+{
+    private const string Apple = "AppleInc.AppleMusicWin_nzyj5cx40ttqa!App";
+    private const string CloudMusic = "cloudmusic.exe";
+
+    private sealed class Replay(string app = Apple) : TimeProvider
+    {
+        public double At { get; set; }
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => TimeSpan.FromSeconds(At).Ticks;
+        public static DateTimeOffset Utc(double seconds) => DateTimeOffset.UnixEpoch.AddDays(20000).AddSeconds(seconds);
+        public override DateTimeOffset GetUtcNow() => Utc(At);
+
+        public MediaSessionSnapshot Read(double seconds, MediaPlaybackState state = Playing,
+            double? stamp = null, double rate = 1, double start = 0, double length = 282) =>
+            MediaSessionSnapshot.Empty with
+            {
+                SessionId = "one", SourceAppUserModelId = app, TrackTitle = "track",
+                CanSeek = true, PlaybackState = state, LastUpdated = GetUtcNow(),
+                Timeline = new(TimeSpan.FromSeconds(seconds), TimeSpan.FromSeconds(start),
+                    TimeSpan.FromSeconds(start + length), rate, Utc(stamp ?? At)),
+            };
+    }
+
+    [TestMethod]
+    [DataRow(Apple)]
+    [DataRow(CloudMusic)]
+    public void JoiningAtThirtyKeepsTheSameCueThroughDuplicateTicksAndSparseReports(string app)
+    {
+        var time = new Replay(app);
+        var clock = new MediaPlaybackClock(time);
+        var lyrics = LyricsParser.Parse("[00:30]first\n[00:31]second\n[00:38]third\n[00:39]fourth", LyricsProviderKind.LocalLrc);
+        var timeline = new LyricsTimelineEngine();
+        foreach (var t in new[] { 0, .25, .50, .75, 1, 2, 3, 8 })
+        {
+            time.At = t;
+            if (t == 8) Assert.AreEqual(38, clock.Position.TotalSeconds, .0001);
+            clock.Update(time.Read(30 + Math.Floor(t)));
+            Assert.AreEqual(30 + t, clock.Position.TotalSeconds, .0001, $"at {t}s");
+            var frame = timeline.GetFrame(lyrics, clock.Position, 0);
+            Assert.AreEqual(t < 1 ? "first" : t < 8 ? "second" : "third", frame.Line?.Text);
+        }
+        time.At = 9;
+        clock.Update(time.Read(12));
+        Assert.AreEqual(12, clock.Position.TotalSeconds, .0001);
+    }
+
+    [TestMethod]
+    [DataRow(Apple)]
+    [DataRow(CloudMusic)]
+    public void SparseWholeSecondsPreservePhaseButRealReverseAndRepeatRemainImmediate(string app)
+    {
+        var time = new Replay(app);
+        var clock = new MediaPlaybackClock(time);
+        clock.Update(time.Read(0));
+        foreach (var t in new[] { 1.12, 3.22, 8.4, 13.55, 20.91, 22.07, 31.3, 275.88 })
+        {
+            time.At = t;
+            clock.Update(time.Read(Math.Floor(t)));
+            Assert.AreEqual(t, clock.Position.TotalSeconds, .0001, $"at {t}s");
+        }
+        clock.Update(time.Read(274));
+        Assert.AreEqual(274, clock.Position.TotalSeconds, .0001);
+        time.At += 8;
+        clock.Update(time.Read(0));
+        Assert.AreEqual(0, clock.Position.TotalSeconds, .0001);
+    }
+
+    [TestMethod]
+    public void PauseResumeAndChangingDoNotCountIdleTimeOrLoseFraction()
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        clock.Update(time.Read(0));
+        time.At = 1.4;
+        clock.Update(time.Read(1, Paused));
+        time.At += 18;
+        Assert.AreEqual(1.4, clock.Position.TotalSeconds, .0001);
+        clock.Update(time.Read(1, stamp: 1.4));
+        time.At += 1.15;
+        clock.Update(time.Read(2, Unknown));
+        time.At += 5;
+        clock.Update(time.Read(2));
+        Assert.AreEqual(2.55, clock.Position.TotalSeconds, .0001);
+        time.At += 1;
+        clock.Update(time.Read(3));
+        Assert.AreEqual(3.55, clock.Position.TotalSeconds, .0001);
+    }
+
+    [TestMethod]
+    public void OldTimelineCannotUndoANewerSeekButFixedStampPublishersCanMove()
+    {
+        var time = new Replay(CloudMusic);
+        var clock = new MediaPlaybackClock(time);
+        clock.Update(time.Read(30));
+        time.At = 1;
+        clock.Update(time.Read(85));
+        time.At = 1.25;
+        clock.Update(time.Read(31, stamp: .75));
+        Assert.AreEqual(85.25, clock.Position.TotalSeconds, .0001);
+        time.At = 2;
+        clock.Update(time.Read(12, stamp: 1));
+        Assert.AreEqual(12, clock.Position.TotalSeconds, .0001);
+        time.At = 332;
+        clock.Update(time.Read(77, stamp: 1));
+        Assert.AreEqual(77, clock.Position.TotalSeconds, .0001);
+    }
+
+    [TestMethod]
+    public void UndatedPositionsCanMoveWithoutTurningEstimatesIntoSeekableTimelines()
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        var epoch = DateTimeOffset.FromFileTime(0);
+        MediaSessionSnapshot Undated(double at)
+        {
+            var sample = time.Read(at);
+            return sample with { Timeline = sample.Timeline with { LastUpdated = epoch } };
+        }
+        clock.Update(Undated(12));
+        time.At = 1;
+        clock.Update(Undated(78));
+        Assert.AreEqual(78, clock.Position.TotalSeconds, .0001);
+        Assert.IsTrue(clock.IsEstimated);
+        time.At = 2;
+        clock.Update(Undated(12));
+        Assert.AreEqual(12, clock.Position.TotalSeconds, .0001);
+        time.At = 2.25;
+        clock.Update(Undated(0) with { Timeline = Undated(0).Timeline with { BoundsFromPreviousSnapshot = true } });
+        Assert.AreEqual(12.25, clock.Position.TotalSeconds, .0001);
+        time.At = 3;
+        clock.Update(time.Read(26));
+        Assert.AreEqual(26, clock.Position.TotalSeconds, .0001);
+        Assert.IsFalse(clock.IsEstimated);
+    }
+
+    [TestMethod]
+    public void NewTitleCannotBorrowTheLastNativeSampleOfThePreviousSong()
+    {
+        // Observed on Windows 26100. The metadata event won by one UI frame.
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        var a = time.Read(14.05);
+        clock.Update(a);
+        time.At = .295;
+        var b = time.Read(14.05, stamp: 0) with { TrackTitle = "B" };
+        clock.Update(b);
+        Assert.IsTrue(clock.IsEstimated);
+        Assert.IsTrue(clock.Position.TotalSeconds < .001);
+        time.At = .306;
+        clock.Update(b with { AlbumTitle = "Album" });
+        Assert.IsTrue(clock.Position.TotalSeconds < .02);
+        time.At = .313;
+        clock.Update(time.Read(0, stamp: .295) with { TrackTitle = "B", AlbumTitle = "Album" });
+        Assert.IsFalse(clock.IsEstimated);
+        Assert.AreEqual(.018, clock.Position.TotalSeconds, .0001);
+
+        // Identical positions from a different session or an updated stamp
+        // are observations in their own right. Do not force every song to zero.
+        time.At = .4;
+        clock.Update(time.Read(27) with { SessionId = "another" });
+        time.At = .6;
+        clock.Update(time.Read(27, stamp: .4) with { TrackTitle = "C" });
+        Assert.AreEqual(27.2, clock.Position.TotalSeconds, .0001);
+        clock.Update(time.Read(27) with { TrackTitle = "D" });
+        Assert.AreEqual(27, clock.Position.TotalSeconds, .0001);
+    }
+
+    [TestMethod]
+    public void ForwardReportJitterReconcilesWithoutReversingOrAccumulatingDelay()
+    {
+        var time = new Replay(CloudMusic);
+        var clock = new MediaPlaybackClock(time);
+        clock.Update(time.Read(6.9));
+        time.At = 1.004;
+        var shown = clock.Position;
+        time.At = 1.008;
+        clock.Update(time.Read(7.9));
+        Assert.IsTrue(clock.Position >= shown);
+        time.At += .005;
+        var step = clock.Position;
+        Assert.IsTrue(step > shown);
+        clock.Update(time.Read(7.9));
+        time.At += .25;
+        Assert.AreEqual(8.155, clock.Position.TotalSeconds, .0001);
+
+        var a = time.Read(14.05);
+        clock.Update(a);
+        time.At += .3;
+        var b = a with { TrackTitle = "B", LastUpdated = time.GetUtcNow() };
+        clock.Update(b);
+        time.At += .025;
+        shown = clock.Position;
+        time.At += .015;
+        clock.Update(time.Read(0) with { TrackTitle = "B" });
+        Assert.IsTrue(clock.Position >= shown);
+        time.At += .45;
+        Assert.AreEqual(.45, clock.Position.TotalSeconds, .0001);
+        clock.Update(time.Read(.45) with { TrackTitle = "B" });
+        clock.Update(time.Read(.42) with { TrackTitle = "B" });
+        Assert.AreEqual(.42, clock.Position.TotalSeconds, .0001);
+    }
+
+    [TestMethod]
+    public void AcceptedDragSurvivesPriorTrajectoryAndOutOfOrderConfirmations()
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        var before = time.Read(0);
+        clock.Update(before);
+        clock.AcceptSeek(before, TimeSpan.FromSeconds(50), time.GetUtcNow());
+        time.At = .1;
+        clock.AcceptSeek(before, TimeSpan.FromSeconds(70), time.GetUtcNow());
+        time.At = 1;
+        clock.Update(time.Read(1));
+        Assert.AreEqual(70.9, clock.Position.TotalSeconds, .0001);
+        time.At = 1.1;
+        clock.Update(time.Read(51));
+        Assert.AreEqual(71, clock.Position.TotalSeconds, .0001);
+        time.At = 1.2;
+        clock.Update(time.Read(71.1));
+        Assert.IsFalse(clock.IsAwaitingSeek);
+        time.At = 1.3;
+        clock.Update(time.Read(50, stamp: .9));
+        Assert.AreEqual(71.2, clock.Position.TotalSeconds, .0001);
+        clock.Update(time.Read(12));
+        Assert.AreEqual(12, clock.Position.TotalSeconds, .0001);
+    }
+
+    [TestMethod]
+    [DataRow(120, 4)]
+    [DataRow(45, 120)]
+    public void DelayedNativeConfirmationDoesNotRewindTheAcceptedWord(int target, int start)
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        var first = time.Read(start);
+        clock.Update(first);
+        clock.AcceptSeek(first, TimeSpan.FromSeconds(target), time.GetUtcNow());
+        time.At = .14;
+        var shown = clock.Position;
+        time.At = .15;
+        clock.Update(time.Read(target));
+        Assert.IsFalse(clock.IsAwaitingSeek);
+        Assert.IsTrue(clock.Position >= shown);
+        time.At = .17;
+        clock.Update(time.Read(target));
+        Assert.IsTrue(clock.Position > shown);
+        shown = clock.Position;
+        time.At = .2;
+        clock.Update(time.Read(target + .05));
+        Assert.IsTrue(clock.Position > shown);
+        time.At = .9;
+        Assert.AreEqual(target + .75, clock.Position.TotalSeconds, .0001);
+        clock.Update(time.Read(target - .2));
+        Assert.AreEqual(target - .2, clock.Position.TotalSeconds, .0001);
+    }
+
+    [TestMethod]
+    public void StalePausedReportDoesNotRevokeAcceptedSeekOrLeakItAcrossSessions()
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        var before = time.Read(10, Paused);
+        clock.Update(before);
+        clock.AcceptSeek(before, TimeSpan.FromSeconds(88), time.GetUtcNow());
+        time.At = 10;
+        clock.Update(time.Read(10, Paused));
+        Assert.AreEqual(88, clock.Position.TotalSeconds, .0001);
+        Assert.IsTrue(clock.IsSeekEstimate);
+        clock.Update(time.Read(1) with { SessionId = "other" });
+        Assert.IsFalse(clock.IsSeekEstimate);
+        Assert.AreEqual(1, clock.Position.TotalSeconds, .0001);
+    }
+
+    [TestMethod]
+    public void QueueDelayIsChargedOnceAtTheCorrectRate()
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        var start = time.Read(12.5, rate: 1.5);
+        time.At = 1;
+        clock.Update(start);
+        Assert.AreEqual(14, clock.Position.TotalSeconds, .0001);
+        var pause = time.Read(12.5, Paused, stamp: 0);
+        time.At = 1.5;
+        clock.Update(pause);
+        Assert.AreEqual(14, clock.Position.TotalSeconds, .0001);
+        time.At = 5;
+        var resume = time.Read(12.5, rate: 2, stamp: 0);
+        time.At = 5.75;
+        clock.Update(resume);
+        Assert.AreEqual(15.5, clock.Position.TotalSeconds, .0001);
+    }
+
+    [TestMethod]
+    public void FractionalReportsAndLongGapsReanchorEvenWithinASecond()
+    {
+        var time = new Replay(CloudMusic);
+        var clock = new MediaPlaybackClock(time);
+        clock.Update(time.Read(12.25));
+        time.At = 6;
+        clock.Update(time.Read(18));
+        Assert.AreEqual(18, clock.Position.TotalSeconds, .0001);
+        time.At = 6.5;
+        clock.Update(time.Read(18.12));
+        Assert.AreEqual(18.12, clock.Position.TotalSeconds, .0001);
+        time.At += 12;
+        clock.Update(time.Read(21));
+        Assert.AreEqual(21, clock.Position.TotalSeconds, .0001);
+    }
+
+    [TestMethod]
+    public void MissingNativeTimelineWithRepeatedStampKeepsTheVisibleEstimate()
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        var empty = time.Read(0, length: 0);
+        clock.Update(empty);
+        for (var second = 1; second <= 20; second++)
+        {
+            time.At = second;
+            Assert.AreEqual(second, clock.Position.TotalSeconds, .0001);
+        }
+        clock.Update(empty with { PlaybackState = Paused });
+        time.At += 10;
+        clock.Update(empty);
+        Assert.AreEqual(20, clock.Position.TotalSeconds, .0001);
+        clock.Update(time.Read(85));
+        Assert.AreEqual(85, clock.Position.TotalSeconds, .0001);
+    }
+
+    [TestMethod]
+    public void WaitingAndLineFramesAreReusedButTranslationsAndOverlappingVocalsChangeImmediately()
+    {
+        var engine = new LyricsTimelineEngine();
+        var lead = new LyricsLine(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(20), "lead", null, []);
+        var harmony = lead with { Text = "harmony", Start = TimeSpan.FromSeconds(13), End = TimeSpan.FromSeconds(15) };
+        var doc = new LyricsDocument([lead, harmony], LyricsProviderKind.Amll);
+        Assert.AreSame(engine.GetFrame(doc, TimeSpan.Zero, 0), engine.GetFrame(doc, TimeSpan.FromSeconds(9), 0));
+        var first = engine.GetFrame(doc, TimeSpan.FromSeconds(10), 0);
+        Assert.AreSame(first, engine.GetFrame(doc, TimeSpan.FromSeconds(11), 0));
+        Assert.AreSame(harmony, engine.GetFrame(doc, TimeSpan.FromSeconds(14), 0).Line);
+        Assert.AreSame(lead, engine.GetFrame(doc, TimeSpan.FromSeconds(15), 0).Line);
+        var translated = lead with { Secondary = "translation" };
+        Assert.AreSame(translated, engine.GetFrame(doc with { Lines = [translated, harmony] }, TimeSpan.FromSeconds(15), 0).Line);
+    }
+
+    [TestMethod]
+    public void HiddenPlaybackAdvancesButSystemSleepDoesNotConsumeTheRestOfTheTrack()
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        var source = time.Read(30);
+        clock.Update(source);
+        time.At = 40.5;
+        Assert.AreEqual(70.5, clock.Position.TotalSeconds, .0001);
+        clock.SetSuspended(true);
+        time.At += 3600;
+        clock.SetSuspended(true);
+        Assert.AreEqual(70.5, clock.Position.TotalSeconds, .0001);
+        clock.SetSuspended(false);
+        clock.SetSuspended(false);
+        clock.Update(source);
+        Assert.AreEqual(70.5, clock.Position.TotalSeconds, .0001);
+        time.At += .25;
+        Assert.AreEqual(70.75, clock.Position.TotalSeconds, .0001);
+        clock.Update(time.Read(92.75));
+        Assert.AreEqual(92.75, clock.Position.TotalSeconds, .0001);
+    }
+
+    [TestMethod]
+    public void NonzeroMediaStartFileOffsetAndUserDelayEachApplyOnce()
+    {
+        var time = new Replay(CloudMusic);
+        var clock = new MediaPlaybackClock(time);
+        var session = time.Read(15, start: 12);
+        clock.Update(session);
+        var doc = LyricsParser.Parse("[offset:250]\n[00:03.00]<00:03.00>one<00:04.00>two\n[00:05.00]end", LyricsProviderKind.LocalLrc);
+        var frame = new LyricsTimelineEngine().GetFrame(doc, clock.Position - session.Timeline.Start, 150);
+        Assert.AreEqual(0, frame.WordIndex);
+        Assert.AreEqual(.4, frame.WordProgress, .0001);
+    }
+}

@@ -88,13 +88,24 @@ public sealed class LyricsService
         {
             var cached = _cache is null ? _memory.Read(key) : await _cache.ReadDocumentAsync(key, cancellationToken).ConfigureAwait(false);
             var legacy = false;
+            var recheck = false;
+            const string beta4Matcher = "recording-identity-v7-corroborated-catalogue";
+            if (cached is null && _cache is not null)
+            {
+                // Revalidate the previous result against today's metadata. Keep
+                // complete, timed recordings offline without a library-wide refetch.
+                var oldKey = target.Length == 0 ? OriginalSourceKey(version, beta4Matcher, query) :
+                    TargetSourceKey(version, beta4Matcher, query);
+                cached = await _cache.ReadDocumentAsync(oldKey, cancellationToken).ConfigureAwait(false);
+                recheck = cached is not null && ((!cached.HasSynchronizedTiming && !IsConfirmedInstrumental(cached)) ||
+                    !LyricsCandidateRules.HasAllRecordingEvidence(query, cached.Match));
+            }
             if (cached is null && _cache is not null && query.CombinedAppleCredit is { } combined)
             {
                 // A winner saved before the album was known could belong to a different release.
                 // Keep an offline fallback only when the source independently returned this album.
                 var raw = query with { Artist = combined, AlbumArtist = combined, Album = string.Empty };
-                const string beta8Matcher = "recording-identity-v7-corroborated-catalogue";
-                var oldKey = target.Length == 0 ? OriginalSourceKey(version, beta8Matcher, raw) : TargetSourceKey(version, beta8Matcher, raw);
+                var oldKey = target.Length == 0 ? OriginalSourceKey(version, beta4Matcher, raw) : TargetSourceKey(version, beta4Matcher, raw);
                 var old = await _cache.ReadDocumentAsync(oldKey, cancellationToken).ConfigureAwait(false);
                 if (old is not null && LyricsCandidateRules.HasAllRecordingEvidence(query, old.Match))
                 {
@@ -128,7 +139,7 @@ public sealed class LyricsService
                 cached.ProviderDataRevision < KugouLyricsProvider.DataRevision) cached = null;
             if (cached is { Provider: LyricsProviderKind.QqMusic } &&
                 cached.ProviderDataRevision < QqMusicLyricsProvider.DataRevision) cached = null;
-            var legacyPlain = legacy && cached is { Provider: LyricsProviderKind.Lrclib, HasSynchronizedTiming: false } &&
+            var legacyPlain = (legacy || recheck) && cached is { Provider: LyricsProviderKind.Lrclib, HasSynchronizedTiming: false } &&
                 LyricsCandidateRules.HasAllRecordingEvidence(query, cached.Match);
             if (cached is { Provider: LyricsProviderKind.Lrclib } &&
                 cached.ProviderDataRevision < LrclibLyricsProvider.DataRevision && !legacyPlain) cached = null;
@@ -158,7 +169,7 @@ public sealed class LyricsService
                     if (!refresh && !legacyPlain && (backup is null && !settings.SearchRemainingProviders ||
                         LyricsCandidateRules.HasAllRecordingEvidence(query, validated.Match)))
                         TryReportOriginal(reportOriginal, validated);
-                    if (!refresh && !legacy && !validated.SourceSearchIncomplete && LyricsParser.HasCurrentTiming(validated) &&
+                    if (!refresh && !legacy && !recheck && !validated.SourceSearchIncomplete && LyricsParser.HasCurrentTiming(validated) &&
                         (validated.HasSynchronizedTiming || IsConfirmedInstrumental(validated) || backup is null && !settings.SearchRemainingProviders))
                         return new(validated, LyricsQueryStatus.Found)
                         { SelectionCandidates = new([LyricsCandidateRules.Describe("c0", validated, target)], 0) };
@@ -289,6 +300,7 @@ public sealed class LyricsService
         private readonly LyricsProviderKind? _backup;
         private readonly CancellationTokenSource _budget;
         private LyricsDocument _document = LyricsDocument.Empty;
+        private LyricsDocument? _preview;
         private bool _started, _provisionalStarted, _closed, _truncated, _originalReported;
         private readonly Action<LyricsDocument>? _reportOriginal;
         private readonly bool _captureCandidates, _hasOtherSources;
@@ -422,9 +434,17 @@ public sealed class LyricsService
                 // A validated translation must not wait behind another provider's timeout.
                 // Publish only improvements under the same ranking used for the final result.
                 // Serialize callbacks so a racing older original cannot overwrite the upgrade.
-                if (!ReferenceEquals(previous, _document) && !needsComparison &&
-                    (!_hasOtherSources || LyricsCandidateRules.HasAllRecordingEvidence(_query, valid.Match)))
+                var changed = !ReferenceEquals(previous, _document);
+                var ready = changed && !needsComparison &&
+                    (!_hasOtherSources || LyricsCandidateRules.HasAllRecordingEvidence(_query, valid.Match));
+                // A second source can confirm the same lead, title, release
+                // and timing without supplying a better body itself.
+                if (!ReferenceEquals(_preview, _document) && (ready ||
+                    _ambiguousProviders.Count == 0 && _document.Match is { } winner &&
+                    LyricsCandidateRules.ConfirmsTimedDuet(_query, _document, changed ? previous : valid) &&
+                    !_competing.Any(item => LyricsMatcher.ConflictingCandidates(_query, winner, item.Match))))
                 {
+                    _preview = _document;
                     TryReportOriginal(_reportOriginal, _document);
                 }
             }
@@ -629,7 +649,7 @@ public sealed class LyricsService
             // The anonymous QQ catalogue may refuse access even for a well-formed request.
             // Preserve its actual diagnostic, but it cannot invalidate an exhaustive clean
             // search of the other accessible catalogues. QQ alone still has zero completions.
-            if (kind == LyricsProviderKind.QqMusic && _providers.QqMusicSignedOut &&
+            if (kind == LyricsProviderKind.QqMusic &&
                 (error is LyricsProviderRejectedException { ApiCode: -2 or 1000 or 2001 or 101010 or 401 or 403 } ||
                  error is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden }))
                 return new(LyricsDocument.Empty, false, AccessUnavailable: true);

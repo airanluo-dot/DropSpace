@@ -49,6 +49,7 @@ public sealed class OverlayWindowService : IDisposable
     private readonly List<OverlayWindow> _windows = [];
     private readonly List<DragActivationHost> _activationHosts = [];
     private DisplayTopologyWatcher? _displayTopologyWatcher;
+    internal DisplayTopologyWatcher? DisplayEvents => _displayTopologyWatcher;
     private MonitorDescriptor? _primaryMonitor;
     private IReadOnlyList<MonitorDescriptor> _surfaceMonitors = [];
     private AppLanguagePreference _displayLanguage;
@@ -209,9 +210,14 @@ public sealed class OverlayWindowService : IDisposable
         var expandedVisualProbe = ProbeActiveVisualCenter();
         var compactVisualTargetDiscoverable = compactVisualProbe.IsRootOrDescendant;
         var expandedVisualTargetDiscoverable = expandedVisualProbe.IsRootOrDescendant;
-        // Activation-host discovery is meaningful only while the visual Overlay is truly hidden.
+        // Restore clears the file projection. The shared presence owner
+        // still retains a compact surface through the configured hide delay.
+        // Exercise a real dismissal before probing the idle OLE band.
         _stateMachine.Restore(0);
+        _experience.DismissNow();
         await WaitForOverlayMotionSettledAsync(cancellationToken);
+        if (_experience.Current.State != OverlayState.Hidden)
+            throw new InvalidOperationException("The visual Island did not dismiss before the idle drop-target probe.");
         if (!compactVisualTargetDiscoverable || !expandedVisualTargetDiscoverable)
         {
             throw new InvalidOperationException(
@@ -1535,6 +1541,11 @@ public sealed class OverlayWindowService : IDisposable
                 if (_windows.Count == _surfaceMonitors.Count && SameMonitorTopology(_surfaceMonitors, monitors))
                 {
                     foreach (var window in _windows) window.RefreshAnimationRefreshRate();
+                    // Explorer can move the taskbar without changing the work
+                    // area. Discard a pre-broadcast probe for the previous edge.
+                    ++_taskbarProbeGeneration;
+                    _nextTaskbarProbe = 0;
+                    RefreshTaskbarLayoutIfDue();
                     _logger.LogDebug("Display broadcast did not change monitor topology; existing island surfaces retained.");
                     return;
                 }

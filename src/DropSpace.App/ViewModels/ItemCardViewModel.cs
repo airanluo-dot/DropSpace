@@ -224,6 +224,28 @@ public sealed class ItemCardViewModel : ObservableObject
         ? _strings.Format("DropBatchLabel", count)
         : string.Empty;
 
+    private bool _canExpandBatch;
+    public bool CanExpandBatch
+    {
+        get => _canExpandBatch;
+        internal set => SetProperty(ref _canExpandBatch, value);
+    }
+
+    private bool? _batchPinned;
+    internal int BatchPinRevision { get; private set; }
+    internal bool? BatchPinned => _batchPinned;
+    public bool BatchPinReady => _batchPinned.HasValue;
+    public string BatchPinActionLabel => _strings.Get(_batchPinned == true ? "UnpinBatch" : "PinBatchButton.Content");
+
+    internal void SetBatchPinState(bool? allPinned)
+    {
+        BatchPinRevision++;
+        if (_batchPinned == allPinned) return;
+        _batchPinned = allPinned;
+        OnPropertyChanged(nameof(BatchPinActionLabel));
+        OnPropertyChanged(nameof(BatchPinReady));
+    }
+
     public string BatchToggleLabel => IsBatchExpanded
         ? _strings.Get("CollapseBatch")
         : _strings.Get("ExpandBatch");

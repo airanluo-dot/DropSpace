@@ -122,9 +122,9 @@ internal static partial class BetaUiDiagnostics
                     host.Content = new Grid();
                     host.Activate();
                 }
-                if (selection.RunTimers)
+                if (selection.RunOverlay)
                 {
-                    Stage(receipt, "construct-timer-overlay");
+                    Stage(receipt, "construct-overlay");
                     var monitor = services.GetRequiredService<MonitorLayoutService>().GetPrimaryMonitor();
                     var island = services.GetRequiredService<IslandExperienceCoordinator>();
                     var overlayView = services.GetRequiredService<OverlayViewModel>();
@@ -134,10 +134,14 @@ internal static partial class BetaUiDiagnostics
                     overlay = diagnosticOverlay;
                     receipt.Observations.Add(new
                     {
-                        stage = "timer-fixture", monitorDpi = monitor.Dpi, settings.Widgets.Layout.Expanded, dataRoot,
+                        stage = "overlay-fixture", monitorDpi = monitor.Dpi, settings.Widgets.Layout.Expanded, dataRoot,
                         nativeServices = "Widget sampling and system visual preferences only; other service dependencies remain uninitialized.",
                     });
-                    if (selection.RunOverlayLifecycle)
+                    if (selection.Name == "island-edges")
+                        await RunCaseAsync("island-dock-directions", receipt,
+                            () => CheckIslandEdgesAsync(diagnosticOverlay, monitor, overlayView, island,
+                                services.GetRequiredService<MediaViewModel>(), receipt, token));
+                    else if (selection.RunOverlayLifecycle)
                     {
                         await RunCaseAsync("overlay-first-frame-and-system-close", receipt,
                             () => CheckOverlayLifecycleAsync(diagnosticOverlay, overlayView, island,
@@ -157,7 +161,7 @@ internal static partial class BetaUiDiagnostics
                 }
                 if (selection.RunBatch)
                     await RunCaseAsync("batch-collapse-selection", receipt,
-                        () => CheckBatchAsync(page!, main, repository, receipt, token));
+                        () => CheckBatchAsync(page!, main, repository, strings, receipt, token));
                 var scenarioNamesMatch = receipt.Scenarios.Select(scenario => scenario.Name).SequenceEqual(receipt.ExpectedScenarios);
                 var captureNamesMatch = receipt.Captures.Select(capture => capture.File).Order(StringComparer.Ordinal)
                     .SequenceEqual(receipt.ExpectedCaptures.Order(StringComparer.Ordinal));
@@ -342,6 +346,8 @@ internal static partial class BetaUiDiagnostics
                 ActionStep("open-duration-menu", () => Invoke(durationButton));
                 await WaitStep("duration-menu-open", () => menu.IsOpen);
                 var submenu = menu.Items.OfType<MenuFlyoutSubItem>().Single();
+                await WaitStep("duration-presenter", () => submenu.IsLoaded && submenu.ActualWidth > 0);
+                await WaitForStablePeerBoundsAsync(submenu, "timer-" + id + "-root-bounds", receipt, token);
                 var submenuPeer = FrameworkElementAutomationPeer.CreatePeerForElement(submenu)
                     ?? throw new InvalidOperationException("Duration submenu has no real automation peer.");
                 ActionStep("expand-duration-submenu", () =>
@@ -358,8 +364,9 @@ internal static partial class BetaUiDiagnostics
                     stage = "timer-menu-expanded", timer = id.ToString(), popup = Bounds(popup, popup),
                     choice = Bounds(choice, popup), menuOpen = menu.IsOpen,
                 });
-                await CaptureAsync(popup, "timer-menu-" + id, receipt, token);
+                await WaitForStablePeerBoundsAsync(popup, "timer-" + id + "-submenu-bounds", receipt, token);
                 await CaptureDesktopAsync(overlay, popup, "timer-menu-" + id, receipt, token);
+                await CaptureAsync(popup, "timer-menu-" + id, receipt, token);
                 Stage(receipt, "timer-" + id + "-choice-automation-pattern");
                 var choicePeer = FrameworkElementAutomationPeer.CreatePeerForElement(choice)
                     ?? throw new InvalidOperationException("Duration choice has no real automation peer.");
@@ -424,12 +431,59 @@ internal static partial class BetaUiDiagnostics
         Present(false);
     }
 
+    internal static async Task CheckSearchHandoffAsync(OverlayWindow overlay, List<string> checks)
+    {
+        var search = overlay.DiagnosticRetrievalView;
+        var pages = Descendants(overlay.Content).OfType<Grid>().Single(element => element.Name == "ExpandedPages");
+        var open = Descendants(pages).OfType<Button>().Single(b =>
+            Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(b) == "IslandSearch");
+        var back = Descendants(search).OfType<Button>().Single(b =>
+            Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(b) == "IslandSearchBack");
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var frames = 0;
+        var moving = 0;
+        var conflict = false;
+        void Sample(object? sender, object args)
+        {
+            frames++;
+            conflict |= search.IsHitTestVisible == pages.IsHitTestVisible ||
+                Math.Min(search.Opacity, pages.Opacity) > .167;
+            if (search.Opacity is > 0 and < 1 && pages.Opacity is > 0 and < 1 &&
+                search.RenderTransform is ScaleTransform { ScaleX: > .94 and < 1 }) moving++;
+        }
+        async Task Change(bool show)
+        {
+            Invoke(show ? open : back);
+            do { await WaitForTimerRenderingAsync(stop.Token); }
+            while (search.IsHitTestVisible != show);
+        }
+
+        await overlay.WaitForMotionSettledAsync(stop.Token);
+        CompositionTarget.Rendering += Sample;
+        try
+        {
+            await Change(false);
+            await overlay.WaitForMotionSettledAsync(stop.Token);
+            Require(search.Visibility == Visibility.Collapsed && pages.Opacity == 1 &&
+                open.FocusState != FocusState.Unfocused, "Back did not restore the search button.");
+            await Change(true);
+            await Change(false);
+            await Change(true);
+            await overlay.WaitForMotionSettledAsync(stop.Token);
+            Require(search.Opacity == 1 && pages.Visibility == Visibility.Collapsed && !conflict &&
+                search.DiagnosticSearchBox.FocusState != FocusState.Unfocused && !overlay.HasActiveFrameSubscription,
+                "Reopening search failed to restore input or retire the transition.");
+            checks.Add($"Search, Back and rapid reentry retained focus and exclusive input ({moving} intermediate frames in {frames} callbacks)");
+        }
+        finally { CompositionTarget.Rendering -= Sample; }
+    }
+
     private static async Task CheckBatchAsync(MainPage page, MainViewModel main, IItemRepository repository,
-        BetaUiDiagnosticReceipt receipt, CancellationToken token)
+        IAppStringLocalizer strings, BetaUiDiagnosticReceipt receipt, CancellationToken token)
     {
         Stage(receipt, "batch-seed-and-realize");
-        var anchorItem = await repository.AddSpaceTextAsync(new("Diagnostic trailing row", Guid.NewGuid().ToString("N"),
-            ItemKind.Text, "Diagnostic trailing row", DetectedSubtype.Plain, DetectionConfidence.High, null), cancellationToken: token);
+        var anchorItem = await repository.AddSpaceTextAsync(new("Diagnostic trailing row 中文检索", Guid.NewGuid().ToString("N"),
+            ItemKind.Text, "Diagnostic trailing row 中文检索", DetectedSubtype.Plain, DetectionConfidence.High, null), cancellationToken: token);
         var batch = Guid.NewGuid();
         for (var index = 0; index < 3; index++)
         {
@@ -456,9 +510,15 @@ internal static partial class BetaUiDiagnostics
             return Descendants(current).OfType<Button>().Single(button =>
                 ReferenceEquals(button.Tag, header) && button.Content is string text && text == header.BatchToggleLabel);
         }
+        Require(page.RowAt(list) is null && page.RowAt(Toggle()) is null &&
+            ReferenceEquals(page.RowAt(list.ContainerFromItem(header)), header),
+            "Only the originating row can own the double-tap action.");
         Invoke(Toggle());
         await WaitAtStageAsync(receipt, "batch-expanded-members-realized", () => cards.All(card => card.IsBatchMemberVisible) &&
             cards.All(card => list.ContainerFromItem(card) is ListViewItem { ActualHeight: > 0, Visibility: Visibility.Visible }), token);
+        var displayed = list.Items.Cast<ItemCardViewModel>().Where(card => card.DropBatchId == batch).ToArray();
+        Require(displayed.SequenceEqual(cards.OrderBy(card => card.BatchMetadata!.ItemIndex)) &&
+            ReferenceEquals(displayed[0], header), "Expanded cards did not follow the header in original drop order.");
         foreach (var card in cards) list.SelectedItems.Add(card);
         Require(list.SelectedItems.Count == 3, "The real ListView did not accept the expanded multi-selection.");
         var containers = cards.Select(card => (ListViewItem)list.ContainerFromItem(card)).ToArray();
@@ -502,5 +562,48 @@ internal static partial class BetaUiDiagnostics
             hiddenMembers = cards.Count(card => !card.IsBatchMemberVisible), scale = page.XamlRoot.RasterizationScale,
         });
         await CaptureAsync(page, "batch-collapsed-selection", receipt, token);
+
+        // Real editor and query, simulated composition boundaries, no installed IME required.
+        var search = Descendants(page).OfType<AutoSuggestBox>().Single(box => box.Name == "SearchBox");
+        Require(search.Focus(FocusState.Keyboard), "The collection search did not take keyboard focus.");
+        await WaitAtStageAsync(receipt, "search-editor", () => page.SearchInput.Observing, token);
+        page.SearchInput.Begin();
+        search.Text = "zhong";
+        await Task.Delay(180, token);
+        Require(main.SearchText.Length == 0 && main.Items.Count == 4, "An uncommitted composition replaced the list.");
+        search.Text = "中文检索";
+        page.SearchInput.Complete();
+        await WaitAtStageAsync(receipt, "search-committed", () => main.Items.Count == 1 &&
+            main.Items[0].Id == anchor.Id && main.SearchText == "中文检索", token);
+        search.Text = string.Empty;
+        await WaitAtStageAsync(receipt, "search-cleared", () => main.SearchText.Length == 0 && main.Items.Count == 4, token);
+
+        // Filter to the only pinned member. The first action still pins its
+        // hidden siblings. Only then can a click unpin the entire group.
+        var pinnedMember = main.Items.Single(card => card.BatchMetadata?.ItemIndex == 1);
+        await main.TogglePinAsync(pinnedMember, token);
+        search.Text = pinnedMember.Title;
+        Button? GroupButton(string key)
+        {
+            if (main.Items.Count != 1 || main.Items[0].Id != pinnedMember.Id ||
+                list.ContainerFromItem(main.Items[0]) is not ListViewItem current) return null;
+            return Descendants(current).OfType<Button>().FirstOrDefault(button => button.IsEnabled &&
+                Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(button) == "PinGroup" &&
+                button.Content is string label && label == strings.Get(key));
+        }
+        await WaitAtStageAsync(receipt, "filtered-pin", () => GroupButton("PinBatchButton.Content") is not null, token);
+        Invoke(GroupButton("PinBatchButton.Content")!);
+        await WaitAtStageAsync(receipt, "filtered-unpin", () => GroupButton("UnpinBatch") is not null, token);
+        Require((await repository.QueryDropBatchSelectionAsync(batch, token)).AllPinned,
+            "The group action failed to pin members hidden by search.");
+        Require(!main.Items[0].CanExpandBatch && main.ItemCountText == strings.Format("ItemCountOne", 1) &&
+            !Descendants(list).OfType<Button>().Any(button => ReferenceEquals(button.Tag, main.Items[0]) &&
+                button.Content as string == main.Items[0].BatchToggleLabel && button.Visibility == Visibility.Visible),
+            "A one-row search must not offer an empty disclosure.");
+        await CaptureAsync(page, "batch-filtered-pinned", receipt, token);
+        Invoke(GroupButton("UnpinBatch")!);
+        await WaitAtStageAsync(receipt, "filtered-pin-again", () => GroupButton("PinBatchButton.Content") is not null, token);
+        Require((await repository.QueryDropBatchAsync(batch, token)).All(item => !item.IsPinned),
+            "Unpinning a group skipped a member hidden by search.");
     }
 }

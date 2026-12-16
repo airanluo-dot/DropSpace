@@ -86,7 +86,29 @@ public sealed partial class OverlayWindow
             _lastResolvedLayout = layout;
             _centerPreference = center;
         }
-        _taskbarAnchor = TaskbarPlacementEnabled ? _measuredSlot : null;
+        SetTaskbarAnchor(TaskbarPlacementEnabled ? _measuredSlot : null);
+    }
+
+    private void SetTaskbarAnchor(TaskbarDockSlot? anchor)
+    {
+        var previousEdge = _taskbarAnchor?.Edge;
+        _taskbarAnchor = anchor;
+        if (previousEdge != anchor?.Edge) ApplyDockEdge();
+    }
+
+    private void ApplyDockEdge()
+    {
+        // Floating placements grow down from their top edge. ReverseAlong only
+        // changes which end of a taskbar slot is fixed, never its inward normal.
+        var edge = _taskbarAnchor?.Edge ?? TaskbarEdge.Top;
+        _glow.DockEdge = edge;
+        (CollapseChevron.SymbolKey, FileChevron.SymbolKey) = edge switch
+        {
+            TaskbarEdge.Bottom => ("chevron.down", "chevron.up"),
+            TaskbarEdge.Left => ("chevron.left", "chevron.right"),
+            TaskbarEdge.Right => ("chevron.right", "chevron.left"),
+            _ => ("chevron.up", "chevron.down"),
+        };
     }
 
     private OverlayResolvedPlacement ResolvePresentationPlacement(FileDragWakeMode wakeMode,

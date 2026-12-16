@@ -68,7 +68,7 @@ public static class LyricsCandidateRules
     public static int CompareCandidates(LyricsSelectionCandidate left, LyricsSelectionCandidate right,
         LyricsQuery query, LyricsProviderKind primary, LyricsProviderKind? backup)
     {
-        var comparison = RecordingEvidence(query, right.Document.Match).CompareTo(RecordingEvidence(query, left.Document.Match));
+        var comparison = DocumentEvidence(query, right.Document).CompareTo(DocumentEvidence(query, left.Document));
         if (comparison != 0) return comparison;
         comparison = (left.Document.Match is { } leftMatch && LyricsMatcher.IsSpellingMatch(query, leftMatch)).CompareTo(
             right.Document.Match is { } rightMatch && LyricsMatcher.IsSpellingMatch(query, rightMatch));
@@ -86,6 +86,19 @@ public static class LyricsCandidateRules
         comparison = (right.Document.Match?.Score ?? 0).CompareTo(left.Document.Match?.Score ?? 0);
         if (comparison != 0) return comparison;
         return StringComparer.Ordinal.Compare(left.Document.Match?.CandidateId, right.Document.Match?.CandidateId);
+    }
+
+    private static int DocumentEvidence(LyricsQuery query, LyricsDocument document)
+    {
+        var fields = RecordingEvidence(query, document.Match);
+        // A fully credited timed copy still wins. A strict lead-only match
+        // already requires the exact title, lead, release and <= 1 s difference.
+        // Do not let a plain-text copy win solely for omitting the guest.
+        // Keep the separate ambiguity and progressive publication guards intact.
+        if (!document.HasSynchronizedTiming) return fields;
+        if (fields == 3 && !LyricsMatcher.IsSpellingMatch(query, document.Match!)) return 4;
+        return fields == 2 && document.Match is { } match && LyricsMatcher.IsLeadOnlyDuet(query, match)
+            ? 3 : fields;
     }
 
     // Only fields that both catalogues actually supplied can corroborate a recording.
@@ -107,14 +120,22 @@ public static class LyricsCandidateRules
         static string ReleaseName(string value) =>
             value.EndsWith(" - Single", StringComparison.OrdinalIgnoreCase) ? value[..^9] :
             value.EndsWith(" - EP", StringComparison.OrdinalIgnoreCase) ? value[..^5] : value;
-        var name = LyricsMatcher.Normalize(ReleaseName(requested));
-        return name.Length > 0 && name == LyricsMatcher.Normalize(ReleaseName(candidate));
+        var name = LyricsMatcher.NormalizeTitle(ReleaseName(requested));
+        return name.Length > 0 && name == LyricsMatcher.NormalizeTitle(ReleaseName(candidate));
     }
 
     public static bool HasAllRecordingEvidence(LyricsQuery query, LyricsMatchInfo? match) =>
         match is not null && query.ArtistCandidates.Count > 0 &&
         RecordingEvidence(query, match) == 1 + (string.IsNullOrWhiteSpace(query.Album) ? 0 : 1) +
             (query.Duration > TimeSpan.Zero ? 1 : 0);
+
+    public static bool ConfirmsTimedDuet(LyricsQuery query, LyricsDocument winner, LyricsDocument other) =>
+        winner.HasSynchronizedTiming && winner.Match is { } duet && LyricsMatcher.IsLeadOnlyDuet(query, duet) &&
+        other.Provider != winner.Provider && other.Lines.Count > 0 && !other.HasSynchronizedTiming &&
+        other.Match is { } witness && HasAllRecordingEvidence(query, witness) &&
+        !LyricsMatcher.NeedsRecordingComparison(query, witness) &&
+        LyricsMatcher.NormalizeTitle(duet.Title) == LyricsMatcher.NormalizeTitle(witness.Title) &&
+        Math.Abs(duet.DurationSeconds - witness.DurationSeconds) <= 1;
 
     // A playback TrackIdentity belongs to the request. Two providers attached to
     // that request still have to agree on the recording before a late translation

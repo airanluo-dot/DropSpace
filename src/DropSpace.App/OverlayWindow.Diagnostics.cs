@@ -52,6 +52,8 @@ public sealed partial class OverlayWindow
     internal object CompareGlassSampling(bool compareWidth = false) => _materialController.CompareGlassSampling(compareWidth);
     internal void FreezeGlassForDiagnosticCapture() => _materialController.FreezeGlassForDiagnosticCapture();
     internal FrameworkElement DiagnosticSurface => Surface;
+    internal (string? Collapse, string? Expand) DiagnosticChevrons =>
+        ((OtherPageCollapse.Content as Controls.DropSpaceSymbol)?.SymbolKey, FileChevron.SymbolKey);
     internal void InvokeMusicWindowWidgetForDiagnostic() => WidgetsExpanded.InvokeMusicWindowWidgetForDiagnostic();
     internal QuickRetrievalView DiagnosticRetrievalView => RetrievalView;
     internal void DiagnosticShowPage(IslandPage page)
@@ -71,7 +73,8 @@ public sealed partial class OverlayWindow
             for (var current = top as DependencyObject; current is not null; current = VisualTreeHelper.GetParent(current))
                 if (ReferenceEquals(current, button)) { belongsToButton = true; break; }
             return new { bounds.X, bounds.Y, bounds.Width, bounds.Height,
-                Visible = button.Visibility == Visibility.Visible && ExpandedToolbar.Visibility == Visibility.Visible,
+                Visible = ExpandedPages.Visibility == Visibility.Visible && button.Visibility == Visibility.Visible &&
+                    ExpandedToolbar.Visibility == Visibility.Visible,
                 Name = AutomationProperties.GetName(button), HitTestReachesButton = belongsToButton };
         }
         FrameworkElement content = _experience.Current.Page switch

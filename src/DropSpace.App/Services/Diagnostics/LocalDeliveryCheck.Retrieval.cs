@@ -33,11 +33,19 @@ internal static partial class LocalDeliveryCheck
         Check(overlay.TryActivateQuickPanel(retrieval: true, workWindow), "Actual island opens its retrieval controls from explicit activation");
         var view = overlay.DiagnosticRetrievalView;
         await UntilAsync(() => viewModel.Items.Count > 1, "retrieval initial items");
+        await BetaUiDiagnostics.CheckSearchHandoffAsync(overlay, checks);
         Check(view.DiagnosticSearchBox.FocusState != FocusState.Unfocused && experience.Current.Page == pageBefore,
             "Retrieval focuses its real search TextBox without selecting a different island page");
 
+        viewModel.SelectedItem = viewModel.Items[0];
+        view.DiagnosticSearchBox.Text = "no-hit-9d716497";
+        Check(!viewModel.Empty && !viewModel.HasSelection && !viewModel.ResultsCurrent &&
+            view.DiagnosticBuildDragData() is null && !await viewModel.CopyAsync(),
+            "A new query cannot copy or drag a stale selection or announce a premature miss");
+        await UntilAsync(() => viewModel.Empty, "confirmed empty retrieval result");
         view.DiagnosticSearchBox.Text = "接力图像";
-        await UntilAsync(() => viewModel.Items.Count > 0 && viewModel.Items.All(card => card.Title.Contains("接力图像", StringComparison.Ordinal)), "retrieval search");
+        Check(!viewModel.Empty, "The previous empty state retires on the first edit");
+        await UntilAsync(() => viewModel.ResultsCurrent && viewModel.Items.Count > 0 && viewModel.Items.All(card => card.Title.Contains("接力图像", StringComparison.Ordinal)), "retrieval search");
         var image = viewModel.Items.First(card => card.Item.File?.OriginalPath.EndsWith("接力图像.png", StringComparison.Ordinal) == true);
         viewModel.SelectedItem = image;
         var dragData = view.DiagnosticBuildDragData()?.GetView();

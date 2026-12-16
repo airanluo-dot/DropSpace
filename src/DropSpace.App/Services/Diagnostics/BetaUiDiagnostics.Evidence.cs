@@ -133,7 +133,13 @@ internal static partial class BetaUiDiagnostics
             Require(bitmap.PixelWidth > 0 && bitmap.PixelHeight > 0 &&
                 pixels.LongLength == (long)bitmap.PixelWidth * bitmap.PixelHeight * 4,
                 "Control pixel readback had invalid dimensions or incomplete bytes.");
-            var valid = MusicVisualSmokeOptions.HasPixelContent(pixels);
+            var popup = name.StartsWith("timer-menu-", StringComparison.Ordinal);
+            var surface = root.Name == "Surface";
+            // The system backdrop is a separate composition layer. RTB reads
+            // transparent margins, so inspect actual control ink on these layers.
+            var valid = popup || surface
+                ? CheckControlPixels(root, pixels, bitmap.PixelWidth, bitmap.PixelHeight, popup)
+                : MusicVisualSmokeOptions.HasPixelContent(pixels);
             var opaquePixels = 0;
             var transparentPixels = 0;
             var colors = new HashSet<uint>();
@@ -165,17 +171,68 @@ internal static partial class BetaUiDiagnostics
             RequireAlive();
             receipt.Captures.Add(new(file, Convert.ToHexString(SHA256.HashData(png)).ToLowerInvariant(),
                 bitmap.PixelWidth, bitmap.PixelHeight, scale, valid,
-                name.StartsWith("timer-menu-", StringComparison.Ordinal) ? "live-menu-popup-subtree" :
-                    name.StartsWith("timers-", StringComparison.Ordinal) ? "live-overlay-surface" : "live-main-page",
+                popup ? "live-menu-popup-subtree" : surface ? "live-overlay-surface" : "live-main-page",
                 opaquePixels, transparentPixels, pixels.Length / 4 - transparentPixels, colors.Count, root.Opacity,
                 ElementCompositionPreview.GetElementVisual(root).Opacity));
-            if (!valid) receipt.CaptureFailures.Add(name + ": empty, uniform or insufficiently opaque pixel readback.");
+            if (!valid) receipt.CaptureFailures.Add(name + ": pixel readback did not contain the expected control content.");
         }
         catch (Exception error) when (error is not OutOfMemoryException && !token.IsCancellationRequested)
         {
             receipt.CaptureFailures.Add(name + ": " + Describe(error));
         }
         WriteEvidence(receipt);
+    }
+
+    private static bool CheckControlPixels(FrameworkElement root, byte[] pixels, int width, int height, bool popup)
+    {
+        if (popup)
+        {
+            // Check several real duration labels in separate menu rows.
+            var rows = Descendants(root).OfType<ToggleMenuFlyoutItem>().Where(item => item.IsLoaded).ToArray();
+            return rows.Length >= 2 && rows.All(item => HasInk(item, null));
+        }
+        var button = Descendants(root).OfType<Button>().SingleOrDefault(item =>
+            Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(item) == "IslandCollapse");
+        return button?.Content is Controls.DropSpaceSymbol { IsLoaded: true, SymbolKey: { } key } icon && HasInk(icon, key);
+
+        bool HasInk(FrameworkElement control, string? direction)
+        {
+            var bounds = control.TransformToVisual(root).TransformBounds(new Rect(0, 0, control.ActualWidth, control.ActualHeight));
+            var scaleX = width / root.ActualWidth;
+            var scaleY = height / root.ActualHeight;
+            var left = (int)Math.Round(bounds.Left * scaleX);
+            var top = (int)Math.Round(bounds.Top * scaleY);
+            var right = (int)Math.Round(bounds.Right * scaleX);
+            var bottom = (int)Math.Round(bounds.Bottom * scaleY);
+            if (left < 0 || top < 0 || right > width || bottom > height || right <= left || bottom <= top) return false;
+            var background = (top * width + left) * 4;
+            var counts = new int[3];
+            var projection = new double[3];
+            for (var y = top; y < bottom; y++)
+            for (var x = left; x < right; x++)
+            {
+                var p = (y * width + x) * 4;
+                if (Math.Abs(pixels[p] - pixels[background]) < 64 &&
+                    Math.Abs(pixels[p + 1] - pixels[background + 1]) < 64 &&
+                    Math.Abs(pixels[p + 2] - pixels[background + 2]) < 64 &&
+                    Math.Abs(pixels[p + 3] - pixels[background + 3]) < 64) continue;
+                if (direction is null) { if (++counts[0] >= 8) return true; continue; }
+                var dx = (x + .5 - left) / (right - left) - .5;
+                var dy = (y + .5 - top) / (bottom - top) - .5;
+                var (across, towards) = direction switch
+                {
+                    "chevron.up" => (dx, -dy), "chevron.down" => (dx, dy),
+                    "chevron.left" => (dy, -dx), "chevron.right" => (dy, dx),
+                    _ => throw new InvalidDataException("Missing collapse chevron."),
+                };
+                var zone = Math.Abs(across) < .10 ? 0 : across < 0 ? 1 : 2;
+                counts[zone]++;
+                projection[zone] += towards;
+            }
+            // The middle must project farther towards the dock than both arms.
+            return direction is not null && counts.All(n => n > 0) &&
+                projection[0] / counts[0] > Math.Max(projection[1] / counts[1], projection[2] / counts[2]) + .05;
+        }
     }
 
     private static string Describe(Exception error) =>

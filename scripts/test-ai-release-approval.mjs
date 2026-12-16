@@ -285,13 +285,11 @@ export const sourcePaths = Object.freeze([
   // Beta12 shared downloads, session persistence, and runtime state inputs.
   'src/DropSpace.App/Services/Dlc/NeteaseComponentsDlcProvider.cs',
   'src/DropSpace.App/Services/Media/LyricsRapidSkipDiagnostic.cs',
-  'src/DropSpace.App/Services/Media/QqMusicLoginService.cs',
   'src/DropSpace.App/Services/NativeFolderPickerService.cs',
   'src/DropSpace.App/Services/NeteaseEnhancement/InfLinkDeploymentService.IO.cs',
   'src/DropSpace.App/Services/NeteaseEnhancement/InfLinkDeploymentService.Packages.cs',
   'src/DropSpace.App/Services/NeteaseEnhancement/InfLinkDeploymentService.cs',
   'src/DropSpace.App/Services/NeteaseEnhancement/NeteaseRuntimeInstaller.cs',
-  'src/DropSpace.App/Views/Music/QqMusicLoginCard.cs',
   'src/DropSpace.App/Views/Settings/DownloadPanel.cs',
   'src/DropSpace.Core/Downloads/DownloadModels.cs',
   'src/DropSpace.Infrastructure/Downloads/AdaptiveDownloadScheduler.cs',
@@ -319,7 +317,6 @@ export const sourcePaths = Object.freeze([
   'src/DropSpace.Infrastructure/Lyrics/KugouResponseStatus.cs',
   'src/DropSpace.Infrastructure/Lyrics/LyricsRequestTrace.cs',
   'src/DropSpace.Infrastructure/Lyrics/PlainLyricsExecutionStatus.cs',
-  'src/DropSpace.Infrastructure/Lyrics/QqMusicSession.cs',
   'src/DropSpace.Infrastructure/Lyrics/ResidentInferenceMemoryPolicy.cs',
   'src/DropSpace.Infrastructure/Updates/HttpUpdateDownloader.cs',
   'src/DropSpace.Infrastructure/Updates/UpdateFileVerifier.cs',
@@ -405,6 +402,23 @@ export const sourcePaths = Object.freeze([
   'src/DropSpace.MusicBackground/ThirdParty/Lyricify/AppleMusicIosMesh.cs',
   'src/DropSpace.MusicBackground/ThirdParty/Lyricify/AppleMusicIosRenderer.cs',
   'src/DropSpace.MusicBackground/ThirdParty/Lyricify/SwapChainPanelPresenter.cs',
+  'src/DropSpace.App/OverlayWindow.Diagnostics.cs',
+  'src/DropSpace.App/OverlayWindow.Taskbar.cs',
+  'src/DropSpace.App/Services/Diagnostics/AgentIntegrationCheck.SettingsNavigation.cs',
+  'src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.Edges.cs',
+  'src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.Evidence.cs',
+  'src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.Fixture.cs',
+  'src/DropSpace.App/Services/Diagnostics/LocalDeliveryCheck.Retrieval.cs',
+  'src/DropSpace.App/Services/Diagnostics/LocalDeliveryCheck.cs',
+  'src/DropSpace.App/Services/DisplayTopologyWatcher.cs',
+  'src/DropSpace.App/Services/Media/PlaybackTrace.cs',
+  'src/DropSpace.App/Views/SearchComposition.cs',
+  'src/DropSpace.Core/Abstractions/IItemRepository.cs',
+  'src/DropSpace.Infrastructure/Data/SqliteItemRepository.cs',
+  'src/DropSpace.Infrastructure/Lyrics/CatalogueTitles.cs',
+  'src/DropSpace.Infrastructure/Lyrics/LrclibLyricsProvider.Originals.cs',
+  'src/DropSpace.Infrastructure/Lyrics/QqMusicLyricsProvider.Catalogue.cs',
+  'src/DropSpace.App/Services/Diagnostics/AgentIntegrationCheck.cs',
   ...residentSourcePaths,
 ]);
 export const productionPromptProfile = 'production-plain-hy';
@@ -416,7 +430,7 @@ export const experimentalBetaVersion = 'v0.3.2-beta.7';
 export const stableHostExperimentalModelsStatus = 'owner-authorized-stable-host-experimental-models';
 export const stableHostExperimentalModelsVersion = 'v1.2.2';
 export const betaHostExperimentalModelsStatus = 'owner-authorized-beta-host-experimental-models';
-export const betaHostExperimentalModelsVersion = 'v1.4.0-beta.4';
+export const betaHostExperimentalModelsVersion = 'v1.4.0-beta.5';
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const hashPattern = /^[a-f0-9]{64}$/;
 const rootDirectory = fileURLToPath(new URL('../', import.meta.url));

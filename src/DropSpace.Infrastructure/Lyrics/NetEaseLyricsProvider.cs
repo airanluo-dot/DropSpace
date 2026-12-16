@@ -20,33 +20,44 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
     public async Task<LyricsDocument> QueryAsync(LyricsQuery query, CancellationToken cancellationToken,
         Action<LyricsDocument> reportCandidate)
     {
-        var searches = LyricsMatcher.SearchTerms(query);
+        var searches = LyricsMatcher.SearchTerms(query, out var scriptFallback);
         var attempted = new HashSet<string>(StringComparer.Ordinal);
         var remaining = LyricsCandidateRequests.MaximumCandidates;
         var requests = new LyricsCandidateRequests();
         var original = LyricsDocument.Empty;
         var target = LyricsTranslationPolicy.NormalizeLanguage(query.PreferredTranslationLanguage);
 
+        var (revision, catalogue) = _responses.BeginSearch(query.BypassProviderResponseCache);
+        var recovered = false;
         foreach (var terms in searches)
         {
-            if (remaining == 0) break;
+            if (remaining == 0 || terms == scriptFallback && original.HasSynchronizedTiming) break;
             LyricsRequestTrace.Active?.Write("search", new { provider = "NetEase", terms, remaining });
-            using var search = await _responses.GetAsync(
-                $"https://music.163.com/api/search/get/web?s={Escape(terms)}&type=1&offset=0&total=true&limit=30",
-                cancellationToken, query.BypassProviderResponseCache, query.PreferredTranslationLanguage);
+            var parameters = $"?s={Escape(terms)}&type=1&offset=0&total=true&limit=30";
+            using var search = await SearchAsync(parameters).ConfigureAwait(false);
             ThrowIfRejected(search.RootElement);
             var eligible = Candidates(search.RootElement, query, cancellationToken)
                 .Where(value => value.Score >= 4 && attempted.Add(value.Id));
-            foreach (var candidate in LyricsCandidateRequests.OrderCatalogue(eligible, query, value =>
-                new(value.Title, value.Artist, value.Album, value.Duration, value.Score) { ArtistAliases = value.ArtistAliases }))
+            foreach (var candidate in LyricsCandidateRequests.OrderCatalogue(eligible, query, value => value.Match))
             {
                 if (remaining == 0) break;
+                // Once all requested fields and timing are corroborated, a
+                // lower-evidence catalogue entry cannot win on translation
+                // or word coverage. Still compare equal and ambiguous copies.
+                if (!query.CollectSelectionCandidates && original.HasSynchronizedTiming &&
+                    original.Match is { } current && LyricsCandidateRules.HasAllRecordingEvidence(query, current) &&
+                    !LyricsMatcher.NeedsRecordingComparison(query, current) &&
+                    !LyricsCandidateRules.HasAllRecordingEvidence(query, candidate.Match)) continue;
                 remaining--;
                 LyricsRequestTrace.Active?.Write("candidate-request", new { provider = "NetEase", candidate.Id, candidate.Title, candidate.Artist, candidate.Album, candidate.Duration, candidate.Score });
-                var document = await requests.TryAsync(() => ReadLyricsAsync(candidate, query, cancellationToken));
+                var document = await requests.TryAsync(() => ReadLyricsAsync(candidate, query, target, cancellationToken));
                 if (document.Lines.Count == 0) continue;
-                if (languageIdentifier is not null && target.Length > 0)
-                    document = await languageIdentifier.PrepareAsync(document, target, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (recovered && LyricsMatcher.Score(query, document.Match!) >= 4)
+                {
+                    _responses.ConfirmCatalogue(revision);
+                    recovered = false;
+                }
                 reportCandidate(document);
                 original = LyricsCandidateRules.Best([
                     LyricsCandidateRules.Describe("current", original, target),
@@ -57,13 +68,34 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
         }
         if (LyricsCandidateRequests.NeedsMoreSearch(query, original, target)) requests.ThrowIfFailed();
         return original;
+
+        async Task<NetEaseResponseCache.Response> SearchAsync(string parameters)
+        {
+            const string endpoint = "https://music.163.com/api/search/get";
+            if (!catalogue)
+            {
+                var web = await _responses.GetAsync(endpoint + "/web" + parameters, cancellationToken,
+                    query.BypassProviderResponseCache, query.PreferredTranslationLanguage).ConfigureAwait(false);
+                if (!OpaqueSearchResult(web.RootElement)) return web;
+                web.Dispose();
+                // A successful web envelope can carry an opaque string. Retry
+                // the same public query in the catalogue format, once per song.
+                // Empty searches, errors and rate limits never take this path.
+                catalogue = recovered = true;
+            }
+            return await _responses.GetAsync(endpoint + parameters, cancellationToken,
+                query.BypassProviderResponseCache, query.PreferredTranslationLanguage).ConfigureAwait(false);
+        }
     }
 
-    private async Task<LyricsDocument> ReadLyricsAsync(Candidate candidate, LyricsQuery query, CancellationToken token)
+    internal static bool OpaqueSearchResult(JsonElement root) =>
+        Number(root, "code") == 200 && root.TryGetProperty("result", out var result) &&
+        result.ValueKind == JsonValueKind.String;
+
+    private async Task<LyricsDocument> ReadLyricsAsync(Candidate candidate, LyricsQuery query, string target, CancellationToken token)
     {
-        using var lyric = await _responses.GetAsync(
-            $"https://music.163.com/api/song/lyric?id={Escape(candidate.Id)}&lv=1&kv=1&tv=-1&yv=1&ytv=1",
-            token, query.BypassProviderResponseCache, query.PreferredTranslationLanguage);
+        var url = $"https://music.163.com/api/song/lyric?id={Escape(candidate.Id)}&lv=1&kv=1&tv=-1&yv=1&ytv=1";
+        using var lyric = await _responses.GetAsync(url, token, query.BypassProviderResponseCache, target);
         var root = lyric.RootElement;
         ThrowIfRejected(root);
         token.ThrowIfCancellationRequested();
@@ -76,8 +108,15 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
                 rows = NestedText(root, field, "lyric").Split('\n', StringSplitOptions.RemoveEmptyEntries).Length }),
             document = LyricsRequestTrace.Describe(document) });
         token.ThrowIfCancellationRequested();
-        return document with { Match = document.Match! with { ArtistAliases = candidate.ArtistAliases,
+        document = document with { Match = document.Match! with { ArtistAliases = candidate.ArtistAliases,
             CanonicalTitle = candidate.Title, TitleAliases = candidate.TitleAliases } };
+        if (document.Lines.Count > 0 && languageIdentifier is not null && target.Length > 0)
+        {
+            document = await languageIdentifier.PrepareAsync(document, target, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            _responses.ConfirmLanguage(url, lyric.Stored, document, target);
+        }
+        return document;
     }
 
     internal static LyricsDocument ParseLyrics(JsonElement root)
@@ -113,7 +152,7 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
         // A successful HTTP/API status is not sufficient: some regional responses
         // contain an opaque string instead of the searchable catalog object.
         // Surface a provider failure so it is not mistaken for a genuine no-match.
-        if (root.TryGetProperty("result", out var result) &&
+        if (root.ValueKind != JsonValueKind.Object || root.TryGetProperty("result", out var result) &&
             result.ValueKind is not (JsonValueKind.Object or JsonValueKind.Null))
             throw new InvalidDataException("NetEase search returned an unsupported result shape.");
         var songs = Array(root, "result", "songs");
@@ -202,5 +241,9 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
     }
 
     private sealed record Candidate(string Id, string Title, string Artist, string Album, double Duration, double Score,
-        string[] ArtistAliases, string[] TitleAliases);
+        string[] ArtistAliases, string[] TitleAliases)
+    {
+        public LyricsMatchInfo Match { get; } = new(Title, Artist, Album, Duration, Score, Id)
+            { ArtistAliases = ArtistAliases, TitleAliases = TitleAliases };
+    }
 }

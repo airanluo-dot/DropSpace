@@ -165,7 +165,7 @@ public sealed class LyricsTimelineEngine
 {
     private sealed record WordOrder(bool IsSequential);
     private static readonly ConditionalWeakTable<IReadOnlyList<LyricsWord>, WordOrder> WordOrders = new();
-    private long _revision;
+    private LyricsHighlightFrame _last = LyricsHighlightFrame.Empty;
 
     public LyricsHighlightFrame GetFrame(LyricsDocument document, TimeSpan position, int delayMilliseconds) =>
         GetFrame(document, position, delayMilliseconds, out _);
@@ -175,14 +175,23 @@ public sealed class LyricsTimelineEngine
         var time = position + TimeSpan.FromMilliseconds(Math.Clamp(delayMilliseconds, -30_000, 30_000));
         var cue = LyricsPlaybackTimeline.For(document.Lines).At(time);
         lineIndex = cue.Active;
-        if (lineIndex < 0) return new(null, -1, 0, ++_revision);
+        if (lineIndex < 0) return Highlight(null, -1, 0);
         var line = document.Lines[lineIndex];
         var indexToHighlight = FindWord(line.Words, time);
-        if (indexToHighlight < 0) return new(line, -1, 0, ++_revision);
+        if (indexToHighlight < 0) return Highlight(line, -1, 0);
         var highlighted = line.Words[indexToHighlight];
         var duration = highlighted.End - highlighted.Start;
         var progress = duration > TimeSpan.Zero ? (time - highlighted.Start).Ticks / (double)duration.Ticks : 1;
-        return new(line, indexToHighlight, Math.Clamp(progress, 0, 1), ++_revision);
+        return Highlight(line, indexToHighlight, Math.Clamp(progress, 0, 1));
+    }
+
+    private LyricsHighlightFrame Highlight(LyricsLine? line, int word, double progress)
+    {
+        // Position drives waiting dots and scrolling separately. Do not invalidate
+        // the highlight on every frame of a gap, a pause or a line-only LRC.
+        var last = _last;
+        if (ReferenceEquals(line, last.Line) && word == last.WordIndex && progress == last.WordProgress) return last;
+        return _last = new(line, word, progress, last.Revision + 1);
     }
 
     private static WordOrder InspectOrder(IReadOnlyList<LyricsWord> words)

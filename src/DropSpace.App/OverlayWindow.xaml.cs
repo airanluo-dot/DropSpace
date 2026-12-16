@@ -336,6 +336,7 @@ public sealed partial class OverlayWindow : Window
             SystemBackdrop = new IslandTransparentBackdrop();
             _nativeRegionController = new OverlayNativeRegionController(_windowHandle);
             _glow = new IslandGlowController(_windowHandle, _monitor.Scale, _dispatcher, logger);
+            ApplyDockEdge();
             _mediaViewModel.PropertyChanged += OnGlowMediaChanged;
             MusicCompact.TranslationVisibilityChanged += OnGlowTranslationVisibilityChanged;
             MusicExpanded.TranslationVisibilityChanged += OnGlowTranslationVisibilityChanged;
@@ -676,7 +677,6 @@ public sealed partial class OverlayWindow : Window
         _presentationSnapshot = snapshot;
         var previousAnchor = _taskbarAnchor;
         RefreshTaskbarAnchor();
-        _glow.DockEdge = _taskbarAnchor?.Edge ?? TaskbarEdge.Top;
         // A new monitor has no measured slot yet. Its first visible frame should
         // already be at the dock, including a cold start from a drag or hotkey.
         if (!_isVisible && isActiveWindow && activationEnabled && TaskbarPlacementEnabled &&
@@ -686,14 +686,19 @@ public sealed partial class OverlayWindow : Window
             (_historyClosing && snapshot.State == OverlayState.Expanded))
             _historyVisible = false;
         _historyClosing = _historyVisible && snapshot.State != OverlayState.Expanded;
-        if (snapshot.State != OverlayState.Expanded && _retrievalVisible) CloseRetrieval();
+        if (!isActiveWindow || !activationEnabled || snapshot.State == OverlayState.Hidden ||
+            (_retrievalClosing && snapshot.State == OverlayState.Expanded)) CloseRetrieval();
+        // Keep the outgoing search surface during physical collapse. Restoring
+        // its parent now would flash the last page behind a successful copy.
+        _retrievalClosing = _retrievalVisible && snapshot.State != OverlayState.Expanded;
         var page = _experience.Current.Page;
         _pageReducedMotion = IsReducedMotion();
-        _pageTransition.Select(page, _pageReducedMotion || snapshot.State != OverlayState.Expanded || _motion.Current.ExpandedContent < 0.01);
+        var immediate = _pageReducedMotion || snapshot.State != OverlayState.Expanded || _motion.Current.ExpandedContent < 0.01;
+        _pageTransition.Select(page, immediate);
+        _pageTransition.SelectSearch(_retrievalVisible, immediate || _historyVisible);
         ApplyPageTransition();
         PreviousPageRail.Visibility = page == DropSpace.Core.Island.IslandPage.Widgets ? Visibility.Collapsed : Visibility.Visible;
         NextPageRail.Visibility = page == DropSpace.Core.Island.IslandPage.Clipboard ? Visibility.Collapsed : Visibility.Visible;
-        OtherPageCollapse.Visibility = Visibility.Visible;
         UpdateExpandedContentLayout();
         var mediaCompact = _experience.Current.CompactContent == DropSpace.Core.Island.IslandContentKind.Music;
         var activityCompact = _experience.Current.CompactContent is DropSpace.Core.Island.IslandContentKind.Notification or DropSpace.Core.Island.IslandContentKind.Volume;
@@ -728,7 +733,7 @@ public sealed partial class OverlayWindow : Window
             try { MusicCompact.RefreshForPresentation(); }
             finally { _preparingMediaGeometry = wasPreparingMediaGeometry; }
         }
-        if (isActiveWindow && activationEnabled && snapshot.State == OverlayState.Expanded && !_historyVisible && page == IslandPage.Music)
+        if (isActiveWindow && activationEnabled && snapshot.State == OverlayState.Expanded && !_historyVisible && !_retrievalVisible && page == IslandPage.Music)
             MusicExpanded.RefreshForPresentation();
         ApplyCompactContentLayout(variant, hasModuleText, mediaCompact);
         if (_suppressedForPlacementEdit)
@@ -831,9 +836,11 @@ public sealed partial class OverlayWindow : Window
         if (anchored != _motion.Current) _motion.SnapTo(anchored);
         EnsureVisualHostShown(fullscreen.AllowActivation);
         MaintainFullscreenVisibility();
-        _mediaViewModel.SetPresentationVisible(this, _isVisible && (snapshot.State == OverlayState.Compact && mediaCompact || snapshot.State == OverlayState.Expanded && !_historyVisible && page == DropSpace.Core.Island.IslandPage.Music));
-        WidgetsExpanded.SetActive(snapshot.State == OverlayState.Expanded && !_historyVisible && page == DropSpace.Core.Island.IslandPage.Widgets);
-        SetClipboardPresentationActive(_isVisible && snapshot.State == OverlayState.Expanded && !_historyVisible && page == DropSpace.Core.Island.IslandPage.Clipboard);
+        var showingPage = snapshot.State == OverlayState.Expanded && !_historyVisible && !_retrievalVisible;
+        _mediaViewModel.SetPresentationVisible(this, _isVisible && (snapshot.State == OverlayState.Compact && mediaCompact ||
+            showingPage && page == IslandPage.Music));
+        WidgetsExpanded.SetActive(showingPage && page == IslandPage.Widgets);
+        SetClipboardPresentationActive(_isVisible && showingPage && page == IslandPage.Clipboard);
         PrepareContentForTarget(target);
         if (_previousState == OverlayState.DragReady && snapshot.State == OverlayState.Compact &&
             snapshot.Transition?.Cause is OverlayTransitionCause.DropCompleted or OverlayTransitionCause.VisibleDropCompleted)
@@ -1022,7 +1029,7 @@ public sealed partial class OverlayWindow : Window
                 var sideMusicLight = compact && _taskbarAnchor is { Vertical: true } && settings.Lyrics.SimplifiedGlow &&
                     MusicCompact.Visibility == Visibility.Visible && _experience.Current.CompactContent == IslandContentKind.Music;
                 translationVisible = sideMusicLight || (compact && MusicCompact.IsTranslationVisibleWithin(Surface)) ||
-                    (!_historyVisible && values.ExpandedContent > 0.01 && ExpandedPanel.Visibility == Visibility.Visible &&
+                    (!_historyVisible && !_retrievalVisible && values.ExpandedContent > 0.01 && ExpandedPanel.Visibility == Visibility.Visible &&
                      _pageTransition.Progress(IslandPage.Music) > 0.01 && MusicExpanded.IsTranslationActuallyVisible);
             }
         }
@@ -1089,8 +1096,8 @@ public sealed partial class OverlayWindow : Window
 
     private void OnExpandedPanelVisibilityChanged(DependencyObject sender, DependencyProperty property)
     {
-        MusicExpanded.SetActive(!_closing && !_historyVisible && ExpandedPanel.Visibility == Visibility.Visible);
-        RetrievalView.SetActive(!_closing && _retrievalVisible && ExpandedPanel.Visibility == Visibility.Visible);
+        MusicExpanded.SetActive(!_closing && !_historyVisible && !_retrievalVisible && ExpandedPanel.Visibility == Visibility.Visible);
+        RetrievalView.SetActive(!_closing && _retrievalVisible && !_retrievalClosing && ExpandedPanel.Visibility == Visibility.Visible);
     }
 
     private void EnsureVisualHostShown(bool allowActivation)
@@ -1550,8 +1557,11 @@ public sealed partial class OverlayWindow : Window
             animated: _motion.IsGeometryAnimating, reducedMotion: IsReducedMotion());
         if (_pageTransition.IsAnimating)
         {
+            var pages = _pageTransition.PagesMoving;
+            var search = _pageTransition.SearchMoving;
             _pageTransition.Step(elapsed);
-            ApplyPageTransition();
+            if (pages) ApplyPageTransition();
+            if (search) ApplySearchDepth();
         }
 
         // A display-rate geometry driver does not raise the cadence of media/glow
@@ -1765,7 +1775,7 @@ public sealed partial class OverlayWindow : Window
     private void ApplyPage(FrameworkElement element, IslandPage page)
     {
         ref var last = ref _pageVisuals[(int)page];
-        var hidden = _retrievalVisible || _historyVisible;
+        var hidden = _historyVisible;
         var progress = _pageTransition.Progress(page);
         var target = !hidden && page == _pageTransition.Target;
         var visibility = !hidden && (progress > 0 || target) ? Visibility.Visible : Visibility.Collapsed;
@@ -2058,6 +2068,7 @@ public sealed partial class OverlayWindow : Window
         if (values.ExpandedContent <= 0.001 && _motion.Target.ExpandedContent == 0)
         {
             ExpandedPanel.Visibility = Visibility.Collapsed;
+            if (_retrievalClosing) CloseRetrieval();
             if (_historyClosing)
             {
                 _historyClosing = false;
@@ -2191,7 +2202,7 @@ public sealed partial class OverlayWindow : Window
         SetClipboardPresentationActive(false);
         ResetMotionBlur();
         _suppressedForPlacementEdit = false;
-        _taskbarAnchor = null;
+        SetTaskbarAnchor(null);
         _placementEdit.Arm(savedOriginal, projectedStart);
         _placementEditActive = true;
         _isActiveWindow = true;
@@ -2364,6 +2375,8 @@ public sealed partial class OverlayWindow : Window
         }
         else if (retrieval)
         {
+            // History has its own layout and no regular page to recede from.
+            if (_historyVisible) _pageTransition.SelectSearch(true, true);
             _historyVisible = false;
             OpenRetrieval(returnWindow);
         }

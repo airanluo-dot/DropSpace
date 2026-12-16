@@ -168,7 +168,7 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
         {
             // A second drag may queue behind the first native command. Its captured
             // position only belongs to the recording for which it was submitted.
-            if (!snapshot.CanSeek || !snapshot.IsSameTrack(requestedTrack)) return false;
+            if (!snapshot.CanSeek || snapshot.Timeline.Duration <= TimeSpan.Zero || !snapshot.IsSameTrack(requestedTrack)) return false;
             var timeline = snapshot.Timeline;
             var ticks = Math.Clamp(position.Ticks, timeline.Start.Ticks, Math.Max(timeline.Start.Ticks, timeline.End.Ticks));
             return await AwaitOwnedNativeAsync(session.TryChangePlaybackPositionAsync(ticks), token);
@@ -959,7 +959,7 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
         return false;
     }
 
-    private void RequestRefresh() => _refresh?.Writer.TryWrite(true);
+    internal void RequestRefresh() => _refresh?.Writer.TryWrite(true);
     private void OnCurrentSessionChanged(GlobalSystemMediaTransportControlsSessionManager sender, CurrentSessionChangedEventArgs args) => OnManagerChanged(sender);
     private void OnSessionsChanged(GlobalSystemMediaTransportControlsSessionManager sender, SessionsChangedEventArgs args) => OnManagerChanged(sender);
     private void OnManagerChanged(GlobalSystemMediaTransportControlsSessionManager sender)

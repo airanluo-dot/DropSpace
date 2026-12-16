@@ -108,7 +108,10 @@ internal static class MusicVisualSmoke
                 throw new InvalidOperationException("The visual fixture unexpectedly started native media discovery.");
             // Keep one window alive for the whole run. Closing the last WinUI window between
             // captures can terminate the process before the remaining evidence is written.
-            host = new Window { Title = "DropSpace synthetic visual diagnostic" };
+            // Keep the native XAML root attached while transitioning between
+            // fixtures. Clearing Window.Content and immediately replacing it
+            // introduces an unrelated root teardown into a control test.
+            host = new Window { Title = "DropSpace synthetic visual diagnostic", Content = new Border() };
             stage = "compact-render-lifecycle";
             compactRenderChecks.Add(await CheckCompactRenderLifecycleAsync(host, strings));
             stage = "expanded-render-lifecycle";
@@ -175,6 +178,8 @@ internal static class MusicVisualSmoke
         }
     }
 
+    private static void SetFixture(Window window, Grid? subject) => ((Border)window.Content).Child = subject;
+
     private static Grid CreateRoot(ElementTheme theme, double width, double height) => new()
     {
         Width = width, Height = height, RequestedTheme = theme,
@@ -195,7 +200,7 @@ internal static class MusicVisualSmoke
         var scaleHost = new Viewbox { Child = compact, Stretch = Stretch.Uniform, UseLayoutRounding = false };
         var root = CreateRoot(ElementTheme.Dark, 560, 180);
         root.Children.Add(scaleHost);
-        window.Content = root;
+        SetFixture(window, root);
         window.Activate();
         await WaitForLayoutAsync(root);
 
@@ -281,7 +286,7 @@ internal static class MusicVisualSmoke
         if (compact.RefreshCount != before + preparedRefreshes) failures.Add("Unchanged geometry repeated presentation work.");
         await WaitForPresentationFrameAsync(root);
         if (compact.RefreshCount != before + preparedRefreshes) failures.Add("Geometry preparation left a stale frame queued.");
-        window.Content = null;
+        SetFixture(window, null);
         return new(observedRefreshNotifications, burstRefreshes, hiddenRefreshes, reopenRefreshes, preparedRefreshes, failures);
     }
 
@@ -292,12 +297,28 @@ internal static class MusicVisualSmoke
         var expanded = new ExpandedIslandMusicView { ViewModel = media };
         var root = CreateRoot(ElementTheme.Dark, 560, 340);
         root.Children.Add(expanded);
-        window.Content = root;
+        SetFixture(window, root);
         window.Activate();
         await WaitForLayoutAsync(root);
         var progress = Descendants(expanded).OfType<Slider>().Single(element => element.Name == "Progress");
         progress.Value += 10;
         if (!expanded.HasPendingSeekWork) failures.Add("The visible seek fixture did not create pending work.");
+        var original = media.Session;
+        media.Position = original.Timeline.End - TimeSpan.FromMilliseconds(350);
+        if (media.ElapsedText != "2:59" || media.RemainingText != "-0:01")
+            failures.Add("The final second disappeared from the playback labels.");
+        media.Position = original.Timeline.Position;
+        var version = media.TrackRevision;
+        media.Session = original with { Timeline = original.Timeline with { End = original.Timeline.End + TimeSpan.FromSeconds(1) } };
+        if (media.TrackRevision != version || media.LyricsLines.Count == 0)
+            failures.Add("Ordinary duration rounding retired the current track.");
+        media.Session = original with { Timeline = original.Timeline with { End = TimeSpan.FromSeconds(230) } };
+        media.Session = original;
+        expanded.RefreshForPresentation();
+        if (media.LyricsLines.Count != 0 || expanded.HasPendingSeekWork || media.TrackRevision == version)
+            failures.Add("A same-title recording change revived a retired lyric or seek.");
+        progress.Value += 10;
+        if (!expanded.HasPendingSeekWork) failures.Add("The current recording lost control of its slider.");
         expanded.SetActive(false);
         var seekWorkRetired = !expanded.HasPendingSeekWork;
         progress.Value += 1;
@@ -323,7 +344,7 @@ internal static class MusicVisualSmoke
         var reopenRenders = expanded.RenderCount - before;
         if (reopenRenders != 1 || expanded.HasPendingSeekWork || Math.Abs(progress.Value - media.PositionSeconds) > .01)
             failures.Add("Rapid expanded hide/re-open lost its frame or retained the old seek preview.");
-        window.Content = null;
+        SetFixture(window, null);
         return new(hiddenRenders, reopenRenders, preparedRenders, seekWorkRetired, failures);
     }
 
@@ -335,7 +356,7 @@ internal static class MusicVisualSmoke
         var selectors = new StackPanel { Spacing = 8, Children = { glowMode, standardSelection } };
         var selectorRoot = CreateRoot(ElementTheme.Light, 320, 140);
         selectorRoot.Children.Add(selectors);
-        window.Content = selectorRoot;
+        SetFixture(window, selectorRoot);
         window.Activate();
         await WaitForLayoutAsync(selectorRoot);
         var nativeSelector = Descendants(glowMode).OfType<ComboBox>().Single();
@@ -350,7 +371,7 @@ internal static class MusicVisualSmoke
         if (changes != 1 || glowMode.Mode != LyricsGlowMode.AiLyrics) selectorFailures.Add("Native selection did not persist the requested glow mode.");
         evidence.Add(new(standardSelection.FontSize, selectorRoot.XamlRoot.RasterizationScale, false, false, 0, 0, 0,
             selectorFailures, "native-selection"));
-        window.Content = null;
+        SetFixture(window, null);
 
         foreach (var fontSize in new[] { 12d, 16d, 17.375, 28d })
         foreach (var longOriginal in new[] { false, true })
@@ -370,7 +391,7 @@ internal static class MusicVisualSmoke
             var compact = new MediaCompactView { ViewModel = media };
             var root = CreateRoot(ElementTheme.Dark, 320, 140);
             root.Children.Add(compact);
-            window.Content = root;
+            SetFixture(window, root);
             window.Activate();
             await WaitForLayoutAsync(root);
             var descendants = Descendants(compact).OfType<FrameworkElement>().ToArray();
@@ -439,7 +460,7 @@ internal static class MusicVisualSmoke
                 failures.Add("A track change retained the previous translation.");
             evidence.Add(new(fontSize, root.XamlRoot.RasterizationScale, longOriginal, longTranslation,
                 width, viewportWidth, offset, failures));
-            window.Content = null;
+            SetFixture(window, null);
         }
 
         foreach (var fontSize in new[] { 12d, 16d, 17.375, 28d })
@@ -457,7 +478,7 @@ internal static class MusicVisualSmoke
             var body = new Border { Width = 300, Height = 100, Child = compact };
             var root = CreateRoot(ElementTheme.Dark, 340, 380);
             root.Children.Add(body);
-            window.Content = root;
+            SetFixture(window, root);
             await WaitForLayoutAsync(root);
             compact.Height = compact.IdealIslandHeight;
             body.Height = IslandGeometry.ForMusicCompact(compact.IdealIslandWidth, compact.IdealIslandHeight, 1).Height;
@@ -484,7 +505,7 @@ internal static class MusicVisualSmoke
                 failures.Add("Compact presentation changed the stored multi-line lyrics.");
             evidence.Add(new(fontSize, root.XamlRoot.RasterizationScale, true, true,
                 secondary.ActualWidth, viewport.ActualWidth, offset, failures, "compact-untimed-body"));
-            window.Content = null;
+            SetFixture(window, null);
         }
 
         var expandedMedia = CreateFixture(strings, "normal");
@@ -497,7 +518,7 @@ internal static class MusicVisualSmoke
         var expanded = new ExpandedIslandMusicView { ViewModel = expandedMedia };
         var expandedRoot = CreateRoot(ElementTheme.Dark, 560, 340);
         expandedRoot.Children.Add(expanded);
-        window.Content = expandedRoot;
+        SetFixture(window, expandedRoot);
         await WaitForLayoutAsync(expandedRoot);
         var expandedFailures = new List<string>();
         if (expanded.IsTranslationActuallyVisible) expandedFailures.Add("Translation below the viewport was treated as visible.");
@@ -511,7 +532,7 @@ internal static class MusicVisualSmoke
         if (!expanded.IsTranslationActuallyVisible || visibilityEvents == 0)
             expandedFailures.Add("Scrolling translation into view did not update actual visibility.");
         evidence.Add(new(28, expandedRoot.XamlRoot.RasterizationScale, true, false, 0, scroll.ViewportWidth, 0, expandedFailures, "expanded-viewport"));
-        window.Content = null;
+        SetFixture(window, null);
     }
 
     private static MediaViewModel CreateFixture(IAppStringLocalizer strings, string scenario)
@@ -560,7 +581,7 @@ internal static class MusicVisualSmoke
     private static async Task<CaptureEvidence> CaptureAsync(Window window, Grid root, FrameworkElement subject, MediaViewModel media,
         IAppStringLocalizer strings, string output, string name, string surface, string scenario)
     {
-        window.Content = root;
+        SetFixture(window, root);
         try
         {
             window.AppWindow.MoveAndResize(new RectInt32(0, 0, (int)root.Width + 32, (int)root.Height + 64));
@@ -601,7 +622,7 @@ internal static class MusicVisualSmoke
             await File.WriteAllTextAsync(Path.Combine(output, name + ".json"), JsonSerializer.Serialize(capture, JsonOptions));
             return capture;
         }
-        finally { window.Content = null; }
+        finally { SetFixture(window, null); }
     }
 
     private static async Task WaitForLayoutAsync(FrameworkElement root)
@@ -619,7 +640,8 @@ internal static class MusicVisualSmoke
             else stable = 0;
             previous = size;
         }
-        throw new TimeoutException("The native WinUI visual tree did not reach a loaded, nonzero, stable layout.");
+        throw new TimeoutException($"The native WinUI layout did not settle. Loaded={root.IsLoaded}, " +
+            $"root={root.XamlRoot is not null}, size={root.ActualWidth}x{root.ActualHeight}, stable={stable}.");
     }
 
     private static async Task WaitForPresentationFrameAsync(FrameworkElement root)

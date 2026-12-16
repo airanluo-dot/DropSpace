@@ -87,7 +87,7 @@ public sealed class MusicPage : UserControl
     private readonly LyricsRowCollection<StackPanel> _lyricRowCache;
     private readonly MediaRenderQueue _refreshQueue;
     private bool _presentationActive;
-    private string _lyricsTrackIdentity = string.Empty;
+    private long _lyricsTrackRevision = -1;
     private int _firstLyric;
     private int _lastHighlightedLyric = -1;
     private int _lastCenteredLyric = -1;
@@ -209,7 +209,6 @@ public sealed class MusicPage : UserControl
             (s,v) => s with { Lyrics = s.Lyrics with { BackupProvider = v.Value == s.Lyrics.Provider ? null : v.Value } });
         online.AddToggle("LyricsSearchRemainingProviders", s => s.Lyrics.SearchRemainingProviders,
             (s,v) => s with { Lyrics = s.Lyrics with { SearchRemainingProviders = v } });
-        online.Rows.Children.Add(new QqMusicLoginCard(experience, strings));
         form.AddConditionalContent(online, s => s.Lyrics.Mode == LyricsMode.Online);
         var local = new SettingsForm(editor, strings);
         var folderButton = new Button { Content = strings.Get("ChooseFolder") };
@@ -510,14 +509,14 @@ public sealed class MusicPage : UserControl
         _lyricsStatus.Visibility = string.IsNullOrWhiteSpace(_lyricsStatus.Text) ? Visibility.Collapsed : Visibility.Visible;
         _lyricsScroll.Visibility = hasTrack && lyricsEnabled && lines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-        var trackChanged = !string.Equals(_lyricsTrackIdentity, _media.Session.TrackIdentity, StringComparison.Ordinal);
+        var trackChanged = _lyricsTrackRevision != _media.TrackRevision;
         var current = _media.CurrentLyricIndex;
         // Keep the last page through instrumental gaps. A long track must still
         // highlight and follow lines beyond the first 2,000 without retaining more rows.
         var first = current >= 0 && current < lines.Count
             ? current / MaximumDisplayedLyricsLines * MaximumDisplayedLyricsLines
             : trackChanged || _firstLyric >= lines.Count ? 0 : _firstLyric;
-        var structureChanged = _lyricRowCache.Update(lines, _media.Session.TrackIdentity, LyricsRowOptions.From(_media.Settings), first);
+        var structureChanged = _lyricRowCache.Update(lines, _media.TrackRevision, LyricsRowOptions.From(_media.Settings), first);
         if (structureChanged)
         {
             _lastCenteredLyric = -1;
@@ -531,7 +530,7 @@ public sealed class MusicPage : UserControl
                 else if (!ReferenceEquals(_lyricsRows.Children[index], row)) _lyricsRows.Children[index] = row;
             }
         }
-        _lyricsTrackIdentity = _media.Session.TrackIdentity;
+        _lyricsTrackRevision = _media.TrackRevision;
         _firstLyric = first;
         current = current < first ? -1 : current - first;
         if (current != _lastHighlightedLyric || structureChanged)

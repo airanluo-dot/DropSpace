@@ -76,8 +76,10 @@ public sealed class KugouLyricsProvider(LyricsHttpClient http, ILyricsLanguageId
         {
             return original;
         }
-        foreach (var terms in LyricsMatcher.SearchTerms(query))
+        var searches = LyricsMatcher.SearchTerms(query, out var scriptFallback);
+        foreach (var terms in searches)
         {
+            if (terms == scriptFallback && original.HasSynchronizedTiming) break;
             if (remaining == 0 || remainingCatalogs == 0) break;
             using var songs = await http.GetAsync($"https://songsearch.kugou.com/song_search_v2?keyword={Escape(terms)}&page=1&pagesize=20&platform=WebFilter&filter=2&iscorrection=1&privilege_filter=0", cancellationToken);
             Validate(songs.RootElement, "data", JsonValueKind.Object, catalog: true);

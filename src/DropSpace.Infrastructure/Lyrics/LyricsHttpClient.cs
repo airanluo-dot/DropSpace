@@ -5,10 +5,9 @@ using DropSpace.Infrastructure.Network;
 
 namespace DropSpace.Infrastructure.Lyrics;
 
-public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>? diagnostic = null, QqMusicSession? qqMusicSession = null,
+public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>? diagnostic = null,
     TimeProvider? timeProvider = null)
 {
-    internal QqMusicSession? QqSession => qqMusicSession;
     private const int MaximumResponseBytes = 3 * 1024 * 1024;
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     private readonly LyricsRequestHealth _health = new(timeProvider ?? TimeProvider.System);
@@ -27,6 +26,10 @@ public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>
     public async Task<JsonDocument> PostAsync(string url, string json, CancellationToken token, string? referer = null,
         LyricsDiagnosticStage stage = LyricsDiagnosticStage.Search)
         => (await RequestAsync(url, token, referer, json, stage).ConfigureAwait(false)).Document;
+
+    // Suggestions and album metadata share the normal QQ search budget.
+    internal async Task<JsonDocument> PublicQqSearchAsync(string url, string? json, CancellationToken token) =>
+        (await RequestAsync(url, token, "https://y.qq.com/", json, LyricsDiagnosticStage.Search).ConfigureAwait(false)).Document;
 
     internal readonly record struct Response(JsonDocument Document, int Status, ReadOnlyMemory<byte> Json);
 
@@ -78,12 +81,18 @@ public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>
             else if (rejected) _health.Failed(provider, stage);
             else _health.Succeeded(provider, stage, healthRevision);
             LyricsRequestTrace.Active?.Write("http", new { provider = provider.ToString(), endpoint = uri.GetLeftPart(UriPartial.Path), status, code, rejected });
+            var malformed = provider == DropSpace.Core.Models.LyricsProviderKind.NetEase &&
+                stage == LyricsDiagnosticStage.Search && NetEaseLyricsProvider.OpaqueSearchResult(document.RootElement);
+            var filtered = provider == DropSpace.Core.Models.LyricsProviderKind.QqMusic &&
+                stage == LyricsDiagnosticStage.Search && QqMusicLyricsProvider.FilteredDesktopSearch(document.RootElement);
             LyricsDiagnostics.Report(diagnostic, new(provider, stage,
+                filtered ? LyricsDiagnosticOutcome.Rejected :
+                malformed ? LyricsDiagnosticOutcome.Malformed :
                 rejected && (code == 429 || provider == DropSpace.Core.Models.LyricsProviderKind.NetEase && code == 405)
                     ? LyricsDiagnosticOutcome.RateLimited :
                 rejected ? LyricsDiagnosticOutcome.Rejected : LyricsDiagnosticOutcome.Found,
                 (long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds,
-                HttpStatus: status, ApiCode: code));
+                HttpStatus: status, ApiCode: filtered ? -2 : code));
             return response;
         }
         catch (Exception error) when (error is not OutOfMemoryException)
@@ -93,7 +102,9 @@ public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>
             else if (!token.IsCancellationRequested && error is HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound })
                 _health.Succeeded(provider, stage, healthRevision);
             var requestError = error as HttpRequestException;
-            var outcome = LyricsDiagnostics.Classify(error, token.IsCancellationRequested);
+            var outcome = provider == DropSpace.Core.Models.LyricsProviderKind.Lrclib && uri.AbsolutePath == "/api/get" &&
+                requestError?.StatusCode == System.Net.HttpStatusCode.NotFound
+                ? LyricsDiagnosticOutcome.NoMatch : LyricsDiagnostics.Classify(error, token.IsCancellationRequested);
             var networkError = outcome == LyricsDiagnosticOutcome.TransportFailure && requestError?.StatusCode is null
                 ? requestError?.HttpRequestError : null;
             LyricsRequestTrace.Active?.Write("http-failure", new { provider = provider.ToString(), endpoint = uri.GetLeftPart(UriPartial.Path),
@@ -147,6 +158,12 @@ public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>
             };
             if (rejected) return (code, true);
         }
+        if (provider == DropSpace.Core.Models.LyricsProviderKind.QqMusic)
+            foreach (var part in root.EnumerateObject())
+                if (part.Value.ValueKind == JsonValueKind.Object && part.Value.TryGetProperty("code", out var value) &&
+                    value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var nested) && nested == 429 &&
+                    part.Name.StartsWith("req_", StringComparison.Ordinal))
+                    return (nested, true);
         return (seen, false);
     }
 
@@ -217,28 +234,11 @@ public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>
     {
         for (var redirects = 0; ; redirects++)
         {
-            var isQq = uri.Host is "u.y.qq.com" or "c.y.qq.com";
-            if (isQq) qqMusicSession?.EnsureUsable();
             using var request = new HttpRequestMessage(jsonBody is null ? HttpMethod.Get : HttpMethod.Post, uri);
             if (jsonBody is not null) request.Content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
-            var sessionGeneration = qqMusicSession?.Generation ?? 0;
-            var cookieHeader = qqMusicSession?.CookieHeader(uri);
-            if (!string.IsNullOrEmpty(cookieHeader)) request.Headers.Add("Cookie", cookieHeader);
             request.Headers.UserAgent.ParseAdd("DropSpace/0.3 (+https://github.com/airanluo-dot/DropSpace)");
             if (referer is not null) request.Headers.Referrer = new(referer);
             var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-            if (isQq && response.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
-                qqMusicSession?.ReportAccess(sessionGeneration, false, httpStatus: response.StatusCode);
-            if (!string.IsNullOrEmpty(cookieHeader) && qqMusicSession is not null)
-            {
-                if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
-                    qqMusicSession.ReportAccess(sessionGeneration, false, httpStatus: response.StatusCode);
-                if (response.Headers.TryGetValues("Set-Cookie", out var updates))
-                {
-                    try { await qqMusicSession.ApplyResponseCookiesAsync(uri, updates, sessionGeneration, token).ConfigureAwait(false); }
-                    catch { response.Dispose(); throw; }
-                }
-            }
             if ((int)response.StatusCode is not (301 or 302 or 303 or 307 or 308)) return response;
             var location = response.Headers.Location;
             response.Dispose();

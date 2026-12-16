@@ -56,6 +56,7 @@
   <data name="ItemCannotOpen" xml:space="preserve"><value>Dieser Artikel kann nicht geöffnet werden.</value></data>
   <data name="ItemCannotShowInFolder" xml:space="preserve"><value>Dieses Element kann nicht in seinem Ordner angezeigt werden.</value></data>
   <data name="ItemCopied" xml:space="preserve"><value>Kopiert.</value></data>
+  <data name="ItemCountOne" xml:space="preserve"><value>{0} Element</value></data>
   <data name="ItemCount" xml:space="preserve"><value>{0} Elemente</value></data>
   <data name="ItemCreatedDateFormat" xml:space="preserve"><value>d. MMM, HH:mm</value></data>
   <data name="ItemCreatedTodayFormat" xml:space="preserve"><value>HH:mm</value></data>
@@ -283,6 +284,7 @@
   <data name="CollapseBatch" xml:space="preserve"><value>Einklappen</value></data>
   <data name="ExpandBatch" xml:space="preserve"><value>Erweitern</value></data>
   <data name="PinBatchButton.Content" xml:space="preserve"><value>Gruppe anheften</value></data>
+  <data name="UnpinBatch" xml:space="preserve"><value>Gruppe lösen</value></data>
   <data name="RemoveBatchButton.Content" xml:space="preserve"><value>Gruppe entfernen</value></data>
   <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>An der Windows 11-Taskleiste andocken</value></data>
   <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>Die Dynamic Island öffnet sich von der Taskleiste aus zur Bildschirmmitte hin.</value></data>
@@ -456,8 +458,10 @@ Es wird nichts automatisch geöffnet.</value></data>
   <data name="UndoRemovedItem" xml:space="preserve"><value>Artikel entfernt. Das Rückgängigmachen ist 8 Sekunden lang möglich.</value></data>
   <data name="UndoRemovedItems" xml:space="preserve"><value>{0} Elemente entfernt. Das Rückgängigmachen ist 8 Sekunden lang möglich.</value></data>
   <data name="UndoClearedItems" xml:space="preserve"><value>{0} Zwischenablageelemente gelöscht. Das Rückgängigmachen ist 8 Sekunden lang möglich.</value></data>
-  <data name="UndoPinned" xml:space="preserve"><value>{0} Artikel angeheftet. Das Rückgängigmachen ist 8 Sekunden lang möglich.</value></data>
-  <data name="UndoUnpinned" xml:space="preserve"><value>{0} Elemente gelöst. Rückgängig machen ist 8 Sekunden lang möglich.</value></data>
+  <data name="UndoPinnedOne" xml:space="preserve"><value>Element angeheftet. Sie können dies 8 Sekunden lang rückgängig machen.</value></data>
+  <data name="UndoPinned" xml:space="preserve"><value>{0} Elemente angeheftet. Sie können dies 8 Sekunden lang rückgängig machen.</value></data>
+  <data name="UndoUnpinnedOne" xml:space="preserve"><value>Element gelöst. Sie können dies 8 Sekunden lang rückgängig machen.</value></data>
+  <data name="UndoUnpinned" xml:space="preserve"><value>{0} Elemente gelöst. Sie können dies 8 Sekunden lang rückgängig machen.</value></data>
   <data name="UndoCompleted" xml:space="preserve"><value>Rückgängigmachen abgeschlossen.</value></data>
   <data name="ShellIntakeAdded" xml:space="preserve"><value>Hinzugefügt zu DropSpace</value></data>
   <data name="ShellIntakeAddedCount" xml:space="preserve"><value>{0} Elemente zu DropSpace hinzugefügt</value></data>
@@ -855,29 +859,6 @@ Der Download aktiviert die KI nicht und ändert weder das ausgewählte Modell no
   <data name="DownloadStatePaused" xml:space="preserve"><value>Angehalten</value></data>
   <data name="DownloadStateFailed" xml:space="preserve"><value>Download fehlgeschlagen; Wiederholung möglich</value></data>
   <data name="DownloadStateCancelled" xml:space="preserve"><value>Abgebrochen</value></data>
-  <data name="QqMusicCheck" xml:space="preserve"><value>Versuchen Sie es noch einmal</value></data>
-  <data name="QqMusicCheckFailed" xml:space="preserve"><value>Es kann keine Verbindung hergestellt werden. Versuchen Sie es später noch einmal.</value></data>
-  <data name="QqMusicChecking" xml:space="preserve"><value>Verbinden…</value></data>
-  <data name="QqMusicCloseLogin" xml:space="preserve"><value>Schließen</value></data>
-  <data name="QqMusicCompleteLogin" xml:space="preserve"><value>Warten auf die Anmeldung…</value></data>
-  <data name="QqMusicLoginHelp" xml:space="preserve"><value>Melden Sie sich mit QQ oder WeChat an und wählen Sie dann Speichern.</value></data>
-  <data name="QqMusicLoginMissing" xml:space="preserve"><value>Bitte melden Sie sich zuerst an.</value></data>
-  <data name="QqMusicLoginTitle" xml:space="preserve"><value>QQ Music Anmeldung</value></data>
-  <data name="QqMusicNavigationBlocked" xml:space="preserve"><value>Diese Seite ist nicht verfügbar.</value></data>
-  <data name="QqMusicOpening" xml:space="preserve"><value>Anmeldung wird eröffnet…</value></data>
-  <data name="QqMusicPageFailed" xml:space="preserve"><value>Die Anmeldung kann nicht geöffnet werden. Versuchen Sie es später noch einmal.</value></data>
-  <data name="QqMusicSaveFailed" xml:space="preserve"><value>Änderungen können nicht gespeichert werden. Bitte versuchen Sie es erneut.</value></data>
-  <data name="QqMusicSignIn" xml:space="preserve"><value>Melden Sie sich bei QQ Music an</value></data>
-  <data name="QqMusicSignOut" xml:space="preserve"><value>Abmelden</value></data>
-  <data name="QqMusicStateConnected" xml:space="preserve"><value>Angemeldet</value></data>
-  <data name="QqMusicStateExpired" xml:space="preserve"><value>Anmeldung abgelaufen. Bitte melden Sie sich erneut an.</value></data>
-  <data name="QqMusicStateRejected" xml:space="preserve"><value>Es kann keine Verbindung zu QQ Music hergestellt werden. Versuchen Sie es später noch einmal.</value></data>
-  <data name="QqMusicStateSaved" xml:space="preserve"><value>Angemeldet</value></data>
-  <data name="QqMusicStateSignedOut" xml:space="preserve"><value>Melden Sie sich an, um Liedtexte von QQ Music zu erhalten</value></data>
-  <data name="QqMusicStateStorageError" xml:space="preserve"><value>Die Anmeldung kann nicht wiederhergestellt werden. Bitte melden Sie sich erneut an.</value></data>
-  <data name="QqMusicUseLogin" xml:space="preserve"><value>Speichern</value></data>
-  <data name="QqMusicLoginReady" xml:space="preserve"><value>Angemeldet</value></data>
-  <data name="QqMusicSignInAgain" xml:space="preserve"><value>Melden Sie sich erneut an</value></data>
   <data name="DlcVisualCppTitle" xml:space="preserve"><value>Microsoft Visual C++ Runtime</value></data>
   <data name="DlcVisualCppPurpose" xml:space="preserve"><value>Erforderlich für die NetEase Music-Erweiterung.</value></data>
   <data name="DlcVisualCppShared" xml:space="preserve"><value>Verwaltet von Windows und kann von anderen Apps verwendet werden.</value></data>

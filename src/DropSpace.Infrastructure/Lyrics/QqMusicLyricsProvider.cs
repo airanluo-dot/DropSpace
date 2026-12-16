@@ -8,7 +8,7 @@ using static DropSpace.Infrastructure.Lyrics.LyricsHttpClient;
 
 namespace DropSpace.Infrastructure.Lyrics;
 
-public sealed class QqMusicLyricsProvider(LyricsHttpClient http, ILyricsLanguageIdentifier? languageIdentifier = null) : IProgressiveLyricsProvider
+public sealed partial class QqMusicLyricsProvider(LyricsHttpClient http, ILyricsLanguageIdentifier? languageIdentifier = null) : IProgressiveLyricsProvider
 {
     public const int DataRevision = 4;
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
@@ -23,11 +23,6 @@ public sealed class QqMusicLyricsProvider(LyricsHttpClient http, ILyricsLanguage
     public async Task<LyricsDocument> QueryAsync(LyricsQuery query, CancellationToken cancellationToken,
         Action<LyricsDocument> reportCandidate)
     {
-        if (http.QqSession is { } session)
-        {
-            await session.LoadAsync(cancellationToken).ConfigureAwait(false);
-            session.EnsureUsable();
-        }
         var attempted = new HashSet<string>(StringComparer.Ordinal);
         var remaining = LyricsCandidateRequests.MaximumCandidates;
         var requests = new LyricsCandidateRequests();
@@ -38,48 +33,64 @@ public sealed class QqMusicLyricsProvider(LyricsHttpClient http, ILyricsLanguage
         var proofQuery = query.Duration > TimeSpan.Zero && LyricsMatcher.HasFeaturedArtistCredit(query.Title)
             ? query with { Title = LyricsMatcher.TitleWithoutFeaturedArtists(query.Title), CollectSelectionCandidates = false }
             : null;
-        foreach (var terms in LyricsMatcher.SearchTerms(query))
+        var searches = LyricsMatcher.SearchTerms(query, out var scriptFallback);
+        LyricsProviderRejectedException? filtered = null;
+        HashSet<string>? suggestions = null;
+        for (var index = 0; index <= searches.Count; index++)
         {
+            // Only a filtered, anonymous search can spend its last unused
+            // term on the original release. Keep the shared three-term limit.
+            var albumSearch = index == searches.Count;
+            if (albumSearch && (filtered is null || index >= 3 || original.Lines.Count != 0 ||
+                query.ArtistCandidates.Count == 0 || string.IsNullOrWhiteSpace(query.Album) ||
+                query.Duration <= TimeSpan.Zero)) break;
+            var terms = albumSearch ? $"{query.Album} {query.ArtistCandidates[0]}" : searches[index];
+            if (terms == scriptFallback && original.HasSynchronizedTiming) break;
             if (remaining == 0) break;
-            // The website's current SearchCgi contract replaces client_search_cp,
-            // which now returns HTTP 500 on otherwise valid searches.
             LyricsRequestTrace.Active?.Write("search", new { provider = "QqMusic", terms });
-            var identity = http.QqSession?.Identity() ?? (Uin: "0", Gtk: 5381);
-            var sessionGeneration = http.QqSession?.Generation ?? 0;
-            var payload = JsonSerializer.Serialize(new
+            using var search = filtered is null ? await SearchDesktopAsync(terms, cancellationToken).ConfigureAwait(false) : null;
+            JsonElement songs = default;
+            if (search is not null)
             {
-                comm = new { ct = 24, cv = 4747474, format = "json", inCharset = "utf-8", outCharset = "utf-8",
-                    notice = 0, platform = "yqq.json", needNewCode = 1, uin = identity.Uin,
-                    g_tk = identity.Gtk, g_tk_new_20200303 = identity.Gtk },
-                req_1 = new { module = "music.search.SearchCgiService", method = "DoSearchForQQMusicDesktop",
-                    param = new { query = terms, search_type = 0, num_per_page = 20, page_num = 1 } },
-            });
-            using var search = await http.PostAsync("https://u.y.qq.com/cgi-bin/musicu.fcg", payload, cancellationToken, "https://y.qq.com/");
-            JsonElement songs;
-            try
-            {
-                ThrowIfRejected(search.RootElement);
-                songs = SearchSongs(search.RootElement);
-                if (songs.GetArrayLength() > 0) http.QqSession?.ReportAccess(sessionGeneration, true);
+                try
+                {
+                    ThrowIfRejected(search.RootElement);
+                    songs = SearchSongs(search.RootElement);
+                }
+                catch (LyricsProviderRejectedException error) when (error.ApiCode == -2 && FilteredDesktopSearch(search.RootElement))
+                {
+                    filtered = error;
+                    LyricsRequestTrace.Active?.Write("search-filtered", new { provider = "QqMusic", filter = -2 });
+                }
             }
-            catch (LyricsProviderRejectedException error)
+            IEnumerable<JsonElement> rows;
+            if (filtered is null) rows = songs.EnumerateArray();
+            else
             {
-                http.QqSession?.ReportAccess(sessionGeneration, false, error.ApiCode);
-                throw;
+                if (albumSearch) rows = await AlbumTracksAsync(query, terms, cancellationToken).ConfigureAwait(false);
+                else
+                {
+                    suggestions ??= new(StringComparer.Ordinal);
+                    if (suggestions.Count >= LyricsCandidateRequests.MaximumCandidates) continue;
+                    rows = await PublicDetailsAsync(terms, suggestions, cancellationToken).ConfigureAwait(false);
+                }
             }
-            LyricsRequestTrace.Active?.Write("search-result", new { provider = "QqMusic", count = songs.GetArrayLength() });
-            var candidates = songs.EnumerateArray().Take(100).Select(song =>
+            var candidates = rows.Take(100).Select(song =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var title = Field(song, "name", "songname");
+                var name = Field(song, "name", "songname");
+                var display = Text(song, "title");
+                var title = LyricsMatcher.RecordingTitle(name, display);
                 var artist = string.Join("; ", Array(song, "singer").Select(item => Text(item, "name")));
                 var album = NestedText(song, "album", "name");
                 if (string.IsNullOrWhiteSpace(album)) album = Text(song, "albumname");
                 var duration = Number(song, "interval");
-                var score = LyricsMatcher.CandidateScore(query, title, artist, album, duration);
+                var aliases = CatalogueTitles.ReleaseAliases(query, display, album, duration, name);
+                var score = LyricsMatcher.CandidateScore(query, title, artist, album, duration, null, aliases);
                 return new
                 {
                     Song = song, Title = title, Artist = artist, Album = album, Duration = duration, Score = score,
+                    Aliases = aliases,
                     NeedsVocalProof = score < 4 && proofQuery is not null &&
                         CanReadMissingFeaturedCredit(proofQuery, title, artist, album, duration),
                 };
@@ -90,7 +101,10 @@ public sealed class QqMusicLyricsProvider(LyricsHttpClient http, ILyricsLanguage
                         candidate.Title, candidate.Artist, candidate.Album, candidate.Duration, candidate.Score,
                         reason = candidate.Score >= 4 ? "recording-matched" : candidate.NeedsVocalProof
                             ? "missing-featured-credit-requires-lyric-proof" : "canonical-recording-not-confirmed" });
-            var eligible = candidates.Where(candidate => candidate.Score >= 4 || candidate.NeedsVocalProof);
+            LyricsRequestTrace.Active?.Write("search-result", new { provider = "QqMusic", count = candidates.Length,
+                catalogue = filtered is null ? "desktop" : "public-details" });
+            var eligible = candidates.Where(candidate => (candidate.Score >= 4 || candidate.NeedsVocalProof) &&
+                (filtered is null || query.Duration <= TimeSpan.Zero || LyricsMatcher.DurationError(query, candidate.Duration) <= 1));
             foreach (var best in LyricsCandidateRequests.OrderCatalogue(eligible, query, value =>
                 new(value.Title, value.Artist, value.Album, value.Duration, value.Score)))
             {
@@ -114,8 +128,9 @@ public sealed class QqMusicLyricsProvider(LyricsHttpClient http, ILyricsLanguage
                     continue;
                 }
                 document = document.Bind(query, best.Title, best.Artist, best.Album, best.Duration, confirmedScore, songId);
-                if (vocalCredits.Length > 0)
-                    document = document with { Match = document.Match! with { ArtistAliases = [completeArtist] } };
+                if (vocalCredits.Length > 0 || best.Aliases.Length > 0)
+                    document = document with { Match = document.Match! with
+                        { ArtistAliases = vocalCredits.Length > 0 ? [completeArtist] : [], TitleAliases = best.Aliases } };
                 LyricsRequestTrace.Active?.Write("parse", new { provider = "QqMusic", id = songId, document = LyricsRequestTrace.Describe(document) });
                 if (languageIdentifier is not null && target.Length > 0)
                     document = await languageIdentifier.PrepareAsync(document, target, cancellationToken).ConfigureAwait(false);
@@ -128,7 +143,29 @@ public sealed class QqMusicLyricsProvider(LyricsHttpClient http, ILyricsLanguage
             if (!LyricsCandidateRequests.NeedsMoreSearch(query, original, target)) break;
         }
         if (LyricsCandidateRequests.NeedsMoreSearch(query, original, target)) requests.ThrowIfFailed();
+        // Suggestions are incomplete by design. A miss does not turn a
+        // suppressed catalogue into an authoritative empty search.
+        if (filtered is not null && original.Lines.Count == 0) throw filtered;
         return original;
+    }
+
+    private const string MusicUrl = "https://u.y.qq.com/cgi-bin/musicu.fcg";
+
+    private static readonly object WebClient = new
+    {
+        ct = 24, cv = 4747474, format = "json", inCharset = "utf-8", outCharset = "utf-8",
+        notice = 0, platform = "yqq.json", needNewCode = 1,
+    };
+
+    private Task<JsonDocument> SearchDesktopAsync(string terms, CancellationToken token)
+    {
+        var payload = JsonSerializer.Serialize(new
+        {
+            comm = WebClient,
+            req_1 = new { module = "music.search.SearchCgiService", method = "DoSearchForQQMusicDesktop",
+                param = new { query = terms, search_type = 0, num_per_page = 20, page_num = 1 } },
+        });
+        return http.PostAsync(MusicUrl, payload, token, "https://y.qq.com/");
     }
 
     private static bool CanReadMissingFeaturedCredit(LyricsQuery probe, string title, string artist, string album, double duration) =>
@@ -137,33 +174,20 @@ public sealed class QqMusicLyricsProvider(LyricsHttpClient http, ILyricsLanguage
 
     private async Task<LyricsDocument> ReadLyricsAsync(string songId, CancellationToken token, Action<string[]> reportVocalCredits)
     {
-        var identity = http.QqSession?.Identity() ?? (Uin: "0", Gtk: 5381);
-        var generation = http.QqSession?.Generation ?? 0;
         var payload = JsonSerializer.Serialize(new
         {
-            comm = new { ct = 24, cv = 4747474, format = "json", inCharset = "utf-8", outCharset = "utf-8",
-                notice = 0, platform = "yqq.json", needNewCode = 1, uin = identity.Uin,
-                g_tk = identity.Gtk, g_tk_new_20200303 = identity.Gtk },
+            comm = WebClient,
             req_1 = new { module = "music.musichallSong.PlayLyricInfo", method = "GetPlayLyricInfo",
                 param = new { songMID = songId, trans = 1 } },
         });
-        using var lyric = await http.PostAsync("https://u.y.qq.com/cgi-bin/musicu.fcg", payload, token,
+        using var lyric = await http.PostAsync(MusicUrl, payload, token,
             "https://y.qq.com/", LyricsDiagnosticStage.Lyric);
-        try
-        {
-            var document = ParseLyrics(lyric.RootElement, token);
-            var credits = document.Lines.Take(24).Where(line => line.Start <= TimeSpan.FromSeconds(10))
-                .Select(line => VocalCredit.Match(line.Text.Trim())).Where(match => match.Success)
-                .Select(match => match.Groups[1].Value.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Take(4).ToArray();
-            reportVocalCredits(credits);
-            return document;
-        }
-        catch (LyricsProviderRejectedException error)
-        {
-            if (error.ApiCode is 1000 or 2001 or 101010 or 401 or 429)
-                http.QqSession?.ReportAccess(generation, false, error.ApiCode);
-            throw;
-        }
+        var document = ParseLyrics(lyric.RootElement, token);
+        var credits = document.Lines.Take(24).Where(line => line.Start <= TimeSpan.FromSeconds(10))
+            .Select(line => VocalCredit.Match(line.Text.Trim())).Where(match => match.Success)
+            .Select(match => match.Groups[1].Value.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Take(4).ToArray();
+        reportVocalCredits(credits);
+        return document;
     }
 
     private LyricsDocument ParseLyrics(JsonElement root, CancellationToken token)

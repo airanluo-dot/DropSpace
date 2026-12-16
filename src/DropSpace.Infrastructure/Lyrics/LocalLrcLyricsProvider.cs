@@ -94,7 +94,7 @@ public sealed class LocalLrcLyricsProvider(Func<string> getDirectory) : ILyricsP
 
     private static string[] CandidatePaths(string directory, LyricsQuery query, CancellationToken token)
     {
-        var title = LyricsMatcher.Normalize(query.Title);
+        var title = LyricsMatcher.NormalizeTitle(query.Title);
         var exact = new List<string>();
         var named = new List<(int Index, string Path)>();
         var others = new List<(int Index, string Path)>();
@@ -108,14 +108,14 @@ public sealed class LocalLrcLyricsProvider(Func<string> getDirectory) : ILyricsP
                 token.ThrowIfCancellationRequested();
                 index++;
                 var name = Path.GetFileNameWithoutExtension(path);
-                var normalized = LyricsMatcher.Normalize(name);
+                var normalized = LyricsMatcher.NormalizeTitle(name);
                 if (normalized == title)
                 {
                     exact.Add(path);
                     if (exact.Count == MaximumFiles) break;
                 }
                 else if (named.Count < MaximumFiles && title.Length > 0 && normalized.EndsWith(title, StringComparison.Ordinal) &&
-                    TrySplitFileName(name, out _, out var fileTitle) && LyricsMatcher.Normalize(fileTitle) == title)
+                    TrySplitFileName(name, out _, out var fileTitle) && LyricsMatcher.NormalizeTitle(fileTitle) == title)
                     named.Add((index, path));
                 else if (others.Count < MaximumFiles) others.Add((index, path));
             }

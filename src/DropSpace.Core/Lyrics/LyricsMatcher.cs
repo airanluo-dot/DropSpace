@@ -5,7 +5,7 @@ namespace DropSpace.Core.Lyrics;
 
 public static partial class LyricsMatcher
 {
-    public const string Version = "recording-identity-v7-corroborated-catalogue";
+    public const string Version = "recording-identity-v8-orthography";
     // Exact title, release and timing only. Do not award the four full-credit points.
     private const double LeadOnlyDuetScore = 6 + 1 + 2;
     private const int MaximumMetadataCharacters = 2_048;
@@ -83,6 +83,20 @@ public static partial class LyricsMatcher
         return result[..written].SequenceEqual(input) ? input : new string(result[..written]);
     }
 
+    public static string NormalizeTitle(string value) => ArtistCreditOrthography.FoldTitle(value);
+
+    // Some catalogues expose a short name and a decorated display title.
+    // Keep real recording labels and performer credits in the identity.
+    // Ordinary translated display text is only a possible search alias.
+    public static string RecordingTitle(string name, string display)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return display;
+        if (display.Length <= name.Length || !display.StartsWith(name, StringComparison.OrdinalIgnoreCase)) return name;
+        return HasVersionConflict(name, display) || HasFeaturedArtistCredit(display) ||
+            Edition(display, contentRating: true).Length > 0 || Edition(display, contentRating: false).Length > 0
+            ? display : name;
+    }
+
     public static string SearchTitle(string value)
     {
         var title = WithoutPlayerSuffix(Limit(value));
@@ -103,9 +117,12 @@ public static partial class LyricsMatcher
         return title.Trim();
     }
 
-    public static IReadOnlyList<string> SearchTerms(LyricsQuery query)
+    public static IReadOnlyList<string> SearchTerms(LyricsQuery query) => SearchTerms(query, out _);
+
+    public static IReadOnlyList<string> SearchTerms(LyricsQuery query, out string? scriptFallback)
     {
         ArgumentNullException.ThrowIfNull(query);
+        scriptFallback = null;
         var title = SearchTitle(query.Title);
         var artists = SearchArtists(query).ToArray();
         var first = artists.FirstOrDefault();
@@ -138,6 +155,12 @@ public static partial class LyricsMatcher
         if (artists.Any(artist => Normalize(artist) == "abeltesfaye")) Add($"{title} The Weeknd");
         if (artists.Length > 1) Add($"{title} {artists[1]}".Trim());
         Add(title);
+        if (terms.Count < 3)
+        {
+            var count = terms.Count;
+            Add(ArtistCreditOrthography.AlternateSearchTitle(title));
+            if (terms.Count > count) scriptFallback = terms[^1];
+        }
         return terms;
     }
 
@@ -420,9 +443,9 @@ public static partial class LyricsMatcher
             Math.Abs(query.Duration.TotalSeconds - seconds) > 1 || query.ArtistCandidates.Count != 1 ||
             string.IsNullOrWhiteSpace(query.Artist) || PublisherMetadataSeparator.IsMatch(Limit(query.Artist)) ||
             HasFeaturedArtistCredit(query.Title) ||
-            HasFeaturedArtistCredit(title) || Normalize(query.Title) is not { Length: > 0 } name ||
-            name != Normalize(title) || Normalize(query.Album) is not { Length: > 0 } release ||
-            release != Normalize(album) || HasVersionConflict(title, query.Title)) return false;
+            HasFeaturedArtistCredit(title) || NormalizeTitle(query.Title) is not { Length: > 0 } name ||
+            name != NormalizeTitle(title) || NormalizeTitle(query.Album) is not { Length: > 0 } release ||
+            release != NormalizeTitle(album) || HasVersionConflict(title, query.Title)) return false;
         return ArtistCredits(query.Artist) is [var lead] && ArtistCredits(artist) is [var first, _] && lead == first;
     }
 
@@ -514,6 +537,9 @@ public static partial class LyricsMatcher
     private static string CanonicalArtistCredit(string value) => Normalize(value) switch
     {
         "abeltesfaye" or "theweeknd" => "theweeknd",
+        // Same artist ID in the Korean and US Apple catalogues:
+        // https://music.apple.com/kr/artist/409076743 and https://music.apple.com/us/artist/409076743
+        "아이유" => "iu",
         // The artist's release credits explicitly use both names; this exact
         // alias does not discard arbitrary Latin suffixes from Chinese names.
         // https://www.bilibili.com/video/BV18s411F7uC/ (official Gujian publisher).
@@ -551,13 +577,13 @@ public static partial class LyricsMatcher
         if (suffix.Success && suffix.Index > 0)
             title = title[..suffix.Index] + CanonicalRecordingKind(suffix.Groups["kind"].Value) +
                 suffix.Groups["before"].Value + suffix.Groups["after"].Value;
-        return ArtistCreditOrthography.Fold(title);
+        return NormalizeTitle(title);
     }
 
     private static double Similarity(string left, string right)
     {
-        var a = Normalize(left);
-        var b = Normalize(right);
+        var a = NormalizeTitle(left);
+        var b = NormalizeTitle(right);
         if (a.Length == 0 || b.Length == 0) return 0;
         if (a == b) return 1;
         if (a.Contains(b, StringComparison.Ordinal) || b.Contains(a, StringComparison.Ordinal))

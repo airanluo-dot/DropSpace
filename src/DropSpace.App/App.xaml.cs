@@ -378,7 +378,7 @@ public partial class App : Application
                 _overlayWindows = _services.GetRequiredService<OverlayWindowService>();
                 await _overlayWindows.InitializeAsync(_window.ShowAndActivate);
                 _mediaExperience = _services.GetRequiredService<Services.Media.MediaExperienceService>();
-                await _mediaExperience.InitializeAsync(viewModel.Settings);
+                await _mediaExperience.InitializeAsync(viewModel.Settings, _overlayWindows.DisplayEvents);
                 _musicWindowHotkey = _services.GetRequiredService<GlobalMusicWindowHotkeyService>();
                 _musicWindowHotkey.Invoked += OnMusicWindowHotkey;
                 await _musicWindowHotkey.StartAsync(viewModel.Settings.MusicWindowHotkey);
@@ -815,8 +815,6 @@ public partial class App : Application
         services.AddSingleton<Services.Audio.WindowsProcessLoopbackService>();
         services.AddSingleton<Services.Media.MediaProcessResolver>();
         services.AddSingleton<Services.Media.MediaArtworkService>();
-        services.AddSingleton(provider => new QqMusicSession(Path.Combine(provider.GetRequiredService<AppStoragePaths>().Data, "QqMusic")));
-        services.AddSingleton<Services.Media.QqMusicLoginService>();
         services.AddSingleton<MediaViewModel>();
         services.AddSingleton<Services.NeteaseEnhancement.NeteaseInstallationProbe>();
         services.AddSingleton<Services.NeteaseEnhancement.NeteaseSmtcVerifier>();

@@ -56,7 +56,8 @@
   <data name="ItemCannotOpen" xml:space="preserve"><value>Этот элемент невозможно открыть.</value></data>
   <data name="ItemCannotShowInFolder" xml:space="preserve"><value>Этот элемент не может быть показан в своей папке.</value></data>
   <data name="ItemCopied" xml:space="preserve"><value>Скопировано.</value></data>
-  <data name="ItemCount" xml:space="preserve"><value>{0} элемент(ы)</value></data>
+  <data name="ItemCountOne" xml:space="preserve"><value>{0} элемент</value></data>
+  <data name="ItemCount" xml:space="preserve"><value>Всего {0}</value></data>
   <data name="ItemCreatedDateFormat" xml:space="preserve"><value>d MMM, HH:mm</value></data>
   <data name="ItemCreatedTodayFormat" xml:space="preserve"><value>HH:mm</value></data>
   <data name="ItemKindCode" xml:space="preserve"><value>Код</value></data>
@@ -89,7 +90,7 @@
   <data name="OverlayDragSubtitle" xml:space="preserve"><value>Исходные файлы не будут перемещены или удалены.</value></data>
   <data name="OverlayDropSubtitle" xml:space="preserve"><value>Отпустите, чтобы добавить файлы или папки</value></data>
   <data name="OverlayDropTitle" xml:space="preserve"><value>Падение на DropSpace</value></data>
-  <data name="OverlayItemCount" xml:space="preserve"><value>{0} элемент(ы)</value></data>
+  <data name="OverlayItemCount" xml:space="preserve"><value>Всего {0}</value></data>
   <data name="OverlaySmartDragTitle" xml:space="preserve"><value>Перетащите на появившийся DropSpace</value></data>
   <data name="OverlayTitle" xml:space="preserve"><value>DropSpace</value></data>
   <data name="PageDescriptionClipboard" xml:space="preserve"><value>Автоматически записывает скопированный текст, изображения, файлы и ссылки на папки.</value></data>
@@ -283,6 +284,7 @@
   <data name="CollapseBatch" xml:space="preserve"><value>Свернуть</value></data>
   <data name="ExpandBatch" xml:space="preserve"><value>Развернуть</value></data>
   <data name="PinBatchButton.Content" xml:space="preserve"><value>Закрепить группу</value></data>
+  <data name="UnpinBatch" xml:space="preserve"><value>Открепить группу</value></data>
   <data name="RemoveBatchButton.Content" xml:space="preserve"><value>Удалить группу</value></data>
   <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>Закрепить на панели задач Windows 11</value></data>
   <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>Остров раскрывается от панели задач к центру рабочего стола.</value></data>
@@ -456,8 +458,10 @@
   <data name="UndoRemovedItem" xml:space="preserve"><value>Товар удален. Отмена доступна в течение 8 секунд.</value></data>
   <data name="UndoRemovedItems" xml:space="preserve"><value>{0} элементы удалены. Отмена доступна в течение 8 секунд.</value></data>
   <data name="UndoClearedItems" xml:space="preserve"><value>{0} Элементы буфера обмена очищены. Отмена доступна в течение 8 секунд.</value></data>
-  <data name="UndoPinned" xml:space="preserve"><value>{0} элемент(ы) закреплен. Отмена доступна в течение 8 секунд.</value></data>
-  <data name="UndoUnpinned" xml:space="preserve"><value>{0} элемент(ы) откреплён. Отмена доступна в течение 8 секунд.</value></data>
+  <data name="UndoPinnedOne" xml:space="preserve"><value>Элемент закреплён. Отменить действие можно в течение 8 секунд.</value></data>
+  <data name="UndoPinned" xml:space="preserve"><value>Закреплено элементов — {0}. Отменить действие можно в течение 8 секунд.</value></data>
+  <data name="UndoUnpinnedOne" xml:space="preserve"><value>Элемент откреплён. Отменить действие можно в течение 8 секунд.</value></data>
+  <data name="UndoUnpinned" xml:space="preserve"><value>Откреплено элементов — {0}. Отменить действие можно в течение 8 секунд.</value></data>
   <data name="UndoCompleted" xml:space="preserve"><value>Отмена завершена.</value></data>
   <data name="ShellIntakeAdded" xml:space="preserve"><value>Добавлено в DropSpace</value></data>
   <data name="ShellIntakeAddedCount" xml:space="preserve"><value>Добавлены элементы {0} в DropSpace</value></data>
@@ -855,29 +859,6 @@
   <data name="DownloadStatePaused" xml:space="preserve"><value>Приостановлено</value></data>
   <data name="DownloadStateFailed" xml:space="preserve"><value>Загрузка не удалась; доступна повторная попытка</value></data>
   <data name="DownloadStateCancelled" xml:space="preserve"><value>Отменено</value></data>
-  <data name="QqMusicCheck" xml:space="preserve"><value>Повторить попытку</value></data>
-  <data name="QqMusicCheckFailed" xml:space="preserve"><value>Не удалось подключиться. Повторите попытку позже.</value></data>
-  <data name="QqMusicChecking" xml:space="preserve"><value>Подключение…</value></data>
-  <data name="QqMusicCloseLogin" xml:space="preserve"><value>Закрыть</value></data>
-  <data name="QqMusicCompleteLogin" xml:space="preserve"><value>Ожидание входа в систему…</value></data>
-  <data name="QqMusicLoginHelp" xml:space="preserve"><value>Войдите в систему с помощью QQ или WeChat, затем выберите «Сохранить».</value></data>
-  <data name="QqMusicLoginMissing" xml:space="preserve"><value>Пожалуйста, сначала войдите в систему.</value></data>
-  <data name="QqMusicLoginTitle" xml:space="preserve"><value>QQ Music вход</value></data>
-  <data name="QqMusicNavigationBlocked" xml:space="preserve"><value>Эта страница недоступна.</value></data>
-  <data name="QqMusicOpening" xml:space="preserve"><value>Открытие входа в систему…</value></data>
-  <data name="QqMusicPageFailed" xml:space="preserve"><value>Невозможно открыть вход. Повторите попытку позже.</value></data>
-  <data name="QqMusicSaveFailed" xml:space="preserve"><value>Не удалось сохранить изменения. Пожалуйста, повторите попытку.</value></data>
-  <data name="QqMusicSignIn" xml:space="preserve"><value>Войдите в QQ Music</value></data>
-  <data name="QqMusicSignOut" xml:space="preserve"><value>Выйти</value></data>
-  <data name="QqMusicStateConnected" xml:space="preserve"><value>Вошёл в систему</value></data>
-  <data name="QqMusicStateExpired" xml:space="preserve"><value>Срок действия входа истек. Пожалуйста, войдите снова.</value></data>
-  <data name="QqMusicStateRejected" xml:space="preserve"><value>Невозможно подключиться к QQ Music. Повторите попытку позже.</value></data>
-  <data name="QqMusicStateSaved" xml:space="preserve"><value>Вошёл в систему</value></data>
-  <data name="QqMusicStateSignedOut" xml:space="preserve"><value>Войдите, чтобы получить тексты песен от QQ Music</value></data>
-  <data name="QqMusicStateStorageError" xml:space="preserve"><value>Не удалось восстановить вход. Пожалуйста, войдите снова.</value></data>
-  <data name="QqMusicUseLogin" xml:space="preserve"><value>Сохранить</value></data>
-  <data name="QqMusicLoginReady" xml:space="preserve"><value>Вошёл в систему</value></data>
-  <data name="QqMusicSignInAgain" xml:space="preserve"><value>Войдите снова</value></data>
   <data name="DlcVisualCppTitle" xml:space="preserve"><value>Microsoft Visual C++ Runtime</value></data>
   <data name="DlcVisualCppPurpose" xml:space="preserve"><value>Требуется для расширения NetEase Music.</value></data>
   <data name="DlcVisualCppShared" xml:space="preserve"><value>Управляется Windows и может использоваться другими приложениями.</value></data>

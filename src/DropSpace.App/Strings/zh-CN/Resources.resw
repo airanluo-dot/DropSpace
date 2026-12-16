@@ -56,6 +56,7 @@
   <data name="ItemCannotOpen" xml:space="preserve"><value>此项目无法打开。</value></data>
   <data name="ItemCannotShowInFolder" xml:space="preserve"><value>无法在文件夹中显示此项目。</value></data>
   <data name="ItemCopied" xml:space="preserve"><value>已复制。</value></data>
+  <data name="ItemCountOne" xml:space="preserve"><value>{0} 项</value></data>
   <data name="ItemCount" xml:space="preserve"><value>{0} 项</value></data>
   <data name="ItemCreatedDateFormat" xml:space="preserve"><value>M月d日 HH:mm</value></data>
   <data name="ItemCreatedTodayFormat" xml:space="preserve"><value>HH:mm</value></data>
@@ -285,6 +286,7 @@
   <data name="CollapseBatch" xml:space="preserve"><value>收起</value></data>
   <data name="ExpandBatch" xml:space="preserve"><value>展开</value></data>
   <data name="PinBatchButton.Content" xml:space="preserve"><value>固定整组</value></data>
+  <data name="UnpinBatch" xml:space="preserve"><value>取消固定整组</value></data>
   <data name="RemoveBatchButton.Content" xml:space="preserve"><value>移除整组</value></data>
   <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>停靠在 Windows 11 任务栏</value></data>
   <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>灵动岛沿当前任务栏停靠，向桌面内侧展开。</value></data>
@@ -458,7 +460,9 @@
   <data name="UndoRemovedItem" xml:space="preserve"><value>项目已移除，可在 8 秒内撤销。</value></data>
   <data name="UndoRemovedItems" xml:space="preserve"><value>已移除 {0} 项，可在 8 秒内撤销。</value></data>
   <data name="UndoClearedItems" xml:space="preserve"><value>已清除 {0} 项剪贴板内容，可在 8 秒内撤销。</value></data>
+  <data name="UndoPinnedOne" xml:space="preserve"><value>已固定 1 项，可在 8 秒内撤销。</value></data>
   <data name="UndoPinned" xml:space="preserve"><value>已固定 {0} 项，可在 8 秒内撤销。</value></data>
+  <data name="UndoUnpinnedOne" xml:space="preserve"><value>已取消固定 1 项，可在 8 秒内撤销。</value></data>
   <data name="UndoUnpinned" xml:space="preserve"><value>已取消固定 {0} 项，可在 8 秒内撤销。</value></data>
   <data name="UndoCompleted" xml:space="preserve"><value>撤销已完成。</value></data>
   <data name="ShellIntakeAdded" xml:space="preserve"><value>已添加到 DropSpace</value></data>
@@ -857,29 +861,6 @@
   <data name="DownloadStatePaused" xml:space="preserve"><value>已暂停</value></data>
   <data name="DownloadStateFailed" xml:space="preserve"><value>下载失败，可重试</value></data>
   <data name="DownloadStateCancelled" xml:space="preserve"><value>已取消</value></data>
-  <data name="QqMusicCheck" xml:space="preserve"><value>重试</value></data>
-  <data name="QqMusicCheckFailed" xml:space="preserve"><value>暂时无法连接，请稍后重试。</value></data>
-  <data name="QqMusicChecking" xml:space="preserve"><value>正在连接…</value></data>
-  <data name="QqMusicCloseLogin" xml:space="preserve"><value>关闭</value></data>
-  <data name="QqMusicCompleteLogin" xml:space="preserve"><value>等待登录…</value></data>
-  <data name="QqMusicLoginHelp" xml:space="preserve"><value>使用 QQ 或微信登录，完成后点击保存。</value></data>
-  <data name="QqMusicLoginMissing" xml:space="preserve"><value>请先完成登录。</value></data>
-  <data name="QqMusicLoginTitle" xml:space="preserve"><value>QQ 音乐登录</value></data>
-  <data name="QqMusicNavigationBlocked" xml:space="preserve"><value>此页面暂时无法打开。</value></data>
-  <data name="QqMusicOpening" xml:space="preserve"><value>正在打开登录页…</value></data>
-  <data name="QqMusicPageFailed" xml:space="preserve"><value>登录页无法打开，请稍后重试。</value></data>
-  <data name="QqMusicSaveFailed" xml:space="preserve"><value>未能保存更改，请重试。</value></data>
-  <data name="QqMusicSignIn" xml:space="preserve"><value>登录 QQ 音乐</value></data>
-  <data name="QqMusicSignOut" xml:space="preserve"><value>退出登录</value></data>
-  <data name="QqMusicStateConnected" xml:space="preserve"><value>已登录</value></data>
-  <data name="QqMusicStateExpired" xml:space="preserve"><value>登录已过期，请重新登录。</value></data>
-  <data name="QqMusicStateRejected" xml:space="preserve"><value>暂时无法连接 QQ 音乐，请稍后重试。</value></data>
-  <data name="QqMusicStateSaved" xml:space="preserve"><value>已登录</value></data>
-  <data name="QqMusicStateSignedOut" xml:space="preserve"><value>登录后可获取 QQ 音乐歌词</value></data>
-  <data name="QqMusicStateStorageError" xml:space="preserve"><value>无法恢复登录，请重新登录。</value></data>
-  <data name="QqMusicUseLogin" xml:space="preserve"><value>保存</value></data>
-  <data name="QqMusicLoginReady" xml:space="preserve"><value>登录成功</value></data>
-  <data name="QqMusicSignInAgain" xml:space="preserve"><value>重新登录</value></data>
   <data name="DlcVisualCppTitle" xml:space="preserve"><value>Microsoft Visual C++ 运行库</value></data>
   <data name="DlcVisualCppPurpose" xml:space="preserve"><value>网易云音乐增强组件所需的运行库。</value></data>
   <data name="DlcVisualCppShared" xml:space="preserve"><value>由 Windows 管理，其他应用也可能使用。</value></data>

@@ -18,16 +18,18 @@ namespace DropSpace.App.Services.Diagnostics
             {
                 "all" => new(selected, ["timer-menu-retirement", "batch-collapse-selection"],
                     ["timers-initial.png", "timer-menu-FocusTimer.png", "timer-menu-Countdown.png", "timers-reopened.png",
-                        "batch-expanded-selected.png", "batch-collapsed-selection.png"]),
+                        "batch-expanded-selected.png", "batch-collapsed-selection.png", "batch-filtered-pinned.png"]),
                 "timers" => new(selected, ["timer-menu-retirement"],
                     ["timers-initial.png", "timer-menu-FocusTimer.png", "timer-menu-Countdown.png", "timers-reopened.png"]),
                 "timer-visual" => new(selected, ["timer-first-frame-and-popup-retirement"],
                     ["timers-initial.png", "timer-menu-FocusTimer.png", "timers-reopened.png"]),
+                "island-edges" => new(selected, ["island-dock-directions"],
+                    ["floating.png", "bottom.png", "right.png", "left.png", "top.png", "undocked.png"]),
                 "overlay-lifecycle" => new(selected, ["overlay-first-frame-and-system-close"],
                     ["timers-initial.png", "timers-reopened.png"]),
                 "batch-selection" => new(selected, ["batch-collapse-selection"],
-                    ["batch-expanded-selected.png", "batch-collapsed-selection.png"]),
-                _ => throw new ArgumentException("--beta-ui-scenario must be all, timers, timer-visual, overlay-lifecycle, or batch-selection."),
+                    ["batch-expanded-selected.png", "batch-collapsed-selection.png", "batch-filtered-pinned.png"]),
+                _ => throw new ArgumentException("--beta-ui-scenario must be all, timers, timer-visual, island-edges, overlay-lifecycle, or batch-selection."),
             };
         }
 
@@ -94,7 +96,7 @@ namespace DropSpace.App.Services.Diagnostics
 
     internal sealed record BetaUiDiagnosticSelection(string Name, string[] Scenarios, string[] Captures)
     {
-        internal bool RunTimers => Name is "all" or "timers" or "timer-visual" or "overlay-lifecycle";
+        internal bool RunOverlay => Name is "all" or "timers" or "timer-visual" or "overlay-lifecycle" or "island-edges";
         internal bool RunTimerVisual => Name == "timer-visual";
         internal bool RunOverlayLifecycle => Name == "overlay-lifecycle";
         internal bool RunBatch => Name is "all" or "batch-selection";

@@ -5,7 +5,8 @@ namespace DropSpace.App;
 
 public sealed partial class OverlayWindow
 {
-    private bool _retrievalVisible;
+    private bool _retrievalVisible, _retrievalClosing;
+    private double _searchDepth = double.NaN;
     private nint _retrievalReturnWindow;
     private uint _retrievalReturnProcess;
 
@@ -14,10 +15,9 @@ public sealed partial class OverlayWindow
     private void OpenRetrieval(nint returnWindow)
     {
         RememberRetrievalForeground(returnWindow);
+        _retrievalClosing = false;
         _retrievalVisible = true;
         RetrievalView.ResetPreview();
-        ApplyPageTransition(); UpdateExpandedContentLayout();
-        RetrievalView.SetActive(true);
     }
 
     private void RememberRetrievalForeground(nint returnWindow)
@@ -29,56 +29,73 @@ public sealed partial class OverlayWindow
         }
     }
 
-    private void CloseRetrieval()
+    private void CloseRetrieval(bool animate = false)
     {
-        _retrievalVisible = false;
-        RetrievalView.ResetPreview();
+        if (!_retrievalVisible && !_pageTransition.SearchMoving) return;
+        CancelQuickPanelFocus();
+        _retrievalClosing = _retrievalVisible = false;
         RetrievalView.SetActive(false);
-        RetrievalView.Visibility = Visibility.Collapsed;
-        ApplyPageTransition(); UpdateExpandedContentLayout();
+        RetrievalView.ResetPreview();
+        _pageTransition.SelectSearch(false, !animate || IsReducedMotion());
+        UpdateExpandedContentLayout();
     }
 
     private void UpdateExpandedContentLayout()
     {
         ExpandedContentRoot.Width = ExpandedNaturalWidth;
         ExpandedContentRoot.Height = ExpandedNaturalHeight;
-        RetrievalView.Visibility = _retrievalVisible ? Visibility.Visible : Visibility.Collapsed;
         HistoryView.Visibility = _historyVisible ? Visibility.Visible : Visibility.Collapsed;
-        var standalone = _retrievalVisible || _historyVisible;
-        ExpandedToolbar.Visibility = standalone ? Visibility.Collapsed : Visibility.Visible;
-        RetrievalOpenButton.Visibility = standalone ? Visibility.Collapsed : Visibility.Visible;
-        if (standalone)
-        {
-            PreviousPageRail.Visibility = Visibility.Collapsed;
-            NextPageRail.Visibility = Visibility.Collapsed;
-            OtherPageCollapse.Visibility = Visibility.Collapsed;
-        }
-        else
-        {
-            var page = _experience.Current.Page;
-            PreviousPageRail.Visibility = page == Core.Island.IslandPage.Widgets ? Visibility.Collapsed : Visibility.Visible;
-            NextPageRail.Visibility = page == Core.Island.IslandPage.Clipboard ? Visibility.Collapsed : Visibility.Visible;
-            OtherPageCollapse.Visibility = Visibility.Visible;
-        }
+        // Only the incoming layer receives input, even while the previous
+        // image is still on screen. No timer or delayed navigation callback.
+        ExpandedPages.IsHitTestVisible = !_historyVisible && !_retrievalVisible;
+        RetrievalView.IsHitTestVisible = _retrievalVisible && !_retrievalClosing;
+        ApplySearchDepth();
+    }
+
+    private void ApplySearchDepth()
+    {
+        var p = _pageTransition.SearchProgress;
+        var pages = !_historyVisible && (!_retrievalVisible || p < 1);
+        var search = !_historyVisible && (_retrievalVisible || p > 0);
+        if ((ExpandedPages.Visibility == Visibility.Visible) != pages)
+            ExpandedPages.Visibility = pages ? Visibility.Visible : Visibility.Collapsed;
+        if ((RetrievalView.Visibility == Visibility.Visible) != search)
+            RetrievalView.Visibility = search ? Visibility.Visible : Visibility.Collapsed;
+        if (p == _searchDepth) return;
+        _searchDepth = p;
+
+        // Search unfolds about the magnifier in the upper-right toolbar.
+        // The two layout rectangles stay fixed; only their ink changes.
+        // Fade the outgoing text early. At crossover neither set of
+        // labels can obscure the other at more than 1/6 opacity.
+        static double Ink(double depth) => depth * depth * (1 + 2 * depth) / 3;
+        var rest = 1 - p;
+        ExpandedPages.Opacity = Ink(rest);
+        PagesDepth.ScaleX = PagesDepth.ScaleY = 1 - .018 * p;
+        RetrievalView.Opacity = Ink(p);
+        SearchDepth.ScaleX = SearchDepth.ScaleY = 1 - .05 * rest;
     }
 
     private void OnRetrievalPreviewChanged(object? sender, EventArgs args)
     {
-        if (_closing || _presentationSnapshot is null) return;
-        UpdateExpandedContentLayout();
+        if (_closing || !_retrievalVisible || _presentationSnapshot is null) return;
         ApplySnapshot(_presentationSnapshot, _isActiveWindow, _isActiveWindow,
             _viewModel.FileDragWakeMode, _viewModel.GetOverlayPlacement(_monitor));
     }
 
     private void OnRetrievalOpen(object sender, RoutedEventArgs args)
     {
+        if (_closing || _presentationSnapshot is not { } snapshot) return;
         OpenRetrieval(CaptureRetrievalForeground());
+        ApplySnapshot(snapshot, _isActiveWindow, _isActiveWindow, _viewModel.FileDragWakeMode, _viewModel.GetOverlayPlacement(_monitor));
         TryActivateQuickPanel();
     }
 
     private void OnRetrievalBack(object? sender, EventArgs args)
     {
-        CloseRetrieval();
+        if (!_retrievalVisible || _retrievalClosing || _presentationSnapshot is not { } snapshot) return;
+        CloseRetrieval(animate: true);
+        ApplySnapshot(snapshot, _isActiveWindow, _isActiveWindow, _viewModel.FileDragWakeMode, _viewModel.GetOverlayPlacement(_monitor));
         RetrievalOpenButton.Focus(FocusState.Keyboard);
     }
 
@@ -87,7 +104,6 @@ public sealed partial class OverlayWindow
         // Do not restore foreground after an asynchronous copy if the user has
         // already switched to a different app while it was being prepared.
         var ownsForeground = RetrievalGetForegroundWindow() == _windowHandle;
-        CloseRetrieval();
         _experience.Collapse(); _viewModel.Collapse();
         if (ownsForeground && _retrievalReturnWindow != 0 && RetrievalIsWindow(_retrievalReturnWindow))
         {

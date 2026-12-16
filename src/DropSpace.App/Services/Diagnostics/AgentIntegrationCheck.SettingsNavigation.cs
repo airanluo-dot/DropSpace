@@ -29,7 +29,7 @@ internal static partial class AgentIntegrationCheck
     {
         page.UpdateLayout();
         var settings = (ContentControl)page.FindName("SettingsPages");
-        var navigation = (NavigationView)settings.Content;
+        var navigation = Elements((DependencyObject)settings.Content).OfType<NavigationView>().First();
         var contentHost = ((Grid)navigation.Content).Children.OfType<ContentControl>().Single();
         var scroll = (ScrollViewer)contentHost.Content;
         string? content = null;
@@ -107,12 +107,14 @@ internal static partial class AgentIntegrationCheck
             await Observe("default", s => Displayed(s, "General") && !Listed(s, "Relay") && !Listed(s, "Devices"));
             await Preferences("preferences before explicit navigation");
             await Open("Relay", "open hidden Relay", "Relay", s => !Listed(s, "Devices") &&
-                Array.IndexOf(s.Items, "Relay") == Array.IndexOf(s.Items, "Shortcuts") + 1);
+                Array.IndexOf(s.Items, "Relay") == Array.IndexOf(s.Items, "DLC") + 1 &&
+                Array.IndexOf(s.Items, "Relay") == Array.IndexOf(s.Items, "Agents") - 1);
             await Open("Relay", "repeat Relay", "Relay", s => s.Items.Count(k => k == "Relay") == 1);
             await execute("settings.patch", new { patch = new { retentionDays = 31 } });
             await Observe("unrelated settings refresh", s => Displayed(s, "Relay") && Listed(s, "Relay"));
             await Open("Devices", "replace Relay with Devices", "Devices", s => !Listed(s, "Relay") &&
-                Array.IndexOf(s.Items, "Devices") == Array.IndexOf(s.Items, "Updates") - 1);
+                Array.IndexOf(s.Items, "Devices") == Array.IndexOf(s.Items, "DLC") + 1 &&
+                Array.IndexOf(s.Items, "Devices") == Array.IndexOf(s.Items, "Agents") - 1);
             await Open("Devices", "repeat Devices", "Devices", s => s.Items.Count(k => k == "Devices") == 1);
             await execute("settings.patch", new { patch = new { retentionDays = 32 } });
             await Observe("refresh Devices", s => Displayed(s, "Devices") && !Listed(s, "Relay"));
@@ -166,7 +168,8 @@ internal static partial class AgentIntegrationCheck
             await recent.RemoveDirectoryAsync(watched);
             await editor.UpdateAsync(s => s with { ShowFileRelaySettingsPage = false });
             await Open("Relay", "temporary Relay after unlocking", "Relay");
-            var nav = (NavigationView)((ContentControl)page.FindName("SettingsPages")).Content;
+            var nav = Elements((DependencyObject)((ContentControl)page.FindName("SettingsPages")).Content)
+                .OfType<NavigationView>().First();
             nav.SelectedItem = nav.MenuItems.OfType<NavigationViewItem>().Single(i => Equals(i.Tag, "General"));
             await Observe("native subpage selection retires temporary Relay", s => Displayed(s, "General") && !Listed(s, "Relay"));
 

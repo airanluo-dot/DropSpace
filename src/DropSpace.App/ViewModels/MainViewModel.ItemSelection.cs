@@ -48,11 +48,32 @@ public sealed partial class MainViewModel
     private int _publishedCount;
     private bool _appendOnly = true;
 
+    // Items stays in query/cursor order (newest first). A batch is written
+    // in drop order, so using that order directly places its header last.
+    // Only arrange the projected members, never the full folded payload.
+    private IEnumerable<ItemCardViewModel> DisplayRows()
+    {
+        foreach (var card in Items)
+        {
+            if (card.BatchMetadata is not { ItemCount: > 1 } batch)
+            {
+                yield return card;
+                continue;
+            }
+            if (!card.IsBatchHeader) continue;
+            yield return card;
+            if (!card.IsBatchExpanded && !KeepsBatchSlot(card)) continue;
+            var group = _projectedBatches[batch.DropBatchId];
+            foreach (var member in group.Where(IncludeRow).OrderBy(row => row.BatchMetadata!.ItemIndex))
+                if (!ReferenceEquals(member, card)) yield return member;
+        }
+    }
+
     private void PublishRows(bool replace = false)
     {
         if (replace)
         {
-            _rows.ReplacePage(Items.Where(IncludeRow));
+            _rows.ReplacePage(_projectedBatches.Count == 0 ? Items : DisplayRows());
         }
         else if (_appendOnly && _changedBatches.Count == 0)
         {
@@ -66,11 +87,18 @@ public sealed partial class MainViewModel
                 if (!IsProjectedCard(_rows[i]) || !IncludeRow(_rows[i]))
                     _rows.RemoveAt(i);
             var index = 0;
-            foreach (var card in Items)
+            HashSet<ItemCardViewModel>? retained = null;
+            foreach (var card in DisplayRows())
             {
-                if (!IncludeRow(card)) continue;
                 if (index == _rows.Count) _rows.Add(card);
-                else if (!ReferenceEquals(_rows[index], card)) _rows.Insert(index, card);
+                else if (!ReferenceEquals(_rows[index], card))
+                {
+                    // A later page can replace a provisional header while its
+                    // old card survives. Move that card instead of duplicating it.
+                    if (_changedBatches.Count > 0) retained ??= new(_rows, ReferenceEqualityComparer.Instance);
+                    if (retained?.Contains(card) == true) _rows.Move(_rows.IndexOf(card), index);
+                    else _rows.Insert(index, card);
+                }
                 index++;
             }
         }
@@ -133,7 +161,8 @@ public sealed partial class MainViewModel
         var inPlace = members.Count <= _foldedSlots.Count && members.TrueForAll(KeepsBatchSlot);
         var expanded = !card.IsBatchExpanded;
         if (!inPlace && expanded) ReserveSlots(members, card, expanded);
-        _batchExpansion[batchId] = expanded;
+        if (expanded) _batchExpansion[batchId] = true;
+        else _batchExpansion.Remove(batchId);
         foreach (var member in members)
         {
             member.IsBatchExpanded = expanded;
@@ -166,6 +195,7 @@ public sealed partial class MainViewModel
             var header = group.FirstOrDefault(item => item.BatchMetadata?.ItemIndex == 0)
                 ?? group.MinBy(item => item.BatchMetadata?.ItemIndex ?? int.MaxValue);
             var expanded = _batchExpansion.GetValueOrDefault(id);
+            if (header is not null) header.CanExpandBatch = group.Count > 1;
             ReserveSlots(group, header, expanded);
             foreach (var card in group)
             {
@@ -175,9 +205,47 @@ public sealed partial class MainViewModel
                 SetMemberVisibility(card, isHeader || expanded, ref checks);
             }
         }
+        RefreshBatchPinActions(_changedBatches);
         PublishRows(replace);
         _changedBatches.Clear();
         BatchVisibilityChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void RefreshBatchPinActions(IReadOnlyCollection<Guid> ids)
+    {
+        if (_disposed || ids.Count == 0) return;
+        Dictionary<Guid, (ItemCardViewModel Header, int Revision)>? pending = null;
+        foreach (var id in ids)
+        {
+            if (!_projectedBatches.TryGetValue(id, out var group) ||
+                group.Find(card => card.IsBatchHeader) is not { } header) continue;
+            // Any unpinned member proves Pin. Only a complete projection
+            // proves Unpin, especially in search results and on Pinned.
+            if (!group.TrueForAll(card => card.IsPinned)) header.SetBatchPinState(false);
+            else if (group.Count == header.BatchMetadata?.ItemCount) header.SetBatchPinState(true);
+            else
+            {
+                header.SetBatchPinState(null);
+                (pending ??= [])[id] = (header, header.BatchPinRevision);
+            }
+        }
+        if (pending is not null)
+            TrackBackgroundTask(ResolveAsync(pending, _lifetimeCancellation.Token), "group pin labels");
+
+        async Task ResolveAsync(Dictionary<Guid, (ItemCardViewModel Header, int Revision)> requests, CancellationToken token)
+        {
+            IReadOnlySet<Guid>? pinned = null;
+            try { pinned = await _repository.QueryFullyPinnedBatchesAsync(requests.Keys, token); }
+            finally
+            {
+                // A failed read must not leave the action permanently disabled.
+                // Pin is safe because a click rechecks the entire group first.
+                if (!_disposed && !token.IsCancellationRequested)
+                    foreach (var (id, (header, revision)) in requests)
+                        if (header.BatchPinRevision == revision && header.IsBatchHeader && IsProjectedCard(header))
+                            header.SetBatchPinState(pinned?.Contains(id) == true);
+            }
+        }
     }
 
     public ItemSelectionSnapshot ResolveActionSelection(

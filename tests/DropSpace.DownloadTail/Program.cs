@@ -71,6 +71,7 @@ using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 try
 {
     await server.StartAsync(deadline.Token);
+    await RetryCheck.RunAsync(server.Urls.Single() + "/file", root.FullName);
     using var engine = new HttpRangeDownloader();
     engine.Connections.SetLimit(1, automatic: true);
     await using var manager = new DownloadManager(engine, new DownloadTaskRepository(Path.Combine(root.FullName, "journal")));

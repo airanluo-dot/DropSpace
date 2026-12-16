@@ -6,16 +6,38 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
     private static readonly TimeSpan MaximumEstimatedObservationGap = TimeSpan.FromSeconds(5);
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private MediaSessionSnapshot _session = MediaSessionSnapshot.Empty;
-    private MediaTimelineSnapshot? _lastNativeTimeline;
+    private MediaTimelineSnapshot? _lastNativeTimeline, _retiredTimeline;
     private double _position;
+    private double _displayLead;
     private long _anchor;
     private long _lastObservation;
     private double _lastObservedPosition;
     private bool _hasSnapshot;
+    private long? _suspendedAt;
+    private long Timestamp => _suspendedAt ?? _time.GetTimestamp();
+    public bool IsSuspended => _suspendedAt.HasValue;
+
+    // Windows can advance the monotonic clock across sleep. Minimize, by
+    // contrast, never stops playback. Exclude only a real OS suspension.
+    public void SetSuspended(bool suspended)
+    {
+        if (suspended)
+        {
+            _suspendedAt ??= _time.GetTimestamp();
+            return;
+        }
+        if (_suspendedAt is not { } start) return;
+        var gap = _time.GetTimestamp() - start;
+        _suspendedAt = null;
+        _anchor += gap;
+        _lastObservation += gap;
+        if (_acceptedSeek is { } seek) _acceptedSeek = seek with { Anchor = seek.Anchor + gap };
+    }
+
     // The Windows MediaPlayer used in the native trace publishes positions about every
     // six seconds. One report can arrive after the transport command already succeeded.
     public static readonly TimeSpan SeekObservationWindow = TimeSpan.FromSeconds(8);
-    private sealed record AcceptedSeek(TimeSpan Target, double AnchorPosition, long Anchor, long AcceptedAt, DateTimeOffset SentAt);
+    private sealed record AcceptedSeek(TimeSpan Target, double AnchorPosition, long Anchor, long AcceptedAt, DateTimeOffset SentAt, MediaTimelineSnapshot Before);
     private AcceptedSeek? _acceptedSeek;
     private readonly List<AcceptedSeek> _supersededSeeks = [];
     public bool IsSeekEstimate => _acceptedSeek is { } seek && _time.GetElapsedTime(seek.AcceptedAt) >= SeekObservationWindow;
@@ -29,7 +51,7 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
             if (_acceptedSeek is not { } pending) return source;
             // Expiry ends active confirmation and labels this position as an estimate.
             // An unchanged native sample cannot establish a return to the old position.
-            return TimeSpan.FromSeconds(ReadPosition(pending.AnchorPosition, pending.Anchor));
+            return ToTimeSpan(ReadPosition(pending.AnchorPosition, pending.Anchor));
         }
     }
 
@@ -37,8 +59,8 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
     {
         if (!_hasSnapshot || !_session.IsSameTrack(before) || !_session.IsActive) return;
         _supersededSeeks.RemoveAll(seek => _time.GetElapsedTime(seek.AcceptedAt) >= SeekObservationWindow);
-        var now = _time.GetTimestamp();
-        var pending = new AcceptedSeek(target, target.TotalSeconds, now, now, sentAt);
+        var now = Timestamp;
+        var pending = new AcceptedSeek(target, target.TotalSeconds, now, now, sentAt, before.Timeline);
         if (superseded) { _supersededSeeks.Add(pending); return; }
         if (_acceptedSeek is { } previous) _supersededSeeks.Add(previous);
         _acceptedSeek = pending;
@@ -50,7 +72,7 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
     {
         if (before is null || !reported.HasReportedPosition) return false;
         if (reported.Position == before.Position && (reported.LastUpdated == before.LastUpdated ||
-            (_session.PlaybackState != MediaPlaybackState.Paused && reported.Position != pending.Target))) return false;
+            reported.Position != pending.Target)) return false;
         // Fixed-stamp publishers signal a fresh observation by changing position.
         if (reported.LastUpdated != before.LastUpdated && reported.LastUpdated < pending.SentAt) return false;
         bool NearTarget(AcceptedSeek seek)
@@ -58,9 +80,22 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
             var elapsed = _session.PlaybackState == MediaPlaybackState.Playing
                 ? Math.Clamp((reported.LastUpdated - seek.SentAt).TotalSeconds, 0, SeekObservationWindow.TotalSeconds) : 0;
             var delta = (reported.Position - seek.Target).TotalSeconds;
-            return delta >= -1 && delta <= elapsed * _session.Timeline.PlaybackRate + 1;
+            return delta >= -1 && delta <= elapsed * Rate(_session.Timeline) + 1;
         }
-        return NearTarget(pending) || !_supersededSeeks.Exists(NearTarget);
+        if (NearTarget(pending)) return true;
+        if (_supersededSeeks.Exists(NearTarget)) return false;
+        // A command can succeed just before the publisher sends its last playing
+        // tick from the old trajectory. A different seek is still authoritative.
+        if (_session.PlaybackState == MediaPlaybackState.Playing &&
+            _time.GetElapsedTime(pending.AcceptedAt) < SeekObservationWindow)
+        {
+            var advance = (reported.Position - pending.Before.Position).TotalSeconds;
+            var elapsed = reported.LastUpdated == pending.Before.LastUpdated
+                ? _time.GetElapsedTime(pending.AcceptedAt).TotalSeconds
+                : (reported.LastUpdated - pending.Before.LastUpdated).TotalSeconds;
+            if (advance >= 0 && Math.Abs(advance - elapsed * Rate(pending.Before)) < 1) return false;
+        }
+        return true;
     }
 
     private void ClearAcceptedSeek()
@@ -73,17 +108,32 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
     {
         get
         {
-            _lastObservedPosition = ReadPosition(_position, _anchor);
-            _lastObservation = _time.GetTimestamp();
-            return TimeSpan.FromSeconds(_lastObservedPosition);
+            _lastObservation = Timestamp;
+            _lastObservedPosition = ReadPosition(_position + RemainingLead(_lastObservation), _anchor, at: _lastObservation);
+            return ToTimeSpan(_lastObservedPosition);
         }
     }
 
-    private double ReadPosition(double position, long anchor)
+    // Pay back a small observation correction at one quarter of playback
+    // speed. The native anchor stays exact, including across duplicate reads.
+    private double RemainingLead(long tick) => _displayLead <= 0 ? 0 :
+        Math.Max(0, _displayLead - .25 * _time.GetElapsedTime(_anchor, tick).TotalSeconds * Rate(_session.Timeline));
+
+    // Truncating a floating-point sum just below a cue boundary can leave
+    // the previous word visible for one extra display frame.
+    private static TimeSpan ToTimeSpan(double seconds)
     {
-        var rate = _session.Timeline.PlaybackRate is > 0 and <= 8 ? _session.Timeline.PlaybackRate : 1;
+        var ticks = Math.Round(seconds * TimeSpan.TicksPerSecond);
+        return ticks >= long.MaxValue ? TimeSpan.MaxValue : TimeSpan.FromTicks((long)ticks);
+    }
+
+    private static double Rate(MediaTimelineSnapshot timeline) =>
+        timeline.PlaybackRate is > 0 and <= 8 ? timeline.PlaybackRate : 1;
+
+    private double ReadPosition(double position, long anchor, double deliveryDelay = 0, long? at = null)
+    {
         var elapsed = _hasSnapshot && _session.PlaybackState == MediaPlaybackState.Playing
-            ? Math.Max(0, _time.GetElapsedTime(anchor).TotalSeconds) * rate : 0;
+            ? Math.Max(0, _time.GetElapsedTime(anchor, at ?? Timestamp).TotalSeconds - deliveryDelay) * Rate(_session.Timeline) : 0;
         var minimum = Math.Max(0, _session.Timeline.Start.TotalSeconds);
         var maximum = _session.Timeline.End > _session.Timeline.Start ? _session.Timeline.End.TotalSeconds : 86_400;
         return Math.Clamp(position + elapsed, minimum, Math.Max(minimum, maximum));
@@ -91,9 +141,25 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
 
     public void Update(MediaSessionSnapshot session)
     {
+        var tick = Timestamp;
         var now = _time.GetUtcNow();
         var sameTrack = _hasSnapshot && _session.IsSameTrack(session);
         var timeline = session.Timeline;
+        // SMTC can publish a new title while still returning the previous
+        // song's exact position and timestamp. Never project that sample
+        // onto the new lyrics, including during cover/album follow-ups.
+        // A fresh timestamp, a changed position or a different publisher
+        // immediately restores ordinary native authority.
+        var awaitingNewTimeline = _retiredTimeline is not null;
+        if (awaitingNewTimeline || !sameTrack)
+        {
+            var old = _retiredTimeline ?? _lastNativeTimeline;
+            var carried = old is not null && session.IsActive && _session.IsActive &&
+                old.Position > old.Start && timeline.Position == old.Position && timeline.LastUpdated == old.LastUpdated &&
+                session.SessionId == _session.SessionId && session.SourceAppUserModelId == _session.SourceAppUserModelId &&
+                (_retiredTimeline is not null || !string.Equals(session.TrackTitle, _session.TrackTitle, StringComparison.OrdinalIgnoreCase));
+            _retiredTimeline = carried ? old : null;
+        }
         var previousNative = sameTrack ? _lastNativeTimeline : null;
         var previousReport = previousNative ?? (sameTrack ? _session.Timeline : null);
         var positionChangedWithoutTimestamp = previousReport?.LastUpdated == timeline.LastUpdated &&
@@ -106,26 +172,51 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
         var validSessionTimestamp = session.LastUpdated.Year >= 2000 &&
             session.LastUpdated >= now.AddMinutes(-5) &&
             session.LastUpdated <= now.AddMinutes(5);
-        var native = validTimelineTimestamp && timeline.HasReportedPosition;
+        // Playback state and timeline are separate SMTC publications. Keep a
+        // newer position even if a subsequent read returns an older timeline.
+        // Equal stamps with a different position remain valid. A local wall
+        // clock adjustment must not pin playback until UTC catches up.
+        var late = previousNative is not null && validTimelineTimestamp && timeline.HasReportedPosition &&
+            timeline.LastUpdated < previousNative.LastUpdated && previousNative.LastUpdated <= now;
+        // A publisher can leave the Windows epoch in every report. A
+        // changed, bounded position is still useful at read time. Retain
+        // estimated status and never turn borrowed bounds into a seek.
+        var undatedChange = !validTimelineTimestamp && positionChangedWithoutTimestamp &&
+            timeline.LastUpdated.Year < 2000 && !timeline.BoundsFromPreviousSnapshot &&
+            timeline.End > timeline.Start && timeline.Position >= timeline.Start && timeline.Position <= timeline.End;
+        var native = !late && _retiredTimeline is null && (validTimelineTimestamp || undatedChange) && timeline.HasReportedPosition;
+        // A repeated read stamp gives no evidence of queue latency. It is
+        // common for a state-only event to reuse the previous snapshot.
+        var readAt = validSessionTimestamp && (!sameTrack || session.LastUpdated > _session.LastUpdated)
+            ? session.LastUpdated : now;
+        var transportChanged = sameTrack && (_session.PlaybackState != session.PlaybackState ||
+            Rate(_session.Timeline) != Rate(timeline));
+        var delivery = transportChanged ? Math.Max(0, (now - readAt).TotalSeconds) : 0;
+        var afterRead = session.PlaybackState == MediaPlaybackState.Playing ? delivery * Rate(timeline) : 0;
         // Apple Music refreshes timestamps several times within the same whole
         // second. Timestamp-only updates are not new position observations and
         // must not repeatedly rewind the interpolated word highlight.
         var nativeChanged = previousNative is null || timeline.Position != previousNative.Position ||
             session.PlaybackState != _session.PlaybackState || (IsEstimated && timeline.LastUpdated != previousNative.LastUpdated);
-        var elapsedSinceObservation = _hasSnapshot ? _time.GetElapsedTime(_lastObservation) : TimeSpan.Zero;
+        var elapsedSinceObservation = _hasSnapshot ? _time.GetElapsedTime(_lastObservation, tick) : TimeSpan.Zero;
+        var wholeSecond = timeline.Position.Ticks % TimeSpan.TicksPerSecond == 0;
         var lastObservedPosition = _lastObservedPosition;
-        var position = sameTrack ? SourcePosition.TotalSeconds : Math.Max(0, session.Timeline.Position.TotalSeconds);
+        // Integrate to the read instant at the previous rate. Only delivery
+        // after that instant belongs to the new transport state and rate.
+        var initial = _retiredTimeline is null ? timeline.Position : timeline.Start;
+        var position = sameTrack ? ReadPosition(_position, _anchor, delivery, tick) : Math.Max(0, initial.TotalSeconds);
         var observedSeek = sameTrack && native && _acceptedSeek is { } seek && IsNewSeekObservation(previousReport, timeline, seek);
+        var confirmingPosition = observedSeek && !transportChanged && _acceptedSeek is { } pending &&
+            pending.Target == timeline.Position && !IsSeekEstimate
+            ? ReadPosition(pending.AnchorPosition, pending.Anchor, at: tick) : (double?)null;
         if (!sameTrack || !session.IsActive || !session.CanSeek || observedSeek) ClearAcceptedSeek();
-        else if (_acceptedSeek is { } awaiting && (_session.PlaybackState != session.PlaybackState ||
-            _session.Timeline.PlaybackRate != timeline.PlaybackRate))
+        else if (_acceptedSeek is { } awaiting && transportChanged)
         {
             var resumed = _session.PlaybackState == MediaPlaybackState.Paused && session.PlaybackState == MediaPlaybackState.Playing;
-            var tick = _time.GetTimestamp();
-            _acceptedSeek = awaiting with { AnchorPosition = ReadPosition(awaiting.AnchorPosition, awaiting.Anchor), Anchor = tick,
+            _acceptedSeek = awaiting with { AnchorPosition = ReadPosition(awaiting.AnchorPosition, awaiting.Anchor, delivery, tick) + afterRead, Anchor = tick,
                 AcceptedAt = resumed ? tick : awaiting.AcceptedAt };
         }
-        if (sameTrack && !native && elapsedSinceObservation > MaximumEstimatedObservationGap)
+        if (sameTrack && !native && !late && elapsedSinceObservation > MaximumEstimatedObservationGap)
         {
             // An invalid Apple timeline cannot tell us where playback resumed after a lock,
             // sleep, or a long hidden-window interval. Do not jump lyrics by the entire wall
@@ -135,6 +226,9 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
         }
         if (!sameTrack && !native && session.PlaybackState == MediaPlaybackState.Playing && validSessionTimestamp)
             position += Math.Clamp((now - session.LastUpdated).TotalSeconds, 0, 30);
+        var continuing = sameTrack && !transportChanged && session.PlaybackState == MediaPlaybackState.Playing &&
+            !observedSeek && _acceptedSeek is null;
+        var lead = continuing ? RemainingLead(tick) : 0;
         if (native && (nativeChanged || observedSeek))
         {
             var interpolated = position;
@@ -145,14 +239,14 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
                 timeline.Position == previousNative.Position && timeline.LastUpdated == previousNative.LastUpdated;
             var nativeSeconds = Math.Max(0, session.Timeline.Position.TotalSeconds);
             var appleSeconds = !observedSeek && MediaProcessIdentityPolicy.IsAppleMusic(session.SourceAppUserModelId) &&
-                session.Timeline.PlaybackRate == 1 && session.Timeline.Position.Ticks % TimeSpan.TicksPerSecond == 0;
+                timeline.PlaybackRate == 1 && wholeSecond;
             var advance = (timeline.Position - (previousNative?.Position ?? TimeSpan.Zero)).TotalSeconds;
             var lag = interpolated - nativeSeconds;
             var trailingAppleTick = appleSeconds && previousNative is not null &&
                 advance is >= 0 and <= 2 && lag is >= 0 and < 3;
             position = staleStateTransition ? interpolated : nativeSeconds;
-            if (appleSeconds && previousNative is not null && session.PlaybackState == MediaPlaybackState.Paused &&
-                lag >= 0)
+            if (appleSeconds && previousNative is not null && session.PlaybackState is MediaPlaybackState.Paused or MediaPlaybackState.Unknown &&
+                advance >= 0 && lag >= 0)
             {
                 var confirmingStop = _session.PlaybackState == MediaPlaybackState.Playing ||
                     interpolated >= previousNative.Position.TotalSeconds + 1;
@@ -161,8 +255,7 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
             }
             if (session.PlaybackState == MediaPlaybackState.Playing)
             {
-                var rate = double.IsFinite(session.Timeline.PlaybackRate) && session.Timeline.PlaybackRate is > 0 and <= 8 ? session.Timeline.PlaybackRate : 1;
-                var readAt = validSessionTimestamp ? session.LastUpdated : now;
+                var rate = Rate(timeline);
                 var observation = positionChangedWithoutTimestamp ? readAt : timeline.LastUpdated;
                 if (sameTrack && _session.PlaybackState != MediaPlaybackState.Playing)
                 {
@@ -173,31 +266,45 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
                     if (trailingAppleTick) position = interpolated;
                 }
                 position += Math.Clamp((now - observation).TotalSeconds, 0, 86_400) * rate;
-                if (appleSeconds && previousNative is null && nativeSeconds > 2)
+                // There is no evidence of a fixed lag at attach. A whole-second
+                // observation is consistent with any phase inside that second,
+                // even after sparse updates. Retain the historical grace for
+                // late individual ticks around a pause. Reverse seeks and loops
+                // have negative advance and must establish a new anchor.
+                if (!observedSeek && wholeSecond && previousNative is not null &&
+                    _session.PlaybackState == MediaPlaybackState.Playing && advance >= 0 &&
+                    (advance <= 1 || previousNative.Position.Ticks % TimeSpan.TicksPerSecond == 0))
                 {
-                    // Joining an already playing Apple Music session has no transport anchor.
-                    // Its integer observation is published one reporting period late, with
-                    // an unknown fractional second. Use the midpoint only on initial attach.
-                    position += 1.5;
+                    var tolerance = appleSeconds && advance is > 0 and <= 2 ? 3 : 1;
+                    if (interpolated >= position && interpolated - position < tolerance) position = interpolated;
                 }
-                else if (appleSeconds && previousNative is not null &&
-                    _session.PlaybackState == MediaPlaybackState.Playing && advance is > 0 and <= 2 &&
-                    interpolated >= position && interpolated - position < 3)
-                {
-                    // Apple Music samples whole seconds roughly once a second. A normal
-                    // report can skip an integer or trail an observed resume by two seconds.
-                    // Keep the running transport anchor. Seeks and long stalls re-anchor.
-                    position = interpolated;
-                }
-                else if (!observedSeek && previousNative is not null && _session.PlaybackState == MediaPlaybackState.Playing &&
-                    session.Timeline.Position.Ticks % TimeSpan.TicksPerSecond == 0 && advance is >= 0 and <= 1 &&
-                    Math.Abs(position - interpolated) < 1)
-                    position = Math.Max(interpolated, position);
+
+                // Native traces also show a few milliseconds of negative
+                // jitter between forward fractional samples and when a split
+                // title/timeline pair resolves. Reconcile only a reversal of
+                // an already observed frame below the 100 ms long-frame
+                // threshold. Even a tiny actual reverse seek stays immediate.
+                var correction = interpolated - position;
+                var difference = correction + lead;
+                var forward = awaitingNewTimeline || previousNative is not null && advance > 0;
+                // A precise next sample may arrive while a prior correction
+                // is still being paid back. It must not drop the balance.
+                lead = continuing && forward && difference is > 0 and <= .25 &&
+                    (lead > 0 && correction < .1 || lastObservedPosition > position && difference < .1)
+                        ? difference : 0;
+                // A player can accept a drag, then publish the exact target
+                // after the highlight has already advanced. Settle that small
+                // lead within one second of playback. A different target,
+                // a late estimate or a transport change cannot take this path.
+                if (confirmingPosition is { } shown && shown - position is > 0 and <= .25)
+                    lead = shown - position;
             }
         }
-        _position = position; _anchor = _time.GetTimestamp(); _session = session; _hasSnapshot = true;
-        _lastObservedPosition = position; _lastObservation = _anchor;
-        IsEstimated = !native;
+        else position += afterRead;
+        _displayLead = lead;
+        _position = position; _anchor = tick; _session = session; _hasSnapshot = true;
+        _lastObservedPosition = position + lead; _lastObservation = _anchor;
+        if (!late) IsEstimated = !native || undatedChange;
         _lastNativeTimeline = native ? timeline : previousNative;
     }
 }

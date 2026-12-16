@@ -56,6 +56,7 @@
   <data name="ItemCannotOpen" xml:space="preserve"><value>該專案無法開啟。</value></data>
   <data name="ItemCannotShowInFolder" xml:space="preserve"><value>該專案無法顯示在其資料夾中。</value></data>
   <data name="ItemCopied" xml:space="preserve"><value>已複製。</value></data>
+  <data name="ItemCountOne" xml:space="preserve"><value>{0} 個項目</value></data>
   <data name="ItemCount" xml:space="preserve"><value>{0} 個項目</value></data>
   <data name="ItemCreatedDateFormat" xml:space="preserve"><value>M月d日 HH:mm</value></data>
   <data name="ItemCreatedTodayFormat" xml:space="preserve"><value>HH:mm</value></data>
@@ -283,6 +284,7 @@
   <data name="CollapseBatch" xml:space="preserve"><value>收合</value></data>
   <data name="ExpandBatch" xml:space="preserve"><value>展開</value></data>
   <data name="PinBatchButton.Content" xml:space="preserve"><value>固定群組</value></data>
+  <data name="UnpinBatch" xml:space="preserve"><value>取消固定群組</value></data>
   <data name="RemoveBatchButton.Content" xml:space="preserve"><value>刪除群組</value></data>
   <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>停駐在 Windows 11 工作列</value></data>
   <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>動態島會停駐在目前的工作列，朝桌面內側展開。</value></data>
@@ -456,8 +458,10 @@
   <data name="UndoRemovedItem" xml:space="preserve"><value>專案已移除。復原操作的時間為 8 秒。</value></data>
   <data name="UndoRemovedItems" xml:space="preserve"><value>{0} 專案已刪除。復原操作的時間為 8 秒。</value></data>
   <data name="UndoClearedItems" xml:space="preserve"><value>{0} 剪貼簿專案已清除。復原操作的時間為 8 秒。</value></data>
-  <data name="UndoPinned" xml:space="preserve"><value>已固定 {0} 項。復原操作的時間為 8 秒。</value></data>
-  <data name="UndoUnpinned" xml:space="preserve"><value>{0} 項已取消固定。復原操作的時間為 8 秒。</value></data>
+  <data name="UndoPinnedOne" xml:space="preserve"><value>已固定 1 個項目，可在 8 秒內復原。</value></data>
+  <data name="UndoPinned" xml:space="preserve"><value>已固定 {0} 個項目，可在 8 秒內復原。</value></data>
+  <data name="UndoUnpinnedOne" xml:space="preserve"><value>已取消固定 1 個項目，可在 8 秒內復原。</value></data>
+  <data name="UndoUnpinned" xml:space="preserve"><value>已取消固定 {0} 個項目，可在 8 秒內復原。</value></data>
   <data name="UndoCompleted" xml:space="preserve"><value>復原已完成。</value></data>
   <data name="ShellIntakeAdded" xml:space="preserve"><value>加到 DropSpace</value></data>
   <data name="ShellIntakeAddedCount" xml:space="preserve"><value>將 {0} 專案加入 DropSpace</value></data>
@@ -855,29 +859,6 @@
   <data name="DownloadStatePaused" xml:space="preserve"><value>已暫停</value></data>
   <data name="DownloadStateFailed" xml:space="preserve"><value>下載失敗，可重試</value></data>
   <data name="DownloadStateCancelled" xml:space="preserve"><value>取消</value></data>
-  <data name="QqMusicCheck" xml:space="preserve"><value>重試</value></data>
-  <data name="QqMusicCheckFailed" xml:space="preserve"><value>無法連線。稍後再試。</value></data>
-  <data name="QqMusicChecking" xml:space="preserve"><value>正在連線…</value></data>
-  <data name="QqMusicCloseLogin" xml:space="preserve"><value>關閉</value></data>
-  <data name="QqMusicCompleteLogin" xml:space="preserve"><value>等待登入...</value></data>
-  <data name="QqMusicLoginHelp" xml:space="preserve"><value>使用QQ或WeChat登入，然後選擇「儲存」。</value></data>
-  <data name="QqMusicLoginMissing" xml:space="preserve"><value>請先登入。</value></data>
-  <data name="QqMusicLoginTitle" xml:space="preserve"><value>QQ Music 登入</value></data>
-  <data name="QqMusicNavigationBlocked" xml:space="preserve"><value>該頁面不可用。</value></data>
-  <data name="QqMusicOpening" xml:space="preserve"><value>正在開啟登入...</value></data>
-  <data name="QqMusicPageFailed" xml:space="preserve"><value>無法開啟登入。稍後再試。</value></data>
-  <data name="QqMusicSaveFailed" xml:space="preserve"><value>無法儲存變更。請重試。</value></data>
-  <data name="QqMusicSignIn" xml:space="preserve"><value>登入 QQ Music</value></data>
-  <data name="QqMusicSignOut" xml:space="preserve"><value>登出</value></data>
-  <data name="QqMusicStateConnected" xml:space="preserve"><value>已登入</value></data>
-  <data name="QqMusicStateExpired" xml:space="preserve"><value>登入已過期。請重新登入。</value></data>
-  <data name="QqMusicStateRejected" xml:space="preserve"><value>無法連線到 QQ Music。稍後再試。</value></data>
-  <data name="QqMusicStateSaved" xml:space="preserve"><value>已登入</value></data>
-  <data name="QqMusicStateSignedOut" xml:space="preserve"><value>登入以取得 QQ Music 的歌詞</value></data>
-  <data name="QqMusicStateStorageError" xml:space="preserve"><value>無法還原登入。請重新登入。</value></data>
-  <data name="QqMusicUseLogin" xml:space="preserve"><value>儲存</value></data>
-  <data name="QqMusicLoginReady" xml:space="preserve"><value>已登入</value></data>
-  <data name="QqMusicSignInAgain" xml:space="preserve"><value>重新登入</value></data>
   <data name="DlcVisualCppTitle" xml:space="preserve"><value>Microsoft Visual C++ Runtime</value></data>
   <data name="DlcVisualCppPurpose" xml:space="preserve"><value>NetEase Music 增強所需。</value></data>
   <data name="DlcVisualCppShared" xml:space="preserve"><value>由 Windows 管理，可由其他應用程式使用。</value></data>

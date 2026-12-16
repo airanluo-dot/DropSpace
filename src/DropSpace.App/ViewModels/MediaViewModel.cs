@@ -26,7 +26,10 @@ public sealed class MediaViewModel : ObservableObject
     private MediaSessionSnapshot _session = MediaSessionSnapshot.Empty;
     private LyricsHighlightFrame _lyrics = LyricsHighlightFrame.Empty;
     private LyricsDocument _lyricsDocument = LyricsDocument.Empty;
-    private string _lyricsDocumentTrackIdentity = string.Empty;
+    // Metadata keys can recur after a skip. A UI action or lyric document
+    // belongs to just one occurrence, including same-title duration changes.
+    internal long TrackRevision { get; private set; }
+    private long _lyricsTrackRevision = -1;
     private int _currentLyricIndex = -1;
     private static readonly LyricsPresentation NoPresentation = new(false, null, false, false);
     private LyricsPresentation _presentation = NoPresentation;
@@ -114,29 +117,36 @@ public sealed class MediaViewModel : ObservableObject
         NextCommand = new AsyncRelayCommand(token => Execute(() => media.SkipNextAsync(token)), () => Session.CanSkipNext);
         SeekCommand = new AsyncRelayCommand<double?>(async value =>
         {
-            if (value is not { } seconds || !double.IsFinite(seconds)) return;
+            if (!CanSeek || value is not { } seconds || !double.IsFinite(seconds)) return;
             var session = Session;
-            var target = session.Timeline.Start + TimeSpan.FromSeconds(seconds);
+            var target = seconds >= session.Timeline.Duration.TotalSeconds ? session.Timeline.End :
+                session.Timeline.Start + TimeSpan.FromSeconds(Math.Max(0, seconds));
             var sentAt = DateTimeOffset.UtcNow;
             var request = ++_seekRequest;
-            bool IsCurrent() => request == _seekRequest && session.IsSameTrack(Session);
+            var track = TrackRevision;
+            bool IsCurrent() => request == _seekRequest;
             await Execute(async () =>
             {
                 await media.SeekAsync(target, session);
-                if (session.IsSameTrack(Session)) SeekAccepted?.Invoke(session, target, sentAt, request != _seekRequest);
+                if (track == TrackRevision && session.IsSameTrack(Session))
+                    SeekAccepted?.Invoke(session, target, sentAt, !IsCurrent());
             }, IsCurrent);
-        }, _ => Session.CanSeek && !PositionEstimated, AsyncRelayCommandOptions.AllowConcurrentExecutions);
+        }, _ => CanSeek, AsyncRelayCommandOptions.AllowConcurrentExecutions);
         async Task Execute(Func<Task> action, Func<bool>? isCurrent = null)
         {
+            var track = TrackRevision;
+            var session = Session;
             try { ControlErrorMessage = AppUiMessage.Empty; await action(); }
             catch (OperationCanceledException) { }
             catch (Exception exception)
             {
                 logger.LogDebug("Media control failed ({Category}).", exception.GetType().Name);
-                if (isCurrent is null || isCurrent()) ControlErrorMessage = AppUiMessage.Resource("MediaControlFailed");
+                if (track == TrackRevision && session.IsSameTrack(Session) && (isCurrent is null || isCurrent()))
+                    ControlErrorMessage = AppUiMessage.Resource("MediaControlFailed");
             }
         }
     }
+    internal bool CanSeek => Session.CanSeek && !PositionEstimated && Session.Timeline.Duration > TimeSpan.Zero;
     public string ControlError => _controlError.Render(_strings);
     private AppUiMessage ControlErrorMessage { set => SetProperty(ref _controlError, value, nameof(ControlError)); }
     public bool IsReducedMotion { get => _isReducedMotion; internal set => SetProperty(ref _isReducedMotion, value); }
@@ -149,11 +159,25 @@ public sealed class MediaViewModel : ObservableObject
             var previous = _session;
             var previousTrack = previous.TrackIdentity;
             var currentTrack = value.TrackIdentity;
-            var trackChanged = !string.Equals(previousTrack, currentTrack, StringComparison.Ordinal);
+            var trackChanged = !previous.IsSameTrack(value);
+            // Keep the latest snapshot for transport commands, without making
+            // timestamp-only SMTC updates reapply fonts, controls and layout.
+            if (!trackChanged && ReferenceEquals(previous.Artwork, value.Artwork) &&
+                previous.SourceDisplayName == value.SourceDisplayName && previous.PlaybackState == value.PlaybackState &&
+                previous.Timeline.Start == value.Timeline.Start && previous.Timeline.End == value.Timeline.End &&
+                previous.CanSeek == value.CanSeek && previous.CanPlay == value.CanPlay && previous.CanPause == value.CanPause &&
+                previous.CanSkipNext == value.CanSkipNext && previous.CanSkipPrevious == value.CanSkipPrevious)
+            {
+                _session = value;
+                return;
+            }
+            var couldSeek = CanSeek;
             var hadSpectrumPresentation = HasSpectrumPresentationFor(previousTrack);
+            if (trackChanged) TrackRevision++;
             if (!SetProperty(ref _session, value)) return;
             if (trackChanged)
             {
+                ControlErrorMessage = AppUiMessage.Empty;
                 _spectrumPresentationTrackIdentity = null;
                 _capsules.Reset();
                 _spectrumTick = 0;
@@ -180,8 +204,7 @@ public sealed class MediaViewModel : ObservableObject
             {
                 OnPropertyChanged(PositionSecondsChanged); OnPropertyChanged(nameof(ElapsedText));
             }
-            if (previous.Timeline.End != value.Timeline.End ||
-                (previous.Timeline.Duration > TimeSpan.Zero) != (value.Timeline.Duration > TimeSpan.Zero))
+            if (startChanged || previous.Timeline.End != value.Timeline.End)
                 OnPropertyChanged(nameof(RemainingText));
             if (artistChanged || previous.AlbumTitle != value.AlbumTitle) OnPropertyChanged(nameof(ArtistAlbum));
             if (titleChanged)
@@ -192,7 +215,7 @@ public sealed class MediaViewModel : ObservableObject
                 PlayPauseCommand.NotifyCanExecuteChanged();
             if (previous.CanSkipPrevious != value.CanSkipPrevious) PreviousCommand.NotifyCanExecuteChanged();
             if (previous.CanSkipNext != value.CanSkipNext) NextCommand.NotifyCanExecuteChanged();
-            if (previous.CanSeek != value.CanSeek) SeekCommand.NotifyCanExecuteChanged();
+            if (couldSeek != CanSeek) SeekCommand.NotifyCanExecuteChanged();
         }
     }
     public LyricsHighlightFrame Lyrics
@@ -227,11 +250,11 @@ public sealed class MediaViewModel : ObservableObject
     }
 
     public IReadOnlyList<LyricsLine> LyricsLines =>
-        string.Equals(_lyricsDocumentTrackIdentity, Session.TrackIdentity, StringComparison.Ordinal) ? _lyricsDocument.Lines : [];
+        _lyricsTrackRevision == TrackRevision ? _lyricsDocument.Lines : [];
     public int CurrentLyricIndex => _currentLyricIndex;
 
     internal bool CanReportMissingTranslation(string target) =>
-        LyricsStatus == LyricsQueryStatus.Found && _lyricsDocumentTrackIdentity == Session.TrackIdentity &&
+        LyricsStatus == LyricsQueryStatus.Found && _lyricsTrackRevision == TrackRevision &&
         LyricsLanguagePolicy.IsAdmissionCurrent(_lyricsDocument, target) &&
         _lyricsDocument.TranslationAdmission!.Decision is LyricsWholeTrackDecision.AllowAi or LyricsWholeTrackDecision.ProviderTarget;
 
@@ -239,12 +262,12 @@ public sealed class MediaViewModel : ObservableObject
     {
         ArgumentNullException.ThrowIfNull(document);
         if (ReferenceEquals(_lyricsDocument, document) &&
-            string.Equals(_lyricsDocumentTrackIdentity, Session.TrackIdentity, StringComparison.Ordinal)) return;
+            _lyricsTrackRevision == TrackRevision) return;
         _lyricsDocument = document;
         _preview = null;
         _presentedLines = null;
         _presentation = NoPresentation;
-        _lyricsDocumentTrackIdentity = Session.TrackIdentity;
+        _lyricsTrackRevision = TrackRevision;
         var index = FindLyricIndex(_lyrics.Line);
         var rowChanged = _currentLyricIndex != index;
         _currentLyricIndex = index;
@@ -309,15 +332,16 @@ public sealed class MediaViewModel : ObservableObject
         internal set
         {
             if (_position == value) return;
-            var oldElapsed = DisplaySeconds(Position - Session.Timeline.Start);
-            var oldRemaining = DisplaySeconds(Session.Timeline.End - Position);
+            var oldElapsed = (long)PositionSeconds;
             OnPropertyChanging(PositionChanging);
             _position = value;
             OnPropertyChanged(PositionChanged);
             OnPropertyChanged(PositionSecondsChanged);
-            if (oldElapsed != DisplaySeconds(Position - Session.Timeline.Start)) OnPropertyChanged(nameof(ElapsedText));
-            if (Session.Timeline.Duration > TimeSpan.Zero && oldRemaining != DisplaySeconds(Session.Timeline.End - Position))
-                OnPropertyChanged(nameof(RemainingText));
+            if (oldElapsed != (long)PositionSeconds)
+            {
+                OnPropertyChanged(nameof(ElapsedText));
+                if (Session.Timeline.Duration > TimeSpan.Zero) OnPropertyChanged(nameof(RemainingText));
+            }
             NotifyLyricTextChanges();
         }
     }
@@ -381,7 +405,7 @@ public sealed class MediaViewModel : ObservableObject
     {
         get
         {
-            if (!Settings.Lyrics.Enabled || _lyricsDocumentTrackIdentity != Session.TrackIdentity) return null;
+            if (!Settings.Lyrics.Enabled || _lyricsTrackRevision != TrackRevision) return null;
             // The clock may move before the new highlight frame arrives during a seek.
             // Only reuse the preview for the same document, clock and anchor line.
             var position = Position - Session.Timeline.Start;
@@ -410,9 +434,14 @@ public sealed class MediaViewModel : ObservableObject
     public double PositionSeconds => Math.Max(0, (Position - Session.Timeline.Start).TotalSeconds);
     public double ProgressSliderSeconds => Math.Min(PositionSeconds, Session.Timeline.Duration.TotalSeconds);
     public double DurationSeconds => Math.Max(1, Session.Timeline.Duration.TotalSeconds);
-    public string ElapsedText => FormatTime(Position - Session.Timeline.Start, ref _elapsed);
+    public string ElapsedText => FormatTime((long)PositionSeconds, ref _elapsed);
     public string RemainingText => Session.Timeline.Duration > TimeSpan.Zero
-        ? FormatTime(Session.Timeline.End - Position, ref _remaining, "-") : "—";
+        ? FormatTime(RemainingSeconds(Session.Timeline.Duration.TotalSeconds, PositionSeconds), ref _remaining, "-") : "—";
+
+    // Both ends of the slider must add up to the displayed duration.
+    // Truncating the two fractional intervals independently loses a second.
+    internal static long RemainingSeconds(double duration, double elapsed) =>
+        Math.Max(0, (long)duration - (long)Math.Max(0, elapsed));
     public IAsyncRelayCommand PlayPauseCommand { get; }
     public IAsyncRelayCommand PreviousCommand { get; }
     public IAsyncRelayCommand NextCommand { get; }
@@ -456,12 +485,14 @@ public sealed class MediaViewModel : ObservableObject
 
     private static bool SameOriginal(LyricsLine left, LyricsLine right) =>
         left.Start == right.Start && left.End == right.End && left.IsBackground == right.IsBackground && left.Text == right.Text;
-    private static long DisplaySeconds(TimeSpan time) => Math.Max(0, (long)time.TotalSeconds);
-    private static string FormatTime(TimeSpan time, ref (long Seconds, string? Text) last, string prefix = "")
+    private static string FormatTime(long seconds, ref (long Seconds, string? Text) last, string prefix = "")
     {
-        var seconds = DisplaySeconds(time);
         if (last.Seconds != seconds || last.Text is null)
-            last = (seconds, $"{prefix}{seconds / 60}:{seconds % 60:00}");
+            last = (seconds, FormatSeconds(seconds, prefix));
         return last.Text;
     }
+
+    internal static string FormatSeconds(long seconds, string prefix = "") => seconds >= 3600
+        ? $"{prefix}{seconds / 3600}:{seconds / 60 % 60:00}:{seconds % 60:00}"
+        : $"{prefix}{seconds / 60}:{seconds % 60:00}";
 }

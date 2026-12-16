@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Net.NetworkInformation;
 using System.Threading.Channels;
 using DropSpace.App.Services.Audio;
 using DropSpace.App.ViewModels;
@@ -34,9 +35,9 @@ public sealed class MediaExperienceService : IAsyncDisposable
     private long _lyricsDiagnosticWindow = Stopwatch.GetTimestamp();
     private int _lyricsDiagnosticCount, _lyricsDiagnosticsSuppressed;
     public AiLyricsService AiLyrics { get; }
-    public QqMusicLoginService QqMusicLogin { get; }
     private readonly LyricsTimelineEngine _timeline = new();
     private readonly MediaPlaybackClock _clock = new();
+    private readonly PlaybackTrace? _playbackTrace = LyricsRequestTrace.Enabled ? new() : null;
     private readonly Channel<bool> _changes = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { SingleReader = true, FullMode = BoundedChannelFullMode.DropOldest });
     private readonly CancellationTokenSource _stop = new();
     private readonly SemaphoreSlim _lyricsMaintenance = new(1, 1);
@@ -61,22 +62,22 @@ public sealed class MediaExperienceService : IAsyncDisposable
     private long _reloadRequest;
     private readonly MediaLyricsRefreshRequest _sourceRefresh = new();
     private bool _initialized, _disposed;
+    private DisplayTopologyWatcher? _displayEvents;
+    private long _networkRevision;
 
     public MediaExperienceService(MainViewModel main, MediaViewModel view, WindowsMediaSessionService media,
         WindowsProcessLoopbackService audio, MediaProcessResolver processes, MediaArtworkService artwork,
         IslandExperienceCoordinator experience, DispatcherQueue dispatcher, ILogger<MediaExperienceService> logger,
-        SystemVisualPreferenceService visualPreferences, AiLyricsService aiLyrics, LyricsCache lyricsCache, QqMusicLoginService qqMusicLogin,
+        SystemVisualPreferenceService visualPreferences, AiLyricsService aiLyrics, LyricsCache lyricsCache,
         ILyricsLanguageIdentifier languageIdentifier)
     {
         _main = main; _view = view; _media = media; _audio = audio; _processes = processes; _artwork = artwork;
         _experience = experience; _dispatcher = dispatcher; _logger = logger;
         _visualPreferences = visualPreferences; AiLyrics = aiLyrics; _lyricsCache = lyricsCache;
         _languageIdentifier = languageIdentifier;
-        QqMusicLogin = qqMusicLogin;
-        QqMusicLogin.Session.CredentialsChanged += OnQqCredentialsChanged;
         AiLyrics.ModelDownloaded += OnModelDownloaded;
         _http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = Timeout.InfiniteTimeSpan };
-        _lyrics = new LyricsService(new LyricsProviderRegistry(new LyricsHttpClient(_http, RecordLyricsDiagnostic, qqMusicLogin.Session),
+        _lyrics = new LyricsService(new LyricsProviderRegistry(new LyricsHttpClient(_http, RecordLyricsDiagnostic),
             () => Volatile.Read(ref _settings).Lyrics.LocalLrcDirectory, languageIdentifier), lyricsCache, RecordLyricsDiagnostic, languageIdentifier);
         _frames = dispatcher.CreateTimer(); _frames.Interval = TimeSpan.FromMilliseconds(33); _frames.IsRepeating = true;
         _frames.Tick += OnFrame;
@@ -97,46 +98,14 @@ public sealed class MediaExperienceService : IAsyncDisposable
         _view.PropertyChanged += OnPresentationChanged;
     }
 
-    private void OnQqCredentialsChanged(object? sender, EventArgs args)
-    {
-        if (_disposed) return;
-        _sourceRefresh.Request();
-        Interlocked.Increment(ref _reloadRequest);
-        Interlocked.Increment(ref _generation);
-        _lyricsWork.CancelCurrent();
-        _changes.Writer.TryWrite(true);
-    }
-
-    public async Task VerifyQqMusicAsync(CancellationToken token)
-    {
-        await QqMusicLogin.Session.LoadAsync(token).ConfigureAwait(false);
-        var current = Volatile.Read(ref _latest);
-        var query = string.IsNullOrWhiteSpace(current.TrackTitle)
-            ? new LyricsQuery("Happier", "Ed Sheeran", "", TimeSpan.FromSeconds(207))
-            : LyricsQuery.FromSession(current);
-        query = query with { PreferredTranslationLanguage = "zh-Hans" };
-        using var trace = LyricsRequestTrace.Enabled ? LyricsRequestTrace.Begin(new { diagnostic = "qq-login-check", query.Title, query.Artist,
-            query.Album, duration = query.Duration.TotalSeconds }) : null;
-        using var caller = CancellationTokenSource.CreateLinkedTokenSource(token, _stop.Token);
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(caller.Token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(12));
-        await QqMusicLogin.Session.VerifyAccessAsync(async () =>
-        {
-            var result = await _lyrics.QueryDetailedAsync(query, Volatile.Read(ref _settings).Lyrics with
-            {
-                Enabled = true, Mode = LyricsMode.Online, Provider = LyricsProviderKind.QqMusic,
-                BackupProvider = null, SearchRemainingProviders = false, SelectionMode = LyricsSelectionMode.Rules,
-            }, deadline.Token, refresh: true).ConfigureAwait(false);
-            trace?.Write("qq-login-result", new { status = result.Status.ToString(), result.TranslationLookupIncomplete,
-                document = LyricsRequestTrace.Describe(result.Document) });
-        }, caller.Token).ConfigureAwait(false);
-    }
-
-    public Task InitializeAsync(AppSettings settings)
+    public Task InitializeAsync(AppSettings settings, DisplayTopologyWatcher? displayEvents = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_initialized) return Task.CompletedTask;
         _initialized = true; _settings = settings;
+        _displayEvents = displayEvents;
+        if (_displayEvents is not null) _displayEvents.SuspensionChanged += OnSuspensionChanged;
+        NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
         _lyricsCache.SetMaximumBytesPolicy(settings.Lyrics.CacheMaximumBytes);
         _main.PropertyChanged += OnSettingsChanged;
         _media.Changed += OnMediaChanged; _audio.Changed += OnSpectrumChanged;
@@ -147,6 +116,33 @@ public sealed class MediaExperienceService : IAsyncDisposable
         _ = LyricsRapidSkipDiagnostic.CheckProvidersAsync(_media, _lyrics, settings.Lyrics, _stop.Token);
 #endif
         return Task.CompletedTask;
+    }
+
+    private void OnSuspensionChanged(object? sender, bool suspended)
+    {
+        if (_disposed) return;
+        _clock.SetSuspended(suspended);
+        if (!suspended) _media.RequestRefresh();
+        UpdateFrameTimer();
+    }
+
+    private void OnNetworkAvailabilityChanged(object? sender, NetworkAvailabilityEventArgs args)
+    {
+        if (!args.IsAvailable) return;
+        Interlocked.Increment(ref _networkRevision);
+        _dispatcher.TryEnqueue(RetryFailedOnlineLyrics);
+    }
+
+    private void RetryFailedOnlineLyrics()
+    {
+        if (_disposed || _view.LyricsStatus != LyricsQueryStatus.Failed ||
+            _view.Settings.Lyrics is not { Enabled: true, Mode: LyricsMode.Online } ||
+            !_view.Session.IsActive || !_view.Session.IsSameTrack(Volatile.Read(ref _latest))) return;
+        // A reconnect gets one normal lookup. Never clear provider cooldowns
+        // or retry a clean miss, an ambiguous result or a local file search.
+        _view.LyricsStatus = LyricsQueryStatus.Loading;
+        Interlocked.Increment(ref _reloadRequest);
+        _changes.Writer.TryWrite(true);
     }
 
     private void RecordLyricsDiagnostic(LyricsDiagnostic diagnostic)
@@ -364,7 +360,6 @@ public sealed class MediaExperienceService : IAsyncDisposable
                         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
                         { _logger.LogDebug("Lyrics cache quota could not be applied ({Category}).", exception.GetType().Name); }
                     }
-                    var reloadRequest = Interlocked.Read(ref _reloadRequest);
                     var observe = settings.IslandActivity.EnableMediaActivity || _view.IsPresentationVisible;
                     if (previousSettings?.IslandActivity != settings.IslandActivity || previousObserve != observe)
                     {
@@ -372,6 +367,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
                         await _media.SetEnabledAsync(observe, token).WaitAsync(token).ConfigureAwait(false);
                         previousObserve = observe;
                     }
+                    var reloadRequest = Interlocked.Read(ref _reloadRequest);
                     var session = Volatile.Read(ref _latest);
                     var playing = session.PlaybackState == MediaPlaybackState.Playing && !string.IsNullOrWhiteSpace(session.TrackTitle);
                     var trackChanged = previousMedia is null || !previousMedia.IsSameTrack(session);
@@ -390,7 +386,10 @@ public sealed class MediaExperienceService : IAsyncDisposable
                     if (reloadArtwork) _artworkWork.RetireCurrent();
                     await _dispatcher.EnqueueAsync(() =>
                     {
-                        if (_disposed || token.IsCancellationRequested) return Task.CompletedTask;
+                        // The UI queue may span a skip or an A -> B -> A settings
+                        // change. Never paint or start lookups for a retired revision.
+                        if (_disposed || token.IsCancellationRequested || reloadRequest != Interlocked.Read(ref _reloadRequest) ||
+                            !ReferenceEquals(settings, Volatile.Read(ref _settings))) return Task.CompletedTask;
                         _clock.Update(session);
                         var resetLyrics = trackChanged || improvedLyricsEvidence || lyricsSettingsChanged || previousReloadRequest != reloadRequest;
                         // Clear the old frame before publishing the new session. Property
@@ -414,9 +413,16 @@ public sealed class MediaExperienceService : IAsyncDisposable
                             session.PlaybackState == MediaPlaybackState.Playing,
                             settings.IslandActivity.EnableMediaActivity, settings.IslandAppearance.HideDelayMilliseconds,
                             contentIdentity: session.TrackIdentity);
-                        RenderFrame(); UpdateFrameTimer();
+                        RenderFrame(snapshot: true); UpdateFrameTimer();
                         return Task.CompletedTask;
                     }).WaitAsync(token).ConfigureAwait(false);
+                    if (reloadRequest != Interlocked.Read(ref _reloadRequest) ||
+                        !ReferenceEquals(settings, Volatile.Read(ref _settings)))
+                    {
+                        lyricsPending |= reload;
+                        artworkPending |= reloadArtwork;
+                        continue;
+                    }
                     if (reload)
                     {
                         // Lyrics and cache maintenance are optional to the metadata path.
@@ -516,6 +522,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
             culture = System.Globalization.CultureInfo.CurrentUICulture.Name, refresh, settings.Lyrics.Enabled,
             provider = settings.Lyrics.Provider.ToString(), backup = settings.Lyrics.BackupProvider?.ToString(),
             settings.Lyrics.SearchRemainingProviders, settings.Lyrics.SecondaryLyrics, settings.Lyrics.AiTranslationEnabled }) : null;
+        var networkRevision = Interlocked.Read(ref _networkRevision);
         LyricsQueryResult? sourceResult = null;
         var sourceGate = new object();
         LyricsDocument? observedSource = null;
@@ -604,6 +611,8 @@ public sealed class MediaExperienceService : IAsyncDisposable
                     _view.SetLyricsDocument(result.Document);
                     trace?.Write("ui-source", LyricsRequestTrace.Describe(result.Document));
                     _view.LyricsStatus = result.Status;
+                    // The connection can recover while the last request is timing out.
+                    if (networkRevision != Interlocked.Read(ref _networkRevision)) RetryFailedOnlineLyrics();
                     RenderFrame();
                 }
                 return Task.CompletedTask;
@@ -726,7 +735,9 @@ public sealed class MediaExperienceService : IAsyncDisposable
             var (image, color) = await _artwork.DecodeCoverAsync(session.Artwork, sampleColor, token).ConfigureAwait(false);
             await _dispatcher.EnqueueAsync(() =>
             {
-                if (!token.IsCancellationRequested && generation == Interlocked.Read(ref _artworkGeneration) && !_disposed)
+                var latest = Volatile.Read(ref _latest);
+                if (!token.IsCancellationRequested && generation == Interlocked.Read(ref _artworkGeneration) && !_disposed &&
+                    session.IsSameTrack(latest) && ReferenceEquals(session.Artwork, latest.Artwork))
                 {
                     _view.Artwork = image;
                     _view.SetArtworkColor(color);
@@ -749,7 +760,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
         if (_observingSeek) _seekObservation.Stop();
         _observingSeek = _clock.IsAwaitingSeek;
         if (_observingSeek) _seekObservation.Start();
-        RenderFrame();
+        RenderFrame(seek: true);
     }
     private void OnVisualPreferencesChanged(object? sender, EventArgs args) => ApplyVisualPreferences();
     private void ApplyVisualPreferences()
@@ -757,7 +768,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
         _view.IsReducedMotion = _visualPreferences.IsReducedMotion(_view.Settings.OverlayMotion);
         _view.SetHighContrast(_visualPreferences.Current.HighContrast);
     }
-    private void RenderFrame()
+    private void RenderFrame(bool snapshot = false, bool seek = false)
     {
         _view.Position = _clock.Position;
         _view.SeekEstimate = _clock.IsSeekEstimate;
@@ -774,6 +785,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
             TimeSpan.FromMilliseconds(Math.Clamp(_view.Settings.Lyrics.DelayMilliseconds, -30_000, 30_000))).Ticks);
         var frame = _timeline.GetFrame(_document, lyricPosition, _view.Settings.Lyrics.DelayMilliseconds, out var lineIndex);
         _view.SetLyricFrame(frame, lineIndex);
+        _playbackTrace?.Observe(_view, lyricPosition, lineIndex, frame.WordIndex, snapshot, seek, _observingSeek);
         var observation = Volatile.Read(ref _spectrum);
         _view.Spectrum = SpectrumFreshnessPolicy.Apply(observation.Frame, Stopwatch.GetElapsedTime(observation.Timestamp),
             _view.Spectrum);
@@ -784,7 +796,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
     }
     private void UpdateFrameTimer()
     {
-        var running = _initialized && !_disposed && (_view.IsPlaying
+        var running = _initialized && !_disposed && !_clock.IsSuspended && (_view.IsPlaying
             ? _view.IsPresentationVisible || _view.IsIslandGlowActive || _view.IsMusicWindowAudioActive
             : _view.IsSpectrumPresentationVisible && _view.HasSpectrumPresentation &&
                 _view.Settings.IslandActivity.ShowSpectrum && _view.SpectrumBarsMoving);
@@ -797,6 +809,14 @@ public sealed class MediaExperienceService : IAsyncDisposable
     private void OnPresentationChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName is not (nameof(MediaViewModel.IsPresentationVisible) or nameof(MediaViewModel.IsSpectrumPresentationVisible) or nameof(MediaViewModel.IsIslandGlowActive) or nameof(MediaViewModel.IsMusicWindowAudioActive))) return;
+        if (args.PropertyName == nameof(MediaViewModel.IsPresentationVisible) && _view.IsPresentationVisible &&
+            _initialized && !_disposed && _view.IsPlaying && !_framesRunning)
+        {
+            // The first visible layout should read the current cue, not the
+            // last frame painted before minimize or a long navigation away.
+            RenderFrame();
+            _media.RequestRefresh();
+        }
         UpdateFrameTimer(); _changes.Writer.TryWrite(true);
     }
 
@@ -808,6 +828,8 @@ public sealed class MediaExperienceService : IAsyncDisposable
             _disposed = true;
             _runtimeStop?.Request();
         }
+        NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
+        if (_displayEvents is not null) _displayEvents.SuspensionChanged -= OnSuspensionChanged;
         _audioRecovery.Dispose();
         _frames.Stop();
         _seekObservation.Stop();
@@ -818,7 +840,6 @@ public sealed class MediaExperienceService : IAsyncDisposable
         _visualPreferences.Changed -= OnVisualPreferencesChanged;
         _view.PropertyChanged -= OnPresentationChanged;
         AiLyrics.ModelDownloaded -= OnModelDownloaded;
-        QqMusicLogin.Session.CredentialsChanged -= OnQqCredentialsChanged;
         _main.PropertyChanged -= OnSettingsChanged; _media.Changed -= OnMediaChanged; _audio.Changed -= OnSpectrumChanged;
         var restartRetirement = _restart.StopAsync();
         var stopCallbacks = _stop.CancelAsync();

@@ -56,7 +56,8 @@
   <data name="ItemCannotOpen" xml:space="preserve"><value>Cet élément ne peut pas être ouvert.</value></data>
   <data name="ItemCannotShowInFolder" xml:space="preserve"><value>Cet élément ne peut pas être affiché dans son dossier.</value></data>
   <data name="ItemCopied" xml:space="preserve"><value>Copié.</value></data>
-  <data name="ItemCount" xml:space="preserve"><value>{0} élément(s)</value></data>
+  <data name="ItemCountOne" xml:space="preserve"><value>{0} élément</value></data>
+  <data name="ItemCount" xml:space="preserve"><value>{0} éléments</value></data>
   <data name="ItemCreatedDateFormat" xml:space="preserve"><value>d MMM HH:mm</value></data>
   <data name="ItemCreatedTodayFormat" xml:space="preserve"><value>HH:mm</value></data>
   <data name="ItemKindCode" xml:space="preserve"><value>Code</value></data>
@@ -89,7 +90,7 @@
   <data name="OverlayDragSubtitle" xml:space="preserve"><value>Les fichiers originaux ne seront ni déplacés ni supprimés</value></data>
   <data name="OverlayDropSubtitle" xml:space="preserve"><value>Relâchez pour déposer des fichiers ou des dossiers</value></data>
   <data name="OverlayDropTitle" xml:space="preserve"><value>Déposer sur DropSpace</value></data>
-  <data name="OverlayItemCount" xml:space="preserve"><value>{0} élément(s)</value></data>
+  <data name="OverlayItemCount" xml:space="preserve"><value>{0} éléments</value></data>
   <data name="OverlaySmartDragTitle" xml:space="preserve"><value>Faites glisser vers le DropSpace qui apparaît.</value></data>
   <data name="OverlayTitle" xml:space="preserve"><value>DropSpace</value></data>
   <data name="PageDescriptionClipboard" xml:space="preserve"><value>Enregistre automatiquement le texte, les images, les fichiers et les références de dossiers copiés.</value></data>
@@ -283,6 +284,7 @@
   <data name="CollapseBatch" xml:space="preserve"><value>Réduire</value></data>
   <data name="ExpandBatch" xml:space="preserve"><value>Développer</value></data>
   <data name="PinBatchButton.Content" xml:space="preserve"><value>Épingler le groupe</value></data>
+  <data name="UnpinBatch" xml:space="preserve"><value>Désépingler le groupe</value></data>
   <data name="RemoveBatchButton.Content" xml:space="preserve"><value>Supprimer le groupe</value></data>
   <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>Ancrer à la barre des tâches de Windows 11</value></data>
   <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>L’île se déploie depuis la barre des tâches vers l’intérieur du bureau.</value></data>
@@ -456,8 +458,10 @@ Aucun contenu ne sera ouvert automatiquement.</value></data>
   <data name="UndoRemovedItem" xml:space="preserve"><value>Article supprimé. L'annulation est disponible pendant 8 secondes.</value></data>
   <data name="UndoRemovedItems" xml:space="preserve"><value>{0} éléments supprimés. L'annulation est disponible pendant 8 secondes.</value></data>
   <data name="UndoClearedItems" xml:space="preserve"><value>{0} Éléments du Presse-papiers effacés. L'annulation est disponible pendant 8 secondes.</value></data>
-  <data name="UndoPinned" xml:space="preserve"><value>{0} élément(s) épinglé(s). L'annulation est disponible pendant 8 secondes.</value></data>
-  <data name="UndoUnpinned" xml:space="preserve"><value>{0} élément(s) non épinglés. L'annulation est disponible pendant 8 secondes.</value></data>
+  <data name="UndoPinnedOne" xml:space="preserve"><value>Élément épinglé. Vous avez 8 secondes pour annuler.</value></data>
+  <data name="UndoPinned" xml:space="preserve"><value>{0} éléments épinglés. Vous avez 8 secondes pour annuler.</value></data>
+  <data name="UndoUnpinnedOne" xml:space="preserve"><value>Élément désépinglé. Vous avez 8 secondes pour annuler.</value></data>
+  <data name="UndoUnpinned" xml:space="preserve"><value>{0} éléments désépinglés. Vous avez 8 secondes pour annuler.</value></data>
   <data name="UndoCompleted" xml:space="preserve"><value>Annulation terminée.</value></data>
   <data name="ShellIntakeAdded" xml:space="preserve"><value>Ajouté à DropSpace</value></data>
   <data name="ShellIntakeAddedCount" xml:space="preserve"><value>Ajout d'éléments {0} à DropSpace</value></data>
@@ -855,29 +859,6 @@ Le téléchargement n’active pas l’IA et ne modifie ni le modèle sélection
   <data name="DownloadStatePaused" xml:space="preserve"><value>En pause</value></data>
   <data name="DownloadStateFailed" xml:space="preserve"><value>Le téléchargement a échoué ; réessai disponible</value></data>
   <data name="DownloadStateCancelled" xml:space="preserve"><value>Annulé</value></data>
-  <data name="QqMusicCheck" xml:space="preserve"><value>Réessayer</value></data>
-  <data name="QqMusicCheckFailed" xml:space="preserve"><value>Impossible de se connecter. Réessayez plus tard.</value></data>
-  <data name="QqMusicChecking" xml:space="preserve"><value>Connexion…</value></data>
-  <data name="QqMusicCloseLogin" xml:space="preserve"><value>Fermer</value></data>
-  <data name="QqMusicCompleteLogin" xml:space="preserve"><value>En attente de connexion…</value></data>
-  <data name="QqMusicLoginHelp" xml:space="preserve"><value>Connectez-vous avec QQ ou WeChat, puis sélectionnez Enregistrer.</value></data>
-  <data name="QqMusicLoginMissing" xml:space="preserve"><value>Veuillez d'abord vous connecter.</value></data>
-  <data name="QqMusicLoginTitle" xml:space="preserve"><value>QQ Music connexion</value></data>
-  <data name="QqMusicNavigationBlocked" xml:space="preserve"><value>Cette page n'est pas disponible.</value></data>
-  <data name="QqMusicOpening" xml:space="preserve"><value>Ouverture de la connexion…</value></data>
-  <data name="QqMusicPageFailed" xml:space="preserve"><value>Impossible d'ouvrir la connexion. Réessayez plus tard.</value></data>
-  <data name="QqMusicSaveFailed" xml:space="preserve"><value>Impossible d'enregistrer les modifications. Veuillez réessayer.</value></data>
-  <data name="QqMusicSignIn" xml:space="preserve"><value>Connectez-vous à QQ Music</value></data>
-  <data name="QqMusicSignOut" xml:space="preserve"><value>Se déconnecter</value></data>
-  <data name="QqMusicStateConnected" xml:space="preserve"><value>Connecté</value></data>
-  <data name="QqMusicStateExpired" xml:space="preserve"><value>La connexion a expiré. Veuillez vous reconnecter.</value></data>
-  <data name="QqMusicStateRejected" xml:space="preserve"><value>Impossible de se connecter à QQ Music. Réessayez plus tard.</value></data>
-  <data name="QqMusicStateSaved" xml:space="preserve"><value>Connecté</value></data>
-  <data name="QqMusicStateSignedOut" xml:space="preserve"><value>Connectez-vous pour obtenir les paroles de QQ Music</value></data>
-  <data name="QqMusicStateStorageError" xml:space="preserve"><value>Impossible de restaurer la connexion. Veuillez vous reconnecter.</value></data>
-  <data name="QqMusicUseLogin" xml:space="preserve"><value>Enregistrer</value></data>
-  <data name="QqMusicLoginReady" xml:space="preserve"><value>Connecté</value></data>
-  <data name="QqMusicSignInAgain" xml:space="preserve"><value>Connectez-vous à nouveau</value></data>
   <data name="DlcVisualCppTitle" xml:space="preserve"><value>Microsoft Visual C++ Runtime</value></data>
   <data name="DlcVisualCppPurpose" xml:space="preserve"><value>Requis par l'amélioration NetEase Music.</value></data>
   <data name="DlcVisualCppShared" xml:space="preserve"><value>Géré par Windows et peut être utilisé par d'autres applications.</value></data>

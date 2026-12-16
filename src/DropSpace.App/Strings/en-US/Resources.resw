@@ -56,7 +56,8 @@
   <data name="ItemCannotOpen" xml:space="preserve"><value>This item cannot be opened.</value></data>
   <data name="ItemCannotShowInFolder" xml:space="preserve"><value>This item cannot be shown in its folder.</value></data>
   <data name="ItemCopied" xml:space="preserve"><value>Copied.</value></data>
-  <data name="ItemCount" xml:space="preserve"><value>{0} item(s)</value></data>
+  <data name="ItemCountOne" xml:space="preserve"><value>{0} item</value></data>
+  <data name="ItemCount" xml:space="preserve"><value>{0} items</value></data>
   <data name="ItemCreatedDateFormat" xml:space="preserve"><value>MMM d, HH:mm</value></data>
   <data name="ItemCreatedTodayFormat" xml:space="preserve"><value>HH:mm</value></data>
   <data name="ItemKindCode" xml:space="preserve"><value>Code</value></data>
@@ -89,7 +90,7 @@
   <data name="OverlayDragSubtitle" xml:space="preserve"><value>Original files will not be moved or deleted</value></data>
   <data name="OverlayDropSubtitle" xml:space="preserve"><value>Release to drop files or folders</value></data>
   <data name="OverlayDropTitle" xml:space="preserve"><value>Drop on DropSpace</value></data>
-  <data name="OverlayItemCount" xml:space="preserve"><value>{0} item(s)</value></data>
+  <data name="OverlayItemCount" xml:space="preserve"><value>{0} items</value></data>
   <data name="OverlaySmartDragTitle" xml:space="preserve"><value>Drag to the appearing DropSpace</value></data>
   <data name="OverlayTitle" xml:space="preserve"><value>DropSpace</value></data>
   <data name="PageDescriptionClipboard" xml:space="preserve"><value>Automatically records copied text, images, files, and folder references.</value></data>
@@ -285,6 +286,7 @@
   <data name="CollapseBatch" xml:space="preserve"><value>Collapse</value></data>
   <data name="ExpandBatch" xml:space="preserve"><value>Expand</value></data>
   <data name="PinBatchButton.Content" xml:space="preserve"><value>Pin group</value></data>
+  <data name="UnpinBatch" xml:space="preserve"><value>Unpin group</value></data>
   <data name="RemoveBatchButton.Content" xml:space="preserve"><value>Remove group</value></data>
   <data name="IslandTaskbarLeft.Text" xml:space="preserve"><value>Dock on the Windows 11 taskbar</value></data>
   <data name="IslandTaskbarLeftDescription.Text" xml:space="preserve"><value>The Island opens toward the desktop from the current taskbar edge.</value></data>
@@ -458,8 +460,10 @@ Nothing will be opened automatically.</value></data>
   <data name="UndoRemovedItem" xml:space="preserve"><value>Item removed. Undo is available for 8 seconds.</value></data>
   <data name="UndoRemovedItems" xml:space="preserve"><value>{0} items removed. Undo is available for 8 seconds.</value></data>
   <data name="UndoClearedItems" xml:space="preserve"><value>{0} Clipboard items cleared. Undo is available for 8 seconds.</value></data>
-  <data name="UndoPinned" xml:space="preserve"><value>{0} item(s) pinned. Undo is available for 8 seconds.</value></data>
-  <data name="UndoUnpinned" xml:space="preserve"><value>{0} item(s) unpinned. Undo is available for 8 seconds.</value></data>
+  <data name="UndoPinnedOne" xml:space="preserve"><value>Item pinned. You can undo this for 8 seconds.</value></data>
+  <data name="UndoPinned" xml:space="preserve"><value>{0} items pinned. You can undo this for 8 seconds.</value></data>
+  <data name="UndoUnpinnedOne" xml:space="preserve"><value>Item unpinned. You can undo this for 8 seconds.</value></data>
+  <data name="UndoUnpinned" xml:space="preserve"><value>{0} items unpinned. You can undo this for 8 seconds.</value></data>
   <data name="UndoCompleted" xml:space="preserve"><value>Undo completed.</value></data>
   <data name="ShellIntakeAdded" xml:space="preserve"><value>Added to DropSpace</value></data>
   <data name="ShellIntakeAddedCount" xml:space="preserve"><value>Added {0} items to DropSpace</value></data>
@@ -857,29 +861,6 @@ Downloading does not enable AI or change your selected model or GPU mode.</value
   <data name="DownloadStatePaused" xml:space="preserve"><value>Paused</value></data>
   <data name="DownloadStateFailed" xml:space="preserve"><value>Download failed; retry available</value></data>
   <data name="DownloadStateCancelled" xml:space="preserve"><value>Canceled</value></data>
-  <data name="QqMusicCheck" xml:space="preserve"><value>Retry</value></data>
-  <data name="QqMusicCheckFailed" xml:space="preserve"><value>Unable to connect. Try again later.</value></data>
-  <data name="QqMusicChecking" xml:space="preserve"><value>Connecting…</value></data>
-  <data name="QqMusicCloseLogin" xml:space="preserve"><value>Close</value></data>
-  <data name="QqMusicCompleteLogin" xml:space="preserve"><value>Waiting for sign-in…</value></data>
-  <data name="QqMusicLoginHelp" xml:space="preserve"><value>Sign in with QQ or WeChat, then select Save.</value></data>
-  <data name="QqMusicLoginMissing" xml:space="preserve"><value>Please sign in first.</value></data>
-  <data name="QqMusicLoginTitle" xml:space="preserve"><value>QQ Music sign-in</value></data>
-  <data name="QqMusicNavigationBlocked" xml:space="preserve"><value>This page is unavailable.</value></data>
-  <data name="QqMusicOpening" xml:space="preserve"><value>Opening sign-in…</value></data>
-  <data name="QqMusicPageFailed" xml:space="preserve"><value>Unable to open sign-in. Try again later.</value></data>
-  <data name="QqMusicSaveFailed" xml:space="preserve"><value>Unable to save changes. Please retry.</value></data>
-  <data name="QqMusicSignIn" xml:space="preserve"><value>Sign in to QQ Music</value></data>
-  <data name="QqMusicSignOut" xml:space="preserve"><value>Sign out</value></data>
-  <data name="QqMusicStateConnected" xml:space="preserve"><value>Signed in</value></data>
-  <data name="QqMusicStateExpired" xml:space="preserve"><value>Sign-in expired. Please sign in again.</value></data>
-  <data name="QqMusicStateRejected" xml:space="preserve"><value>Unable to connect to QQ Music. Try again later.</value></data>
-  <data name="QqMusicStateSaved" xml:space="preserve"><value>Signed in</value></data>
-  <data name="QqMusicStateSignedOut" xml:space="preserve"><value>Sign in to get lyrics from QQ Music</value></data>
-  <data name="QqMusicStateStorageError" xml:space="preserve"><value>Unable to restore sign-in. Please sign in again.</value></data>
-  <data name="QqMusicUseLogin" xml:space="preserve"><value>Save</value></data>
-  <data name="QqMusicLoginReady" xml:space="preserve"><value>Signed in</value></data>
-  <data name="QqMusicSignInAgain" xml:space="preserve"><value>Sign in again</value></data>
   <data name="DlcVisualCppTitle" xml:space="preserve"><value>Microsoft Visual C++ Runtime</value></data>
   <data name="DlcVisualCppPurpose" xml:space="preserve"><value>Required by the NetEase Music enhancement.</value></data>
   <data name="DlcVisualCppShared" xml:space="preserve"><value>Managed by Windows and may be used by other apps.</value></data>

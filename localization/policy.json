@@ -6,6 +6,11 @@
         "value": "DropSpace",
         "reason": "Product brand"
       },
+      "ItemCountOne": {
+        "value": "{0} item",
+        "languages": ["pt-BR"],
+        "reason": "The Brazilian Portuguese singular is item. The plural is itens."
+      },
       "IslandIdleLogo": {
         "value": "Logo",
         "languages": ["zh-CN", "de-DE", "fr-FR"],

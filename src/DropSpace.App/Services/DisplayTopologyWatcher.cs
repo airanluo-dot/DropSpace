@@ -16,6 +16,9 @@ public sealed class DisplayTopologyWatcher : IDisposable
     private const uint ExtendedStyleNoActivate = 0x08000000;
     private const uint WindowMessageDisplayChange = 0x007E;
     private const uint WindowMessageSettingChange = 0x001A;
+    private const uint WmPowerBroadcast = 0x0218;
+    private const int PbtApmSuspend = 4;
+    private const int PbtApmResumeAutomatic = 0x12;
     private const string WindowClassName = "DropSpace.DisplayTopologyWatcher.v1";
     private static readonly object Gate = new();
     private static readonly Dictionary<nint, DisplayTopologyWatcher> Watchers = [];
@@ -53,6 +56,7 @@ public sealed class DisplayTopologyWatcher : IDisposable
     }
 
     public event EventHandler? Changed;
+    internal event EventHandler<bool>? SuspensionChanged;
 
     public nint WindowHandle { get; }
 
@@ -98,7 +102,8 @@ public sealed class DisplayTopologyWatcher : IDisposable
 
     private static nint StaticWindowProcedure(nint window, uint message, nint wParam, nint lParam)
     {
-        if (message is WindowMessageDisplayChange or WindowMessageSettingChange)
+        var power = message == WmPowerBroadcast && (wParam == PbtApmSuspend || wParam == PbtApmResumeAutomatic);
+        if (power || message is WindowMessageDisplayChange or WindowMessageSettingChange)
         {
             DisplayTopologyWatcher? watcher;
             lock (Gate)
@@ -107,7 +112,12 @@ public sealed class DisplayTopologyWatcher : IDisposable
             }
 
             if (watcher is not null)
-                NativeSubscriberNotification.Invoke(watcher.Changed, watcher, watcher._logger);
+            {
+                if (power)
+                    NativeSubscriberNotification.Invoke(watcher.SuspensionChanged, watcher, wParam == PbtApmSuspend, watcher._logger);
+                if (!power || wParam == PbtApmResumeAutomatic)
+                    NativeSubscriberNotification.Invoke(watcher.Changed, watcher, watcher._logger);
+            }
         }
 
         return DefWindowProc(window, message, wParam, lParam);
