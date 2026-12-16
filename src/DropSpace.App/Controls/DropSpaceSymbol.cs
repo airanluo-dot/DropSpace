@@ -46,7 +46,16 @@ public sealed partial class DropSpaceSymbol : PathIcon
     private void Resize(double size)
     {
         Width = Height = size;
+        // The paths are already in a 24-DIP coordinate space. An attached
+        // unit ScaleTransform can leave PathIcon entirely blank in WinUI.
+        // Reuse the same transform at other sizes, including after a dock move.
+        if (size == 24)
+        {
+            if (Data is { } native) native.Transform = null;
+            return;
+        }
         _scale.ScaleX = _scale.ScaleY = size / 24;
+        if (Data is { Transform: null } scaled) scaled.Transform = _scale;
     }
 
     private void Draw(string? key)
@@ -60,7 +69,7 @@ public sealed partial class DropSpaceSymbol : PathIcon
         // WinUI's compact path parser creates a geometry that can be assigned directly
         // to PathIcon.Data. Scaling the geometry keeps the icon's original 24-unit inset.
         var outline = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), SymbolPaths.For(key));
-        outline.Transform = _scale;
+        if (IconSize != 24) outline.Transform = _scale;
         Data = outline;
     }
 
