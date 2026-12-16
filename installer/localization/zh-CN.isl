@@ -19,5 +19,4 @@ CleanInstallTask=清洁安装（清空 DropSpace 本地数据）
 CleanInstallWarning=将永久删除当前用户的设置、剪贴板历史、文件副本、设备配对、Agent 授权、翻译密钥和已下载组件。所有版本共用这些数据。数据目录外的原文件会保留。
 CleanInstallFailed=未能清空 DropSpace 数据。请退出应用，检查数据目录后重试。
 CleanInstallTitle=清空 DropSpace 本地数据？
-CleanInstallProceed=清空并安装
 CleanInstallBlocked=无法安全清空数据。请关闭占用文件的程序，确保安装目录与数据目录分开。

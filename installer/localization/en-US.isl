@@ -19,5 +19,4 @@ CleanInstallTask=Clean install (delete all local DropSpace data)
 CleanInstallWarning=This permanently deletes settings, clipboard history, stored copies, device pairings, agent permissions, translation keys and downloaded components for the current Windows user. All DropSpace editions share this data. Original files outside the data folder are kept.
 CleanInstallFailed=Could not clear all DropSpace data. Close DropSpace, check the data folder and retry.
 CleanInstallTitle=Delete all local DropSpace data?
-CleanInstallProceed=Delete and install
 CleanInstallBlocked=Setup cannot safely clear the DropSpace data folder. Close files in use and choose a separate install folder.
