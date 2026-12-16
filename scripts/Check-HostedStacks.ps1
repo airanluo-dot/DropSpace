@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Candidate,[switch]$UseTrace)
+param([Parameter(Mandatory)][string]$Candidate,[switch]$UseTrace,[switch]$MusicWindow)
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Disposable desktop required'}
 . "$PSScriptRoot/HostedWindow.ps1"
@@ -52,7 +52,7 @@ foreach($build in 'b4','b5'){
  $s|ConvertTo-Json -Depth 6|Set-Content "$root/data/settings.json" -Encoding utf8NoBOM
  $exe=if($build -eq 'b4'){$previous}else{$Candidate}
  $publisher=Start-Process -PassThru -FilePath "$PWD/.local/player/HostedSession.exe" -ArgumentList @("$root/transport","stacks")
- $trace="$root/stacks.jsonl";$timer=[Diagnostics.Stopwatch]::StartNew();$app=$null;$window=[IntPtr]::Zero
+ $trace="$root/stacks.jsonl";$timer=[Diagnostics.Stopwatch]::StartNew();$app=$null;$window=[IntPtr]::Zero;$main=[IntPtr]::Zero
  $list=[Collections.Generic.List[object]]::new()
  $info=[ordered]@{stage="launch";progress=@();songs=@()}
  $report[$build]=$info
@@ -79,6 +79,19 @@ foreach($build in 'b4','b5'){
   $null=[OwnScreen]::ShowWindowAsync($window,3)
   $null=[OwnScreen]::SetForegroundWindow($window)
   Start-Sleep -Seconds 5
+  $main=$window
+  $info.independent=[bool]$MusicWindow
+  if($MusicWindow){
+    $handleFile="$root/second.txt"
+    powershell.exe -NoLogo -NoProfile -STA -File ./scripts/Open-HostedMusicWindow.ps1 -Process $app.Id -Main $main.ToInt64() -Dest $handleFile
+    if($LASTEXITCODE){throw 'Failed to reach window from the Music page'}
+    $window=[IntPtr][long]([IO.File]::ReadAllText($handleFile))
+    if([WakeCheck]::Sample($window,$app.Id) -lt 0){throw 'Window not responding'}
+    $null=[OwnScreen]::ShowWindowAsync($main,6)
+    $null=[OwnScreen]::ShowWindowAsync($window,3)
+    $null=[OwnScreen]::SetForegroundWindow($window)
+    Start-Sleep -Seconds 3
+  }
   $next=0
   $target="$PWD/receipts/probes-$build"
   $null=New-Item -ItemType Directory -Path $target
@@ -113,6 +126,7 @@ foreach($build in 'b4','b5'){
  }finally{
   if($app -and !$app.HasExited){
     if($window -ne [IntPtr]::Zero){$null=[OwnScreen]::Post($window,16,0,0)}
+    if($main -ne [IntPtr]::Zero -and $main -ne $window){$null=[OwnScreen]::Post($main,16,0,0)}
     if(!$app.WaitForExit(21000)){$app.Kill($true);$app.WaitForExit()}
     $info.exit=$app.ExitCode
   }
