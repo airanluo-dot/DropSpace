@@ -19,10 +19,18 @@ public sealed class AiLyricsPublication(LyricsDocument document, Func<bool> isCu
     public bool IsCurrent => isCurrent();
 }
 
-/// <summary>Optional offline translation. Model consent/download is separate from playback.</summary>
+internal sealed class NativeLyricsResourceChanged(string? modelId) : EventArgs
+{
+    public bool Affects(LyricsSettings settings) => LyricsReloadPolicy.UsesNativeResource(settings, modelId);
+}
+
+/// <summary>Shared translation owner. Offline is the default and service requests need an explicit profile.</summary>
 public sealed class AiLyricsService : IDisposable
 {
     private readonly AiModelPackageService _models;
+    // Native maintenance must never cancel or repeat an external, possibly billed POST.
+    private readonly AiLyricsWorkLifetime _connectedWork = new();
+    private LyricsSettings? _requestSettings;
     private readonly PlainHyLyricsCoordinator _serviceCoordinator;
     public TranslationProfileStore Profiles { get; }
     public ChatTranslationClient Connections { get; } = new();
@@ -141,6 +149,15 @@ public sealed class AiLyricsService : IDisposable
         InvalidateTranslation();
     }
 
+    private void InvalidateNativeResource(string? modelId)
+    {
+        if (!TryInvalidateTranslation(() => (_requestSettings ?? _presentationSettings) is not { } current ||
+            LyricsReloadPolicy.UsesNativeResource(current, modelId))) return;
+        _runtimeOptions.NotifyBackendChanged();
+        _residentRunner?.InvalidateExecutionStatus();
+        _circuit.Resume();
+    }
+
     public async Task RetryGpuAsync(CancellationToken token)
     {
         InvalidateExecutionConfiguration();
@@ -181,8 +198,8 @@ public sealed class AiLyricsService : IDisposable
         if (AiLyricsModelCatalog.FindSelectable(modelId) is null)
             throw new ArgumentException("This legacy model is available only for removal.", nameof(modelId));
         await _models.DownloadAsync(modelId, consent, progress, token, RuntimeExtractionMiB * 1_048_576, transferProgress).ConfigureAwait(false);
-        InvalidateExecutionConfiguration();
-        ModelDownloaded?.Invoke(this, EventArgs.Empty);
+        InvalidateNativeResource(modelId);
+        ModelDownloaded?.Invoke(this, new NativeLyricsResourceChanged(modelId));
     }
 
     public bool HasModelArtifacts(string modelId) => _models.HasArtifacts(modelId);
@@ -192,7 +209,7 @@ public sealed class AiLyricsService : IDisposable
 
     public Task DeleteModelAsync(string modelId, CancellationToken token)
     {
-        InvalidateExecutionConfiguration();
+        InvalidateNativeResource(modelId);
         return _work.MaintainAsync(cancellation => _models.DeleteAsync(modelId, cancellation), token);
     }
 
@@ -204,36 +221,27 @@ public sealed class AiLyricsService : IDisposable
         {
             // Transfer can coexist with inference. Activation replaces no live worker files.
             await _cudaPackage.DownloadAsync(consent, progress, token).ConfigureAwait(false);
-            InvalidateExecutionConfiguration();
-            await _work.MaintainAsync(cancellation =>
-            {
-                cancellation.ThrowIfCancellationRequested();
-                _runtimeOptions.NotifyBackendChanged();
-                return Task.CompletedTask;
-            }, token).ConfigureAwait(false);
-            ModelDownloaded?.Invoke(this, EventArgs.Empty);
+            InvalidateNativeResource(null);
+            await _work.MaintainAsync(_ => Task.CompletedTask, token).ConfigureAwait(false);
+            ModelDownloaded?.Invoke(this, new NativeLyricsResourceChanged(null));
         }
     }
 
     public Task DeleteCudaComponentsAsync(CancellationToken token)
     {
         if (_cudaPackage is null) throw new InvalidOperationException("CUDA components are unavailable.");
-        InvalidateExecutionConfiguration();
-        return _work.MaintainAsync(async cancellation =>
-        {
-            await _cudaPackage.RemoveAsync(cancellation).ConfigureAwait(false);
-            _runtimeOptions.NotifyBackendChanged();
-        }, token);
+        InvalidateNativeResource(null);
+        return _work.MaintainAsync(_cudaPackage.RemoveAsync, token);
     }
 
     public Task ClearCacheAsync(CancellationToken token)
     {
         InvalidateTranslation();
-        return _work.MaintainAsync(async cancellation =>
+        return _connectedWork.MaintainAsync(maintenance => _work.MaintainAsync(async cancellation =>
         {
             await _cache.ClearAsync(cancellation).ConfigureAwait(false);
             await RemoveLegacyCacheAsync(cancellation).ConfigureAwait(false);
-        }, token);
+        }, maintenance), token);
     }
 
     /// <summary>Retires queued UI progress synchronously, before cancellation/draining completes.</summary>
@@ -352,11 +360,13 @@ public sealed class AiLyricsService : IDisposable
             lock (_stateGate)
             {
                 if (!isCurrent()) return new(document, () => false);
+                _requestSettings = settings;
                 _activeRequest = request = new MediaWorkCancellation(token);
             }
             try
             {
-                var translated = await _work.RunAsync(cancellation => TranslatePreparedCoreAsync(query, document, settings,
+                var owner = settings.TranslationSource == LyricsTranslationSource.BuiltIn ? _work : _connectedWork;
+                var translated = await owner.RunAsync(cancellation => TranslatePreparedCoreAsync(query, document, settings,
                     targetLanguage, cancellation, progress, fence => isCurrent = fence), document, request.Token).ConfigureAwait(false);
                 return new(translated, isCurrent);
             }
@@ -579,6 +589,7 @@ public sealed class AiLyricsService : IDisposable
         if (_residentRunner is not null) _residentRunner.ExecutionStatusChanged -= OnExecutionStatusChanged;
         InvalidateTranslation();
         Interlocked.Increment(ref _settingsRevision);
+        _connectedWork.Dispose();
         _work.Dispose();
         Connections.Dispose();
         if (_ownsBackend) _backend.Dispose();

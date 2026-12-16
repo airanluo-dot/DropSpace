@@ -13,6 +13,11 @@ public sealed class MediaAgentDomain : AppAgentDomain
         MusicWindowService musicWindow, Volume.WindowsVolumeActivityService volume)
     {
         var ai=experience.AiLyrics;
+        void RequireNativeRuntime()
+        {
+            if (main.Settings.Lyrics.TranslationSource != DropSpace.Core.Models.LyricsTranslationSource.BuiltIn)
+                throw new AppAgentCommandException("action_unavailable", "Local inference is inactive.");
+        }
         object MusicState() => new { media.IsAvailable,media.AvailabilityReason,media.AvailableSources,session=media.Current with { Artwork=null },view.PositionSeconds,view.DurationSeconds,view.PositionEstimated,view.ControlError };
         object EnhancementState() => new { netease.IsBusy,netease.IsEnhanced,netease.IsManaged,netease.Status,netease.Error };
         Add("music.state","Read current media capabilities, source, position and availability; album image bytes are excluded.",false,"",(a,t)=>Value(MusicState()));
@@ -32,8 +37,8 @@ public sealed class MediaAgentDomain : AppAgentDomain
         Add("lyrics.get","Read current lyrics, translated lines, status and active line. Settings use settings.patch.",false,"",(a,t)=>Value(new { view.LyricsStatus,view.LyricsStatusText,view.LyricsLines,view.CurrentLyricIndex,view.CurrentLyricText,view.SecondaryLyricText }));
         Add("lyrics.clear_cache","Ask in the native app before clearing the existing lyrics/translation cache.",true,"",async(a,t)=>{if(!await desktop.ConfirmAsync("lyrics.clear_cache",strings.Get("AiLyricsClearCacheConfirm"),t))return Result(new { status="cancelled" });await experience.ClearLyricsCacheAsync(t);return Done();});
         Add("ai.status","Read actual AI execution/backend state and cache status; this is not a capability claim about untested hardware.",false,"",(a,t)=>Value(new { ai.TranslationState,ai.TranslationPaused,ai.ActualBackend,ai.CacheMigrationFailed,execution=ai.GetExecutionStatus(main.Settings.Lyrics) }));
-        Add("ai.resume","Resume translation after its existing circuit pause.",true,"",(a,t)=>{ai.ResumeTranslation();return Value(new { ai.TranslationState,ai.TranslationPaused });});
-        Add("ai.retry_gpu","Run the existing GPU retry path and report resulting execution state.",true,"",async(a,t)=>{await ai.RetryGpuAsync(t);return Result(ai.GetExecutionStatus(main.Settings.Lyrics));});
+        Add("ai.resume","Resume translation after its existing circuit pause.",true,"",(a,t)=>{RequireNativeRuntime();ai.ResumeTranslation();return Value(new { ai.TranslationState,ai.TranslationPaused });});
+        Add("ai.retry_gpu","Run the existing GPU retry path and report resulting execution state.",true,"",async(a,t)=>{RequireNativeRuntime();await ai.RetryGpuAsync(t);return Result(ai.GetExecutionStatus(main.Settings.Lyrics));});
         Add("ai.model_inspect","Inspect a declared local lyric model's installed resources. Model downloads/deletion use dlc commands.",false,"id!:string",async(a,t)=>Result(await ai.InspectModelAsync(String(a,"id",max:128),t)));
         Add("music.netease_inspect","Inspect the existing managed NetEase enhancement.",false,"",async(a,t)=>{await netease.InspectAsync();return Result(EnhancementState());});
         Add("music.netease_install","Ask in the native app before deploying or reinstalling the managed NetEase enhancement; returns actual state.",true,"reinstall:boolean",async(a,t)=>{if(!await desktop.ConfirmAsync("music.netease_install",strings.Get("NeteaseEnhancementConfirmBody"),t))return Result(new { status="cancelled" });await netease.EnhanceAsync(Boolean(a,"reinstall"));return Result(EnhancementState());});
