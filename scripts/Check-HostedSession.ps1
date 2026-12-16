@@ -108,12 +108,15 @@ try {
       $restored=$true
       $wasIconic=[OwnScreen]::IsIconic($handle)
       Write-Host "Observed minimized before restore: $wasIconic"
-      if($handle){$null=[OwnScreen]::ShowWindowAsync($handle,9)}
+      if($handle){
+        $null=[OwnScreen]::ShowWindowAsync($handle,3)
+        $null=[OwnScreen]::SetForegroundWindow($handle)
+      }
     }
     if($sampleIndex -lt $times.Count -and $clock.ElapsedMilliseconds -ge $times[$sampleIndex]){
       $sampleIndex++
       $area=[OwnScreen]::Read($handle,$app.Id)
-      if(!$area){Write-Host "Occluded fixture at index $sampleIndex"}
+      if(!$area){Write-Host "Occluded fixture at index $sampleIndex minimized $([OwnScreen]::IsIconic($handle))"}
       if($area){
         $pic=[Drawing.Bitmap]::new($area[2],$area[3])
         $g=[Drawing.Graphics]::FromImage($pic)

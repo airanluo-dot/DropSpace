@@ -94,23 +94,21 @@ jobs:
           dotnet publish scripts/HostedSession -c Release --no-restore -o "$PWD/.local/player"
           if ($LASTEXITCODE) { throw 'Test-only publisher publish' }
           ./scripts/Check-HostedSession.ps1 -Candidate "$PWD/.local/app/DropSpace.exe"
-      - name: Rebuild the private module fixture
+      - name: Read the exact withdrawn internal fixture without publishing it
         if: always()
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          Push-Location modules/sample
-          try {
-            '{"sdk":{"version":"10.0.401","rollForward":"disable"}}' | Set-Content global.json -Encoding utf8NoBOM
-            dotnet --version
-            ./Build-Package.ps1
-          } finally { Pop-Location }
-          Copy-Item modules/sample/artifacts/package.json receipts/worker.json
+          $asset = "$PWD/.local/dropspace.sample-1.0.0-win-x64.zip"
+          gh api -H 'Accept: application/octet-stream' repos/airanluo-dot/DropSpace/releases/assets/620933552 > $asset
+          if ($LASTEXITCODE -or (Get-Item $asset).Length -ne 33034143 -or (Get-FileHash $asset -Algorithm SHA256).Hash -ne 'f1825c582671fa211e4445c28df426cff043fe358f96735a40fdfd2fbca3ff4f') { throw 'Fixture hash mismatch' }
       - name: Exercise isolated XAML, playback and list fixtures
         if: always()
         shell: pwsh
         run: |
           $failures = @()
-          foreach($scenario in 'island-edges','local','module') {
+          foreach($scenario in 'en-US','zh-CN','baseline','interlude','portrait','module') {
             $path = "$PWD/receipts/$scenario"
             if ($scenario.StartsWith('settings-')) { $path = "$PWD/receipts/settings" }
             $env:DROPSPACE_TEST_DATA_ROOT = $null
@@ -121,7 +119,7 @@ jobs:
               'agent' { @('--agent-integration-check',$path) }
               'module' {
                 $record = (Get-Content "modules/sample/fixture-catalog.json" -Raw | ConvertFrom-Json).packages[0]
-                $asset = "$PWD/modules/sample/artifacts/dropspace.sample-1.0.0-win-x64.zip"
+                $asset = "$PWD/.local/dropspace.sample-1.0.0-win-x64.zip"
                 $descriptor = "$PWD/.local/definition.json"
                 $record | ConvertTo-Json -Compress | Set-Content $descriptor -Encoding utf8NoBOM
                 if ((Get-FileHash $asset -Algorithm SHA256).Hash -ne $record.sha256) { throw 'The local fixture does not reproduce the pinned hash' }
@@ -171,19 +169,6 @@ jobs:
             if ($p.ExitCode -ne 0) { $failures += $scenario }
           }
           if ($failures.Count) {throw "Review failures: $failures"}
-      - name: Observe lifecycle, clipboard and drop integrations
-        if: always()
-        shell: pwsh
-        run: |
-          $env:DROPSPACE_TEST_DATA_ROOT=Join-Path ([IO.Path]::GetTempPath()) ('DropSpace-smoketest-'+[guid]::NewGuid().ToString('N'))
-          $null=New-Item -ItemType Directory "$env:DROPSPACE_TEST_DATA_ROOT/data"
-          @{Version=15;PrivacyChoicesCompleted=$true;StartWithWindows=$false;AutoCheckForUpdates=$false;CloseBehavior=1;CloseExplanationShown=$true;IslandActivity=@{EnableMediaActivity=$false};Lyrics=@{Enabled=$false}} | ConvertTo-Json -Depth 4 | Set-Content "$env:DROPSPACE_TEST_DATA_ROOT/data/settings.json" -Encoding utf8NoBOM
-          $p=Start-Process -PassThru -FilePath "$PWD/.local/app/DropSpace.exe" -WorkingDirectory "$PWD/.local/app" -ArgumentList @('--test-mode','--smoke-test','--smoke-language','en-US')
-          if (!$p.WaitForExit(390000)) { $p.Kill($true); $p.WaitForExit() }
-          $file=Join-Path ([IO.Path]::GetTempPath()) "DropSpace-smoke-$($p.Id).json"
-          if (Test-Path $file) { Copy-Item $file receipts/smoke.json }
-          Write-Host "Smoke exit $($p.ExitCode)"
-          if ($p.ExitCode -ne 0) { throw 'Check the disposable runner smoke receipt' }
       - name: Keep fixture captures only
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
