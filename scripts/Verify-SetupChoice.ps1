@@ -169,7 +169,7 @@ Set-ItemProperty $startup -Name DropSpace -Value 'TestOnly'
 Set-ItemProperty $startup -Name $keepName -Value 'Keep'
 function Has-QAEntry([string]$Name){
  $s=& "$env:WINDIR\System32\cmdkey.exe" "/list:$Name"
- return ($s -join ' ').Contains($Name)
+ return !!($s | Where-Object { $_.Trim() -like 'Target:*' -and $_.EndsWith($Name) })
 }
 foreach($id in $name,$orphan,$other){
  & "$env:WINDIR\System32\cmdkey.exe" "/generic:$id" '/user:isolated-profile' '/pass:disposable-fixture'|Out-Null
@@ -196,6 +196,7 @@ try{
  Wiz-Dialog 'accept' 6
  Wiz-Finish 'accept'
  Verify (!(Test-Path $root)) 'The confirmed interactive reset clears the data root'
+ Write-Host "Target presence normal $(Has-QAEntry $name) orphan $(Has-QAEntry $orphan) unrelated $(Has-QAEntry $other)"
  Verify (!(Has-QAEntry $name) -and !(Has-QAEntry $orphan) -and (Has-QAEntry $other)) 'Only the exact app translation target format is cleared, including an orphan'
  Verify ((Get-ItemProperty $startup).$keepName -eq 'Keep' -and !(Get-ItemProperty $startup).DropSpace) 'Only DropSpace startup state was cleared'
  Verify ([IO.File]::ReadAllText("$outside/keep.txt") -eq 'external') 'External originals survive a nested directory junction and a custom path'
