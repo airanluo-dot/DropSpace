@@ -348,6 +348,22 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
         _lastGpuSettingGeneration = generation;
     }
 
+    // A cold CPU-only launch that cannot fit should not read gigabytes of
+    // weights on every track. A resident worker already owns that memory.
+    // Busy queues, GPU requests and retiring workers defer to final admission.
+    internal void CheckColdCpuMemory(AiLyricsModelDescriptor model)
+    {
+        if (_options.GpuEnabled || _disposed || !_operation.Wait(0)) return;
+        try
+        {
+            if (_session is not null || !_cleanup.IsCompletedSuccessfully || _options.GpuEnabled ||
+                LocalInferenceProcess.InferenceGate.CurrentCount == 0) return;
+            CpuInferenceMemoryPolicy.EnsureAvailable(ResidentInferenceMemoryPolicy.MaximumBytes(model.Sha256, "cpu"),
+                _readMemorySnapshot);
+        }
+        finally { _operation.Release(); }
+    }
+
     private bool ShouldUseGpu(string modelHash) => _options.GpuEnabled &&
         (!_gpuFailedModels.TryGetValue(modelHash, out var failedAt) || Stopwatch.GetElapsedTime(failedAt) >= GpuRetryDelay);
 

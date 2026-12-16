@@ -468,6 +468,7 @@ public sealed class AiLyricsService : IDisposable
             }
             // Resource admission is recoverable when host memory becomes available.
             // It is not an inference/model failure and must not trip the failure circuit.
+            LyricsRequestTrace.Active?.Write("ai-resource-admission", new { outcome = nameof(LyricsTranslationOutcome.ResourcesUnavailable) });
             SetState(statusGeneration, AiLyricsTranslationState.ResourcesUnavailable);
             return LyricsLanguagePolicy.FailPending(document, "inference-resources-unavailable");
         }

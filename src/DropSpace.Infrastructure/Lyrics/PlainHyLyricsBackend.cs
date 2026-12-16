@@ -18,6 +18,12 @@ public sealed class PlainHyLyricsPackageResolver(AiModelPackageService models, A
     CudaLyricsRuntimePackage? cuda = null)
     : IAiLyricsPackageResolver
 {
+    private readonly Action<AiLyricsModelDescriptor>? _checkColdMemory;
+
+    public PlainHyLyricsPackageResolver(AiModelPackageService models, AiLyricsRuntimePackage runtime,
+        CudaLyricsRuntimePackage? cuda, PersistentPlainLyricsRunner resident) : this(models, runtime, cuda) =>
+        _checkColdMemory = resident.CheckColdCpuMemory;
+
     public async Task<AiLyricsResolvedPackage?> ResolveAsync(string selectionId, LyricsQuery query,
         LyricsDocument source, string targetLanguage, CancellationToken token)
     {
@@ -26,7 +32,7 @@ public sealed class PlainHyLyricsPackageResolver(AiModelPackageService models, A
         if (descriptor is null) return null;
         source = LyricsLanguagePolicy.IdentifyProviderTranslations(source);
         if (LyricsLanguagePolicy.EligibleIndices(source, targetLanguage).Length == 0) return null;
-        var model = await models.GetInstalledPathAsync(selectionId, token).ConfigureAwait(false);
+        var model = await models.GetInstalledPathAsync(selectionId, token, _checkColdMemory).ConfigureAwait(false);
         if (model is null) return null;
         var executable = await runtime.EnsureExecutableAsync(token).ConfigureAwait(false);
         // Plain generation uses exactly the evaluated template; no JSON or token-count subprocess.
