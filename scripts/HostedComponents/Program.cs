@@ -1,3 +1,5 @@
+using System.IO.Compression;
+using System.Diagnostics.Tracing;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -39,52 +41,75 @@ var extra=Path.Combine(runtime,"unrelated");
 File.WriteAllText(extra,"Other component");
 using var store=new AiModelPackageService(models);
 using var network=new HttpRangeDownloader();
-const string cudaHash="da8742d806541edf452061eec408f645be704445952a93895bc8e9d6a200215a";
-CudaLyricsRuntimePackage Package(string path,string tag,string commit){
-  var file=Path.Combine(path,"cuda-runtime-manifest.json");
-  Test(Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(file)))==cudaHash,"Bound CUDA component "+tag);
-  string? Resource(string key)=>key switch {
-   CudaLyricsRuntimePackage.ManifestResourceName => file,
-   CudaLyricsRuntimePackage.DownloadResourceName => Path.Combine(path,"cuda-runtime-download.json"), _=>null};
-  return new(key=>Resource(key) is {} f?File.OpenRead(f):null,runtime,network,tag,commit);
+const string cudaHash="45b11efea48bc5fadd631b7934c74c981e10dc2c0e4a00d511eca79840b70ba2";
+const string oldHash="da8742d806541edf452061eec408f645be704445952a93895bc8e9d6a200215a";
+var oldFolder=Directory.CreateDirectory(Path.Combine(runtime,CudaLyricsRuntimePackage.PackageId,oldHash)).FullName;
+var oldFile=Path.Combine(args[0],"previous.zip");
+using(var stream=File.OpenRead(oldFile)){
+ Test(Convert.ToHexStringLower(await SHA256.HashDataAsync(stream,token))=="79e8deb4f8c35e7c9c94da0efa0752826bafe510fcb1e54da23062f2d6f40a0b","Historical CUDA archive hash");
+ using var zip=new ZipArchive(stream);
+ foreach(var member in new[]{"plain-lyrics-worker-cuda.exe","cublas64_13.dll","cublasLt64_13.dll","LICENSE-llama.cpp","LICENSE-CUDA.txt"})
+  zip.GetEntry(member)!.ExtractToFile(Path.Combine(oldFolder,member));
 }
-var first=Package(args[0],"v1.4.0-beta.4","64ce7e9a9c6990bfa1c2353b777b091c60089030");
-var next=Package(args[1],"v1.4.0-beta.5",Environment.GetEnvironmentVariable("CANDIDATE_SHA")!);
-Test(first.DownloadBytes==540873572 && first.DownloadBytes==next.DownloadBytes, "Both host descriptors identify the same CUDA payload");
+var manifestPath=Path.Combine(args[1],"cuda-runtime-manifest.json");
+Test(Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(manifestPath)))==cudaHash,"Reviewed independent CUDA v2");
+Stream? Open(string key)=>key switch {
+   CudaLyricsRuntimePackage.ManifestResourceName => File.OpenRead(manifestPath),
+   CudaLyricsRuntimePackage.DownloadResourceName => File.OpenRead(Path.Combine(args[1],"cuda-runtime-download.json")), _=>null};
+var next=new CudaLyricsRuntimePackage(Open,runtime,network);
+using var audit=new Transfers();
+var pre=await next.InspectAsync(token);
+Test(!pre.IsInstalled&&pre.UpdateDownloadBytes==116502658&&next.DownloadBytes==540846864,"Only the worker is expected on a valid v1 installation");
+using(var previous=await next.OpenWorkerLeaseAsync(AiLyricsModelCatalog.PreviousPlain.Sha256,token)){
+ Test(previous.ComponentId==CudaLyricsRuntimePackage.PackageId&&previous.ExecutablePath.StartsWith(oldFolder),"Previous Q8 weights can use an existing v1 worker");
+}
+Test(!next.HasCompatibleFiles(small.Sha256),"New Q8 weights cannot be sent to the retired worker");
 foreach(var what in new[]{"CUDA","Model"}){
  var rejected=false;
  try {
-  if(what=="CUDA")await first.DownloadAsync(false,null,token);
+  if(what=="CUDA")await next.DownloadAsync(false,null,token);
   else await store.DownloadAsync(small.Id,false,null,token);
  }catch(InvalidOperationException){rejected=true;}
  Test(rejected,"Consent required "+what);
 }
 var bad=new List<string>();
 try {
- await ExpectCancel((ct,r)=>first.DownloadAsync(true,r,ct),"Cancel an in-progress CUDA download");
- var interrupted=await first.InspectAsync(token);
- Test(!interrupted.IsInstalled&&interrupted.HasArtifacts,"CUDA partial invisible to activation");
+ await ExpectCancel((ct,r)=>next.DownloadAsync(true,r,ct),"Cancel an in-progress CUDA worker download");
+ var interrupted=await next.InspectAsync(token);
+ Test(!interrupted.IsInstalled && interrupted.HasArtifacts && next.HasCompatibleFiles(AiLyricsModelCatalog.PreviousLargePlain.Sha256),"Cancellation retains old working installation");
  var clock=Stopwatch.StartNew();
- await first.DownloadAsync(true,null,token);
- outcomes.Add(new {type="cuda",ms=clock.ElapsedMilliseconds,bytes=first.InstalledBytes});
- Test(first.HasInstalledFiles && next.HasInstalledFiles && (await next.InspectAsync(token)).IsInstalled,"CUDA complete across versions");
- var worker=await first.EnsureWorkerAsync(token);
+ await next.DownloadAsync(true,null,token);
+ outcomes.Add(new {type="worker",ms=clock.ElapsedMilliseconds,bytes=next.InstalledBytes,requests=audit.Worker,libraries=audit.Libraries});
+ Test(audit.Worker>0 && audit.Libraries==0 && audit.Full==0, "Upgrade traffic was worker only");
+ Test(next.HasInstalledFiles && (await next.InspectAsync(token)).IsInstalled,"CUDA inventory complete");
+ var worker=await next.EnsureWorkerAsync(token);
  var stamp=File.GetLastWriteTimeUtc(worker);
  using(var lease=await next.OpenWorkerLeaseAsync(token)){
-  Test(lease.ExecutablePath==worker&&File.GetLastWriteTimeUtc(worker)==stamp,"Reopen installed CUDA and verify all libraries with no second download");
+  Test(lease.ExecutablePath==worker&&File.GetLastWriteTimeUtc(worker)==stamp,"Reopen installed CUDA with all libraries verified");
+  var denied=false;
+  try{using var replacement=File.Open(lease.ExecutablePath,FileMode.Open,FileAccess.Write,FileShare.ReadWrite);}catch(IOException){denied=true;}
+  Test(denied,"Worker locked under lease");
  }
- // Test-only disposable copy. Neither the launcher nor a GPU is invoked.
  var library=Path.Combine(Path.GetDirectoryName(worker)!,"cublas64_13.dll");
- using(var file=new FileStream(library,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){
-    var value=file.ReadByte();file.Position=0;file.WriteByte((byte)(value^1));
+ using(var body=new FileStream(library,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){
+    var value=body.ReadByte();body.Position=0;body.WriteByte((byte)(value^1));
  }
  var invalid=false;
  try{using var lease=await next.OpenWorkerLeaseAsync(token);}
- catch(Exception e)when(e is FileNotFoundException or InvalidDataException or IOException){invalid=true;}
- Test(invalid,"A modified CUDA dependency is rejected before use");
+ catch(Exception e)when(e is InvalidDataException or IOException){invalid=true;}
+ Test(invalid && !(await next.InspectAsync(token)).IsInstalled,"A modified dependency cannot activate and can be repaired");
+ var calls=audit.Worker;
+ await next.DownloadAsync(true,null,token);
+ Test(next.HasInstalledFiles && audit.Worker==calls && audit.Libraries==0 && File.GetLastWriteTimeUtc(worker)==stamp,
+     "Local validated v1 libraries repair a v2 dependency without any network or worker replacement");
  await next.RemoveAsync(token);
- Test(!next.HasInstalledFiles&&File.Exists(keep)&&File.Exists(extra),"Remove CUDA without disturbing other files");
-}catch(Exception ex) {bad.Add("CUDA "+ex.GetType().Name);Console.WriteLine("CUDA stage "+ex.GetType().Name);}
+ Test(!next.HasInstalledFiles && !(await next.InspectAsync(token)).HasArtifacts && File.Exists(keep)&&File.Exists(extra),"Remove only CUDA-owned files");
+ clock.Restart();
+ await next.DownloadAsync(true,null,token);
+ Test(audit.Worker>calls && audit.Libraries>0 && audit.Full==0 && (await next.EnsureWorkerAsync(token))==worker, "Cold install uses both split archives and verifies all DLLs");
+ outcomes.Add(new {type="cold",ms=clock.ElapsedMilliseconds,requests=audit.Worker,libraries=audit.Libraries});
+ await next.RemoveAsync(token);
+}catch(Exception ex) {bad.Add("CUDA "+ex.GetType().Name);Console.WriteLine("CUDA stage "+ex.GetType().Name+" "+ex.StackTrace);}
 try {
  await ExpectCancel((ct,r)=>store.DownloadAsync(small.Id,true,r,ct),"Cancel an in-progress model download");
  var partial=await store.InspectAsync(small.Id,token);
@@ -112,5 +137,19 @@ sealed class BlockNetwork:HttpMessageHandler{
  public int Calls;
  protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken token){
     Calls++;throw new IOException("Offline fixture");
+ }
+}
+
+sealed class Transfers:EventListener{
+ public int Worker,Libraries,Full;
+ protected override void OnEventSourceCreated(EventSource source){
+   if(source.Name=="System.Net.Http")EnableEvents(source,EventLevel.Informational);
+ }
+ protected override void OnEventWritten(EventWrittenEventArgs e){
+   if(e.EventName!="RequestStart"||e.Payload==null||e.Payload.Count<4||e.Payload[1]?.ToString()!="github.com")return;
+   var path=e.Payload[3]?.ToString()?.Split('?')[0]??"";
+   if(path.Contains("DropSpace-CUDA-Worker-"))Interlocked.Increment(ref Worker);
+   else if(path.Contains("DropSpace-cuBLAS13-"))Interlocked.Increment(ref Libraries);
+   else if(path.Contains("DropSpace-CUDA-llama-"))Interlocked.Increment(ref Full);
  }
 }

@@ -62,86 +62,31 @@ jobs:
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
           dotnet-version: 10.0.401
-      - name: Prepare a private preview and verify the two offline suites
+      - name: Download and resume actual model and component packages in temporary stores
         shell: pwsh
         run: |
-          $null = New-Item -ItemType Directory -Path .local,receipts
-          [IO.File]::WriteAllText("$PWD/.local/preview-id",[Guid]::NewGuid().ToString("N"))
-          [ordered]@{ commit = (git rev-parse HEAD); app = (git rev-parse HEAD:src); interactive = [Environment]::UserInteractive; os = [Environment]::OSVersion.Version.ToString() } | ConvertTo-Json | Set-Content receipts/system.json
-          Get-Content receipts/system.json
-          dotnet restore tests/DropSpace.Core.Tests --locked-mode -p:Configuration=Release
-          if ($LASTEXITCODE) {throw 'Core restore'}
-          dotnet test tests/DropSpace.Core.Tests -c Release --no-restore
-          if ($LASTEXITCODE) {throw 'Core assertions'}
-          dotnet restore tests/DropSpace.LyricsReplay --locked-mode -p:Configuration=Release
-          if ($LASTEXITCODE) {throw 'Lyrics restore'}
-          dotnet run --project tests/DropSpace.LyricsReplay -c Release --no-restore
-          if ($LASTEXITCODE) {throw 'Lyrics assertions'}
-      - name: Stage the exact offline language identifier
-        shell: pwsh
-        run: ./scripts/Stage-LyricsLanguageModel.ps1
-      - name: Build the self-contained isolated Windows app
-        shell: pwsh
-        run: |
-          $target = "$PWD/src/DropSpace.App/Services/Diagnostics/AgentIntegrationCheck.cs"
-          Copy-Item scripts/HostedConnectionView.cs src/DropSpace.App/Services/Diagnostics/
-          $code = [IO.File]::ReadAllText($target)
-          $code = $code.Replace('            var catalogue = await ClientAsync("Catalog");', '            await ExerciseConnectionView(services, page, output, Check);' + [Environment]::NewLine + '            var catalogue = await ClientAsync("Catalog");')
-          [IO.File]::WriteAllText($target, $code)
-          $project = 'src/DropSpace.App/DropSpace.App.csproj'
-          dotnet restore $project --locked-mode -p:Configuration=Debug -p:Platform=x64 -p:SelfContained=true -p:WindowsAppSDKSelfContained=true -p:PublishSingleFile=false
-          if ($LASTEXITCODE) {throw 'Restore failed'}
-          dotnet publish $project -c Debug --no-restore -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:AppxPackageSigningEnabled=false -p:GenerateAppxPackageOnBuild=false -p:PublishSingleFile=false -o "$PWD/.local/app"
-          if ($LASTEXITCODE) {throw 'Publish failed'}
-      - name: Restore the same or a different track while all presentations have stopped
-        shell: pwsh
-        run: |
-          $file = 'scripts/HostedSession/Program.cs'
-          $code = [IO.File]::ReadAllText("$PWD/$file")
-          $code = $code.Replace('track <= 14', 'track <= 6').Replace('i<=282','i<=17').Replace('i==282','i==17')
-          $code = $code.Replace('track%4==0 && i==80','i==4').Replace('track%4==0 && i==130','i==10').Replace('if (i is 12 or 142 or 276)', 'if(i==7 && (track==3 || track==5)) Metadata((track+6).ToString("D2")); if (i is 12 or 15)')
-          [IO.File]::WriteAllText("$PWD/$file", $code)
-          $file='scripts/Check-HostedAlbum.ps1'
-          $code=[IO.File]::ReadAllText("$PWD/$file").Replace('$count -lt 40','$count -lt 12').Replace('TotalMinutes -lt 78','TotalMinutes -lt 4').Replace('Milliseconds 350','Milliseconds 80')
-          [IO.File]::WriteAllText("$PWD/$file", $code)
-          dotnet restore scripts/HostedSession --locked-mode
-          if($LASTEXITCODE){throw 'Publisher restore'}
-          dotnet publish scripts/HostedSession -c Release --no-restore -o "$PWD/.local/player"
-          if($LASTEXITCODE){throw 'Publisher build'}
-          ./scripts/Check-HostedAlbum.ps1 -Candidate "$PWD/.local/app/DropSpace.exe"
-
-      - name: Keep fixture captures only
+          $null=New-Item -Type Directory .local,receipts
+          python scripts/stage-reviewed-cuda-metadata.py
+          if($LASTEXITCODE){throw 'CUDA metadata staging'}
+          $prior="$PWD/.local/previous"
+          $null=New-Item -Type Directory $prior
+          $files=@{
+            'cuda-runtime-download.json'='1d717d29d4dcdcab8a4aa869943fd6f490289cc30bcd1a6301353eeaccd1a2b4'
+            'cuda-runtime-manifest.json'='da8742d806541edf452061eec408f645be704445952a93895bc8e9d6a200215a'
+          }
+          foreach($name in $files.Keys){
+            curl.exe --silent --fail --show-error --location --retry 2 -o "$prior/$name" "https://github.com/airanluo-dot/DropSpace/releases/download/v1.4.0-beta.4/$name"
+            if($LASTEXITCODE -or (Get-FileHash "$prior/$name").Hash -ne $files[$name]){throw 'Wrong baseline'}
+          }
+          curl.exe --fail --silent --show-error --location --retry 2 --max-filesize 540873572 -o "$prior/previous.zip" "https://github.com/airanluo-dot/DropSpace/releases/download/cuda-llama-cpp-v0.5.0-cuda13-win-x64-v1/DropSpace-CUDA-llama-cpp-v0.5.0-cuda13-win-x64-v1.zip"
+          if($LASTEXITCODE){throw 'Missing previous CUDA'}
+          dotnet restore scripts/HostedComponents --locked-mode
+          if($LASTEXITCODE){throw 'DLC check restore'}
+          dotnet run --project scripts/HostedComponents -c Release --no-restore -- "$prior" "$PWD/artifacts/cuda-runtime/win-x64"
+          if($LASTEXITCODE){throw 'Review DLC component evidence'}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: beta5-review-${{ github.run_id }}
-          path: |
-            receipts/album/*
-            receipts/system.json
-            receipts/*-*-*.jsonl
-            receipts/QqMusic.json
-            receipts/Combined.json
-            receipts/NetEase.json
-            receipts/module-failed.json
-            receipts/smtc/??*.jsonl
-            receipts/smtc/timing.json
-            receipts/smtc/controls.json
-            receipts/worker.json
-            receipts/smoke.json
-            receipts/glass/*/*.json
-            receipts/interactive/*/receipt.json
-            receipts/b4/*
-            receipts/b5/*
-            receipts/*/*.png
-            receipts/*/receipt.json
-            receipts/*/manifest.json
-            receipts/interactive/*-result.json
-            receipts/interactive/session-probe/receipt.json
-            receipts/interactive/beta2-performance/receipt.json
-            receipts/settings/settings-*.json
-            receipts/*/stage.json
-            receipts/*/checks.json
-            receipts/*/current.json
-            receipts/*/*-check/*.json
-            receipts/*/*-check/*.png
-          retention-days: 4
+          name: beta5-components-${{ github.run_id }}
+          path: receipts/components.json
+          if-no-files-found: error
