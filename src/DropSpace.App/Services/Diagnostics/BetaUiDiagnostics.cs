@@ -122,9 +122,9 @@ internal static partial class BetaUiDiagnostics
                     host.Content = new Grid();
                     host.Activate();
                 }
-                if (selection.RunTimers)
+                if (selection.RunOverlay)
                 {
-                    Stage(receipt, "construct-timer-overlay");
+                    Stage(receipt, "construct-overlay");
                     var monitor = services.GetRequiredService<MonitorLayoutService>().GetPrimaryMonitor();
                     var island = services.GetRequiredService<IslandExperienceCoordinator>();
                     var overlayView = services.GetRequiredService<OverlayViewModel>();
@@ -134,10 +134,14 @@ internal static partial class BetaUiDiagnostics
                     overlay = diagnosticOverlay;
                     receipt.Observations.Add(new
                     {
-                        stage = "timer-fixture", monitorDpi = monitor.Dpi, settings.Widgets.Layout.Expanded, dataRoot,
+                        stage = "overlay-fixture", monitorDpi = monitor.Dpi, settings.Widgets.Layout.Expanded, dataRoot,
                         nativeServices = "Widget sampling and system visual preferences only; other service dependencies remain uninitialized.",
                     });
-                    if (selection.RunOverlayLifecycle)
+                    if (selection.Name == "island-edges")
+                        await RunCaseAsync("island-dock-directions", receipt,
+                            () => CheckIslandEdgesAsync(diagnosticOverlay, monitor, overlayView, island,
+                                services.GetRequiredService<MediaViewModel>(), receipt, token));
+                    else if (selection.RunOverlayLifecycle)
                     {
                         await RunCaseAsync("overlay-first-frame-and-system-close", receipt,
                             () => CheckOverlayLifecycleAsync(diagnosticOverlay, overlayView, island,
