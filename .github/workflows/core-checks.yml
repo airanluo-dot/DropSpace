@@ -82,14 +82,6 @@ jobs:
           [IO.File]::WriteAllText($desktop,[IO.File]::ReadAllText($desktop).Replace('private static byte[] ReadDesktopPixels','internal static byte[] ReadDesktopPixels'))
           Copy-Item scripts/Beta7DockProbe.txt src/DropSpace.App/Beta7DockProbe.cs
           Copy-Item scripts/Beta7Widgets.txt src/DropSpace.App/Services/Diagnostics/Beta7Widgets.cs
-          $seek="$PWD/src/DropSpace.App/Views/Music/MusicLyricRow.cs"
-          $s=[IO.File]::ReadAllText($seek)
-          $s=$s.Replace('if (!button.Moved && button.IsLoaded','LyricSeekButton.Note("Click " + button.Moved); if (!button.Moved && button.IsLoaded')
-          $s=$s.Replace('private Point? _origin;','private Point? _origin; internal static void Note(string note){if (Environment.GetEnvironmentVariable("TAP_LOG") is {} log) System.IO.File.AppendAllText(log, note + Environment.NewLine);}')
-          $s=$s.Replace('base.OnPointerPressed(e);','Note("press " + _origin);base.OnPointerPressed(e);')
-          $s=$s.Replace('Moved = Math.Abs(at.X','Note("move " + at);Moved = Math.Abs(at.X')
-          $s=$s.Replace('base.OnPointerReleased(e);','Note("release " + Moved);base.OnPointerReleased(e);')
-          [IO.File]::WriteAllText($seek,$s)
           $diag="$PWD/src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.cs"
           $orig=[IO.File]::ReadAllText($diag)
           $hook='                    if (selection.Name == "island-edges")'
@@ -118,6 +110,18 @@ jobs:
           dotnet build scripts/HostedSession/HostedSession.csproj -c Release --no-restore -o "$PWD/.local/player"
           if ($LASTEXITCODE) {throw 'Transport build failed'}
           ./scripts/Check-LyricTap.ps1 -Candidate "$PWD/.local/app/DropSpace.exe"
+      - name: Observe window-only translation and interludes on the real controls
+        if: always() && steps.isolated.outcome == 'success'
+        shell: pwsh
+        run: |
+          $p=Start-Process -PassThru -FilePath "$PWD/.local/app/DropSpace.exe" -WorkingDirectory "$PWD/.local/app" -ArgumentList @('--music-window-check',"$PWD/.local/window",'--music-check-focus','interlude')
+          if(!$p.WaitForExit(55000)){ $p.Kill($true);throw 'Window check timed out' }
+          if(Test-Path .local/window/checks.json){
+            Copy-Item .local/window/checks.json receipts/window.json
+            $r=Get-Content receipts/window.json -Raw |ConvertFrom-Json
+            $r.checks|Group-Object Status|Select-Object Name,Count
+          }
+          if($p.ExitCode -ne 0){throw "Inspect window result $($p.ExitCode)"}
       - name: Exercise taskbar resize and page transitions
         if: always() && steps.isolated.outcome == 'success'
         shell: pwsh

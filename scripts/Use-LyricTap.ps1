@@ -71,6 +71,7 @@ try{
  Start-Sleep -Seconds 3
  $items=@(Get-Rows)
  $evidence.after=$items|Select-Object key,off,type
+ if(!@($items|Where-Object {$_.key -match 'Before the storm' -and $_.type -match 'Text'}).Count){throw 'Untimed lyrics were missing'}
  if(@($items|Where-Object {$_.key -match 'Jump to'}).Count){throw 'Untimed track retained seek actions'}
 }finally{
  $json=$evidence|ConvertTo-Json -Depth 6

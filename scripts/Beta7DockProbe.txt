@@ -40,13 +40,14 @@ public sealed partial class OverlayWindow
         {
             if (_taskbarAnchor is not {} a || _nativeRegionController.LastApplied is not {IsEmpty:false} r) return;
             Rect Box(FrameworkElement el) => el.TransformToVisual(Root).TransformBounds(new Rect(0,0,el.ActualWidth,el.ActualHeight));
+            var meter=Box((FrameworkElement)MusicCompact.FindName("SpectrumBars"));
             var b=Box(Surface);var c=Box(CompactContentScaleHost);var art=Box((FrameworkElement)MusicCompact.FindName("ArtworkHost"));
             var t=System.Diagnostics.Stopwatch.GetTimestamp();
             if (old!=0 && System.Diagnostics.Stopwatch.GetElapsedTime(old,t).TotalMilliseconds<2)return;
             old=t;
             measures.Add(new {rowId,phase,slot=new[]{a.AnchorX,a.AnchorY},x=AppWindow.Position.X,y=AppWindow.Position.Y, a.Centered,a.FromRight,a.FromBottom,
                 native=new[]{r.LeftPixels,r.TopPixels,r.WidthPixels,r.HeightPixels},
-                surface=new[]{b.X,b.Y,b.Width,b.Height},content=new[]{c.X,c.Y,c.Width,c.Height},art=new[]{art.X,art.Y,art.Width,art.Height},
+                meter=new[]{meter.X,meter.Y,meter.Width,meter.Height},surface=new[]{b.X,b.Y,b.Width,b.Height},content=new[]{c.X,c.Y,c.Width,c.Height},art=new[]{art.X,art.Y,art.Width,art.Height},
                 shift=new[]{SurfaceTransform.TranslateX,SurfaceTransform.TranslateY}, scale=_monitor.Scale,
                 progress=_motion.Current.CompactContent,active=HasActiveFrameSubscription,goal=_compactSurface.Width});
         }
@@ -68,8 +69,9 @@ public sealed partial class OverlayWindow
                 UpdateTaskbarLayout(layout);
                 media.Settings=saved with {IslandAppearance=saved.IslandAppearance with { TaskbarLeft=true, CenterOnLeftAlignedTaskbar=rowId=="centered", Resident=true },
                     Lyrics=saved.Lyrics with { Enabled=true, SecondaryLyrics=true },
-                    IslandActivity=saved.IslandActivity with {CompactDynamicWidth=true,ShowArtwork=true,ShowLyricsInCompact=true,ShowSpectrum=false}};
+                    IslandActivity=saved.IslandActivity with {CompactDynamicWidth=true,ShowArtwork=true,ShowLyricsInCompact=true,ShowSpectrum=true}};
                 media.Session=MediaSessionSnapshot.Empty with { SessionId="controlled",TrackTitle="Silent fixture",SourceAppUserModelId="Fixture", PlaybackState=MediaPlaybackState.Playing, Timeline=new(TimeSpan.Zero,TimeSpan.Zero,TimeSpan.FromMinutes(4),1,DateTimeOffset.UtcNow)};
+                media.Spectrum = new(AudioCaptureMode.ProcessLoopback,[0,.2,.4,.6,.8,1],1);
                 media.SetLyricsDocument(new(lines,LyricsProviderKind.LocalLrc));
                 media.LyricsStatus=LyricsQueryStatus.Found;
                 PointTo(0);
@@ -86,10 +88,11 @@ public sealed partial class OverlayWindow
                     while(!monitor.IsCancellationRequested && !slot.Centered){
                         var bytes=BetaUiDiagnostics.ReadDesktopPixels(roi);
                         var lo=int.MaxValue;var hi=-1;
+                        var counts=new int[76];
                         for(int n=0;n<bytes.Length;n+=4){
                             if(bytes[n]<175||bytes[n+1]>80||bytes[n+2]<175)continue;
                             var coord=vertical?n/4/roi.Width:n/4%roi.Width;
-                            lo=Math.Min(lo,coord);hi=Math.Max(hi,coord);
+                            if(++counts[coord]==8) {lo=Math.Min(lo,coord);hi=Math.Max(hi,coord);}
                         }
                         pixels.Add(new{rowId,phase,lo=hi<0?-1:lo,hi});
                         System.Threading.Thread.Sleep(4);

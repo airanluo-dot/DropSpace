@@ -22,7 +22,6 @@ try{
   if($publisher.HasExited -or $timer.Elapsed.TotalSeconds -gt 24){throw 'Publisher not ready'}
   Start-Sleep -Milliseconds 150
  }
- $env:TAP_LOG="$root/taplog.txt"
  $env:DROPSPACE_TEST_DATA_ROOT=$root
  $app=Start-Process -PassThru -FilePath $Candidate -WorkingDirectory (Split-Path $Candidate) -ArgumentList @('--test-mode','--smoke-language','en-US')
  do{
@@ -46,7 +45,6 @@ try{
  $null=New-Item -Type File "$root/transport/finish"
  if(!$publisher.WaitForExit(5200)){$publisher.Kill($true)}
  if($app -and !$app.HasExited){$app.Kill($true);$null=$app.WaitForExit(4000)}
- if(Test-Path "$root/taplog.txt"){Get-Content "$root/taplog.txt"|Select-Object -Last 24}
  if(Test-Path "$root/transport/publisher.jsonl"){
    $events=(Get-Content "$root/transport/publisher.jsonl"|ConvertFrom-Json).data
    $events|ConvertTo-Json|Set-Content "receipts/publisher.json"
