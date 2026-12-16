@@ -50,10 +50,8 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
                     !LyricsCandidateRules.HasAllRecordingEvidence(query, candidate.Match)) continue;
                 remaining--;
                 LyricsRequestTrace.Active?.Write("candidate-request", new { provider = "NetEase", candidate.Id, candidate.Title, candidate.Artist, candidate.Album, candidate.Duration, candidate.Score });
-                var document = await requests.TryAsync(() => ReadLyricsAsync(candidate, query, cancellationToken));
+                var document = await requests.TryAsync(() => ReadLyricsAsync(candidate, query, target, cancellationToken));
                 if (document.Lines.Count == 0) continue;
-                if (languageIdentifier is not null && target.Length > 0)
-                    document = await languageIdentifier.PrepareAsync(document, target, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (recovered && LyricsMatcher.Score(query, document.Match!) >= 4)
                 {
@@ -94,11 +92,10 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
         Number(root, "code") == 200 && root.TryGetProperty("result", out var result) &&
         result.ValueKind == JsonValueKind.String;
 
-    private async Task<LyricsDocument> ReadLyricsAsync(Candidate candidate, LyricsQuery query, CancellationToken token)
+    private async Task<LyricsDocument> ReadLyricsAsync(Candidate candidate, LyricsQuery query, string target, CancellationToken token)
     {
-        using var lyric = await _responses.GetAsync(
-            $"https://music.163.com/api/song/lyric?id={Escape(candidate.Id)}&lv=1&kv=1&tv=-1&yv=1&ytv=1",
-            token, query.BypassProviderResponseCache, query.PreferredTranslationLanguage);
+        var url = $"https://music.163.com/api/song/lyric?id={Escape(candidate.Id)}&lv=1&kv=1&tv=-1&yv=1&ytv=1";
+        using var lyric = await _responses.GetAsync(url, token, query.BypassProviderResponseCache, target);
         var root = lyric.RootElement;
         ThrowIfRejected(root);
         token.ThrowIfCancellationRequested();
@@ -111,8 +108,15 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
                 rows = NestedText(root, field, "lyric").Split('\n', StringSplitOptions.RemoveEmptyEntries).Length }),
             document = LyricsRequestTrace.Describe(document) });
         token.ThrowIfCancellationRequested();
-        return document with { Match = document.Match! with { ArtistAliases = candidate.ArtistAliases,
+        document = document with { Match = document.Match! with { ArtistAliases = candidate.ArtistAliases,
             CanonicalTitle = candidate.Title, TitleAliases = candidate.TitleAliases } };
+        if (document.Lines.Count > 0 && languageIdentifier is not null && target.Length > 0)
+        {
+            document = await languageIdentifier.PrepareAsync(document, target, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            _responses.ConfirmLanguage(url, lyric.Stored, document, target);
+        }
+        return document;
     }
 
     internal static LyricsDocument ParseLyrics(JsonElement root)

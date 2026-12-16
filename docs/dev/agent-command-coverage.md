@@ -203,4 +203,4 @@ Parameters marked `!` are required. Parameters use JSON types; descriptions iden
 | `shares.revoke_nearby` | `id!:string` | true | Revoke a nearby share without deleting its original files. |
 | `shares.revoke_internet` | `id!:string` | true | Revoke an encrypted Internet share using the locally owned revoke handle. |
 
-This inventory contains **132** explicitly registered commands. The HTTP host validates against the live catalog before dispatch, and the dispatcher independently validates names, parameter types, required fields and unknown arguments.
+This inventory contains **132** explicitly registered commands. The HTTP host checks the request envelope and the current binding. The dispatcher validates the command name, grants, parameter types, required fields and unknown arguments against the live catalog.
