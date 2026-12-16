@@ -69,6 +69,19 @@ function Capture-View([string]$suffix){
         $img.Save("$dest/$language-$suffix.png",[Drawing.Imaging.ImageFormat]::Png)
     }finally{$g.Dispose();$img.Dispose()}
 }
+function Scroll-End($element){
+  $walker=[Windows.Automation.TreeWalker]::ControlViewWalker
+  $item=$element
+  for($n=0;$n -lt 22 -and $item;$n++){
+     $s=$null
+     if($item.TryGetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern,[ref]$s) -and $s.Current.VerticallyScrollable){
+        $s.SetScrollPercent(-1,100)
+        Start-Sleep -Milliseconds 230
+        return
+     }
+     $item=$walker.GetParent($item)
+  }
+}
 $i=0
 foreach($language in 'en-US','zh-CN','zh-TW','ja-JP','ko-KR','de-DE','fr-FR','es-ES','pt-BR','ru-RU'){
   $i++
@@ -105,6 +118,8 @@ foreach($language in 'en-US','zh-CN','zh-TW','ja-JP','ko-KR','de-DE','fr-FR','es
     Expand-Section $texts.AiLyricsTitle
     $choice=Wait-Control 'TranslationSource'
     $add=Wait-Control 'TranslationAdd'
+    Start-Sleep -Milliseconds 460
+    Scroll-End $add
     $add.SetFocus()
     Start-Sleep -Milliseconds 280
     if($choice.Current.Name -ne $texts.TranslationSource -or $add.Current.Name -ne $texts.TranslationAdd){throw 'Label mismatch'}
@@ -122,13 +137,37 @@ foreach($language in 'en-US','zh-CN','zh-TW','ja-JP','ko-KR','de-DE','fr-FR','es
     Expand-Section $texts.TranslationAdvanced
     Start-Sleep -Milliseconds 380
     $last=Wait-Control 'TranslationMaxTokens'
-    $last.SetFocus()
+    $obs.containerFocusable=$last.Current.IsKeyboardFocusable
+    $child=$last.FindFirst($all,(New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Edit)))
+    $obs.textChild=!!$child
+    Scroll-End $last
+    if($child -and $child.Current.IsKeyboardFocusable){
+       $child.SetFocus()
+    }else{
+       (Wait-Control 'TranslationTest').SetFocus()
+       if([OwnViewport]::GetForegroundWindow() -ne $window){throw 'Cannot own keys'}
+       for($k=0;$k -lt 15;$k++){
+          [Windows.Forms.SendKeys]::SendWait('{TAB}')
+          Start-Sleep -Milliseconds 75
+          $focused=[Windows.Automation.AutomationElement]::FocusedElement
+          if($focused.Current.ProcessId -ne $app.Id){throw 'Focus left fixture'}
+          $parent=[Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($focused)
+          if($focused.Current.AutomationId -eq 'TranslationMaxTokens' -or $parent.Current.AutomationId -eq 'TranslationMaxTokens'){break}
+       }
+    }
     Capture-View 'options'
     $obs.advancedVisible=!$last.Current.IsOffscreen
+    $focused=[Windows.Automation.AutomationElement]::FocusedElement
+    $obs.focusedControl=$focused.Current.AutomationId
+    $obs.focusedParent=[Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($focused).Current.AutomationId
+    $obs.lastBox=$last.Current.BoundingRectangle.ToString()
+    $obs.lastFocused=$obs.focusedParent -eq 'TranslationMaxTokens' -or $obs.focusedControl -eq 'TranslationMaxTokens' -or ($child -and $child.Current.HasKeyboardFocus)
+    if(!$obs.advancedVisible -or !$obs.lastFocused){throw 'Last numeric field not reachable by keyboard'}
     if([OwnViewport]::GetForegroundWindow() -eq $window){[Windows.Forms.SendKeys]::SendWait('{ESC}')}
     Start-Sleep -Milliseconds 540
     $obs.pass=$true
   }catch{
+    $obs.line=$_.InvocationInfo.ScriptLineNumber
     $obs.error=$_.Exception.Message
     Write-Warning "$language $($obs.error)"
   }finally{
