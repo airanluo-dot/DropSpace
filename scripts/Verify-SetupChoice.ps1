@@ -126,7 +126,7 @@ function Wiz-Dialog([string]$Tag,[int]$Answer){
   foreach($w in [UserWizard]::Visible([IntPtr]::Zero,$owner)){
     if([UserWizard]::Kind($w) -ne '#32770'){continue}
     $btn=Wiz-Button $w '^(Delete and install|Yes)$'
-    if(!$btn){continue}
+    if($btn -eq [IntPtr]::Zero){continue}
     Wiz-Image $w "$Tag-confirm"
     Write-Host "$Tag default $([UserWizard]::Send($w,1024,0,0) -band 65535)"
     if($Answer -eq 7){$btn=Wiz-Button $w '^(Cancel|No)$'}
@@ -140,7 +140,7 @@ function Wiz-Dialog([string]$Tag,[int]$Answer){
 function Wiz-Finish([string]$Tag){
  for($n=0;$n -lt 140;$n++){
    $done=Wiz-Button $form '^Finish$'
-   if($done){
+   if($done -ne [IntPtr]::Zero){
      Wiz-Click $done
      if(!$job.WaitForExit(20000) -or $job.ExitCode){throw "Nonzero setup $($job.ExitCode)"}
      return
