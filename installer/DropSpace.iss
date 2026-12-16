@@ -124,6 +124,10 @@ Type: dirifempty; Name: "{app}"
 
 [Code]
 const
+  { FILE_FLAG_OPEN_REPARSE_POINT + FILE_FLAG_BACKUP_SEMANTICS }
+  ProbePathFlags = $02200000;
+  DeleteAccess = $00010000;
+  DirectoryAndReparse = $410;
   TranslationPrefix = 'DropSpace/Translation/';
   StartupKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
   EventModifyState = $0002;
@@ -345,6 +349,9 @@ var
   Probe: HANDLE;
 begin
   Result := False;
+  Probe := OpenDataPath(Directory, DeleteAccess, 7, 0, 3, ProbePathFlags, 0);
+  if Probe = HANDLE(-1) then Exit;
+  CloseKernelHandle(Probe);
   if not FindFirst(AddBackslash(Directory) + '*', Item) then
   begin
     Result := DLLGetLastError = 2;
@@ -355,11 +362,16 @@ begin
       if (Item.Name <> '.') and (Item.Name <> '..') then
       begin
         Name := AddBackslash(Directory) + Item.Name;
-        Probe := OpenDataPath(Name, $00010000, 7, 0, 3, $02200000, 0);
-        if Probe = HANDLE(-1) then Exit;
-        CloseKernelHandle(Probe);
-        if (Item.Attributes and $410) = $10 then
+        if (Item.Attributes and DirectoryAndReparse) = $10 then
+        begin
           if not CanRemoveDataTree(Name) then Exit;
+        end
+        else
+        begin
+          Probe := OpenDataPath(Name, DeleteAccess, 7, 0, 3, ProbePathFlags, 0);
+          if Probe = HANDLE(-1) then Exit;
+          CloseKernelHandle(Probe);
+        end;
       end;
     until not FindNext(Item);
     Result := True;
@@ -368,7 +380,7 @@ begin
   end;
 end;
 
-function SafeDataRoot(const Data: String; CheckFiles: Boolean): Boolean;
+function SafeDataRoot(const Data: String): Boolean;
 var
   App, ActualApp, ActualData: String;
   Attributes, ErrorCode: DWORD;
@@ -384,14 +396,14 @@ begin
     Result := (ErrorCode = 2) or (ErrorCode = 3);
     Exit;
   end;
-  if (Attributes and $410) <> $10 then Exit;
+  if (Attributes and DirectoryAndReparse) <> $10 then Exit;
   if not ResolveDirectory(Data, ActualData) then Exit;
   if DirExists(App) then
   begin
     if not ResolveDirectory(App, ActualApp) then Exit;
     if WithinData(ActualApp, ActualData) then Exit;
   end;
-  Result := not CheckFiles or CanRemoveDataTree(Data);
+  Result := CanRemoveDataTree(Data);
 end;
 
 function EnumerateTranslationTargets(Filter: String; Flags: DWORD;
@@ -463,7 +475,7 @@ var
 begin
   Result := False;
   Data := ExpandConstant('{localappdata}\DropSpace');
-  if not SafeDataRoot(Data, True) then Exit;
+  if not SafeDataRoot(Data) then Exit;
   if not ClearTranslationKeys then Exit;
   if RegValueExists(HKCU, StartupKey, 'DropSpace') then
     if not RegDeleteValue(HKCU, StartupKey, 'DropSpace') then Exit;
@@ -536,7 +548,7 @@ begin
   begin
     if CheckForMutexes('Local\DropSpace.Running.v1') then
       Result := CustomMessage('InstallCloseBlocked')
-    else if not SafeDataRoot(ExpandConstant('{localappdata}\DropSpace'), True) then
+    else if not SafeDataRoot(ExpandConstant('{localappdata}\DropSpace')) then
       Result := CustomMessage('CleanInstallBlocked');
   end;
 end;
@@ -624,8 +636,7 @@ begin
   if (DeleteDataCheckBox <> nil) and DeleteDataCheckBox.Checked then
     PurgeDataRequested := True;
 
-  if not PurgeDataRequested then
-    Exit;
+  if not ShouldPurgeData() then Exit;
 
   if not ClearLocalData() then
     RaiseException(CustomMessage('DeleteDataFailed'));
