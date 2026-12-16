@@ -61,17 +61,59 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Obtain the released Windows host
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: 10.0.401
+      - name: Use an isolated Windows profile
         shell: pwsh
         run: |
-          if($env:RUNNER_ENVIRONMENT -ne 'github-hosted'){ throw 'Only disposable machines' }
-          $null=New-Item -Type Directory .local,receipts,.local/app
-          curl.exe -fsSL --retry 2 --proto '=https' --proto-redir '=https' -o .local/app/DropSpace.exe https://github.com/airanluo-dot/DropSpace/releases/download/v1.4.0-beta.5/DropSpace.exe
-          if($LASTEXITCODE -or (Get-FileHash .local/app/DropSpace.exe).Hash -ne '2e40d090efa3801e464a9ce54613617c3d725c0d59f5d06a6539f89bed426205'){throw 'Beta 5 identity'}
+          $null = New-Item -ItemType Directory -Path .local,receipts
+          [IO.File]::WriteAllText("$PWD/.local/preview-id",[Guid]::NewGuid().ToString("N"))
+          [ordered]@{ commit = (git rev-parse HEAD); app = (git rev-parse HEAD:src); interactive = [Environment]::UserInteractive; os = [Environment]::OSVersion.Version.ToString() } | ConvertTo-Json | Set-Content receipts/system.json
+          Get-Content receipts/system.json
+      - name: Stage the exact offline language identifier
+        shell: pwsh
+        run: ./scripts/Stage-LyricsLanguageModel.ps1
+      - name: Build the self-contained isolated Windows app
+        id: isolated
+        shell: pwsh
+        run: |
+          $project = 'src/DropSpace.App/DropSpace.App.csproj'
+          dotnet restore $project --locked-mode -p:Configuration=Debug -p:Platform=x64 -p:SelfContained=true -p:WindowsAppSDKSelfContained=true -p:PublishSingleFile=false
+          if ($LASTEXITCODE) {throw 'Restore failed'}
+          dotnet publish $project -c Debug --no-restore -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:AppxPackageSigningEnabled=false -p:GenerateAppxPackageOnBuild=false -p:PublishSingleFile=false -o "$PWD/.local/app"
+          if ($LASTEXITCODE) {throw 'Publish failed'}
+      - name: Install just the small model in DLC and re-enable after restart
+        shell: pwsh
+        run: |
+          powershell.exe -NoLogo -NoProfile -STA -File ./scripts/Check-ModelDownload.ps1 -Exe "$PWD/.local/app/DropSpace.exe" -Expect fixed
+          if($LASTEXITCODE){throw 'Music and DLC state disagreed'}
+      - name: Verify both original models in one isolated volume
+        shell: pwsh
+        run: |
+          $manifest='src/DropSpace.Infrastructure/Lyrics/Manifests/models-hy-mt3-q8-v1.json'
+          if((Get-FileHash $manifest).Hash -ne '26180c8c5ecaf83fec6b39aff170c0bcecb29227a240b35ddcf8e7ff9f24c718'){throw 'Unexpected models'}
+          $models=(Get-Content $manifest -Raw|ConvertFrom-Json).models
+          foreach($i in 0..1){
+            $path="$env:RUNNER_TEMP/ds-official-$i.gguf"
+            $out=[IO.File]::Open($path,'CreateNew','Write')
+            try{
+              foreach($part in $models[$i].parts){
+                $tmp="$env:RUNNER_TEMP/part-$i-$($part.order)"
+                curl.exe -fsSL --proto '=https' --proto-redir '=https' --retry 3 --max-filesize $part.bytes -o $tmp $part.url
+                if($LASTEXITCODE -or (Get-FileHash $tmp).Hash -ne $part.sha256){throw 'Part mismatch'}
+                $stream=[IO.File]::OpenRead($tmp)
+                try{$stream.CopyTo($out)}finally{$stream.Dispose()}
+                [IO.File]::Delete($tmp)
+              }
+            }finally{$out.Dispose()}
+            if((Get-FileHash $path).Hash -ne $models[$i].fullsha){throw 'Unexpected model identity'}
+            Write-Host "Verified $($models[$i].name) $((Get-Item $path).Length) bytes"
+          }
       - name: Toggle AI on the real Music page
         shell: pwsh
         run: |
-          powershell.exe -NoLogo -NoProfile -STA -File ./scripts/Check-ModelDownload.ps1 -Exe "$PWD/.local/app/DropSpace.exe" -Expect baseline
+          powershell.exe -NoLogo -NoProfile -STA -File ./scripts/Check-ModelToggle.ps1 -Exe "$PWD/.local/app/DropSpace.exe" -Expect fixed
           if($LASTEXITCODE){throw 'Focused model test failed'}
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
