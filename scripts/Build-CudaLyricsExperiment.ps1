@@ -62,7 +62,7 @@ $files = @('plain-lyrics-worker-cuda.exe', 'cublas64_13.dll', 'cublasLt64_13.dll
     [ordered]@{ name = $_; sha256 = (Get-FileHash $path -Algorithm SHA256).Hash.ToLowerInvariant(); bytes = (Get-Item $path).Length }
 }
 $manifest = [ordered]@{
-    schemaVersion = 1; runtimeId = 'llama-cpp-v0.5.0-cuda13-win-x64-v1'; backend = 'cuda'
+    schemaVersion = 1; runtimeId = 'llama-cpp-v0.5.0-cuda13-win-x64-v2'; backend = 'cuda'
     sourceRepository = 'https://github.com/ggml-org/llama.cpp'; sourceCommit = $commit
     protocol = 1; profile = 'hy-q8-plain-resident-v1'
     workerSourceSha256 = (Get-FileHash (Join-Path $build 'cuda-worker.cpp') -Algorithm SHA256).Hash.ToLowerInvariant()

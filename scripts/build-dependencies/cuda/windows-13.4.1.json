@@ -1,0 +1,53 @@
+{
+  "source": "https://developer.download.nvidia.com/compute/cuda/redist/redistrib_13.4.1.json",
+  "components": [
+    {
+      "name": "cuda_nvcc",
+      "path": "cuda_nvcc/windows-x86_64/cuda_nvcc-windows-x86_64-13.4.59-archive.zip",
+      "bytes": 32989100,
+      "sha256": "06a4fe6ec543030c5e5a7b85493cda90612015d9fff2a54ed0227162c937ea46"
+    },
+    {
+      "name": "cuda_crt",
+      "path": "cuda_crt/windows-x86_64/cuda_crt-windows-x86_64-13.4.59-archive.zip",
+      "bytes": 166601,
+      "sha256": "f969a0e3b086a48f940563cd1b965cb5197fd9540c79cc952b1abfa479f9ede7"
+    },
+    {
+      "name": "cuda_cudart",
+      "path": "cuda_cudart/windows-x86_64/cuda_cudart-windows-x86_64-13.4.49-archive.zip",
+      "bytes": 2736140,
+      "sha256": "e6663f3d3e8949eedc2d5ab92c7c5b9fa3f2a222086d91c42bfc5a38bf2b0225"
+    },
+    {
+      "name": "cccl",
+      "path": "cccl/windows-x86_64/cccl-windows-x86_64-13.3.4.2.1-archive.zip",
+      "bytes": 4022245,
+      "sha256": "ea3ebdd98d4d98819cc26b66bc5a0931004ed35ff18eea8b93e0bd2c8bfa5d7c"
+    },
+    {
+      "name": "libnvvm",
+      "path": "libnvvm/windows-x86_64/libnvvm-windows-x86_64-13.4.59-archive.zip",
+      "bytes": 60031482,
+      "sha256": "a7a07bcc21cc05bce83eedebcbcd9b9f5418c58316b0fa28a57cb2c548b29841"
+    },
+    {
+      "name": "cuda_tileiras",
+      "path": "cuda_tileiras/windows-x86_64/cuda_tileiras-windows-x86_64-13.4.59-archive.zip",
+      "bytes": 32572270,
+      "sha256": "69999f94eb64361a5f1444e6a2dbd57574e645ece02a8fd4d82cea0dda7e92c1"
+    },
+    {
+      "name": "libnvptxcompiler",
+      "path": "libnvptxcompiler/windows-x86_64/libnvptxcompiler-windows-x86_64-13.4.59-archive.zip",
+      "bytes": 31089614,
+      "sha256": "4de2e70b56ae5296b39317ebd55dbb814f2ac31506c4d3ef97bfbded1cdf8cc9"
+    },
+    {
+      "name": "libcublas",
+      "path": "libcublas/windows-x86_64/libcublas-windows-x86_64-13.7.0.27-archive.zip",
+      "bytes": 423620712,
+      "sha256": "fff93984ee8a85dd8568e4b9000f9e3ef7153f0f73b176756bcbad3c6622d1f0"
+    }
+  ]
+}
