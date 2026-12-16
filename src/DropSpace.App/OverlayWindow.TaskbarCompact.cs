@@ -63,7 +63,7 @@ public sealed partial class OverlayWindow
         var width = AvailableCompactWidthPixels / pixelsPerContentDip;
         var height = bounded ? AvailableCompactHeightPixels / pixelsPerContentDip : 0;
         MusicCompact.SetTaskbarLayout(height, docked && !VerticalCompact ? DockedPadding(width, height) : 0,
-            VerticalCompact, FloatingVertical);
+            VerticalCompact, FloatingVertical, _taskbarAnchor is { ReverseAlong: true });
         MusicCompact.SetAvailableWidth(width - (bounded ? 0 : 36));
     }
 
@@ -131,17 +131,30 @@ public sealed partial class OverlayWindow
             CompactPanel.ClearValue(FrameworkElement.MinHeightProperty);
         }
         CompactPanel.Padding = new Thickness(0);
+        CompactPanel.HorizontalContentAlignment = _taskbarAnchor is { Centered: false } edge
+            ? edge.FromRight ? HorizontalAlignment.Right : HorizontalAlignment.Left
+            : HorizontalAlignment.Center;
+        CompactPanel.VerticalContentAlignment = _taskbarAnchor is { } dock
+            ? dock.FromBottom ? VerticalAlignment.Bottom : VerticalAlignment.Top
+            : VerticalAlignment.Center;
         // Preserve fractional glyph advances and apply only the selected content scale in the slot.
         CompactContentRoot.UseLayoutRounding = !mediaCompact;
         CompactContentScaleHost.UseLayoutRounding = !mediaCompact;
         CompactContentScaleHost.Stretch = bounded && scale == 1 ? Stretch.None : Stretch.Uniform;
-        CompactContentRoot.Width = geometry.Width;
-        CompactContentRoot.Height = geometry.Height;
         CompactContentRoot.Padding = new Thickness(padding, 0, padding, 0);
-        CompactContentScaleHost.Width = _compactSurface.Width;
-        CompactContentScaleHost.Height = _compactSurface.Height;
-        MusicCompact.Width = bounded ? Math.Max(1, geometry.Width - padding * 2) : MusicCompact.IdealIslandWidth - 2 * CompactMusicMetrics.FloatingEndPadding;
-        MusicCompact.Height = bounded ? geometry.Height : MusicCompact.IdealIslandHeight;
+        // A new line is measured before the spring's first tick. Keep the
+        // live extent even in that layout pass, especially on a reversal.
+        if (mediaCompact && bounded && _appliedSurface is { } current && CompactPanel.Visibility == Visibility.Visible)
+            FitCompactMusicToFrame(current);
+        else
+        {
+            CompactContentRoot.Width = geometry.Width;
+            CompactContentRoot.Height = geometry.Height;
+            CompactContentScaleHost.Width = _compactSurface.Width;
+            CompactContentScaleHost.Height = _compactSurface.Height;
+            MusicCompact.Width = bounded ? Math.Max(1, geometry.Width - padding * 2) : MusicCompact.IdealIslandWidth - 2 * CompactMusicMetrics.FloatingEndPadding;
+            MusicCompact.Height = bounded ? geometry.Height : MusicCompact.IdealIslandHeight;
+        }
         MusicCompact.HorizontalAlignment = HorizontalAlignment.Center;
         MusicCompact.RenderTransform = null;
 
@@ -161,14 +174,26 @@ public sealed partial class OverlayWindow
         }
     }
 
-    private void FitVerticalMusicToFrame(OverlayFrameGeometry frame)
+    private void FitCompactMusicToFrame(OverlayFrameGeometry frame)
     {
-        if (!VerticalCompact || MusicCompact.Visibility != Visibility.Visible || CompactPanel.Visibility != Visibility.Visible) return;
+        if ((!VerticalCompact && !_taskbarAnchor.HasValue) || MusicCompact.Visibility != Visibility.Visible ||
+            CompactPanel.Visibility != Visibility.Visible) return;
+        // The target stays independent of the animation. The star-sized lyric
+        // viewport consumes the space between the stationary art and moving meter.
         var scale = _mediaViewModel.Settings.IslandAppearance.CompactScale;
-        var height = _presentedState == OverlayState.Compact ? frame.HeightDips : Math.Min(frame.HeightDips, _compactSurface.Height);
-        CompactContentScaleHost.Height = height;
-        CompactContentRoot.Height = MusicCompact.Height = height / scale;
-        MusicCompact.ArrangeVerticalFrame(height / scale);
+        var compact = _presentedState == OverlayState.Compact;
+        var width = VerticalCompact ? _compactSurface.Width :
+            compact ? frame.WidthDips : Math.Min(frame.WidthDips, _compactSurface.Width);
+        var height = !VerticalCompact ? _compactSurface.Height :
+            compact ? frame.HeightDips : Math.Min(frame.HeightDips, _compactSurface.Height);
+        var inner = Math.Max(1, width / scale - 2 * CompactContentRoot.Padding.Left);
+        if (CompactContentScaleHost.Width != width) CompactContentScaleHost.Width = width;
+        if (CompactContentScaleHost.Height != height) CompactContentScaleHost.Height = height;
+        if (CompactContentRoot.Width != width / scale) CompactContentRoot.Width = width / scale;
+        if (CompactContentRoot.Height != height / scale) CompactContentRoot.Height = height / scale;
+        if (MusicCompact.Width != inner) MusicCompact.Width = inner;
+        if (MusicCompact.Height != height / scale) MusicCompact.Height = height / scale;
+        if (VerticalCompact) MusicCompact.ArrangeVerticalFrame(height / scale);
     }
 
     private double ArrangeSideDetails(IslandPresentationVariant variant, double width, double height,
