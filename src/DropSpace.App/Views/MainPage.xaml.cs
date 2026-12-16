@@ -66,6 +66,7 @@ public sealed partial class MainPage : Page
     private bool _presentationActive;
     private bool _pruningItemSelection;
     private bool _loadingMore;
+    internal SearchComposition SearchInput { get; }
     private ItemCardViewModel? _menuCard;
     private MenuFlyout? _itemMenu;
     private long _navigationRevision;
@@ -124,7 +125,11 @@ public sealed partial class MainPage : Page
         // AutoSuggestBox.TextChanged already coalesces typing. Observe the
         // actual text so the cancellable query owns the only debounce.
         SearchBox.Text = _viewModel.SearchText;
-        SearchBox.RegisterPropertyChangedCallback(AutoSuggestBox.TextProperty, OnSearchValueChanged);
+        SearchInput = new SearchComposition(SearchBox, CommitSearch);
+        SearchBox.RegisterPropertyChangedCallback(AutoSuggestBox.TextProperty, (_, _) =>
+        {
+            if (!SearchInput.Active) CommitSearch();
+        });
         Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.SetIsTranslationEnabled(ItemsList, true);
         TrackNavigationSymbol(SpaceNavigationItem, "tray", "tray.fill");
         TrackNavigationSymbol(ClipboardNavigationItem, "clipboard", "clipboard.fill");
@@ -398,7 +403,7 @@ public sealed partial class MainPage : Page
         return completed;
     }
 
-    private void OnSearchValueChanged(DependencyObject sender, DependencyProperty property)
+    private void CommitSearch()
     {
         if (!_dialogLifetime.IsCancellationRequested)
             _viewModel.SearchText = SearchBox.Text;
@@ -416,7 +421,7 @@ public sealed partial class MainPage : Page
 
     private void OnSearchKeyDown(object sender, KeyRoutedEventArgs args)
     {
-        if (args.Key == VirtualKey.Escape)
+        if (args.Key == VirtualKey.Escape && !SearchInput.Active)
         {
             if (!string.IsNullOrEmpty(SearchBox.Text)) SearchBox.Text = string.Empty;
             else if (!ItemsList.Focus(FocusState.Keyboard))
@@ -625,10 +630,23 @@ public sealed partial class MainPage : Page
         }
     }
 
+    internal ItemCardViewModel? RowAt(DependencyObject? source)
+    {
+        for (var node = source; node is not null && node != ItemsList; node = VisualTreeHelper.GetParent(node))
+        {
+            // Double-tapping a quick action or the scrollbar cannot open the
+            // last selected file. Extended selection need not identify this row.
+            if (node is Microsoft.UI.Xaml.Controls.Primitives.ButtonBase) return null;
+            if (node is ListViewItem row) return ItemsList.ItemFromContainer(row) as ItemCardViewModel;
+        }
+        return null;
+    }
+
     private async void OnItemDoubleTapped(object sender, DoubleTappedRoutedEventArgs args)
     {
-        if (ItemsList.SelectedItem is ItemCardViewModel card && IsActionableItem(card) && card.CanOpen)
+        if (RowAt(args.OriginalSource as DependencyObject) is { CanOpen: true } card && IsActionableItem(card))
         {
+            args.Handled = true;
             await RunAsync(() => _viewModel.OpenAsync(card));
         }
     }
@@ -2015,6 +2033,9 @@ public sealed partial class MainPage : Page
 
     private async void OnUndoAccelerator(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
+        // Editing a query or a settings field must not consume the workspace undo slot.
+        if (sender.Key == VirtualKey.Z && sender.Modifiers == VirtualKeyModifiers.Control &&
+            FocusManager.GetFocusedElement(XamlRoot) is TextBox or RichEditBox or PasswordBox or AutoSuggestBox) return;
         args.Handled = true;
         await RunAsync(() => _viewModel.UndoAsync());
     }
