@@ -242,7 +242,7 @@ public sealed partial class AiLyricsSettingsCard : UserControl
             if (enable && ShouldOfferCuda()) await OfferCudaAsync(generation, token);
             await SaveAsync(generation, settings => settings with
             {
-                Lyrics = settings.Lyrics with { Enabled = enable || settings.Lyrics.Enabled, AiModelId = IsBuiltIn ? model.Id : settings.Lyrics.AiModelId, AiTranslationEnabled = enable, SecondaryLyrics = enable || settings.Lyrics.SecondaryLyrics, GlowMode = LyricsGlowPolicy.OnAiEnabledChanged(enable) },
+                Lyrics = settings.Lyrics with { Enabled = enable || settings.Lyrics.Enabled, AiModelId = IsBuiltIn ? model.Id : settings.Lyrics.AiModelId, AiTranslationEnabled = enable, GlowMode = LyricsGlowPolicy.OnAiEnabledChanged(enable) },
             });
         });
     }
@@ -296,6 +296,7 @@ public sealed partial class AiLyricsSettingsCard : UserControl
     private const string CudaId = DropSpace.Infrastructure.Lyrics.CudaLyricsRuntimePackage.PackageId;
     private bool CudaAvailable => _dlc.Packages.Any(item => item.Package.Id == CudaId && item.Installation?.CanDownload == true);
     private bool ShouldOfferCuda() => IsBuiltIn && CudaAvailable && _editor.Settings.Lyrics.AiLyricsGpuAccelerationEnabled &&
+        _dlc.InstalledModelFor(_editor.Settings.Lyrics.AiModelId) is not null &&
         _editor.Settings.Lyrics.AiLyricsGpuBackend != LyricsGpuBackend.Vulkan &&
         _dlc.Packages.Any(item => item.Package.Id == CudaId && item.State == DlcPackageState.Available && item.Package.CanDownload &&
             (item.Installation?.UpdateDownloadBytes is null ||
@@ -497,7 +498,10 @@ public sealed partial class AiLyricsSettingsCard : UserControl
                     DlcPackageState.Canceling => "DlcCanceling", DlcPackageState.Removing => "DlcRemoving",
                     _ => package.FailedAction switch { DlcPackageAction.Download => "DlcDownloadFailed", DlcPackageAction.Delete => "DlcDeleteFailed", _ => "DlcInspectFailed" },
                 }) : _inspecting ? _strings.Get("AiLyricsChecking") :
-                installed ? _strings.Get("AiLyricsReady") : _strings.Get("AiLyricsNeedsDownload");
+                installed ? _strings.Get("AiLyricsReady") :
+                ModelForActivation(selected.Id) is { } alternative && alternative.Id != selected.Id
+                    ? _strings.Format("AiLyricsInstalledAlternative", ModelLabel(alternative))
+                    : _strings.Get("AiLyricsNeedsDownload");
             if (package?.State == DlcPackageState.Downloading && package.Transfer is { } transfer)
                 _status.Text = DlcProgressPresentation.Describe(transfer, _strings);
             if (installed && settings.AiTranslationEnabled && !_busy && !_inspecting)

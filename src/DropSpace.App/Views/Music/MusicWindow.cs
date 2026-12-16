@@ -305,7 +305,7 @@ public sealed partial class MusicWindow : Window
     }
 
     public MusicWindowState GetState() => new(!_closed, _minimized, _lyricsVisible,
-        _media.Settings.Lyrics.SecondaryLyrics, _media.Session.TrackIdentity, _media.IsPlaying,
+        _media.Settings.Lyrics.ShowMusicWindowTranslation, _media.Session.TrackIdentity, _media.IsPlaying,
         _seek.IsEnabled, _coverScale, _background.IsReady, CanRender && !_media.IsReducedMotion,
         _background.FrameCount, _background.PresentedFrameCount, _background.IsRendering, _background.LastFault,
         _portrait, _controlsVisible, _transitionRunning, _transitionGeneration, _transitionProgress,
@@ -461,18 +461,18 @@ public sealed partial class MusicWindow : Window
     public async Task SetTranslationEnabledAsync(bool enabled)
     {
         if (_closed) return;
-        if (_translation.IsEnabled && _editor.Settings.Lyrics.SecondaryLyrics == enabled)
+        if (_translation.IsEnabled && _editor.Settings.Lyrics.ShowMusicWindowTranslation == enabled)
         {
             _translation.IsChecked = enabled;
             return;
         }
         _translation.IsEnabled = false;
-        try { await _editor.UpdateAsync(settings => settings with { Lyrics = settings.Lyrics with { SecondaryLyrics = enabled } }); }
+        try { await _editor.UpdateAsync(settings => settings with { Lyrics = settings.Lyrics with { ShowMusicWindowTranslation = enabled } }); }
         finally
         {
             if (!_closed)
             {
-                _translation.IsEnabled = true; _translation.IsChecked = _editor.Settings.Lyrics.SecondaryLyrics;
+                _translation.IsEnabled = true; _translation.IsChecked = _editor.Settings.Lyrics.ShowMusicWindowTranslation;
                 _lyricsDirty = true; RequestRender();
             }
         }
@@ -910,7 +910,7 @@ public sealed partial class MusicWindow : Window
         _noArtworkText.Text = _strings.Get("MusicWindowNoArtwork");
         AutomationProperties.SetName(_translation, _strings.Get("MusicWindowTranslation"));
         ToolTipService.SetToolTip(_translation, _strings.Get("MusicWindowTranslation"));
-        _translation.IsChecked = _media.Settings.Lyrics.SecondaryLyrics;
+        _translation.IsChecked = _media.Settings.Lyrics.ShowMusicWindowTranslation;
         RefreshLyricsToggle();
         AutomationProperties.SetName(_previous, _strings.Get("MediaPrevious.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"));
         AutomationProperties.SetName(_next, _strings.Get("MediaNext.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"));
@@ -980,6 +980,7 @@ public sealed partial class MusicWindow : Window
         var target = LyricsTranslationTargetPolicy.ToLanguageTag(_media.Settings.LyricsTranslationTarget);
         var options = LyricsRowOptions.From(_media.Settings) with
         {
+            SecondaryLyrics = _media.Settings.Lyrics.ShowMusicWindowTranslation,
             SeekDuration = _media.LyricSeekDuration,
             SeekDelay = _media.Settings.Lyrics.DelayMilliseconds,
         };
@@ -987,7 +988,7 @@ public sealed partial class MusicWindow : Window
         if (_rows.Update(lines, _media.TrackRevision, options))
             _lastCentered = -1;
         _lyricFocusDirty = true;
-        var noTranslation = hasLyrics && _media.Settings.Lyrics.SecondaryLyrics && _media.CanReportMissingTranslation(target)
+        var noTranslation = hasLyrics && _media.Settings.Lyrics.ShowMusicWindowTranslation && _media.CanReportMissingTranslation(target)
             && !lines.Any(line => !string.IsNullOrWhiteSpace(LyricsDisplayPolicy.SecondaryPresentation(line, target, true, _media.Settings.Lyrics.ShowAiLyricsLabel)));
         var timingStatus = _media.LyricsStatus == LyricsQueryStatus.Found ? _media.LyricsStatusText : string.Empty;
         _translationStatus.Text = string.Join(Environment.NewLine, new[] { timingStatus,
@@ -1069,7 +1070,7 @@ public sealed partial class MusicWindow : Window
         if (index == _interludeIndex) AttachInterlude(row);
         var secondary = LyricsDisplayPolicy.SecondaryPresentation(line,
             LyricsTranslationTargetPolicy.ToLanguageTag(_media.Settings.LyricsTranslationTarget),
-            _media.Settings.Lyrics.Enabled && _media.Settings.Lyrics.SecondaryLyrics, _media.Settings.Lyrics.ShowAiLyricsLabel);
+            _media.Settings.Lyrics.Enabled && _media.Settings.Lyrics.ShowMusicWindowTranslation, _media.Settings.Lyrics.ShowAiLyricsLabel);
         row.Update(line, secondary, Math.Clamp(_media.Settings.Lyrics.OriginalFontSize * 1.6, 28, 46),
             Math.Clamp(_media.Settings.Lyrics.TranslationFontSize * 1.4, 18, 30));
         var target = LyricsDisplayPolicy.SeekSeconds(line.Start, _lyricsOptions.SeekDuration, _lyricsOptions.SeekDelay);

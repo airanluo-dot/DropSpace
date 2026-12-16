@@ -231,7 +231,10 @@ public sealed class MusicPage : UserControl
         form.AddToggle("MusicWindowNextLyricSetting", s => s.Lyrics.ShowMusicWindowNextLyric,
             (s, enabled) => s with { Lyrics = s.Lyrics with { ShowMusicWindowNextLyric = enabled } });
         form.AddToggle("LyricsShowAiLabel", s => s.Lyrics.ShowAiLyricsLabel, (s,v) => s with { Lyrics = s.Lyrics with { ShowAiLyricsLabel = v } });
-        form.AddToggle("LyricsSecondary", s => s.Lyrics.SecondaryLyrics, (s,v) => s with { Lyrics = s.Lyrics with { SecondaryLyrics = v } });
+        form.AddToggle("LyricsSecondary", s => s.Lyrics.SecondaryLyrics,
+            (s, v) => s with { Lyrics = s.Lyrics with { SecondaryLyrics = v } },
+            descriptionKey: "LyricsSecondaryHint", showDescription: s => s.Lyrics.Enabled && !s.Lyrics.SecondaryLyrics &&
+                (s.Lyrics.ShowMusicWindowTranslation || s.Lyrics.AiTranslationEnabled));
         form.Rows.Children.Add(new LyricsFontSizeControl(editor, strings));
         form.AddToggle("LyricsWords", s => s.Lyrics.WordSyncedHighlighting, (s,v) => s with { Lyrics = s.Lyrics with { WordSyncedHighlighting = v } });
         form.AddSlider("LyricsDelay", -30000, 30000, 100, s => s.Lyrics.DelayMilliseconds, (s,v) => s with { Lyrics = s.Lyrics with { DelayMilliseconds = (int)v } }, v => v.ToString("+0;-0;0", strings.Culture) + " ms");

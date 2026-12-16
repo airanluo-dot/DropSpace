@@ -583,6 +583,7 @@
   <data name="WidgetsEditorHelp" xml:space="preserve"><value>下のウィジェットをクリックして追加します。選択するとサイズを変更したり、ドラッグや矢印キーで移動したりできます。</value></data>
   <data name="WidgetsExpandedMode" xml:space="preserve"><value>展開時・4行×8列</value></data>
   <data name="LyricsSecondary" xml:space="preserve"><value>二次歌詞を表示する</value></data>
+  <data name="LyricsSecondaryHint" xml:space="preserve"><value>オンにすると、音楽ページとダイナミックアイランドに訳文が表示されます。</value></data>
   <data name="WidgetSettingsName" xml:space="preserve"><value>設定のショートカット</value></data>
   <data name="WidgetBattery.Text" xml:space="preserve"><value>電源</value></data>
   <data name="ClipboardIslandPin.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>ピン留めを切り替える</value></data>
@@ -753,7 +754,8 @@
   <data name="AiLyricsNotNow" xml:space="preserve"><value>今ではありません</value></data>
   <data name="AiLyricsChecking" xml:space="preserve"><value>ダウンロードしたモデルを確認しています…</value></data>
   <data name="AiLyricsReady" xml:space="preserve"><value>ダウンロード済み、すぐに使用可能</value></data>
-  <data name="AiLyricsNeedsDownload" xml:space="preserve"><value>AI 翻訳をオンにする前に、このモデルをダウンロードしてください。</value></data>
+  <data name="AiLyricsNeedsDownload" xml:space="preserve"><value>ローカル翻訳にはこのモデルのダウンロードが必要です。</value></data>
+  <data name="AiLyricsInstalledAlternative" xml:space="preserve"><value>{0} はインストール済みです。上の一覧から選べます。</value></data>
   <data name="AiLyricsDownloading" xml:space="preserve"><value>モデルをダウンロード中… 利用可能な場合は、以前の進行状況が再開されます。</value></data>
   <data name="AiLyricsVerifying" xml:space="preserve"><value>ダウンロードを受け取りました。モデルを確認中…</value></data>
   <data name="AiLyricsDownloadComplete" xml:space="preserve"><value>モデルをダウンロードして検証しました。すぐに使用できます。</value></data>

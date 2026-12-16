@@ -42,9 +42,10 @@ public sealed class SettingsForm : UserControl
         Rows = new();
         _refresh.Add(() => content.Visibility = visible(_editor.Settings) ? Visibility.Visible : Visibility.Collapsed);
     }
-    public ToggleSwitch AddToggle(string key, Func<AppSettings, bool> read, Func<AppSettings, bool, AppSettings> write, Func<bool, Task<bool>>? beforeChange = null, Func<AppSettings, bool>? isEnabled = null)
+    public ToggleSwitch AddToggle(string key, Func<AppSettings, bool> read, Func<AppSettings, bool, AppSettings> write, Func<bool, Task<bool>>? beforeChange = null, Func<AppSettings, bool>? isEnabled = null,
+        string? descriptionKey = null, Func<AppSettings, bool>? showDescription = null)
     {
-        var toggle = new ToggleSwitch(); AddRow(key, toggle);
+        var toggle = new ToggleSwitch(); AddRow(key, toggle, descriptionKey, showDescription);
         _refresh.Add(() =>
         {
             toggle.IsOn = read(_editor.Settings);
@@ -166,7 +167,8 @@ public sealed class SettingsForm : UserControl
         slider.LostFocus += async (_, _) => { if (pointer is null) { await _editor.FlushEditsAsync(); Refresh(); } };
         return slider;
     }
-    public void AddRow(string key, FrameworkElement control, string? descriptionKey = null)
+    public void AddRow(string key, FrameworkElement control, string? descriptionKey = null,
+        Func<AppSettings, bool>? showDescription = null)
     {
         control.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetName(control, _strings.Get(key)); AutomationProperties.SetAutomationId(control, key);
@@ -175,7 +177,12 @@ public sealed class SettingsForm : UserControl
         var text = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(new TextBlock { Text = _strings.Get(key), TextWrapping = TextWrapping.Wrap });
         if (descriptionKey is not null)
-            text.Children.Add(new TextBlock { Text = _strings.Get(descriptionKey), TextWrapping = TextWrapping.Wrap, Opacity = 0.72, FontSize = 12 });
+        {
+            var help = new TextBlock { Text = _strings.Get(descriptionKey), TextWrapping = TextWrapping.Wrap, Opacity = 0.72, FontSize = 12 };
+            text.Children.Add(help);
+            if (showDescription is not null)
+                _refresh.Add(() => help.Visibility = showDescription(_editor.Settings) ? Visibility.Visible : Visibility.Collapsed);
+        }
         grid.Children.Add(text);
         Grid.SetColumn(control, 1); grid.Children.Add(control);
         AddSetting(SettingsLayout.Row(grid));

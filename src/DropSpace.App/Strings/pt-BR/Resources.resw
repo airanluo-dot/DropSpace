@@ -583,6 +583,7 @@ Nenhum conteúdo será aberto automaticamente.</value></data>
   <data name="WidgetsEditorHelp" xml:space="preserve"><value>Clique em um widget abaixo para adicioná-lo. Selecione-o para redimensionar, arrastar ou mover com as setas.</value></data>
   <data name="WidgetsExpandedMode" xml:space="preserve"><value>Expandido · 4 linhas × 8 colunas</value></data>
   <data name="LyricsSecondary" xml:space="preserve"><value>Mostrar letras secundárias</value></data>
+  <data name="LyricsSecondaryHint" xml:space="preserve"><value>Ative para ver as traduções na página Música e na ilha dinâmica.</value></data>
   <data name="WidgetSettingsName" xml:space="preserve"><value>Atalho de configurações</value></data>
   <data name="WidgetBattery.Text" xml:space="preserve"><value>Bateria</value></data>
   <data name="ClipboardIslandPin.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Fixar ou desafixar</value></data>
@@ -753,7 +754,8 @@ Um modelo será baixado para este computador. A conexão com a internet é usada
   <data name="AiLyricsNotNow" xml:space="preserve"><value>Agora não</value></data>
   <data name="AiLyricsChecking" xml:space="preserve"><value>Verificando modelos baixados…</value></data>
   <data name="AiLyricsReady" xml:space="preserve"><value>Baixado · pronto para uso</value></data>
-  <data name="AiLyricsNeedsDownload" xml:space="preserve"><value>Baixe este modelo antes de ativar a tradução IA.</value></data>
+  <data name="AiLyricsNeedsDownload" xml:space="preserve"><value>Baixe este modelo para traduzir no dispositivo.</value></data>
+  <data name="AiLyricsInstalledAlternative" xml:space="preserve"><value>O modelo {0} já está instalado. Selecione-o acima para usá-lo.</value></data>
   <data name="AiLyricsDownloading" xml:space="preserve"><value>Baixando o modelo… O progresso anterior é retomado quando disponível.</value></data>
   <data name="AiLyricsVerifying" xml:space="preserve"><value>Download recebido. Verificando o modelo…</value></data>
   <data name="AiLyricsDownloadComplete" xml:space="preserve"><value>Modelo baixado e verificado. Pronto para usar.</value></data>

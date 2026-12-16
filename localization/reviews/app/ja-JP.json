@@ -2524,8 +2524,8 @@
       "787b5c759335ab4ffa390ecfb622cb130f58ebd0a986c5d0df1be90a7ebbe8d2"
     ],
     "AiLyricsNeedsDownload": [
-      "50935b0d562481502208fc767dc8cb378a491693c0818de95661559c279a883e",
-      "2c93ff26db3db5856f7a37bb2f0c627134503113dc5d7ec4455d90a339480b9a"
+      "2def5102c7d5cad41ab80218c229d25d37fe7b4f221adefc169be855a99de767",
+      "1d45b663bd507282c5c57e9be1f807f0f760ad73b2bc8ef43631b786f3d94954"
     ],
     "AiLyricsDownloading": [
       "af37f3de484abf82943ac75bf379cd157983d031d4f39d31fe5679916f7fa600",
@@ -4590,21 +4590,31 @@
     "Installer.CustomMessages.CleanInstallBlocked": [
       "24426606056867f2a43f7ef7ef543756c4ca7f2f58e319143bc737ce35d4a63e",
       "7b5ef830dc3a1cf09d5326041c37e34e912dab0c942ea5e5665d4a6c84e9af53"
+    ],
+    "LyricsSecondaryHint": [
+      "74293cb72de58a6b73a955de7f0fea2af9c91749bbff71636fb701155f574d95",
+      "1e31294891d2c23243ae85c4a8455890e9ecae7aeee0d8e18bd5c1bb05592e8c"
+    ],
+    "AiLyricsInstalledAlternative": [
+      "337accee07f3cd0f1f45663a89bb111c7cf800576926f0568e4d0d8588a31be9",
+      "efefdd1e97c2357708351d91053ef4dd7d46b4479ebf08c37b63f3c9ded0acfa"
+    ],
+    "MusicWindowSeekLine": [
+      "8afb3d56764e228e2d1054829a053d94fe36b9e60e4ef5b1b3ff456b5a8355dd",
+      "1af1923f62ed8dd646412f6790652204b4467293c169d4d1172602f2c483ad43"
     ]
   },
-  "reviewedBy": "Codex, ja-JP installer opt-in, shared-data warning, explicit confirmation and recovery messages",
-  "reviewedAt": "2026-12-16T21:01:36.868Z",
+  "reviewedBy": "Codex, ja-JP lyric seeking, translation visibility and model availability",
+  "reviewedAt": "2026-12-16T22:53:14.115Z",
   "initialReviewMethod": "app_resources: initial machine-assisted UI translations with regional/context/high-risk review; authored installer custom UI; no automatic semantic certification",
   "latestReviewScope": {
     "ids": [
-      "Installer.CustomMessages.CleanInstallGroup",
-      "Installer.CustomMessages.CleanInstallTask",
-      "Installer.CustomMessages.CleanInstallWarning",
-      "Installer.CustomMessages.CleanInstallFailed",
-      "Installer.CustomMessages.CleanInstallTitle",
-      "Installer.CustomMessages.CleanInstallBlocked"
+      "LyricsSecondaryHint",
+      "AiLyricsNeedsDownload",
+      "AiLyricsInstalledAlternative",
+      "MusicWindowSeekLine"
     ],
-    "reviewedBy": "Codex, ja-JP installer opt-in, shared-data warning, explicit confirmation and recovery messages",
-    "reviewedAt": "2026-12-16T21:01:36.868Z"
+    "reviewedBy": "Codex, ja-JP lyric seeking, translation visibility and model availability",
+    "reviewedAt": "2026-12-16T22:53:14.115Z"
   }
 }

@@ -585,6 +585,7 @@ Nothing will be opened automatically.</value></data>
   <data name="WidgetsEditorHelp" xml:space="preserve"><value>Click a widget below to add it. Select a widget to resize it, drag it or move it with the arrow keys.</value></data>
   <data name="WidgetsExpandedMode" xml:space="preserve"><value>Expanded · 4 rows × 8 columns</value></data>
   <data name="LyricsSecondary" xml:space="preserve"><value>Show secondary lyrics</value></data>
+  <data name="LyricsSecondaryHint" xml:space="preserve"><value>Turn this on to show translations on the Music page and Dynamic Island.</value></data>
   <data name="WidgetSettingsName" xml:space="preserve"><value>Settings shortcut</value></data>
   <data name="WidgetBattery.Text" xml:space="preserve"><value>Power</value></data>
   <data name="ClipboardIslandPin.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Toggle pin</value></data>
@@ -755,7 +756,8 @@ This downloads a model to this computer. Your internet connection is used only f
   <data name="AiLyricsNotNow" xml:space="preserve"><value>Not now</value></data>
   <data name="AiLyricsChecking" xml:space="preserve"><value>Checking downloaded models…</value></data>
   <data name="AiLyricsReady" xml:space="preserve"><value>Downloaded · ready to use</value></data>
-  <data name="AiLyricsNeedsDownload" xml:space="preserve"><value>Download this model before turning on AI translation.</value></data>
+  <data name="AiLyricsNeedsDownload" xml:space="preserve"><value>Download this model for local translation.</value></data>
+  <data name="AiLyricsInstalledAlternative" xml:space="preserve"><value>{0} is installed. Select it above to use it.</value></data>
   <data name="AiLyricsDownloading" xml:space="preserve"><value>Downloading the model… Previous progress is resumed when available.</value></data>
   <data name="AiLyricsVerifying" xml:space="preserve"><value>Download received. Checking the model…</value></data>
   <data name="AiLyricsDownloadComplete" xml:space="preserve"><value>Model downloaded and verified. Ready to use.</value></data>

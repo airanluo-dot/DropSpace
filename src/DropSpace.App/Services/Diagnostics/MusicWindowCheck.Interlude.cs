@@ -97,14 +97,14 @@ internal static partial class MusicWindowCheck
             await music.SetTranslationEnabledAsync(false);
             await Observe("Disable translation in the music window", false, 2, null);
             var translated = (TextBlock)expanded.FindName("TranslatedLyric");
-            check(translated.Visibility == Visibility.Collapsed &&
+            check(translated.Text == "最后" && translated.Visibility == Visibility.Visible &&
                 !JsonSerializer.SerializeToElement(window.LayoutSnapshot).GetProperty("ActiveTranslationDisplayed").GetBoolean(),
-                "lyrics", "Both surfaces hide the current translation", null);
+                "lyrics", "Hiding the window translation preserves the Island translation", null);
             await music.SetTranslationEnabledAsync(true);
             await Observe("Restore translation", false, 2, null);
             check(translated.Text == "最后" && translated.Visibility == Visibility.Visible &&
                 JsonSerializer.SerializeToElement(window.LayoutSnapshot).GetProperty("ActiveTranslationDisplayed").GetBoolean(),
-                "lyrics", "Both surfaces restore the current provider translation", null);
+                "lyrics", "Both surfaces display the current provider translation", null);
             Position(1.9);
             await Observe("Seek into a short line change", false, 0, "Second");
             media.Session = media.Session with { TrackTitle = "Different track" };

@@ -583,6 +583,7 @@
   <data name="WidgetsEditorHelp" xml:space="preserve"><value>Нажмите на виджет ниже, чтобы добавить его. Выберите виджет, чтобы изменить размер или переместить его мышью либо клавишами со стрелками.</value></data>
   <data name="WidgetsExpandedMode" xml:space="preserve"><value>Развернуто · 4 строки × 8 столбцов</value></data>
   <data name="LyricsSecondary" xml:space="preserve"><value>Показать второстепенные тексты песен</value></data>
+  <data name="LyricsSecondaryHint" xml:space="preserve"><value>Включите, чтобы видеть перевод на странице «Музыка» и на динамическом острове.</value></data>
   <data name="WidgetSettingsName" xml:space="preserve"><value>Ярлык настроек</value></data>
   <data name="WidgetBattery.Text" xml:space="preserve"><value>Питание</value></data>
   <data name="ClipboardIslandPin.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Переключить закрепление</value></data>
@@ -753,7 +754,8 @@
   <data name="AiLyricsNotNow" xml:space="preserve"><value>Не сейчас</value></data>
   <data name="AiLyricsChecking" xml:space="preserve"><value>Проверка загруженных моделей…</value></data>
   <data name="AiLyricsReady" xml:space="preserve"><value>Скачано · готово к использованию</value></data>
-  <data name="AiLyricsNeedsDownload" xml:space="preserve"><value>Загрузите эту модель, прежде чем включать перевод AI.</value></data>
+  <data name="AiLyricsNeedsDownload" xml:space="preserve"><value>Скачайте эту модель для локального перевода.</value></data>
+  <data name="AiLyricsInstalledAlternative" xml:space="preserve"><value>Модель {0} установлена. Выберите её в списке выше.</value></data>
   <data name="AiLyricsDownloading" xml:space="preserve"><value>Загрузка модели... Предыдущий прогресс возобновляется, когда он доступен.</value></data>
   <data name="AiLyricsVerifying" xml:space="preserve"><value>Загрузка получена. Проверяем модель…</value></data>
   <data name="AiLyricsDownloadComplete" xml:space="preserve"><value>Модель скачана и проверена. Готова к использованию.</value></data>
