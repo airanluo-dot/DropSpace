@@ -10,6 +10,7 @@ on:
         default: windows
         options:
           - windows
+          - windows-model
           - website
           - share-worker
 
@@ -48,3 +49,55 @@ jobs:
         with:
           node-version: 24
       - run: npm test --prefix share-worker
+
+  model-toggle:
+    name: Verify Windows model activation
+    if: inputs.platform == 'windows-model' && github.ref == 'refs/heads/verify/windows-beta6-model' && github.repository == 'airanluo-dot/DropSpace'
+    permissions:
+      contents: read
+    runs-on: windows-2025
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Obtain the released Windows host
+        shell: pwsh
+        run: |
+          if($env:RUNNER_ENVIRONMENT -ne 'github-hosted'){ throw 'Only disposable machines' }
+          $null=New-Item -Type Directory .local,receipts,.local/app
+          curl.exe -fsSL --retry 2 --proto '=https' --proto-redir '=https' -o .local/app/DropSpace.exe https://github.com/airanluo-dot/DropSpace/releases/download/v1.4.0-beta.5/DropSpace.exe
+          if($LASTEXITCODE -or (Get-FileHash .local/app/DropSpace.exe).Hash -ne '2e40d090efa3801e464a9ce54613617c3d725c0d59f5d06a6539f89bed426205'){throw 'Beta 5 identity'}
+      - name: Verify both original models in one isolated volume
+        shell: pwsh
+        run: |
+          $manifest='src/DropSpace.Infrastructure/Lyrics/Manifests/models-hy-mt3-q8-v1.json'
+          if((Get-FileHash $manifest).Hash -ne '26180c8c5ecaf83fec6b39aff170c0bcecb29227a240b35ddcf8e7ff9f24c718'){throw 'Unexpected models'}
+          $models=(Get-Content $manifest -Raw|ConvertFrom-Json).models
+          foreach($i in 0..1){
+            $path="$env:RUNNER_TEMP/ds-official-$i.gguf"
+            $out=[IO.File]::Open($path,'CreateNew','Write')
+            try{
+              foreach($part in $models[$i].parts){
+                $tmp="$env:RUNNER_TEMP/part-$i-$($part.order)"
+                curl.exe -fsSL --proto '=https' --proto-redir '=https' --retry 3 --max-filesize $part.bytes -o $tmp $part.url
+                if($LASTEXITCODE -or (Get-FileHash $tmp).Hash -ne $part.sha256){throw 'Part mismatch'}
+                $stream=[IO.File]::OpenRead($tmp)
+                try{$stream.CopyTo($out)}finally{$stream.Dispose()}
+                [IO.File]::Delete($tmp)
+              }
+            }finally{$out.Dispose()}
+            if((Get-FileHash $path).Hash -ne $models[$i].fullsha){throw 'Unexpected model identity'}
+            Write-Host "Verified $($models[$i].name) $((Get-Item $path).Length) bytes"
+          }
+      - name: Toggle AI on the real Music page
+        shell: pwsh
+        run: |
+          powershell.exe -NoLogo -NoProfile -STA -File ./scripts/Check-ModelToggle.ps1 -Exe "$PWD/.local/app/DropSpace.exe" -Expect baseline
+          if($LASTEXITCODE){throw 'Focused model test failed'}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: toggle-view-${{ github.run_id }}
+          path: receipts/*.json
+          retention-days: 3
