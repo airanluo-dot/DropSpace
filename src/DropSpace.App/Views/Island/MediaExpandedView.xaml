@@ -6,18 +6,20 @@
   xmlns:services="using:DropSpace.App.Services">
  <Grid Padding="28,24" RowSpacing="12">
   <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-  <Grid ColumnSpacing="18">
-   <Grid.ColumnDefinitions><ColumnDefinition x:Name="ArtworkColumn" Width="100"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-   <Border x:Name="ArtworkHost" Height="100" CornerRadius="16" Background="{ThemeResource ControlFillColorSecondaryBrush}" VerticalAlignment="Center">
+  <TextBlock x:Name="EmptyText" Grid.RowSpan="5" services:XamlResourceOverride.Uid="MediaNoSession"
+    TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center"
+    IsHitTestVisible="False" Visibility="Collapsed"/>
+  <Grid x:Name="TrackHeader">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+   <Border x:Name="ArtworkHost" Width="100" Height="100" Margin="0,0,18,0" CornerRadius="16" Background="{ThemeResource ControlFillColorSecondaryBrush}" VerticalAlignment="Center">
     <Image Source="{Binding Artwork}" Stretch="UniformToFill" AutomationProperties.AccessibilityView="Raw"/>
    </Border>
    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6">
     <TextBlock Text="{Binding Title}" FontSize="22" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
     <TextBlock Text="{Binding ArtistAlbum}" Opacity="0.7" TextTrimming="CharacterEllipsis"/>
     <TextBlock Text="{Binding SourceDisplayName}" FontSize="12" Opacity="0.55" TextTrimming="CharacterEllipsis"/>
-    <TextBlock x:Name="EmptyText" services:XamlResourceOverride.Uid="MediaNoSession" TextWrapping="Wrap"/>
    </StackPanel>
-   <island:CapsuleSpectrumView x:Name="Spectrum" Grid.Column="2" Width="33" Height="24" VerticalAlignment="Center"
+   <island:CapsuleSpectrumView x:Name="Spectrum" Grid.Column="2" Margin="18,0,0,0" Width="33" Height="24" VerticalAlignment="Center"
        Foreground="{ThemeResource TextFillColorPrimaryBrush}" AutomationProperties.AccessibilityView="Raw" />
   </Grid>
   <ScrollViewer x:Name="CurrentLyricsViewport" Grid.Row="1" MaxHeight="112" VerticalScrollMode="Auto" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" ZoomMode="Disabled" IsTabStop="True" AutomationProperties.Name="{Binding CurrentLyricsLabel}">

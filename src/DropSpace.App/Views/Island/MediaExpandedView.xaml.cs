@@ -154,10 +154,10 @@ public sealed partial class MediaExpandedView : UserControl
                 OriginalLyric.FontSize = _view.Settings.Lyrics.OriginalFontSize;
                 TranslatedLyric.FontSize = _view.Settings.Lyrics.TranslationFontSize;
                 Progress.Visibility = _view.Settings.IslandActivity.ShowProgress ? Visibility.Visible : Visibility.Collapsed;
-                var empty = string.IsNullOrEmpty(_view.Title);
+                var empty = string.IsNullOrWhiteSpace(_view.Title);
+                TrackHeader.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
                 EmptyText.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
                 var showArtwork = !empty && _view.Settings.IslandActivity.ShowArtwork;
-                ArtworkColumn.Width = new GridLength(showArtwork ? 100 : 0);
                 ArtworkHost.Visibility = showArtwork ? Visibility.Visible : Visibility.Collapsed;
                 TimelineRow.Visibility = ControlsRow.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
                 LyricsArea.Visibility = empty || !_view.Settings.Lyrics.Enabled ? Visibility.Collapsed : Visibility.Visible;
@@ -169,7 +169,7 @@ public sealed partial class MediaExpandedView : UserControl
                     CurrentLyricsViewport.ChangeView(null, 0, null, disableAnimation: true);
                 }
                 AutomationProperties.SetName(PlayPause, _view.PlayPauseLabel);
-                Spectrum.Visibility = _view.Settings.IslandActivity.ShowSpectrum && _view.HasSpectrumPresentation ? Visibility.Visible : Visibility.Collapsed;
+                Spectrum.Visibility = !empty && _view.Settings.IslandActivity.ShowSpectrum && _view.HasSpectrumPresentation ? Visibility.Visible : Visibility.Collapsed;
             }
             if (Spectrum.Visibility == Visibility.Visible) Spectrum.Present(_view.SpectrumBarLevels);
         }
