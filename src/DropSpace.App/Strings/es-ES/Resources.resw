@@ -662,6 +662,7 @@ No se abrirá ningún contenido automáticamente.</value></data>
   <data name="AiLyricsEnabled" xml:space="preserve"><value>Utilice la traducción de letras IA</value></data>
   <data name="AiLyricsGpuAcceleration" xml:space="preserve"><value>GPU aceleración</value></data>
   <data name="AiLyricsGpuAccelerationHelp" xml:space="preserve"><value>Prefiere una traducción GPU compatible para IA. Si la aceleración GPU no está disponible o falla, la aplicación utiliza CPU en su lugar. Desactívelo para usar solo CPU. Cambiar esta preferencia no activa IA ni descarga un modelo.</value></data>
+  <data name="AiLyricsCpuMemoryHint" xml:space="preserve"><value>Para iniciar la traducción con la CPU se necesitan al menos {0} GiB de RAM disponible y la misma cantidad de memoria que se pueda confirmar.</value></data>
   <data name="AiLyricsModel" xml:space="preserve"><value>Modelo de traducción</value></data>
   <data name="AiLyricsStandardModel" xml:space="preserve"><value>Modelo estándar anterior (Q4)</value></data>
   <data name="AiLyricsSmallerModel" xml:space="preserve"><value>Modelo compacto anterior (IQ3)</value></data>

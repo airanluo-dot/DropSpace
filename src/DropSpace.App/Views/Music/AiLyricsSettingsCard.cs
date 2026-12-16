@@ -430,7 +430,9 @@ public sealed class AiLyricsSettingsCard : UserControl
             var selected = SelectedModel();
             var package = _dlc.Packages.FirstOrDefault(item => item.Package.Id == selected.Id);
             var installed = package?.State == DlcPackageState.Installed;
-            _details.Text = _strings.Format("AiLyricsModelDetails", selected.Name, SizeLabel(selected), SourceLabel(selected)) + "\n" + ModelHelp(selected);
+            var details = _strings.Format("AiLyricsModelDetails", selected.Name, SizeLabel(selected), SourceLabel(selected)) + "\n" + ModelHelp(selected);
+            if (AiModelDlcProvider.CpuMemoryHint(selected.Id, _strings) is { } memoryHint) details += "\n" + memoryHint;
+            _details.Text = details;
             _status.Text = package?.State is DlcPackageState.Downloading or DlcPackageState.Canceling or DlcPackageState.Removing or DlcPackageState.Failed
                 ? _strings.Get(package.State switch
                 {

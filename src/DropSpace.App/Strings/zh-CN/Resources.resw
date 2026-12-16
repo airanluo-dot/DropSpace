@@ -664,6 +664,7 @@
   <data name="AiLyricsEnabled" xml:space="preserve"><value>启用 AI 歌词翻译</value></data>
   <data name="AiLyricsGpuAcceleration" xml:space="preserve"><value>GPU 加速</value></data>
   <data name="AiLyricsGpuAccelerationHelp" xml:space="preserve"><value>优先使用兼容的 GPU 加速 AI 翻译；GPU 不可用或运行失败时自动改用 CPU。关闭后仅使用 CPU。调整此选项不会启用 AI 或下载模型。</value></data>
+  <data name="AiLyricsCpuMemoryHint" xml:space="preserve"><value>启动 CPU 翻译时，可用内存和剩余提交额度均需至少 {0} GiB。</value></data>
   <data name="AiLyricsModel" xml:space="preserve"><value>翻译模型</value></data>
   <data name="AiLyricsStandardModel" xml:space="preserve"><value>标准模型（旧版 Q4）</value></data>
   <data name="AiLyricsSmallerModel" xml:space="preserve"><value>精简模型（旧版 IQ3）</value></data>

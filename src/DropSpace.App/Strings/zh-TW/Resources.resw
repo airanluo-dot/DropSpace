@@ -662,6 +662,7 @@
   <data name="AiLyricsEnabled" xml:space="preserve"><value>使用AI歌詞翻譯</value></data>
   <data name="AiLyricsGpuAcceleration" xml:space="preserve"><value>GPU 加速</value></data>
   <data name="AiLyricsGpuAccelerationHelp" xml:space="preserve"><value>首選相容的 GPU 進行 AI 翻譯。如果 GPU 加速不可用或失敗，應用程式將改用 CPU。關閉此功能即可僅使用 CPU。更改此首選項不會開啟 AI 或下載模型。</value></data>
+  <data name="AiLyricsCpuMemoryHint" xml:space="preserve"><value>啟動 CPU 翻譯時，可用記憶體和剩餘認可額度都必須至少有 {0} GiB。</value></data>
   <data name="AiLyricsModel" xml:space="preserve"><value>翻譯模型</value></data>
   <data name="AiLyricsStandardModel" xml:space="preserve"><value>先前的標準模型（Q4）</value></data>
   <data name="AiLyricsSmallerModel" xml:space="preserve"><value>先前的精簡模型（IQ3）</value></data>

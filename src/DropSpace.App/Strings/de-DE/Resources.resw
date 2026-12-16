@@ -662,6 +662,7 @@ Es wird nichts automatisch geöffnet.</value></data>
   <data name="AiLyricsEnabled" xml:space="preserve"><value>Verwenden Sie KI Textübersetzung</value></data>
   <data name="AiLyricsGpuAcceleration" xml:space="preserve"><value>GPU Beschleunigung</value></data>
   <data name="AiLyricsGpuAccelerationHelp" xml:space="preserve"><value>Bevorzugen Sie eine kompatible Übersetzung von GPU für KI. Wenn die GPU-Beschleunigung nicht verfügbar ist oder fehlschlägt, verwendet die App stattdessen die CPU-Beschleunigung. Schalten Sie dies aus, um nur CPU zu verwenden. Durch das Ändern dieser Einstellung wird weder KI aktiviert noch ein Modell heruntergeladen.</value></data>
+  <data name="AiLyricsCpuMemoryHint" xml:space="preserve"><value>Für den Start der CPU-Übersetzung müssen jeweils mindestens {0} GiB freier Arbeitsspeicher und noch zusicherbarer Speicher verfügbar sein.</value></data>
   <data name="AiLyricsModel" xml:space="preserve"><value>Übersetzungsmodell</value></data>
   <data name="AiLyricsStandardModel" xml:space="preserve"><value>Vorheriges Standardmodell (Q4)</value></data>
   <data name="AiLyricsSmallerModel" xml:space="preserve"><value>Vorheriges Kompaktmodell (IQ3)</value></data>

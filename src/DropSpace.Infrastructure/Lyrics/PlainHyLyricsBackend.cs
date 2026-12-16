@@ -153,12 +153,12 @@ public sealed class PlainHyLyricsCoordinator(AiLyricsCache cache)
         bool IsCurrent() => Volatile.Read(ref finished) == 0 && !budget.IsCancellationRequested &&
             cache.ExecutionGeneration == executionGeneration && (progress?.IsCurrent ?? true);
         var publisher = progress?.WithFence(generation, IsCurrent);
-        LyricsTranslationResult Failed(string reason)
+        LyricsTranslationResult Failed(string reason, LyricsTranslationOutcome outcome = LyricsTranslationOutcome.Failed)
         {
             result = result with { Lines = result.Lines.Select((line, id) => pending.Contains(id)
                 ? line with { TranslationState = LyricsLineTranslationState.Failed, TranslationReason = reason } : line).ToArray() };
             LyricsRequestTrace.Active?.Write("ai-line-failure", new { reason, ids = pending.Order().ToArray() });
-            return new(result, LyricsTranslationOutcome.Failed);
+            return new(result, outcome);
         }
         try
         {
@@ -253,6 +253,13 @@ public sealed class PlainHyLyricsCoordinator(AiLyricsCache cache)
             // validated rows and native translations; only pending rows fail. The
             // failure returns before the complete-song validation/cache commit.
             return Failed(budget.IsCancellationRequested ? "translation-deadline" : "worker-deadline");
+        }
+        catch (InferenceResourcesUnavailableException)
+        {
+            // Admission can fail on a later row when a worker must restart.
+            // Keep earlier translations and distinguish this IOException from
+            // execution failures before the whole-song failure circuit sees it.
+            return Failed("inference-resources-unavailable", LyricsTranslationOutcome.ResourcesUnavailable);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException)
         { return Failed("worker-" + error.GetType().Name); }

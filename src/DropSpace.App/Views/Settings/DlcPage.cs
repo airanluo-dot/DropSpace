@@ -231,6 +231,8 @@ public sealed class DlcPage : UserControl
             var title = _strings.Get(download ? "DlcDownload" : "DlcDelete");
             var content = download ? _strings.Format("DlcDownloadConfirm", snapshot.Package.Name,
                 PackageCard.Size(_strings, snapshot.Package.DownloadBytes)) : _strings.Format("DlcDeleteConfirm", snapshot.Package.Name);
+            if (download && AiModelDlcProvider.CpuMemoryHint(id, _strings) is { } memoryHint)
+                content += "\n\n" + memoryHint;
             if (download && snapshot.Package.Source is { } source) content += "\n\n" + _strings.Format("DlcSource", source);
             if ((download ? snapshot.Package.DownloadConfirmationResourceKey : snapshot.Package.DeleteConfirmationResourceKey) is { } notice)
                 content += "\n\n" + _strings.Get(notice);

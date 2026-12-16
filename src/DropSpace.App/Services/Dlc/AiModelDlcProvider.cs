@@ -1,6 +1,7 @@
 using DropSpace.App.Services.Media;
 using DropSpace.Core.Abstractions;
 using DropSpace.Core.Lyrics;
+using DropSpace.Infrastructure.Lyrics;
 
 namespace DropSpace.App.Services.Dlc;
 
@@ -15,6 +16,13 @@ public sealed class AiModelDlcProvider(AiLyricsService service) : IDlcPackagePro
             model.Bytes, AiLyricsModelCatalog.FindSelectable(model.Id) is not null,
             AiLyricsModelCatalog.FindSelectable(model.Id) is not null ? "github.com/airanluo-dot/DropSpace" : model.DownloadUri.Host + "/" + string.Join('/', model.DownloadUri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).Take(2))))
         .ToArray();
+
+    internal static string? CpuMemoryHint(string id, IAppStringLocalizer strings)
+    {
+        if (AiLyricsModelCatalog.FindSelectable(id) is not { } model) return null;
+        var gib = CpuInferenceMemoryPolicy.RequiredForModel(model) / (1024d * 1024 * 1024);
+        return strings.Format("AiLyricsCpuMemoryHint", gib.ToString("0.##", strings.Culture));
+    }
 
     public event EventHandler? PackagesChanged
     {
