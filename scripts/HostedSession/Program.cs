@@ -57,6 +57,43 @@ try
         controls.PlaybackStatus = state;
         Emit(new { state = state.ToString() });
     }
+    if (args.Length == 2 && args[1] == "translate")
+    {
+        var watchdog=Stopwatch.StartNew();
+        var cue=Path.Combine(path,"lantern.txt");
+        var last=File.Exists(cue) ? "Lantern" : "Blue";
+        Metadata(last); Position(12); Status(MediaPlaybackStatus.Playing);
+        await Task.Delay(200);
+        Status(MediaPlaybackStatus.Paused); Position(12);
+        File.WriteAllText(Path.Combine(path,"ready.txt"),"ready");
+        var elapsed=Stopwatch.StartNew();
+        while (watchdog.Elapsed.TotalMinutes < 14)
+        {
+            await Task.Delay(100);
+            if (File.Exists(Path.Combine(path,"done.txt"))) break;
+            var command=Path.Combine(path,"command.txt");
+            if (File.Exists(command))
+            {
+                var title=File.ReadAllText(command).Trim();
+                File.Delete(command);
+                if (title is not ("Red" or "Blue" or "Lantern")) return 9;
+                last=title;
+                Metadata(last);
+                Status(MediaPlaybackStatus.Paused);
+                Position(12);
+                elapsed.Restart();
+            }
+            if (elapsed.Elapsed.TotalSeconds >= 5)
+            {
+                // The current lyric is the same line over the short fixture.
+                Position(12);
+                elapsed.Restart();
+            }
+        }
+        Status(MediaPlaybackStatus.Stopped);
+        controls.IsEnabled=false;
+        return File.Exists(Path.Combine(path,"done.txt")) ? 0 : 8;
+    }
     if (args.Length == 2 && args[1] == "album")
     {
         Metadata("01");
