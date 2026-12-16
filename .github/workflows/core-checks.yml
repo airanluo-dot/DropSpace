@@ -81,7 +81,7 @@ jobs:
         shell: pwsh
         run: |
           $project = 'src/DropSpace.App/DropSpace.App.csproj'
-          dotnet restore $project --locked-mode -p:Configuration=Debug -p:Platform=x64 -p:SelfContained=true -p:WindowsAppSDKSelfContained=true
+          dotnet restore $project --locked-mode -p:Configuration=Debug -p:Platform=x64 -p:SelfContained=true -p:WindowsAppSDKSelfContained=true -p:PublishSingleFile=false
           if ($LASTEXITCODE) {throw 'Restore failed'}
           dotnet publish $project -c Debug --no-restore -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:AppxPackageSigningEnabled=false -p:GenerateAppxPackageOnBuild=false -p:PublishSingleFile=false -o "$PWD/.local/app"
           if ($LASTEXITCODE) {throw 'Publish failed'}
