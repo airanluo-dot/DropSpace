@@ -675,6 +675,8 @@ public sealed partial class OverlayWindow : Window
         var requestTime = Stopwatch.GetTimestamp();
         if (!_mediaViewModel.Settings.IslandAppearance.RightClickHoldToMove) CancelRightHold();
         _presentationSnapshot = snapshot;
+        // The gesture owns a frozen compact footprint until confirm/cancel.
+        if (_placementEditActive) return;
         var previousAnchor = _taskbarAnchor;
         RefreshTaskbarAnchor();
         // A new monitor has no measured slot yet. Its first visible frame should
@@ -742,19 +744,6 @@ public sealed partial class OverlayWindow : Window
             return;
         }
 
-        if (_placementEditActive)
-        {
-            _resolvedPlacement = ResolvePlacement(wakeMode, new OverlayMonitorPlacement(
-                OverlayPlacementMode.Custom,
-                _placementEdit.Preview.X,
-                _placementEdit.Preview.Y));
-            if (!PositionFixedHost())
-            {
-                HideForNativeFailure();
-            }
-            return;
-        }
-
         if (_visualPhase == OverlayVisualPhase.Exiting && snapshot.State is not (OverlayState.Dismissing or OverlayState.Hidden))
         {
             _visualPhase = OverlayVisualPhase.Reversing;
@@ -797,7 +786,7 @@ public sealed partial class OverlayWindow : Window
         if (_hideWhenSettled) _dismissalGeneration = _experience.HideGeneration;
         TraceIslandPresentation(snapshot.State);
         var previousPlacement = _resolvedPlacement;
-        _resolvedPlacement = ResolvePresentationPlacement(wakeMode, placement);
+        SetPlacement(ResolvePresentationPlacement(wakeMode, placement));
         if (!PositionFixedHost())
         {
             HideForNativeFailure();
@@ -813,7 +802,7 @@ public sealed partial class OverlayWindow : Window
 
         // Publish the new client-space hit region in the same dispatcher turn as
         // the HWND move, even when the spring is settled or motion is reduced.
-        if (_isVisible && (previousAnchor.HasValue || _taskbarAnchor.HasValue) &&
+        if (_isVisible && (previousPlacement.Anchor.HasValue || _resolvedPlacement.Anchor.HasValue) &&
             (previousAnchor != _taskbarAnchor || previousPlacement != _resolvedPlacement) &&
             !ApplyMotionFrame(_motion.Current))
             return;
@@ -1413,8 +1402,8 @@ public sealed partial class OverlayWindow : Window
                 _monitor.EffectiveWorkHeight,
                 _monitor.Scale,
                 wakeMode,
-                HostContentScale, HostWidth, Math.Max(ExpandedNaturalWidth * ExpandedScale, _compactSurface.Width),
-                FloatingVertical ? Math.Max(ExpandedNaturalHeight * ExpandedScale, _compactSurface.Height) : ExpandedNaturalHeight * ExpandedScale),
+                HostContentScale, HostWidth, _compactSurface.Width, _compactSurface.Height,
+                HostHeight, ExpandedNaturalWidth * ExpandedScale, ExpandedNaturalHeight * ExpandedScale),
             placement);
 
     internal void RefreshAnimationRefreshRate()
@@ -1823,7 +1812,7 @@ public sealed partial class OverlayWindow : Window
     private bool ApplyMotionFrame(OverlayMotionValues values, bool updateGlowTarget = true)
     {
         values = ProjectMotionToHostSurface(values.ProjectToSafeRange());
-        _compositionAnimator.ApplyMotion(values, _taskbarAnchor);
+        _compositionAnimator.ApplyMotion(values);
         var geometry = ProjectFrame(values);
         var signature = geometry.Region;
         var previous = _appliedSurface;
@@ -1870,8 +1859,15 @@ public sealed partial class OverlayWindow : Window
             Surface.UpdateLayout();
             rootWidth = Root.ActualWidth;
         }
-        var x = geometry.TranslationXDips(rootWidth > 0 ? rootWidth : HostWidth);
-        var y = geometry.TranslationYDips;
+        var hostWidth = ToPixels(HostWidth);
+        var hostHeight = ToPixels(HostHeight);
+        var anchor = _resolvedPlacement.Anchor;
+        var x = anchor is { Centered: false } side
+            ? (signature.LeftPixels + (side.FromRight ? signature.WidthPixels - hostWidth : 0)) / geometry.DpiScale
+            : geometry.TranslationXDips(rootWidth > 0 ? rootWidth : HostWidth);
+        var y = anchor is { } pin
+            ? (signature.TopPixels + (pin.FromBottom ? signature.HeightPixels - hostHeight : 0)) / geometry.DpiScale
+            : geometry.TranslationYDips;
         var lastTranslation = _appliedTranslation;
         _appliedTranslation = null;
         if (lastTranslation?.X != x) SurfaceTransform.TranslateX = x;
@@ -1882,8 +1878,6 @@ public sealed partial class OverlayWindow : Window
         var height = signature.HeightPixels;
         var left = signature.LeftPixels;
         var top = signature.TopPixels;
-        var hostWidth = ToPixels(HostWidth);
-        var hostHeight = ToPixels(HostHeight);
         if (left < 0 || top < 0 || width <= 0 || height <= 0 ||
             left > hostWidth - width || top > hostHeight - height)
         {
@@ -1906,7 +1900,7 @@ public sealed partial class OverlayWindow : Window
             return false;
         }
 
-        _materialController.SetGeometry(geometry, hostWidth, hostHeight, _taskbarAnchor, values.ExpandedContent,
+        _materialController.SetGeometry(geometry, hostWidth, hostHeight, _resolvedPlacement.Anchor, values.ExpandedContent,
             _motion.IsGeometryAnimating);
         if (values.Opacity <= 0.001 &&
             (!_hideWhenSettled || !_motion.IsAnimating && !_pageTransition.IsAnimating))
@@ -1959,10 +1953,12 @@ public sealed partial class OverlayWindow : Window
         var scale = Math.Min(values.DropTargetScale, 1);
         var width = values.Width * scale * _monitor.Scale;
         var height = values.Height * scale * _monitor.Scale;
-        if (_taskbarAnchor is { } anchor)
+        if (_resolvedPlacement.Anchor is { } anchor)
         {
-            return new IslandMotionGeometry(anchor.AnchorX - _resolvedPlacement.HostLeftPixels - (anchor.Centered ? width / 2 : anchor.FromRight ? width : 0),
-                anchor.AnchorY - _resolvedPlacement.HostTopPixels - (anchor.FromBottom ? height : 0), width, height);
+            var left = anchor.X - (anchor.Centered ? width / 2 : anchor.FromRight ? width : 0);
+            var top = anchor.Y - (anchor.FromBottom ? height : 0);
+            return new(Math.Clamp(left, 0, Math.Max(0, anchor.Width - width)),
+                Math.Clamp(top, 0, Math.Max(0, anchor.Height - height)), width, height);
         }
         return new IslandMotionGeometry(
             (HostWidth * _monitor.Scale - width) / 2,
@@ -1976,19 +1972,20 @@ public sealed partial class OverlayWindow : Window
         // the fixed client surface on every frame. Keep a small physical-pixel safety margin and
         // project the rendered frame before applying WinUI dimensions or Win32 geometry.
         var scale = Math.Min(values.DropTargetScale, 1);
-        if (_taskbarAnchor.HasValue)
+        if (_resolvedPlacement.Anchor is { } anchor)
         {
-            // The rounded region is placed flush to the client's left/bottom.
-            // Clamp its transformed extent directly, including at fractional DPI.
-            var slot = _taskbarAnchor.Value;
-            var inSlot = slot.InTaskbar && _presentedState == OverlayState.Compact &&
-                values.DragContent <= 0 && values.ExpandedContent <= 0;
-            var slotWidth = inSlot && !slot.Vertical ? Math.Min(HostWidth, slot.AvailableWidthPixels / _monitor.Scale) : HostWidth;
-            var slotHeight = inSlot && slot.Vertical ? Math.Min(HostHeight, slot.CompactHeightPixels / _monitor.Scale) : HostHeight;
+            var maxWidth = anchor.Width;
+            var maxHeight = anchor.Height;
+            if (_taskbarAnchor is { InTaskbar: true } slot && _presentedState == OverlayState.Compact &&
+                values.DragContent <= 0 && values.ExpandedContent <= 0)
+            {
+                if (slot.Vertical) maxHeight = Math.Min(maxHeight, slot.CompactHeightPixels);
+                else maxWidth = Math.Min(maxWidth, slot.AvailableWidthPixels);
+            }
             return (values with
             {
-                Width = Math.Min(values.Width, slotWidth / scale),
-                Height = Math.Min(values.Height, slotHeight / scale),
+                Width = Math.Min(values.Width, maxWidth / _monitor.Scale / scale),
+                Height = Math.Min(values.Height, maxHeight / _monitor.Scale / scale),
                 TopOffset = 0,
                 DropTargetScale = scale,
             }).ProjectToSafeRange();
@@ -2206,69 +2203,103 @@ public sealed partial class OverlayWindow : Window
         SetClipboardPresentationActive(false);
         ResetMotionBlur();
         _suppressedForPlacementEdit = false;
-        SetTaskbarAnchor(null);
-        _placementEdit.Arm(savedOriginal, projectedStart);
+        _taskbarAnchor = null;
         _placementEditActive = true;
         _isActiveWindow = true;
         _suppressedForFullscreen = false;
         _hideWhenSettled = false;
-        _resolvedPlacement = ResolvePlacement(
-            _viewModel.FileDragWakeMode,
-            new OverlayMonitorPlacement(OverlayPlacementMode.Custom, projectedStart.X, projectedStart.Y));
-        if (!PositionFixedHost())
-        {
-            _logger.LogError(
-                "Placement edit kept overlay HWND {WindowHandle} hidden on monitor {MonitorId} because its client geometry is unsafe.",
-                _windowHandle,
-                _monitor.Id);
-            HideForNativeFailure();
-            return;
-        }
-        RevokeNativeDropTarget();
+
+        // A docked island becomes a floating one on commit. Resolve the true
+        // compact footprint once, including any content scale and orientation.
+        var music = _experience.Current.CompactContent == IslandContentKind.Music;
+        PrepareCompactMediaLayout();
+        if (music) MusicCompact.RefreshForPresentation();
+        ApplyCompactContentLayout(_experience.Current.Variant, ModuleCompactText.Visibility == Visibility.Visible, music);
+        _placementEdit.Arm(savedOriginal, projectedStart);
+        StopAnimationFrames();
+        var shape = _compactSurface;
+        var editTarget = VisibleTarget(shape.Width, shape.Height, 0, shape.Radius, 1, 0, 0);
+        PrepareContentForTarget(editTarget);
+        CompactPanel.IsHitTestVisible = false;
+        MusicCompact.SetActive(false);
+        PlacementEditSurface.CornerRadius = new CornerRadius(editTarget.TopRadius);
         PlacementEditSurface.Visibility = Visibility.Visible;
         PlacementEditSurface.IsHitTestVisible = true;
         PlacementConfirmActions.Visibility = Visibility.Collapsed;
         CancelPlacementButton.Content = _strings.Get("CommonCancel");
-        var editTarget = VisibleTarget(OverlayPlacementEditSession.EditorWidth, OverlayPlacementEditSession.EditorHeight, 0, 24, 0, 0, 0);
-        PrepareContentForTarget(editTarget);
-        _motion.SetTarget(editTarget, IsReducedMotion());
+        AutomationProperties.SetName(PlacementEditSurface, PlacementEditHintText.Text);
+        _motion.SnapTo(editTarget);
+        CompleteMotionWaiters();
+        RevokeNativeDropTarget();
+        if (!PresentPlacementEdit()) return;
         if (rightHoldPointer is { } held && OverlayWindowInterop.TryGetCursorPosition(out var pointerPosition) &&
             PlacementEditSurface.CapturePointer(held))
-        {
             _placementEdit.TryBeginDrag(pointerPosition);
-        }
         if (!OverlayWindowInterop.SetNoActivate(_windowHandle, true, out var noActivateFailure))
         {
             LogNativeFailure(noActivateFailure);
             HideForNativeFailure();
+            CancelPlacementEdit();
             return;
         }
         _noActivateApplied = true;
         if (!_isVisible)
         {
-            if (!ApplyMotionFrame(_motion.Current))
+            if (!_nativeWindowShown && !OverlayWindowInterop.ShowNoActivateAndTopmost(_windowHandle, out var failure))
             {
+                LogNativeFailure(failure);
+                HideForNativeFailure();
+                CancelPlacementEdit();
                 return;
             }
-            if (_nativeWindowShown)
+            _nativeWindowShown = _isVisible = true;
+            _materialController.SetVisible(true);
+        }
+        if (_placementEdit.State == OverlayPlacementEditState.Armed) ShowPlacementTools();
+    }
+
+    private bool PresentPlacementEdit()
+    {
+        var requested = _placementEdit.Preview;
+        var resolved = ResolvePlacement(_viewModel.FileDragWakeMode,
+            new(OverlayPlacementMode.Custom, requested.X, requested.Y));
+        _placementEdit.ApplyProjection(resolved.CompactPosition!);
+        SetPlacement(resolved);
+        if (PositionFixedHost() && ApplyMotionFrame(_motion.Current)) return true;
+        HideForNativeFailure();
+        CancelPlacementEdit();
+        return false;
+    }
+
+    private void ShowPlacementTools()
+    {
+        if (!_placementEditActive || _resolvedPlacement.Anchor is not { } host) return;
+        var body = CurrentSurfaceRegion();
+        var scale = _monitor.Scale;
+        var width = host.Width / scale;
+        var height = host.Height / scale;
+        PlacementToolBody.Measure(new Size(width, height));
+        var size = PlacementToolBody.DesiredSize;
+        var left = body.LeftPixels / scale;
+        var top = body.TopPixels / scale;
+        var right = (body.LeftPixels + body.WidthPixels) / scale;
+        var bottom = (body.TopPixels + body.HeightPixels) / scale;
+        const double gap = 8;
+        var x = (left + right - size.Width) / 2;
+        var y = bottom + gap;
+        if (y + size.Height > height)
+        {
+            y = top - size.Height - gap;
+            if (y < 0)
             {
-                _isVisible = true;
-                _materialController.SetVisible(true);
-            }
-            else if (OverlayWindowInterop.ShowNoActivateAndTopmost(_windowHandle, out var showFailure))
-            {
-                _isVisible = true;
-                _materialController.SetVisible(true);
-                _nativeWindowShown = true;
-            }
-            else
-            {
-                LogNativeFailure(showFailure);
-                HideForNativeFailure();
+                // Full-height vertical lyrics leave room beside the capsule.
+                x = right + gap + size.Width <= width ? right + gap : left - size.Width - gap;
+                y = (top + bottom - size.Height) / 2;
             }
         }
-
-        StartAnimationFrames();
+        PlacementTools.HorizontalOffset = Math.Clamp(x, 0, Math.Max(0, width - size.Width));
+        PlacementTools.VerticalOffset = Math.Clamp(y, 0, Math.Max(0, height - size.Height));
+        PlacementTools.IsOpen = true;
     }
 
     public void CancelPlacementEdit()
@@ -2293,7 +2324,8 @@ public sealed partial class OverlayWindow : Window
             return;
         }
 
-        PlacementEditSurface.CapturePointer(args.Pointer);
+        if (!PlacementEditSurface.CapturePointer(args.Pointer)) { _placementEdit.EndDrag(); return; }
+        PlacementTools.IsOpen = false;
         args.Handled = true;
     }
 
@@ -2306,18 +2338,7 @@ public sealed partial class OverlayWindow : Window
         }
 
         _placementEdit.Move(point, _monitor.Scale);
-        _resolvedPlacement = ResolvePlacement(
-            _viewModel.FileDragWakeMode,
-            new OverlayMonitorPlacement(
-                OverlayPlacementMode.Custom,
-                _placementEdit.Preview.X,
-                _placementEdit.Preview.Y));
-        if (!PositionFixedHost())
-        {
-            HideForNativeFailure();
-            CancelPlacementEdit();
-            return;
-        }
+        PresentPlacementEdit();
         args.Handled = true;
     }
 
@@ -2331,11 +2352,13 @@ public sealed partial class OverlayWindow : Window
         if (OverlayWindowInterop.TryGetCursorPosition(out var point))
         {
             _placementEdit.Move(point, _monitor.Scale);
+            if (!PresentPlacementEdit()) return;
         }
 
         _placementEdit.EndDrag();
         PlacementEditSurface.ReleasePointerCapture(args.Pointer);
         PlacementConfirmActions.Visibility = Visibility.Visible;
+        ShowPlacementTools();
         args.Handled = true;
     }
 
@@ -2361,6 +2384,7 @@ public sealed partial class OverlayWindow : Window
 
     private void EndPlacementEditVisuals()
     {
+        PlacementTools.IsOpen = false;
         PlacementEditSurface.IsHitTestVisible = false;
         PlacementEditSurface.Visibility = Visibility.Collapsed;
         _placementEditActive = false;
@@ -2794,7 +2818,7 @@ public sealed partial class OverlayWindow : Window
             args.Handled = true;
             return;
         }
-        if (_presentedState == OverlayState.Compact && !properties.IsRightButtonPressed)
+        if (!_placementEditActive && _presentedState == OverlayState.Compact && !properties.IsRightButtonPressed)
         {
             _motion.ApplyPress(true, IsReducedMotion());
         }

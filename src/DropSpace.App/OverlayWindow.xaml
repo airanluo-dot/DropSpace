@@ -322,30 +322,38 @@
 
         <Border
           x:Name="PlacementEditSurface"
+          AutomationProperties.AutomationId="IslandPlacementPreview"
           Background="Transparent"
+          BorderBrush="{ThemeResource DropSpaceOverlayFocusBrush}"
+          BorderThickness="2"
           IsHitTestVisible="False"
           Visibility="Collapsed"
           PointerPressed="OnPlacementEditPointerPressed"
           PointerMoved="OnPlacementEditPointerMoved"
           PointerReleased="OnPlacementEditPointerReleased"
-          PointerCaptureLost="OnPlacementEditPointerCaptureLost">
-          <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="6">
-          <TextBlock
-            x:Name="PlacementEditHintText"
-            services:XamlResourceOverride.Uid="OverlayPlacementEditHint"
-            HorizontalAlignment="Center"
-            VerticalAlignment="Center"
-            FontSize="12"
-            Foreground="{ThemeResource DropSpaceOverlayForegroundSecondaryBrush}" />
-          <StackPanel x:Name="PlacementConfirmActions" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Visibility="Collapsed">
-            <Button services:XamlResourceOverride.Uid="ApplyIslandPlacementButton" Click="OnConfirmPlacementClicked" />
-            <Button x:Name="CancelPlacementButton" Click="OnCancelPlacementClicked" />
-          </StackPanel>
-          </StackPanel>
-        </Border>
+          PointerCaptureLost="OnPlacementEditPointerCaptureLost" />
         </Grid>
         </Grid>
       </Grid>
     </Border>
+    <!-- A separate, non-modal toolbar must never enlarge the drag footprint. -->
+    <Popup x:Name="PlacementTools" IsLightDismissEnabled="False" ShouldConstrainToRootBounds="False">
+      <Border x:Name="PlacementToolBody" CornerRadius="12" Padding="12,8"
+              Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+        <StackPanel Spacing="8">
+          <TextBlock x:Name="PlacementEditHintText" services:XamlResourceOverride.Uid="OverlayPlacementEditHint"
+                     HorizontalAlignment="Center" TextWrapping="Wrap" FontSize="12"
+                     Foreground="{ThemeResource DropSpaceOverlayForegroundSecondaryBrush}" />
+          <StackPanel x:Name="PlacementConfirmActions" Orientation="Horizontal" Spacing="8"
+                      HorizontalAlignment="Center" Visibility="Collapsed">
+            <Button AutomationProperties.AutomationId="IslandPlacementApply"
+                    services:XamlResourceOverride.Uid="ApplyIslandPlacementButton" Click="OnConfirmPlacementClicked" />
+            <Button x:Name="CancelPlacementButton" AutomationProperties.AutomationId="IslandPlacementCancel"
+                    Click="OnCancelPlacementClicked" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Popup>
   </Grid>
 </Window>

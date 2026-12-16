@@ -95,7 +95,10 @@ internal sealed class OverlayCompositionAnimator : IDisposable
         }
     }
 
-    public void ApplyMotion(OverlayMotionValues values, TaskbarDockSlot? slot = null)
+    public OverlayFrameAnchor? Anchor { get; set; }
+    public TaskbarEdge Edge { get; set; } = TaskbarEdge.Top;
+
+    public void ApplyMotion(OverlayMotionValues values)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         SetOpacity(_surface, ref _surfaceOpacity, values.Opacity);
@@ -107,9 +110,9 @@ internal sealed class OverlayCompositionAnimator : IDisposable
         SetOpacity(_compact, ref _compactPose.Opacity, ContentOpacity(compact, drag + expanded));
         SetOpacity(_drag, ref _dragPose.Opacity, ContentOpacity(drag, compact + expanded));
         SetOpacity(_expanded, ref _expandedPose.Opacity, ContentOpacity(expanded, compact + drag));
-        ApplyContentPose(_compact, ref _compactPose, values.CompactContent, slot);
-        ApplyContentPose(_drag, ref _dragPose, values.DragContent, slot);
-        ApplyContentPose(_expanded, ref _expandedPose, values.ExpandedContent, slot);
+        ApplyContentPose(_compact, ref _compactPose, values.CompactContent);
+        ApplyContentPose(_drag, ref _dragPose, values.DragContent);
+        ApplyContentPose(_expanded, ref _expandedPose, values.ExpandedContent);
         ApplyContentScale();
         SetOpacity(_interactionTint, ref _tintOpacity, _hoverOpacity);
     }
@@ -136,12 +139,19 @@ internal sealed class OverlayCompositionAnimator : IDisposable
         // A capsule press belongs to the outgoing compact layer. Its release
         // must never keep scaling a newly revealed list, lyric, or widget.
         var size = _content.Size;
-        _contentPose.SetCenter(_content, new Vector3(size.X / 2, size.Y / 2, 0));
+        var center = new Vector3(size.X / 2, size.Y / 2, 0);
+        if (Anchor is { } pin)
+        {
+            if (Edge is TaskbarEdge.Left or TaskbarEdge.Right) center.Y = pin.FromBottom ? size.Y : 0;
+            else if (!pin.Centered) center.X = pin.FromRight ? size.X : 0;
+        }
+        _contentPose.SetCenter(_content, center);
         _contentPose.SetScale(_content, _pressScale);
     }
 
-    private void ApplyContentPose(Visual visual, ref Pose applied, double progress, TaskbarDockSlot? slot)
+    private void ApplyContentPose(Visual visual, ref Pose applied, double progress)
     {
+        var slot = Anchor;
         var pose = OverlayContentPose.FromProgress(progress, _reducedMotion, _contentIncomingOffsetDip);
         var size = slot is { Centered: false, FromRight: false, FromBottom: false } ? default : visual.Size;
         var center = slot is { } anchor
@@ -149,7 +159,7 @@ internal sealed class OverlayCompositionAnimator : IDisposable
             : new Vector3(size.X / 2, 0, 0);
         applied.SetCenter(visual, center);
         var offset = (float)pose.OffsetY;
-        var translation = slot?.Edge switch
+        var translation = Edge switch
         {
             TaskbarEdge.Bottom => new Vector3(0, -offset, 0),
             TaskbarEdge.Left => new Vector3(offset, 0, 0),
