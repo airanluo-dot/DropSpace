@@ -1082,6 +1082,7 @@ Le téléchargement n’active pas l’IA et ne modifie ni le modèle sélection
   <data name="MusicWindowShowLyrics" xml:space="preserve"><value>Afficher les paroles</value></data>
   <data name="MusicWindowHideLyrics" xml:space="preserve"><value>Masquer les paroles</value></data>
   <data name="MusicWindowTranslation" xml:space="preserve"><value>Traduction</value></data>
+  <data name="MusicWindowSeekLine" xml:space="preserve"><value>Aller à {0}</value></data>
   <data name="MusicWindowNoArtwork" xml:space="preserve"><value>Aucune pochette</value></data>
   <data name="MusicWindowNoTranslation" xml:space="preserve"><value>Aucune traduction n’est disponible pour ce titre.</value></data>
   <data name="MusicWindowSeekUnavailable" xml:space="preserve"><value>Ce lecteur ne permet pas de choisir une position de lecture précise.</value></data>

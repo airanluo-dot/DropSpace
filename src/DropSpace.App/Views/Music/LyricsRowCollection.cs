@@ -8,6 +8,9 @@ namespace DropSpace.App.Views.Music;
 internal readonly record struct LyricsRowOptions(LyricsTranslationTarget Target, bool Enabled,
     bool SecondaryLyrics, bool ShowAiLabel, double OriginalSize, double TranslationSize)
 {
+    public TimeSpan SeekDuration { get; init; }
+    public int SeekDelay { get; init; }
+
     public static LyricsRowOptions From(AppSettings settings)
     {
         var lyrics = settings.Lyrics;

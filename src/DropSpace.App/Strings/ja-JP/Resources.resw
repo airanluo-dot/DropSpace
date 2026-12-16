@@ -1082,6 +1082,7 @@
   <data name="MusicWindowShowLyrics" xml:space="preserve"><value>歌詞を表示</value></data>
   <data name="MusicWindowHideLyrics" xml:space="preserve"><value>歌詞を非表示</value></data>
   <data name="MusicWindowTranslation" xml:space="preserve"><value>翻訳</value></data>
+  <data name="MusicWindowSeekLine" xml:space="preserve"><value>{0} に移動</value></data>
   <data name="MusicWindowNoArtwork" xml:space="preserve"><value>アートワークなし</value></data>
   <data name="MusicWindowNoTranslation" xml:space="preserve"><value>この曲の翻訳はありません。</value></data>
   <data name="MusicWindowSeekUnavailable" xml:space="preserve"><value>このプレーヤーは正確な位置へのシークに対応していません。</value></data>

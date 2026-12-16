@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 
@@ -59,6 +60,14 @@ internal sealed class MusicLyricRow : Grid
     internal bool EffectReady => _sprite is not null;
     internal string? EffectFailure { get; private set; }
 
+    private Button? _seekButton;
+    private Point? _press;
+    private bool _ignoreClick;
+    internal int Index { get; private set; }
+    internal long Track { get; private set; }
+    internal TimeSpan Start => _line?.Start ?? TimeSpan.MinValue;
+    internal event Action<MusicLyricRow>? SeekRequested;
+
     internal MusicLyricRow(Func<Compositor, CompositionEffectBrush> createBlur)
     {
         _createBlur = createBlur;
@@ -71,12 +80,60 @@ internal sealed class MusicLyricRow : Grid
         Unloaded += (_, _) => ReleaseEffect();
     }
 
+    internal void SetSeekTarget(int index, long track, string? hint)
+    {
+        if (_press.HasValue && (Index != index || Track != track || hint is null)) _ignoreClick = true;
+        Index = index;
+        Track = track;
+        if (hint is null)
+        {
+            if (_seekButton is not null) _seekButton.Visibility = Visibility.Collapsed;
+            return;
+        }
+        if (_seekButton is null)
+        {
+            // Keep the hit target outside the blurred text surface. It spans
+            // both language rows, and never includes the interlude or row gap.
+            var button = _seekButton = new Button
+            {
+                Style = (Style)Application.Current.Resources["SubtleButtonStyle"],
+                MinHeight = 0, MinWidth = 0, Padding = new Thickness(0),
+                HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+                AllowFocusOnInteraction = false, CornerRadius = new CornerRadius(8),
+            };
+            button.AddHandler(PointerPressedEvent, new PointerEventHandler((_, args) =>
+            {
+                _press = args.GetCurrentPoint(null).Position;
+                _ignoreClick = false;
+            }), true);
+            button.AddHandler(PointerMovedEvent, new PointerEventHandler((_, args) =>
+            {
+                if (_press is not { } start || _ignoreClick) return;
+                var at = args.GetCurrentPoint(null).Position;
+                if (Math.Abs(at.X - start.X) > 4 || Math.Abs(at.Y - start.Y) > 4) _ignoreClick = true;
+            }), true);
+            button.AddHandler(PointerReleasedEvent, new PointerEventHandler((_, _) => _press = null), true);
+            button.Click += (_, _) =>
+            {
+                if (!_ignoreClick && button.IsLoaded && button.Visibility == Visibility.Visible)
+                    SeekRequested?.Invoke(this);
+                _ignoreClick = false;
+            };
+            button.PreviewKeyDown += (_, _) => { _press = null; _ignoreClick = false; };
+            Children.Add(button);
+        }
+        _seekButton.Visibility = Visibility.Visible;
+        AutomationProperties.SetName(_seekButton, hint + " · " + _line?.Text);
+        ToolTipService.SetToolTip(_seekButton, hint);
+    }
+
     private static TextBlock Original() => new()
     { TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold, CharacterSpacing = 12, Foreground = White };
 
     internal void Update(LyricsLine line, string? secondary, double originalSize, double translationSize)
     {
         var textChanged = _line?.Text != line.Text;
+        if (_press.HasValue && (textChanged || _line?.Start != line.Start)) _ignoreClick = true;
         if (textChanged || !ReferenceEquals(_line?.Words, line.Words))
         {
             _words = null;
@@ -381,6 +438,9 @@ internal sealed class MusicLyricRow : Grid
 
     internal void Recycle()
     {
+        if (_press.HasValue) _ignoreClick = true;
+        _press = null;
+        if (_seekButton is not null) _seekButton.Visibility = Visibility.Collapsed;
         Highlight(LyricsHighlightFrame.Empty, false, false);
         ReleaseEffect();
         var visual = ElementCompositionPreview.GetElementVisual(this);
