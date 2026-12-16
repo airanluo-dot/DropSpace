@@ -125,7 +125,17 @@ enabled remaining-provider race; a shared short selection budget and provider co
 the work. Recording evidence and usable synchronization take precedence over source and translation preferences,
 and the strategy is part of the cache key. Local
 mode never enters the online chain. Online documents (including provider translations) and local-AI
-translations share an app-owned persistent lyrics cache. Its identity includes track evidence,
+translations share an app-owned persistent lyrics cache. The host requests
+`LyricsSelectionMode.Rules` regardless of retired diagnostic settings. The v8
+recording matcher compares traditional and simplified titles and releases.
+NetEase can retry a successful but opaque web envelope with the same public
+catalogue query. Only a usable match can establish a temporary format preference.
+A manual refresh, clearing the response cache or ten minutes retires it. Both
+formats share provider throttling. QQ Music queries use no account state.
+Only its specific filtered empty desktop response can request public suggestions.
+Each suggested ID must match returned song details. In the remaining term budget,
+a matching album ID and title can recover a bilingual title. Every track still
+passes the same recording rules. The persistent cache identity includes track evidence,
 provider strategy, target language, pinned model hash, source content, and translation prompt version.
 
 Beta3 embeds a bounded factual artist/title alias table. It enriches at most three search terms
@@ -140,7 +150,10 @@ The cache uses atomic replacement, generation-fenced clearing and access-time LR
 The quota defaults to 1 GB and can be set to 0–10 decimal GB. Zero turns off disk cache reads
 and writes. User LRC files and model packages are outside the cache. Persistent lyric identity excludes the random
 SMTC session identifier while retaining player, track metadata, track number, and exact duration;
-the runtime identity still controls song-change publication. Old AI cache identities cannot
+the runtime session identity and duration also govern publication. Each observed
+track change advances a UI revision. Pending sliders, delayed replies and lyric
+rows cannot revive when an earlier title returns. Verified timed Beta 4 records
+and confirmed instrumentals remain readable after recording validation. Old AI cache identities cannot
 bypass the current whole-track gate; directly incompatible AI entries are regenerated on
 demand without clearing unrelated user data. Cleanup runs off the
 UI thread, rejects reparse traversal, and exposes retryable failures without blocking startup.

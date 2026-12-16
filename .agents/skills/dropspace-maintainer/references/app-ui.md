@@ -6,6 +6,11 @@
   footer. Item search spans collections and preserves source labels. See `src/DropSpace.App/Views`
   and `src/DropSpace.App/ViewModels`. `CardRows` publishes replacements to the main list
   and Island retrieval. The main list keeps folded members in its underlying projection.
+- The registered `WindowsMediaSessionService` feeds one `MediaPlaybackClock`
+  in `MediaExperienceService`. Inspect `RenderFrame`, `MediaViewModel` and
+  the view that owns presentation. The production lookup selects Rules.
+  [Playback and provider checks](../../../../docs/dev/1.4-beta5-verification.md)
+  distinguish session timing, recording identity, translation and visible output.
 - Compact and expanded Island views live in `src/DropSpace.App/Views/Island`.
   `OverlayWindow.xaml.cs` and App services handle placement, input and motion.
   Windows Graphics Capture and glass shaders live in `src/DropSpace.MusicBackground/LiquidGlass`.
