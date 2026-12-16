@@ -11,6 +11,7 @@
             try
             {
                 verifyWindow.Activate();
+                media.IsReducedMotion = false;
                 media.Settings=media.Settings with {
                     IslandActivity=media.Settings.IslandActivity with {ShowLyricsInCompact=true,ShowSpectrum=false},
                     IslandAppearance=media.Settings.IslandAppearance with {ShowVerticalTaskbarLyrics=true},
@@ -47,10 +48,16 @@
                             var standalone=layout.GetProperty("LyricAnchor").GetInt32();
                             var actualWord=frame.WordIndex;
                             var visible=((StackPanel)upright.FindName("VerticalLyrics")).Visibility==Visibility.Visible;
-                            var witness=new {title,at,expected,variant,normal,vertical,large,page,standalone,actualWord,visible,
+                            var earlyCenter=layout.GetProperty("LyricAnchorCenter").GetDouble();
+                            await Task.Delay(300);
+                            var finalLayout=JsonSerializer.SerializeToElement(window.LayoutSnapshot);
+                            var finalCenter=finalLayout.GetProperty("LyricAnchorCenter").GetDouble();
+                            var height=finalLayout.GetProperty("LyricViewportHeight").GetDouble();
+                            var inView=finalCenter >=0 && finalCenter<height;
+                            var witness=new {title,at,expected,variant,normal,vertical,large,page,standalone,actualWord,visible,earlyCenter,finalCenter,height,inView,
                                 framePosition=media.Position.TotalSeconds,model=media.CurrentLyricIndex};
                             measured.Add(witness);
-                            check(visible && normal==expected && vertical==expected && large==expected && page==expected && standalone==index &&
+                            check(visible && inView && normal==expected && vertical==expected && large==expected && page==expected && standalone==index &&
                                 media.CurrentLyricIndex==index && actualWord==((at+750)/1000)%2,"shared-cues",
                                 "A single offset-adjusted line on all five surfaces "+variant+" "+expected,witness);
                         }

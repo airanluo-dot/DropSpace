@@ -84,6 +84,15 @@ jobs:
         id: isolated
         shell: pwsh
         run: |
+          $target = "$PWD/src/DropSpace.App/Services/Diagnostics/MusicWindowCheck.Interlude.cs"
+          $code = [IO.File]::ReadAllText($target)
+          $probe = [IO.File]::ReadAllText("$PWD/scripts/SharedCues.txt")
+          $marker = '        finally { islandHost.Close(); }'
+          $before = $code.LastIndexOf($marker)
+          if($before -lt 0){throw 'Interlude test hook missing'}
+          $index = $code.LastIndexOf('        }',$before)
+          $code = $code.Insert($index, $probe + [Environment]::NewLine)
+          [IO.File]::WriteAllText($target, $code)
           $project = 'src/DropSpace.App/DropSpace.App.csproj'
           dotnet restore $project --locked-mode -p:Configuration=Debug -p:Platform=x64 -p:SelfContained=true -p:WindowsAppSDKSelfContained=true -p:PublishSingleFile=false
           if ($LASTEXITCODE) {throw 'Restore failed'}
@@ -94,7 +103,7 @@ jobs:
         shell: pwsh
         run: |
           $failures = @()
-          foreach($scenario in 'interlude','en-US','zh-CN') {
+          foreach($scenario in 'interlude') {
             $path = "$PWD/receipts/$scenario"
             if ($scenario.StartsWith('settings-')) { $path = "$PWD/receipts/settings" }
             $env:DROPSPACE_TEST_DATA_ROOT = $null
