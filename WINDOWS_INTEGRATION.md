@@ -50,6 +50,25 @@ source callback returns; byte copying remains on the background import path.
 Async-capable sources use their documented start/end operation lifetime. Neither
 path moves or deletes the external source.
 
+## Windows 1.4 Beta 5 media and lyrics
+
+`Position` describes the timeline at `LastUpdatedTime`. The session read time and
+UI dispatch time are separate. Keep the monotonic anchor through timestamp-only
+observations. Treat a new title with the exact old sample as provisional until
+the position or timestamp changes. Nonzero media starts apply once at the lyric
+boundary. LRC offsets are parsed into the file timing, then the user delay
+applies once when selecting a cue. Refresh on foreground return and OS resume.
+Minimization suspends hidden drawing, while a Windows power suspension excludes
+the sleeping interval from interpolation.
+
+For an opt-in local measurement, start the portable executable with
+`DROPSPACE_LYRICS_TRACE` set to a new absolute JSONL path. Use
+`scripts/Measure-LyricsTrace.ps1` to summarize the prepared frames. Keep the
+original file private. It may contain song metadata, local paths and candidate
+IDs. Independent screen and vocal onset markers are optional. See the
+[verification record](docs/dev/1.4-beta5-verification.md) for the test sequence
+and the distinction between a prepared line and a visibly highlighted one.
+
 ## Preview.24 Apple Music findings (2026-09-13)
 
 Native playback on Windows build 26200 showed Apple Music updating SMTC timestamps

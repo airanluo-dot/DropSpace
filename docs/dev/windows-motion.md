@@ -63,6 +63,18 @@ A flyout or submenu owns the frontmost position until it closes.
 
 ## Content
 
+- The resolved taskbar anchor owns the collapse chevron and its outward file
+  disclosure counterpart. Change their existing vector keys only when this edge
+  changes. Floating and unavailable taskbar slots use the top anchor. Search
+  Back, timed lyric previews and the two page rails keep their own meanings.
+- Island search is a layer over the four pages. `IslandPageTransition` tracks
+  its depth independently of page position on the existing frame subscription.
+  The page recedes slightly as search opens about the magnifier. The two ink
+  curves keep text from competing at crossover. On reversal preserve depth and
+  velocity, transfer input immediately and focus only the incoming controls.
+  Reduced motion and opening directly from the capsule set depth immediately.
+  A successful copy keeps search visible through physical collapse. Opening,
+  reversing and closing search each retire their media, widget and focus work.
 - An icon press takes a fraction of the remaining scale change on the first
   frame and eases through the rest. Release, pointer exit, and disable replace
   the animation at its current value. A short mouse press must visibly register
@@ -74,6 +86,10 @@ A flyout or submenu owns the frontmost position until it closes.
   the header while folded. Collapse the entire native container for a retained
   hidden row, remove it from selection, and clear its visibility binding when
   recycling. Folded file rows request their storage assets when revealed.
+  Display each header before its members in drop order, retaining database
+  cursor order under that projection. A single filtered member has no disclosure.
+  A group action still addresses every stored member. Only incomplete groups
+  showing exclusively pinned members need the extra indexed pin-state check.
   Search results replace a page with one collection reset. Passive
   changes retain the existing card identity where possible. Island retrieval keeps
   native drag and IME composition edits frozen until the interaction ends.
@@ -114,6 +130,13 @@ A flyout or submenu owns the frontmost position until it closes.
   after any earlier dialog on that root has closed.
 
 ## Manual checks
+
+Use a fresh output path for each `--beta-ui-diagnostics --beta-ui-scenario island-edges
+--beta-ui-output <absolute-path>` run. Compare the first displayed chevron and
+both arms at each simulated edge with the desktop captures on the actual display.
+Also exercise Back during entry, type immediately after reopening, test a physical
+IME, copy, and confirm that the prior app regains focus. Test a real shell move,
+mixed DPI and monitor reconnection separately from synthetic slots.
 
 Run related scenarios only when changing these paths. Use a fresh output directory
 and an isolated Release preview on a local interactive desktop.

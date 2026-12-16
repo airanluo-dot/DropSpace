@@ -1,10 +1,23 @@
-## Current beta4 online lyrics defaults
+## Windows 1.4 Beta 5 online lyrics
 
 Fresh installations enable online lyrics with NetEase as the preferred provider, no backup,
 and remaining-provider search enabled. Queries send the current song title, artist, album
 and duration to providers allowed by these controls. Users can disable lyrics or select
 Local LRC to avoid online lookup. Existing explicit settings are preserved. AI translation
 is independently opt-in and local; model downloads still require consent.
+QQ Music lookups are anonymous. If the public desktop catalogue returns a
+filtered empty list, DropSpace may use QQ Music's own search suggestions,
+track IDs and album listings. The app no longer opens a QQ login window or
+reads, saves or refreshes QQ account data. Existing encrypted session files
+and the old embedded browser directory stay untouched for upgrades and rollback.
+NetEase may use its public catalogue when the ordinary web response lacks
+readable results. Both paths preserve provider selection and rate limits.
+
+The optional `DROPSPACE_LYRICS_TRACE` writes a local file only when an explicit
+new absolute path is provided. Treat the raw file as private. It can include
+listening metadata, file paths, timing and hashed lyric rows. Use
+`scripts/Measure-LyricsTrace.ps1` for counts and timings suitable for sharing.
+
 This supersedes the older fresh-install defaults described in the historical sections below.
 
 # DropSpace Privacy and Threat Model
