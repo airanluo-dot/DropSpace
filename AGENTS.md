@@ -1,43 +1,39 @@
 # DropSpace Agent Guide
 
-Use the repository [maintenance skill](.agents/skills/dropspace-maintainer/SKILL.md) directly.
-Keep this single copy current when the project map changes or the user requests an update.
+Use the [maintenance skill](.agents/skills/dropspace-maintainer/SKILL.md) to find project
+entry points. Keep that map current when the project changes.
 
 ## Working in the repository
 
-- Start from the requested baseline on a new branch in a separate Git worktree. Preserve user
-  edits and keep the daily app running. Build and run previews in the new worktree.
-- Before its first interactive preview build, save a fresh GUID in N format (32 hex digits)
-  in `.local/preview-id`. Reuse it to isolate preview data and processes. Prepare public
-  releases from a clean checkout free of preview IDs.
-- Use the request, current source and relevant project documents to resolve routine choices.
-  Check disputed assumptions against evidence and correct mistakes.
-- Choose a method that achieves the requested outcome. If blocked, try another approach
-  within scope and finish independent work. Confirm any change of deliverable with the user.
+- Start a branch in a separate Git worktree from the requested baseline. Preserve local
+  edits and keep the daily app running.
+- Before building an interactive preview, save a new GUID (32 hex digits) in
+  `.local/preview-id`. Reuse it in that worktree to isolate data and processes.
+  Build public releases from a clean checkout without a preview ID.
+- Use the request and current code to make routine decisions. Reconsider assumptions
+  when evidence changes. If blocked, try another approach and finish independent work.
+  Confirm any change to the requested outcome.
 - Verify the affected behavior using the [testing rules](docs/dev/passive-test-budget.md)
-  and [core cases](TEST_PLAN.md). Reuse existing boundary checks.
+  and [core cases](TEST_PLAN.md).
 
 ## Project sources
 
-- Product behavior and terminology — `PRODUCT.md`, `FEATURES.md`, `UX.md`.
-- Windows UI and C#/.NET/WinUI 3/MVVM boundaries — `DESIGN_SYSTEM.md`, `ARCHITECTURE.md`.
-- New Windows icons must use Framework7 Icons or an adaptation of a documented Framework7 base.
-  Follow [DropSpace Symbols](docs/dev/windows-symbols.md) and keep macOS on native SF Symbols.
-- Website and public release API — `website/_source/README.md`.
-- Language resources and incremental reviews — [interface localization](docs/dev/interface-localization.md).
-- Historical behavior — the notes or audit for the relevant version.
+- Product behavior and terminology — [Product](PRODUCT.md), [Features](FEATURES.md), [UX](UX.md).
+- Windows UI and WinUI 3 boundaries — [Design system](DESIGN_SYSTEM.md), [Architecture](ARCHITECTURE.md).
+- Windows icons use Framework7 Icons or documented adaptations. Keep native SF Symbols on
+  macOS. See [DropSpace Symbols](docs/dev/windows-symbols.md).
+- Website and release API — [Website guide](website/_source/README.md).
+- Language resources and reviews — [Interface localization](docs/dev/interface-localization.md).
 
-## Releases
+## Release comparison rule
 
-Update the [shared release history](docs/dev/interface-localization.md#release-history)
-for the Island and website with each app version. Across the app, website and GitHub, compare
-each Beta with the previous Beta on that platform and each Stable with the previous Stable.
-Include intervening prerelease changes in the Stable comparison. Introduce shipped features
-in the first release of a channel. Group public highlights by user-visible result and feature
-each announcement once across channels.
+Update the [shared history](docs/dev/interface-localization.md#release-history) for each
+version. For the Island, website and GitHub, compare each Beta with the previous Beta on
+that platform and each Stable with the previous Stable. Include changes from intervening
+Betas that shipped in Stable. Group changes by visible result and announce each feature
+once across channels.
 
 ## Communication
 
-For longer tasks with progress updates, share meaningful changes about once a minute.
-Flag findings that change the approach early. Match the requested format and report the
-outcome, relevant verification and any remaining gaps.
+During longer tasks, share meaningful progress about once a minute and flag changes in
+direction early. Report the outcome, relevant checks and remaining gaps.
