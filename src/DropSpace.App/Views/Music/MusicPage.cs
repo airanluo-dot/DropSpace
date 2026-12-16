@@ -575,7 +575,7 @@ public sealed class MusicPage : UserControl
             if (!realized || changed || row.ActualHeight <= 0) _lyricsRows.UpdateLayout();
             if (row.ActualHeight <= 0) return;
             var point = row.TransformToVisual(_lyricsScroll).TransformPoint(new Point(0, 0));
-            var target = Math.Max(0, _lyricsScroll.VerticalOffset + point.Y -
+            var target = Math.Max(0, _lyricsScroll.VerticalOffset + point.Y - _lyricsScroll.Padding.Top -
                 Math.Max(0, (_lyricsScroll.ViewportHeight - row.ActualHeight) / 2));
             if (Math.Abs(target - _lyricsScroll.VerticalOffset) > 0.25)
                 _lyricsScroll.ChangeView(null, target, null, _media.IsReducedMotion);
