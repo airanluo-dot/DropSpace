@@ -24,6 +24,26 @@ try {
 }finally{$assembly.Dispose(); Record-Result}
 if((Get-Item $weights).Length -ne $desc.fullsize -or (Get-FileHash $weights).Hash -ne $desc.fullsha){throw 'Unexpected model hash'}
 $receipt.verified=$true
+if($Lane -eq 'cpu7'){
+    $small=(Get-Content $manifest -Raw|ConvertFrom-Json).models[0]
+    $target="$root/AiLyrics/Models/$($small.fullsha).gguf"
+    curl.exe --silent --show-error --fail --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 580 --max-filesize $small.fullsize --output $target $small.parts[0].url
+    if($LASTEXITCODE -or (Get-Item $target).Length -ne $small.fullsize -or (Get-FileHash $target).Hash -ne $small.fullsha){throw 'Small model identity'}
+}
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class HostBudget {
+    [StructLayout(LayoutKind.Sequential)]struct Budget {public int size,load; public ulong total,physical,page,commit,space,avail,ext;}
+    [DllImport("kernel32.dll")]static extern bool GlobalMemoryStatusEx(ref Budget m);
+    public static long[] Free(){
+        var v=new Budget{size=Marshal.SizeOf(typeof(Budget))};
+        if(!GlobalMemoryStatusEx(ref v))throw new Exception("No snapshot");
+        return new[]{(long)v.total,(long)v.physical,(long)v.commit};
+    }
+}
+'@
+$receipt.memory=[HostBudget]::Free()
 Record-Result
 $settings=@{
  Version=15;PrivacyChoicesCompleted=$true;StartWithWindows=$false;LaunchPage='Music';ClipboardPaused=$true;CaptureFiles=$false;CaptureImages=$false
@@ -71,13 +91,16 @@ function Measure-LocalTranslation([string]$cycle) {
    $env:DROPSPACE_LYRICS_TRACE=$trace
    $app=Start-Process -PassThru -FilePath $Candidate -WorkingDirectory (Split-Path $Candidate) -ArgumentList @('--test-mode','--smoke-language','en-US')
    $timer.Restart()
+   $info.denied=0
+   $info.pressure=$false
+   $choiceMade=$false
    $seen=0;$current=0;$requests=@{};$index=0;$latest=$null;$switched=$false;$returned=$false;$title=$null
    $expected=if($cycle -eq 'en'){'Transport Lantern'}else{'Transport Blue'}
    while(!$app.HasExited -and !$p.HasExited -and $timer.Elapsed.TotalSeconds -lt 660){
      Start-Sleep -Milliseconds 190
-     if(!$handle -and $timer.Elapsed.TotalSeconds -ge 4){
+     if($handle -eq 0 -and $timer.Elapsed.TotalSeconds -ge 4){
        $handle=[OwnScreen]::Main($app.Id)
-       if($handle){$null=[OwnScreen]::ShowWindowAsync($handle,3);$null=[OwnScreen]::SetForegroundWindow($handle)}
+       if($handle -ne 0){$null=[OwnScreen]::ShowWindowAsync($handle,3);$null=[OwnScreen]::SetForegroundWindow($handle)}
      }
      foreach($w in Get-Process -Name 'plain-lyrics-worker*' -ErrorAction SilentlyContinue){
        $info.peakWorkerBytes=[Math]::Max([long]$info.peakWorkerBytes,[long]$w.PeakWorkingSet64)
@@ -101,10 +124,39 @@ function Measure-LocalTranslation([string]$cycle) {
          if($null -ne $d.$k){$row[$k]=$d.$k}
        }
        if($d.rows){$row.reasons=@($d.rows.reason|Where-Object {$_}|Sort-Object -Unique)}
+       if($e.stage -eq 'ai-inference-start'){$row.budget=[HostBudget]::Free()}
        $report.Add($row)
        if($id -ne $current -and $e.stage -like 'ui-ai-*'){$info.stale++}
        if($id -ne $current){continue}
        if($e.stage -eq 'ai-cache-result' -and $d.hit){$info.cacheHit=$true}
+       if($cycle -eq 'pressure'){
+         if($e.stage -ne 'ui-ai-final'){continue}
+         $denied=($d.rows.TranslationReason -contains 'inference-resources-unavailable') -or
+             ($d.rows.reason -contains 'inference-resources-unavailable') -or
+             ($d.rows.reason -contains 'worker-InferenceResourcesUnavailableException') -or
+             ($d.rows.reason -contains 'inference-circuit-paused')
+         if(!$choiceMade -and $denied){
+           $info.pressure=$true
+           $info.denied++
+           if($info.denied -lt 4){
+              $next=if($title -eq 'Transport Blue'){'Red'}else{'Blue'}
+              [IO.File]::WriteAllText("$folder/temp",$next);[IO.File]::Move("$folder/temp","$folder/command.txt")
+              $info.changes++
+              continue
+           }
+           Start-Sleep -Milliseconds 900
+           if($handle -eq 0){$handle=[OwnScreen]::Main($app.Id)}
+           if($handle -eq 0){throw 'No window for model selection'}
+           powershell.exe -NoLogo -NoProfile -Sta -File ./scripts/Use-HostedModelCombo.ps1 -AppId $app.Id -MainWindow $handle.ToInt64() -Folder $folder
+           if(Test-Path "$folder/choice.json"){$info.choice=Get-Content "$folder/choice.json" -Raw|ConvertFrom-Json}
+           if($LASTEXITCODE){throw 'UI automation did not select the installed small model'}
+           $choiceMade=$true
+           $info.persisted=(Get-Content "$root/data/settings.json" -Raw | ConvertFrom-Json).Lyrics.AiModelId -eq $small.modelId
+           [IO.File]::WriteAllText("$folder/temp","Blue");[IO.File]::Move("$folder/temp","$folder/command.txt")
+           continue
+         }
+         if($choiceMade -and $title -ne $expected){continue}
+       }
        if($cycle -eq 'switch'){
          if(!$switched -and $title -eq $expected -and ($e.stage -eq 'ui-ai-progress' -or $e.stage -eq 'ui-ai-final')){
            [IO.File]::WriteAllText("$folder/temp","Red");[IO.File]::Move("$folder/temp","$folder/command.txt")
@@ -131,8 +183,12 @@ function Measure-LocalTranslation([string]$cycle) {
    if($selected){
       $info.refrain=([string]$selected.rows[0].secondary).Length -gt 0 -and $selected.rows[0].secondary -eq $selected.rows[5].secondary
       $info.success=$selected.lines -eq 6 -and $selected.translated -eq 6 -and $info.refrain -and $info.stale -eq 0 -and ($cycle -ne 'restart' -or $info.cacheHit)
-      if(!$handle){$handle=[OwnScreen]::Main($app.Id)}
-      if($handle){
+      if($info.pressure){
+        $info.resources=@($report|Where-Object { $_.stage -eq 'ai-inference-finished' -and $_.outcome -eq 'ResourcesUnavailable' }).Count
+        $info.success=$info.success -and $info.resources -eq 4 -and $info.persisted -and $info.choice.resourceNotice -and !$info.choice.paused
+      }
+      if($handle -eq 0){$handle=[OwnScreen]::Main($app.Id)}
+      if($handle -ne 0){
         $null=[OwnScreen]::ShowWindowAsync($handle,3);$null=[OwnScreen]::SetForegroundWindow($handle)
         Start-Sleep -Milliseconds 1300
         $area=[OwnScreen]::Read($handle,$app.Id)
@@ -149,8 +205,8 @@ function Measure-LocalTranslation([string]$cycle) {
  }finally{
    $info.events=$report.ToArray()
    if($app -and !$app.HasExited){
-     if(!$handle){$handle=[OwnScreen]::Main($app.Id)}
-     if($handle){$null=[OwnScreen]::Post($handle,16,0,0)}
+     if($handle -eq 0){$handle=[OwnScreen]::Main($app.Id)}
+     if($handle -ne 0){$null=[OwnScreen]::Post($handle,16,0,0)}
      if(!$app.WaitForExit(42000)){$app.Kill($true);$app.WaitForExit()}
    }
    Set-Content "$folder/done.txt" "done"
@@ -162,7 +218,8 @@ function Measure-LocalTranslation([string]$cycle) {
    Write-Host "$cycle translated $($info.translated), stale $($info.stale), cache $($info.cacheHit), changes $($info.changes), exit $($info.exit), workerLeft $($info.workerLeft)"
  }
 }
-foreach($case in 'switch','restart','en'){
+$cases=if($Lane -eq 'cpu7'){@('pressure')}else{@('switch','restart','en')}
+foreach($case in $cases){
    Measure-LocalTranslation $case
 }
 if(@($receipt.outcomes|Where-Object {!$_.success -or $_.workerLeft -or $_.exit -ne 0}).Count -gt 0){throw 'Inspect translation results and timing'}

@@ -97,7 +97,7 @@ function Exercise-Installed([string]$build,[string]$setup,[string]$sha){
     Start-Sleep -Seconds 4
   }
   $w=[TestUpgrade]::Window($p.Id)
-  if(!$w -or ![TestUpgrade]::Post($w,16,0,0)){throw "No active main"}
+  if($w -eq 0 -or ![TestUpgrade]::Post($w,16,0,0)){throw "No active main"}
   if(!$p.WaitForExit(40000)){throw "Exit timeout"}
   if($p.ExitCode -ne 0){throw 'Exit failed'}
  }finally{if(!$p.HasExited){$p.Kill($true);$p.WaitForExit()}}

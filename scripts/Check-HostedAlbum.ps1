@@ -41,7 +41,7 @@ try {
   }
   Start-Sleep -Seconds 3
   $handle=[OwnScreen]::Main($app.Id)
-  if(!$handle){throw 'Missing main window'}
+  if($handle -eq 0){throw 'Missing main window'}
   $null=[OwnScreen]::ShowWindowAsync($handle,3);$null=[OwnScreen]::SetForegroundWindow($handle)
   Set-Content "$target/start.txt" 'begin'
   $albumWatch.Restart()
@@ -91,7 +91,7 @@ try {
   if($app.HasExited -or !$publisher.HasExited -or $publisher.ExitCode -ne 0 -or $count -lt 40){throw 'Review incomplete album'}
 } finally {
   if($app -and !$app.HasExited){
-     if($handle){$null=[OwnScreen]::Post($handle,16,0,0)}
+     if($handle -ne 0){$null=[OwnScreen]::Post($handle,16,0,0)}
      if(!$app.WaitForExit(32000)){ $app.Kill($true);$app.WaitForExit() }
      Write-Host "Album host exit $($app.ExitCode)"
   }

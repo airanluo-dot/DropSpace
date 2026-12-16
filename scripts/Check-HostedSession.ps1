@@ -40,7 +40,7 @@ try {
   $app.Refresh()
   $handle=[OwnScreen]::Main($app.Id)
   Write-Host "Visible main window $($handle -ne 0), matches Process $($handle -eq $app.MainWindowHandle)"
-  if($handle){ $null=[OwnScreen]::ShowWindowAsync($handle,3);$null=[OwnScreen]::SetForegroundWindow($handle) }
+  if($handle -ne 0){ $null=[OwnScreen]::ShowWindowAsync($handle,3);$null=[OwnScreen]::SetForegroundWindow($handle) }
   $actual=Get-Content "$profile/data/settings.json" -Raw | ConvertFrom-Json
   Write-Host "Startup page $($actual.LaunchPage) close $($actual.CloseBehavior) activity $($actual.IslandActivity.EnableMediaActivity)"
   Start-Sleep -Milliseconds 500
@@ -51,13 +51,13 @@ try {
   while(!$publisher.HasExited -and !$app.HasExited -and $clock.Elapsed.TotalSeconds -lt 40) {
     if (!$minimized -and (Test-Path "$target/minimize.txt")){
       $minimized=$true
-      if($handle){$null=[OwnScreen]::ShowWindowAsync($handle,6)}
+      if($handle -ne 0){$null=[OwnScreen]::ShowWindowAsync($handle,6)}
     }
     if (!$restored -and (Test-Path "$target/restore.txt")){
       $restored=$true
       $wasIconic=[OwnScreen]::IsIconic($handle)
       Write-Host "Observed minimized before restore: $wasIconic"
-      if($handle){
+      if($handle -ne 0){
         $null=[OwnScreen]::ShowWindowAsync($handle,3)
         $null=[OwnScreen]::SetForegroundWindow($handle)
       }
@@ -87,7 +87,7 @@ try {
   Start-Sleep -Milliseconds 400
 } finally {
   if ($app -and !$app.HasExited) {
-    if($handle){$null=[OwnScreen]::Post($handle,16,0,0)}else{$null=$app.CloseMainWindow()}
+    if($handle -ne 0){$null=[OwnScreen]::Post($handle,16,0,0)}else{$null=$app.CloseMainWindow()}
     if(!$app.WaitForExit(26000)) {Write-Warning "Closing disposable test process"; $app.Kill($true);$app.WaitForExit()}
     Write-Host "Closed test-mode app $($app.ExitCode)"
   }

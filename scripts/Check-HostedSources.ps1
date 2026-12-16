@@ -40,7 +40,7 @@ try{
 } finally {
  if($appProcess -and !$appProcess.HasExited){
     $h=[OwnScreen]::Main($appProcess.Id)
-    if($h){$null=[OwnScreen]::Post($h,16,0,0)}
+    if($h -ne 0){$null=[OwnScreen]::Post($h,16,0,0)}
     if(!$appProcess.WaitForExit(25000)){$appProcess.Kill($true);$appProcess.WaitForExit()}
     Write-Host "$Source isolated host exit $($appProcess.ExitCode)"
  }
