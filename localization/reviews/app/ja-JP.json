@@ -4314,23 +4314,20 @@
     "UndoUnpinnedOne": [
       "cc01ced685983de33558f17c67a8715914931daf16b8fa2e5c0bc968b647ce07",
       "be8bdfe289161fff916761d25f2cd3e23380e6051e698148b73e622570729bfa"
+    ],
+    "AiLyricsCpuMemoryHint": [
+      "5fc8df112d3e7bca9e0f65187adfe29929e2c8af0dc3c39319795d2e7a552772",
+      "6fae315b76d5f5c61966eb57a6a6f81448d39a51fc712af89f191f629b7ae938"
     ]
   },
-  "reviewedBy": "Codex, group actions, counts and pin undo messages",
-  "reviewedAt": "2026-12-16T15:40:28.682Z",
+  "reviewedBy": "Codex - Windows CPU translation startup, free physical memory and remaining commit in ja-JP",
+  "reviewedAt": "2026-12-16T17:00:53.087Z",
   "initialReviewMethod": "app_resources: initial machine-assisted UI translations with regional/context/high-risk review; authored installer custom UI; no automatic semantic certification",
   "latestReviewScope": {
     "ids": [
-      "UnpinBatch",
-      "ItemCount",
-      "ItemCountOne",
-      "OverlayItemCount",
-      "UndoPinnedOne",
-      "UndoUnpinnedOne",
-      "UndoPinned",
-      "UndoUnpinned"
+      "AiLyricsCpuMemoryHint"
     ],
-    "reviewedBy": "Codex, group actions, counts and pin undo messages",
-    "reviewedAt": "2026-12-16T15:40:28.682Z"
+    "reviewedBy": "Codex - Windows CPU translation startup, free physical memory and remaining commit in ja-JP",
+    "reviewedAt": "2026-12-16T17:00:53.087Z"
   }
 }

@@ -5,7 +5,7 @@ using DropSpace.Core.Lyrics;
 
 namespace DropSpace.Infrastructure.Lyrics;
 
-public enum LyricsTranslationOutcome { Translated, NoUsefulTranslation, Failed }
+public enum LyricsTranslationOutcome { Translated, NoUsefulTranslation, Failed, ResourcesUnavailable }
 public sealed record LyricsTranslationResult(LyricsDocument Document, LyricsTranslationOutcome Outcome)
 {
     public bool FromCache { get; init; }

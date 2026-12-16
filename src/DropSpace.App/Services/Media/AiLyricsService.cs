@@ -491,7 +491,9 @@ public sealed class AiLyricsService : IDisposable
 
     internal void CompleteTranslation(long statusGeneration, long circuitGeneration, LyricsTranslationOutcome outcome, bool fromCache = false)
     {
-        if (outcome == LyricsTranslationOutcome.NoUsefulTranslation)
+        if (outcome == LyricsTranslationOutcome.ResourcesUnavailable)
+            SetState(statusGeneration, AiLyricsTranslationState.ResourcesUnavailable);
+        else if (outcome == LyricsTranslationOutcome.NoUsefulTranslation)
             SetState(statusGeneration, AiLyricsTranslationState.Ready, fromCache);
         else
         {

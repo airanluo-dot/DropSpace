@@ -39,7 +39,17 @@ public sealed class ClipboardIslandViewModel : ObservableObject, IAsyncDisposabl
     public ObservableCollection<ItemCardViewModel> Items { get; } = [];
     public string Error => _error.Render(_strings);
     private AppUiMessage ErrorMessage { set => SetProperty(ref _error, value, nameof(Error)); }
-    public bool Empty => Items.Count == 0;
+    private bool _empty;
+    public bool Empty
+    {
+        get => _empty;
+        private set
+        {
+            if (value && !_empty) OnPropertyChanged(nameof(EmptyMessage));
+            SetProperty(ref _empty, value);
+        }
+    }
+    public string EmptyMessage => _main.ClipboardEmptyMessage(compact: true);
     public string PauseLabel => _strings.Get(_main.IsClipboardPaused ? "ClipboardIslandResume" : "ClipboardIslandPause");
     public void SetVisible(object owner, bool visible)
     {
@@ -51,7 +61,13 @@ public sealed class ClipboardIslandViewModel : ObservableObject, IAsyncDisposabl
             // Another visible owner can still use the current read and cached cards.
             Interlocked.Increment(ref _visibilityGeneration);
             Volatile.Write(ref _visible, anyVisible);
-            if (anyVisible) _refresh.Writer.TryWrite(true);
+            if (anyVisible)
+            {
+                // A capture may have arrived while hidden. Show the hint only
+                // after this opening's read confirms that the list is empty.
+                Empty = false;
+                _refresh.Writer.TryWrite(true);
+            }
             else Volatile.Read(ref _activeRead)?.Cancel();
         }
     }
@@ -130,6 +146,8 @@ public sealed class ClipboardIslandViewModel : ObservableObject, IAsyncDisposabl
     private void OnMainChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName == nameof(MainViewModel.Settings)) OnPropertyChanged(nameof(PauseLabel));
+        if (Empty && _visible && args.PropertyName is nameof(MainViewModel.Settings) or nameof(MainViewModel.ClipboardStatusText))
+            OnPropertyChanged(nameof(EmptyMessage));
         if (args.PropertyName == nameof(MainViewModel.Language))
         {
             foreach (var item in Items) item.RefreshLanguage();
@@ -155,12 +173,11 @@ public sealed class ClipboardIslandViewModel : ObservableObject, IAsyncDisposabl
                     {
                         if (IsRefreshCurrent(visibilityGeneration))
                         {
-                            var wasEmpty = Empty;
                             ApplyRecentItems(items);
+                            Empty = Items.Count == 0;
                             // Reading the list successfully does not retry a failed user action.
                             if (_errorOrigin == ClipboardErrorOrigin.Refresh)
                                 SetError(AppUiMessage.Empty, ClipboardErrorOrigin.None);
-                            if (Empty != wasEmpty) OnPropertyChanged(nameof(Empty));
                         }
                         return Task.CompletedTask;
                     });

@@ -427,9 +427,10 @@
             VerticalAlignment="Center"
             MaxWidth="420"
             Spacing="12"
-            Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibilityConverter}}">
+            x:Name="EmptyPanel"
+            Visibility="Collapsed">
             <symbols:DropSpaceSymbol x:Name="EmptySymbol" IconSize="42" SymbolKey="tray" />
-            <TextBlock x:Name="EmptyTitle" HorizontalAlignment="Center" Style="{StaticResource SubtitleTextBlockStyle}" />
+            <TextBlock x:Name="EmptyTitle" TextAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" HorizontalAlignment="Center" Style="{StaticResource SubtitleTextBlockStyle}" />
             <TextBlock
               x:Name="EmptyDescription"
               HorizontalAlignment="Center"

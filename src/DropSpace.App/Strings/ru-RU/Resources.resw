@@ -662,6 +662,7 @@
   <data name="AiLyricsEnabled" xml:space="preserve"><value>Использовать перевод песен с ИИ</value></data>
   <data name="AiLyricsGpuAcceleration" xml:space="preserve"><value>GPU ускорение</value></data>
   <data name="AiLyricsGpuAccelerationHelp" xml:space="preserve"><value>Предпочитайте совместимый перевод GPU для AI. Если ускорение GPU недоступно или не работает, приложение вместо этого использует CPU. Выключите это, чтобы использовать только CPU. Изменение этого предпочтения не включает AI и не загружает модель.</value></data>
+  <data name="AiLyricsCpuMemoryHint" xml:space="preserve"><value>Для запуска перевода на ЦП требуется не менее {0} ГиБ свободной оперативной памяти и столько же доступной памяти в пределах лимита выделения.</value></data>
   <data name="AiLyricsModel" xml:space="preserve"><value>Модель перевода</value></data>
   <data name="AiLyricsStandardModel" xml:space="preserve"><value>Предыдущая стандартная модель (Q4)</value></data>
   <data name="AiLyricsSmallerModel" xml:space="preserve"><value>Предыдущая компактная модель (IQ3)</value></data>

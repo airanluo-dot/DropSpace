@@ -662,6 +662,7 @@
   <data name="AiLyricsEnabled" xml:space="preserve"><value>AI の歌詞翻訳を使用する</value></data>
   <data name="AiLyricsGpuAcceleration" xml:space="preserve"><value>GPU加速度</value></data>
   <data name="AiLyricsGpuAccelerationHelp" xml:space="preserve"><value>AI 翻訳には互換性のある GPU を優先します。 GPU アクセラレーションが利用できない場合、または失敗した場合、アプリは代わりに CPU を使用します。 CPUのみを使用する場合はオフにします。この設定を変更しても、AI がオンになったり、モデルがダウンロードされたりすることはありません。</value></data>
+  <data name="AiLyricsCpuMemoryHint" xml:space="preserve"><value>CPU 翻訳の開始には、使用可能な物理メモリとコミット可能なメモリがそれぞれ {0} GiB 以上必要です。</value></data>
   <data name="AiLyricsModel" xml:space="preserve"><value>翻訳モデル</value></data>
   <data name="AiLyricsStandardModel" xml:space="preserve"><value>従来の標準モデル（Q4）</value></data>
   <data name="AiLyricsSmallerModel" xml:space="preserve"><value>従来のコンパクトモデル（IQ3）</value></data>

@@ -52,6 +52,15 @@ public sealed class OverlayViewModel : ObservableObject, IDisposable, IAsyncDisp
 
     public ObservableCollection<ItemCardViewModel> RecentItems { get; } = [];
 
+    // Do not present an empty list before the first successful projection.
+    private bool _isSpaceEmpty;
+    public bool IsSpaceEmpty
+    {
+        get => _isSpaceEmpty;
+        private set => SetProperty(ref _isSpaceEmpty, value);
+    }
+    public string EmptySpaceHint => _strings.Get("EmptySpaceTitle");
+
     private bool _showReadyPrompt;
     public OverlaySnapshot Snapshot
     {
@@ -437,6 +446,7 @@ public sealed class OverlayViewModel : ObservableObject, IDisposable, IAsyncDisp
                     if (existing.TryMergePresentation(incoming))
                         _mainViewModel.RefreshPrimaryQuickActions(existing);
                 });
+            IsSpaceEmpty = RecentItems.Count == 0;
             _stateMachine.SetTemporaryItemCount(_mainViewModel.SpaceItemCount);
             OnPropertyChanged(nameof(CompactTitle));
             OnPropertyChanged(nameof(CompactFileTitle));

@@ -662,6 +662,7 @@
   <data name="AiLyricsEnabled" xml:space="preserve"><value>AI 가사 번역 사용</value></data>
   <data name="AiLyricsGpuAcceleration" xml:space="preserve"><value>GPU 가속도</value></data>
   <data name="AiLyricsGpuAccelerationHelp" xml:space="preserve"><value>AI 번역에는 호환되는 GPU을 선호합니다. GPU 가속을 사용할 수 없거나 실패하는 경우 앱은 대신 CPU을 사용합니다. CPU만 사용하려면 이 기능을 끄세요. 이 기본 설정을 변경해도 AI가 켜지거나 모델이 다운로드되지 않습니다.</value></data>
+  <data name="AiLyricsCpuMemoryHint" xml:space="preserve"><value>CPU 번역을 시작하려면 사용 가능한 물리 메모리와 남은 커밋 한도가 각각 {0} GiB 이상이어야 합니다.</value></data>
   <data name="AiLyricsModel" xml:space="preserve"><value>번역 모델</value></data>
   <data name="AiLyricsStandardModel" xml:space="preserve"><value>기존 표준 모델(Q4)</value></data>
   <data name="AiLyricsSmallerModel" xml:space="preserve"><value>이전 컴팩트 모델 (IQ3)</value></data>

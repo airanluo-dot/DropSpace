@@ -2056,6 +2056,12 @@ public sealed partial class MainPage : Page
             SyncNavigationSelection();
             UpdateSectionChrome();
         }
+        else if (args.PropertyName is nameof(MainViewModel.IsEmpty) or nameof(MainViewModel.IsBusy) or nameof(MainViewModel.SearchText) ||
+            _viewModel.IsEmpty && _viewModel.CurrentSection == "Clipboard" &&
+            args.PropertyName is nameof(MainViewModel.IsClipboardPaused) or nameof(MainViewModel.ClipboardStatusText))
+        {
+            UpdateEmptyState();
+        }
     }
 
     private void SyncNavigationSelection()
@@ -2464,12 +2470,29 @@ public sealed partial class MainPage : Page
         AddButton.Visibility = section == "Space" ? Visibility.Visible : Visibility.Collapsed;
         SearchBox.Visibility = section is "Settings" or "Music" ? Visibility.Collapsed : Visibility.Visible;
         ClipboardStatusText.Visibility = section == "Clipboard" ? Visibility.Visible : Visibility.Collapsed;
-        switch (section)
+        UpdateEmptyState();
+    }
+
+    private void UpdateEmptyState()
+    {
+        if (!_viewModel.HasCurrentEmptyProjection)
         {
+            if (EmptyPanel.Visibility != Visibility.Collapsed) EmptyPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+        var filtered = !string.IsNullOrWhiteSpace(_viewModel.SearchText);
+        EmptyDescription.Visibility = filtered ? Visibility.Collapsed : Visibility.Visible;
+        switch (_viewModel.CurrentSection)
+        {
+            case var _ when filtered:
+                EmptySymbol.SymbolKey = "magnifyingglass";
+                EmptyTitle.Text = _strings.Get("SearchNoMatches");
+                EmptyDescription.Text = string.Empty;
+                break;
             case "Clipboard":
                 EmptySymbol.SymbolKey = "clipboard";
                 EmptyTitle.Text = _strings.Get("EmptyClipboardTitle");
-                EmptyDescription.Text = _strings.Get("EmptyClipboardDescription");
+                EmptyDescription.Text = _viewModel.ClipboardEmptyMessage(compact: false);
                 break;
             case "Pinned":
                 EmptySymbol.SymbolKey = "pin";
@@ -2482,6 +2505,7 @@ public sealed partial class MainPage : Page
                 EmptyDescription.Text = _strings.Get("EmptySpaceDescription");
                 break;
         }
+        EmptyPanel.Visibility = Visibility.Visible;
     }
 
     private void UpdateDeviceStatus()

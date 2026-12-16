@@ -140,7 +140,7 @@ internal static partial class BetaUiDiagnostics
                     if (selection.Name == "island-edges")
                         await RunCaseAsync("island-dock-directions", receipt,
                             () => CheckIslandEdgesAsync(diagnosticOverlay, monitor, overlayView, island,
-                                services.GetRequiredService<MediaViewModel>(), receipt, token));
+                                services.GetRequiredService<MediaViewModel>(), strings, receipt, token));
                     else if (selection.RunOverlayLifecycle)
                     {
                         await RunCaseAsync("overlay-first-frame-and-system-close", receipt,
@@ -481,6 +481,17 @@ internal static partial class BetaUiDiagnostics
     private static async Task CheckBatchAsync(MainPage page, MainViewModel main, IItemRepository repository,
         IAppStringLocalizer strings, BetaUiDiagnosticReceipt receipt, CancellationToken token)
     {
+        var emptyPanel = (StackPanel)page.FindName("EmptyPanel");
+        var title = (TextBlock)page.FindName("EmptyTitle");
+        var description = (TextBlock)page.FindName("EmptyDescription");
+        await page.SelectDiagnosticSectionAsync("Clipboard").WaitAsync(token);
+        await WaitAtStageAsync(receipt, "empty-clipboard-paused", () =>
+            emptyPanel.Visibility == Visibility.Visible && title.Text == strings.Get("EmptyClipboardTitle") &&
+            description.Text == strings.Get("ClipboardPausedAtStartup"), token);
+        await page.SelectDiagnosticSectionAsync("Space").WaitAsync(token);
+        Require(emptyPanel.Visibility == Visibility.Visible && title.Text == strings.Get("EmptySpaceTitle") &&
+            description.Text == strings.Get("EmptySpaceDescription"), "The empty collection retained the preceding page.");
+
         Stage(receipt, "batch-seed-and-realize");
         var anchorItem = await repository.AddSpaceTextAsync(new("Diagnostic trailing row 中文检索", Guid.NewGuid().ToString("N"),
             ItemKind.Text, "Diagnostic trailing row 中文检索", DetectedSubtype.Plain, DetectionConfidence.High, null), cancellationToken: token);
@@ -575,8 +586,18 @@ internal static partial class BetaUiDiagnostics
         page.SearchInput.Complete();
         await WaitAtStageAsync(receipt, "search-committed", () => main.Items.Count == 1 &&
             main.Items[0].Id == anchor.Id && main.SearchText == "中文检索", token);
+        search.Text = "missing-collection-fixture";
+        await WaitAtStageAsync(receipt, "search-empty", () => main.HasCurrentEmptyProjection &&
+            emptyPanel.Visibility == Visibility.Visible && title.Text == strings.Get("SearchNoMatches") &&
+            description.Visibility == Visibility.Collapsed && !main.HasStatusMessage, token);
+        await CaptureAsync(page, "search-empty", receipt, token);
+        search.Text = "another-missing-fixture";
+        await WaitAtStageAsync(receipt, "search-empty-again", () =>
+            main.SearchText == "another-missing-fixture" && main.HasCurrentEmptyProjection &&
+            emptyPanel.Visibility == Visibility.Visible && title.Text == strings.Get("SearchNoMatches"), token);
         search.Text = string.Empty;
-        await WaitAtStageAsync(receipt, "search-cleared", () => main.SearchText.Length == 0 && main.Items.Count == 4, token);
+        await WaitAtStageAsync(receipt, "search-cleared", () => main.SearchText.Length == 0 && main.Items.Count == 4 &&
+            emptyPanel.Visibility == Visibility.Collapsed, token);
 
         // Filter to the only pinned member. The first action still pins its
         // hidden siblings. Only then can a click unpin the entire group.

@@ -390,6 +390,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
 
     public bool IsClipboardPaused => Settings.ClipboardPaused;
 
+    internal string ClipboardEmptyMessage(bool compact)
+    {
+        if (IsClipboardPaused) return _strings.Get(compact ? "ClipboardPaused" : "ClipboardPausedAtStartup");
+        if (!_clipboard.Status.ListenerRegistered) return _strings.Get("ClipboardListenerUnavailable");
+        return _strings.Get(compact ? "ClipboardIslandEmpty.Text" : "EmptyClipboardDescription");
+    }
+
     public bool CaptureImages => Settings.CaptureImages;
 
     public bool CaptureFiles => Settings.CaptureFiles;
