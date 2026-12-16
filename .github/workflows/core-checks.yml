@@ -102,7 +102,16 @@ jobs:
           dotnet publish $project -c Debug --no-restore -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:AppxPackageSigningEnabled=false -p:GenerateAppxPackageOnBuild=false -p:PublishSingleFile=false -o "$PWD/.local/app"
           if ($LASTEXITCODE) {throw 'Publish failed'}
 
+      - name: Exercise timed lyric activation against a paused system media session
+        shell: pwsh
+        run: |
+          dotnet restore scripts/HostedSession/HostedSession.csproj --locked-mode -p:Configuration=Release
+          if ($LASTEXITCODE) {throw 'Transport restore failed'}
+          dotnet build scripts/HostedSession/HostedSession.csproj -c Release --no-restore -o "$PWD/.local/player"
+          if ($LASTEXITCODE) {throw 'Transport build failed'}
+          ./scripts/Check-LyricTap.ps1 -Candidate "$PWD/.local/app/DropSpace.exe"
       - name: Exercise taskbar resize and page transitions
+        if: always() && steps.isolated.outcome == 'success'
         shell: pwsh
         run: |
           $p=Start-Process -PassThru -FilePath "$PWD/.local/app/DropSpace.exe" -WorkingDirectory "$PWD/.local/app" -ArgumentList @('--beta-ui-diagnostics','--beta-ui-output',"$PWD/receipts/edges",'--beta-ui-scenario','island-edges')

@@ -12,6 +12,26 @@ namespace DropSpace.App;
 
 public sealed partial class OverlayWindow
 {
+    [System.Runtime.InteropServices.DllImport("user32")]
+    private static extern bool SetCursorPos(int x,int y);
+    [System.Runtime.InteropServices.DllImport("user32")]
+    private static extern void mouse_event(int flag,int x,int y,int data,nint info);
+    [System.Runtime.InteropServices.DllImport("user32")]
+    private static extern nint WindowFromPoint(ProbePoint pt);
+    [System.Runtime.InteropServices.DllImport("user32")]
+    private static extern uint GetWindowThreadProcessId(nint hwnd,out uint process);
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct ProbePoint { public int X,Y; }
+    private async Task PressAt(int x,int y,bool press)
+    {
+        SetCursorPos(x,y);
+        await Task.Delay(90);
+        GetWindowThreadProcessId(WindowFromPoint(new ProbePoint{ X=x,Y=y }),out var pid);
+        if(pid!=Environment.ProcessId)throw new InvalidOperationException("Pointer left isolated app");
+        mouse_event(2,0,0,0,0);
+        await Task.Delay(110);
+        if(!press)mouse_event(4,0,0,0,0);
+    }
     internal async Task ProbePlacement(string output, Func<string,FrameworkElement?,Task> capture, CancellationToken stop)
     {
         var saved=_mediaViewModel.Settings;
@@ -52,18 +72,51 @@ public sealed partial class OverlayWindow
                 var initial=GetProjectedPlacement(center);
                 BeginPlacementEdit(initial,initial);
                 await Task.Delay(150,stop);
+                if(side is "nw" or "se")
+                {
+                    var body=CurrentSurfaceRegion();
+                    var x=AppWindow.Position.X+body.LeftPixels+body.WidthPixels/2;
+                    var y=AppWindow.Position.Y+body.TopPixels+body.HeightPixels/2;
+                    var endX=_monitor.EffectiveWorkLeft+(side=="nw"?1:_monitor.EffectiveWorkWidth-2);
+                    var endY=_monitor.EffectiveWorkTop+(side=="nw"?1:_monitor.EffectiveWorkHeight-2);
+                    try{
+                        await PressAt(x,y,true);
+                        if(_placementEdit.State!=OverlayPlacementEditState.Dragging || PlacementTools.IsOpen)
+                            throw new Exception("Real pointer did not capture");
+                        for(var k=1;k<=10;k++){
+                            SetCursorPos(x+(endX-x)*k/10,y+(endY-y)*k/10);
+                            await Task.Delay(40,stop);
+                            phase="drag";Observe(null,EventArgs.Empty);
+                        }
+                    }finally{mouse_event(4,0,0,0,0);}
+                    await Task.Delay(200,stop);
+                    if(!PlacementTools.IsOpen || PlacementConfirmActions.Visibility!=Visibility.Visible)
+                        throw new Exception("Real release did not restore toolbar");
+                }else{
                 if(!_placementEdit.TryBeginDrag(new(0,0)))throw new Exception("Unable to begin edit");
                 PlacementTools.IsOpen=false;
                 _placementEdit.Move(new(it.Item2,it.Item3),_monitor.Scale);
                 if(!PresentPlacementEdit())throw new Exception("Cannot present");
                 _placementEdit.EndDrag();
                 PlacementConfirmActions.Visibility=Visibility.Visible;
-                ShowPlacementTools();phase="preview";await Task.Delay(300,stop);Observe(null,EventArgs.Empty);
+                ShowPlacementTools();}
+                phase="preview";await Task.Delay(300,stop);Observe(null,EventArgs.Empty);
                 if(side is "nw" or "se"){
                     await capture(side+"-preview",null);
                     await capture(side+"-tools",CancelPlacementButton);
                 }
-                OnConfirmPlacementClicked(PlacementConfirmActions,new RoutedEventArgs());
+                if(side is "nw" or "se"){
+                    var apply=(Button)PlacementConfirmActions.Children[0];
+                    var peer=Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(apply)!;
+                    var area=peer.GetBoundingRectangle();
+                    // UIA on WinUI desktop popups may be relative to the client origin.
+                    var bounds=apply.TransformToVisual(PlacementToolBody).TransformPoint(new Point(0,0));
+                    var x=AppWindow.Position.X+(int)Math.Round((PlacementTools.HorizontalOffset+bounds.X+apply.ActualWidth/2)*_monitor.Scale);
+                    var y=AppWindow.Position.Y+(int)Math.Round((PlacementTools.VerticalOffset+bounds.Y+apply.ActualHeight/2)*_monitor.Scale);
+                    System.Diagnostics.Debug.WriteLine("Apply at "+x+" "+y+" peer "+area);
+                    await PressAt(x,y,false);
+                    await Task.Delay(270,stop);
+                }else OnConfirmPlacementClicked(PlacementConfirmActions,new RoutedEventArgs());
                 if(committed is null||_placementEditActive||PlacementTools.IsOpen)throw new Exception("Confirmation did not close");
                 var custom=new OverlayMonitorPlacement(OverlayPlacementMode.Custom,committed.X,committed.Y);
                 phase="compact";await Show(OverlayState.Compact,custom);
