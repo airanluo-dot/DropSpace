@@ -284,7 +284,7 @@
         },
         {
           "path": "src/DropSpace.App/Views/Music/TranslationProfileEditor.cs",
-          "sha256": "cab3265902e07444ee189a1dcf3bb54d3be1e176458687579a379099f20964e8"
+          "sha256": "620981fc56aa296887b106214472d2e4501283943ebb2c969a5d12e043165665"
         },
         {
           "path": "src/DropSpace.Core/Lyrics/TranslationConnection.cs",
@@ -444,7 +444,7 @@
         },
         {
           "path": "scripts/test-ai-release-approval.mjs",
-          "sha256": "9ac5c28a050b0affbadf2e928ed83ef5e5f60dc63fa78757b3f267e6f67f228b"
+          "sha256": "26e1f9a755fb596177434d1f4d834b4327fd5720439b17a1c2bda98bbbfd68a3"
         },
         {
           "path": "scripts/ai-model-qa/evidence/runtime-37095011004-1/runtime-manifest.json",
@@ -792,7 +792,7 @@
         },
         {
           "path": "src/DropSpace.App/Services/Diagnostics/MusicVisualSmoke.cs",
-          "sha256": "8300b6bafaa797119b2f943eab861c18faa4f4ed75762e7853a90fa060347966"
+          "sha256": "1efb4cffe46e8531ab6c77d88013ff5cddac442fe61048ed9d218ec147505332"
         },
         {
           "path": "src/DropSpace.App/Services/Diagnostics/MusicVisualSmokeOptions.cs",
@@ -851,8 +851,12 @@
           "sha256": "5b6677dad0222b5d8ccd1689435908cca49ecccaaf0e1637ea5467839096aae1"
         },
         {
+          "path": "src/DropSpace.App/App.xaml",
+          "sha256": "d7bebb2c9379c1e1cee86e733610119ffa2a947cf33596471b517bcf09897138"
+        },
+        {
           "path": "src/DropSpace.App/Views/Music/MusicPage.cs",
-          "sha256": "f1691a9ce708ca8fcbaf7721ad237e3fdb090c703db8ebca1ca7d247a5ff2180"
+          "sha256": "438f98a4d5c63dbf362f1db8314f2e8f65613293220ea3242c5af97abb968898"
         },
         {
           "path": "src/DropSpace.App/Views/Settings/SettingsEditBehavior.cs",
@@ -868,7 +872,7 @@
         },
         {
           "path": "src/DropSpace.App/Views/Music/LyricsRowCollection.cs",
-          "sha256": "fb624d32b1beea42cfdda5a940fa2a0adfd8a26a65cf7713ed1640519385a5ca"
+          "sha256": "646b04c347bd0bf0788a90a7a14c2aab32b57e322326067236128c686761c991"
         },
         {
           "path": "src/DropSpace.App/Views/Music/AiLyricsSettingsCard.cs",
@@ -1464,7 +1468,7 @@
         },
         {
           "path": "src/DropSpace.App/Views/Music/MusicWindow.cs",
-          "sha256": "e8cf69bcd39677075d859f6d59f3eaecc8784688bb41591d869d1e3ea3b6a20e"
+          "sha256": "fe25ba5f740b130b632357c502be2189ede7bf9bbf4cd599e8b0d5eaf5a4ecf7"
         },
         {
           "path": "src/DropSpace.App/Views/Music/MusicWindowLayout.cs",
@@ -1472,7 +1476,7 @@
         },
         {
           "path": "src/DropSpace.App/Views/Music/MusicLyricRow.cs",
-          "sha256": "0bba8b8928f4e5f97ea4c982063b7126e103ed5c1ce2d963a0bc9ee517fa2f4c"
+          "sha256": "007ae6f8b652d53c2a707d20aacc8b1e7bc6bd37d746c784e3d837f7d740b855"
         },
         {
           "path": "src/DropSpace.App/Views/Music/LyricInterludeDots.cs",
@@ -1540,7 +1544,7 @@
         },
         {
           "path": "src/DropSpace.App/Services/Diagnostics/MusicWindowCheck.Interlude.cs",
-          "sha256": "69ee79cc227e5f83ef2797118e3774bb12ee0dd5e2f54038b9a330cdd86b8b2c"
+          "sha256": "11f1bed976455847861a0a3fce32116af8589c1c37cfd2a736bf0081c0a9df90"
         },
         {
           "path": "src/DropSpace.App/Services/Diagnostics/MusicWindowCheck.Portrait.cs",
@@ -1763,7 +1767,7 @@
           "sha256": "325cb518304185cc3f7c619ed151f2ecea54a1c0ef1636040a763b1d2217dc6b"
         }
       ],
-      "sha256": "f15deb3855f6e3dd1a0121bf731ec1c36f61e74e617166a821fb4b645e137b36"
+      "sha256": "7edb62087acd48592be05a46bb42762e1b66df12d69c37b4ab5620ce481b59ef"
     },
     "fixtureAdmission": {
       "path": "scripts/plain-hy-production-evidence/source48-admission-v12.json",
@@ -3206,8 +3210,8 @@
     }
   },
   "reviewedBy": "Codex · Windows integration and release evidence review",
-  "reviewedAt": "2026-12-16T20:09:03Z",
-  "expiresAt": "2026-12-30T20:09:03Z",
+  "reviewedAt": "2026-12-16T20:51:19Z",
+  "expiresAt": "2026-12-30T20:51:19Z",
   "summary": "Explicit Beta selection of both original Tencent Hy-MT3 Q8_0 profiles. Earlier model experiments have stopped. Two synthetic sets have mixed results. The selected weights have no general quality certification. Native and network receipts cover particular implementations and environments.",
   "semanticApproved": false,
   "physicalCudaVerified": false,
