@@ -4577,7 +4577,7 @@
     ],
     "Installer.CustomMessages.CleanInstallWarning": [
       "fc1d520bbdb462db06e6de2cc6c4d5309b9cb26dd6fdf33749f57e88799d5ce4",
-      "4b7edd480c916756d4348c3b874b7f2d4ca0a0d8f32af8732be6d785e6770b95"
+      "af60d45f179501f31fe30ef71c3c009acb9162ba080327d335b3d1a0a5783416"
     ],
     "Installer.CustomMessages.CleanInstallFailed": [
       "cf8e601e496e017723f20253fa26ceee5267a9c03d1316d0f1c2d01887a8d96e",
@@ -4587,17 +4587,13 @@
       "3ce760dd9a8a268ae3dacb031882b63aa3961ac5eae8603b629a64d3439e0dee",
       "b8ce847513e9ae15785e77fc72c0e3ceab2bcec8628923b20aa85016c51279d8"
     ],
-    "Installer.CustomMessages.CleanInstallProceed": [
-      "0b23500dcd11b2c367c28c3408efa1bb208816b5f41570fef9bb4ab4823f0e70",
-      "d02b925591968865c032cadeceeb7e76031bbfdb724db6c71c92082ecf49d997"
-    ],
     "Installer.CustomMessages.CleanInstallBlocked": [
       "24426606056867f2a43f7ef7ef543756c4ca7f2f58e319143bc737ce35d4a63e",
       "7b5ef830dc3a1cf09d5326041c37e34e912dab0c942ea5e5665d4a6c84e9af53"
     ]
   },
   "reviewedBy": "Codex, ja-JP installer opt-in, shared-data warning, explicit confirmation and recovery messages",
-  "reviewedAt": "2026-12-16T20:56:18.894Z",
+  "reviewedAt": "2026-12-16T21:01:36.868Z",
   "initialReviewMethod": "app_resources: initial machine-assisted UI translations with regional/context/high-risk review; authored installer custom UI; no automatic semantic certification",
   "latestReviewScope": {
     "ids": [
@@ -4606,10 +4602,9 @@
       "Installer.CustomMessages.CleanInstallWarning",
       "Installer.CustomMessages.CleanInstallFailed",
       "Installer.CustomMessages.CleanInstallTitle",
-      "Installer.CustomMessages.CleanInstallProceed",
       "Installer.CustomMessages.CleanInstallBlocked"
     ],
     "reviewedBy": "Codex, ja-JP installer opt-in, shared-data warning, explicit confirmation and recovery messages",
-    "reviewedAt": "2026-12-16T20:56:18.894Z"
+    "reviewedAt": "2026-12-16T21:01:36.868Z"
   }
 }

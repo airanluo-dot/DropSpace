@@ -4587,17 +4587,13 @@
       "3ce760dd9a8a268ae3dacb031882b63aa3961ac5eae8603b629a64d3439e0dee",
       "b9e85771d8f306aae567a852f274a37e10531023d0be8ab4ebd98fed634c0542"
     ],
-    "Installer.CustomMessages.CleanInstallProceed": [
-      "0b23500dcd11b2c367c28c3408efa1bb208816b5f41570fef9bb4ab4823f0e70",
-      "ea7a3c832cd9c3b2872f00eb3164f1d9e72f94b3ac24f7c70f59926bb67cac48"
-    ],
     "Installer.CustomMessages.CleanInstallBlocked": [
       "24426606056867f2a43f7ef7ef543756c4ca7f2f58e319143bc737ce35d4a63e",
       "5193654df3719b3ad8d2ceea5f468f83d74bcd3cc36adbe05bd3c4f6d8dcb2c6"
     ]
   },
   "reviewedBy": "Codex, zh-CN installer opt-in, shared-data warning, explicit confirmation and recovery messages",
-  "reviewedAt": "2026-12-16T20:56:16.696Z",
+  "reviewedAt": "2026-12-16T21:01:35.713Z",
   "initialReviewMethod": "app_resources: initial machine-assisted UI translations with regional/context/high-risk review; authored installer custom UI; no automatic semantic certification",
   "latestReviewScope": {
     "ids": [
@@ -4606,10 +4602,9 @@
       "Installer.CustomMessages.CleanInstallWarning",
       "Installer.CustomMessages.CleanInstallFailed",
       "Installer.CustomMessages.CleanInstallTitle",
-      "Installer.CustomMessages.CleanInstallProceed",
       "Installer.CustomMessages.CleanInstallBlocked"
     ],
     "reviewedBy": "Codex, zh-CN installer opt-in, shared-data warning, explicit confirmation and recovery messages",
-    "reviewedAt": "2026-12-16T20:56:16.696Z"
+    "reviewedAt": "2026-12-16T21:01:35.713Z"
   }
 }
