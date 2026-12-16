@@ -1,3 +1,5 @@
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.IO.Compression;
 using System.Diagnostics.Tracing;
 using System.Diagnostics;
@@ -88,9 +90,26 @@ Stream? Open(string key)=>key switch {
    CudaLyricsRuntimePackage.DownloadResourceName => File.OpenRead(Path.Combine(args[1],"cuda-runtime-download.json")), _=>null};
 var next=new CudaLyricsRuntimePackage(Open,runtime,network);
 using var audit=new Transfers();
+async Task InspectCudaWorker(LyricsComponentLease lease)
+{
+ var info=new ProcessStartInfo(lease.ExecutablePath){UseShellExecute=false,RedirectStandardError=true,RedirectStandardOutput=true,CreateNoWindow=true};
+ info.ArgumentList.Add("--version");
+ using var child=Process.Start(info) ?? throw new InvalidOperationException();
+ var stdout=child.StandardOutput.ReadToEndAsync(token);
+ var stderr=child.StandardError.ReadToEndAsync(token);
+ await child.WaitForExitAsync(token).WaitAsync(TimeSpan.FromSeconds(25));
+ await Task.WhenAll(stdout,stderr);
+ Test(child.ExitCode==0,"Native --version exits normally for "+lease.ComponentId);
+ using var frame=JsonDocument.Parse(await stdout);
+ var v=frame.RootElement;
+ Test(v.GetProperty("backend").GetString()=="cuda" && v.GetProperty("protocol").GetInt32()==PersistentPlainLyricsRunner.ProtocolVersion &&
+ v.GetProperty("componentId").GetString()==lease.ComponentId && v.GetProperty("profile").GetString()==PersistentPlainLyricsRunner.ResidentProfileId,
+ "Version handshake "+lease.ComponentId);
+}
 var pre=await next.InspectAsync(token);
 Test(!pre.IsInstalled&&pre.UpdateDownloadBytes==116502658&&next.DownloadBytes==540846864,"Only the worker is expected on a valid v1 installation");
 using(var previous=await next.OpenWorkerLeaseAsync(AiLyricsModelCatalog.PreviousPlain.Sha256,token)){
+ await InspectCudaWorker(previous);
  Test(previous.ComponentId==CudaLyricsRuntimePackage.PackageId&&previous.ExecutablePath.StartsWith(oldFolder),"Previous Q8 weights can use an existing v1 worker");
 }
 Test(!next.HasCompatibleFiles(small.Sha256),"New Q8 weights cannot be sent to the retired worker");
@@ -115,6 +134,7 @@ try {
  var worker=await next.EnsureWorkerAsync(token);
  var stamp=File.GetLastWriteTimeUtc(worker);
  using(var lease=await next.OpenWorkerLeaseAsync(token)){
+  await InspectCudaWorker(lease);
   Test(lease.ExecutablePath==worker&&File.GetLastWriteTimeUtc(worker)==stamp,"Reopen installed CUDA with all libraries verified");
   var denied=false;
   try{using var replacement=File.Open(lease.ExecutablePath,FileMode.Open,FileAccess.Write,FileShare.ReadWrite);}catch(IOException){denied=true;}
@@ -138,7 +158,6 @@ try {
  await next.DownloadAsync(true,null,token);
  Test(audit.Worker>calls && audit.Libraries>0 && audit.Full==0 && (await next.EnsureWorkerAsync(token))==worker, "Cold install uses both split archives and verifies all DLLs");
  outcomes.Add(new {type="cold",ms=clock.ElapsedMilliseconds,requests=audit.Worker,libraries=audit.Libraries});
- await next.RemoveAsync(token);
 }catch(Exception ex) {bad.Add("CUDA "+ex.GetType().Name);Console.WriteLine("CUDA stage "+ex.GetType().Name+" "+ex.StackTrace);}
 try {
  await ExpectCancel((ct,r)=>store.DownloadAsync(small.Id,true,r,ct),"Cancel an in-progress model download");
@@ -148,6 +167,38 @@ try {
  var ready=await store.DownloadAsync(small.Id,true,null,token);
  outcomes.Add(new{type="small",ms=timeModel.ElapsedMilliseconds,bytes=new FileInfo(ready).Length});
  Test(new FileInfo(ready).Length==small.Bytes&&(await store.InspectAsync(small.Id,token)).IsInstalled,"Recover model with full digest");
+ var embedded = new Dictionary<string, byte[]>();
+ using(var zip=ZipFile.OpenRead(Path.Combine(args[1],"DropSpace-x64.msix")))
+ using(var app=zip.GetEntry("DropSpace.dll")!.Open())
+ using(var managed=new MemoryStream())
+ {
+  app.CopyTo(managed);
+  managed.Position=0;
+  using var pe=new PEReader(managed);
+  var metadata=pe.GetMetadataReader();
+  var segment=pe.GetSectionData(pe.PEHeaders.CorHeader!.ResourcesDirectory.RelativeVirtualAddress);
+  foreach(var h in metadata.ManifestResources){
+   var item=metadata.GetManifestResource(h);
+   var key=metadata.GetString(item.Name);
+   if(!key.StartsWith("DropSpace.AiLyricsRuntime.",StringComparison.Ordinal)||!item.Implementation.IsNil)continue;
+   var pos=checked((int)item.Offset);
+   int count=segment.GetReader(pos,4).ReadInt32();
+   embedded.Add(key,segment.GetContent(pos+4,count).ToArray());
+  }
+ }
+ Test(embedded.Count==8 && Convert.ToHexStringLower(SHA256.HashData(embedded[AiLyricsRuntimePackage.ManifestResourceName]))==
+  "0f16729e8fb45f917d4b7f22c591b6e2943bde4d464351ba9f67431d8836b51b","Restored the eight reviewed private resources from this exact MSIX");
+ var cpu=new AiLyricsRuntimePackage(key=>new MemoryStream(embedded[key],false),Path.Combine(root,"cpu"),true);
+ using(var runner=new PersistentPlainLyricsRunner(cpu,next,new AiLyricsRuntimeOptions{GpuEnabled=true,Backend=DropSpace.Core.Models.LyricsGpuBackend.Cuda}))
+ {
+   var text=await runner.RunPlainAsync("",ready,PlainHyLyricsProtocol.BuildPrompt("The last train leaves at sunrise.","zh"),root,token,small.Sha256);
+   Test(PlainHyLyricsProtocol.IsCompleteLine(text)&&runner.LastExecutionBackend=="cpu"&&runner.LastExecutionUsedCpuFallback&&runner.LastFailure?.AttemptedBackend=="cuda",
+      "Forced CUDA absence reaches an authenticated CPU fallback on the same model");
+   outcomes.Add(new{type="cuda-admission",attempt=runner.LastFailure?.AttemptedBackend,reason=runner.LastFailure?.Reason,exit=runner.LastFailure?.ExitCode,actual=runner.LastExecutionBackend,chars=text.Length});
+   await runner.DrainCleanupAsync(token);
+   Test(runner.ActiveProcessId==null,"Native fallback worker drained");
+ }
+ await next.RemoveAsync(token);
  var networkDisabled=new BlockNetwork();
  using var offline=new AiModelPackageService(models,networkDisabled,AiLyricsModelCatalog.Find);
  var when=File.GetLastWriteTimeUtc(ready);
