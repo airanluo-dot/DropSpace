@@ -23,6 +23,13 @@ public sealed class TranslationAccess
             throw new TranslationServiceException(TranslationFailure.InvalidOptions);
     }
 
+    // Reject a misconfigured server echoing our Authorization value as a
+    // model ID or as a translation, before any UI, cache or export sees it.
+    internal bool ContainsCredential(string value) => HasKey &&
+        (value.Equals(_key, StringComparison.Ordinal) ||
+        value.Contains("Bearer " + _key, StringComparison.OrdinalIgnoreCase) ||
+        _key.Length >= 8 && value.Contains(_key, StringComparison.Ordinal));
+
     public string RevealKey(TranslationConnection intended)
     {
         if (!Connection.SameCredentialScope(intended))

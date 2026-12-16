@@ -9,6 +9,17 @@ namespace DropSpace.Core.Tests;
 public sealed class CoreBehaviorTests
 {
     [TestMethod]
+    public void CopiedServiceKeyIsExcludedBeforeRecordingOrSharing()
+    {
+        var sample = Guid.NewGuid().ToString("N");
+        foreach (var text in new[] { " sk-" + sample, "AIza" + sample, sample + "." + sample,
+            "Authorization: Bearer " + sample, "Bearer " + sample })
+            Assert.IsTrue(ClipboardPrivacyPolicy.IsStandaloneServiceKey(text));
+        foreach (var text in new[] { "sk-", sample, "The prefix is sk-" + sample, "sk-" + sample + " is fictional", "Bearer token" })
+            Assert.IsFalse(ClipboardPrivacyPolicy.IsStandaloneServiceKey(text));
+    }
+
+    [TestMethod]
     public void PayloadPathCannotEscapeStorageRoot()
     {
         var root = Path.Combine(Path.GetTempPath(), "DropSpace-tests", "payloads");

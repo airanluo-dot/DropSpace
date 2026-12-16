@@ -12,8 +12,9 @@ namespace DropSpace.Infrastructure.Lyrics;
 /// </summary>
 public sealed class AiLyricsRuntimePackage
 {
+    // Stable legacy cache namespace only. The resident protocol and each
+    // embedded executable's SHA-256 determine compatibility and reuse.
     public const string RuntimeId = "llama-cpp-v0.5.0-cpu-win-x64";
-    public const string SourceCommit = "7fe450e19305b828c199d602c23a8337aaa1f03b";
     public const string ManifestResourceName = "DropSpace.AiLyricsRuntime.runtime-manifest.json";
     public const string ExecutableResourceName = "DropSpace.AiLyricsRuntime.llama-completion.exe";
     public const string Avx2ExecutableResourceName = "DropSpace.AiLyricsRuntime.llama-completion-avx2.exe";
@@ -54,6 +55,12 @@ public sealed class AiLyricsRuntimePackage
     /// <summary>Extracts only a manifest-bound resident worker; CPU builds cannot load Vulkan.</summary>
     public async Task<string> EnsureResidentWorkerAsync(bool gpu, CancellationToken token)
     {
+        using var lease = await OpenResidentLeaseAsync(gpu, token).ConfigureAwait(false);
+        return lease.ExecutablePath;
+    }
+
+    internal async Task<LyricsComponentLease> OpenResidentLeaseAsync(bool gpu, CancellationToken token)
+    {
         await ExtractionGate.WaitAsync(token).ConfigureAwait(false);
         try
         {
@@ -62,11 +69,11 @@ public sealed class AiLyricsRuntimePackage
             if (resource.Length is <= 0 or > 16_384) throw new InvalidDataException("Invalid runtime manifest size.");
             using var document = await JsonDocument.ParseAsync(resource, cancellationToken: token).ConfigureAwait(false);
             var root = document.RootElement;
-            if (root.GetProperty("schemaVersion").GetInt32() != 1 || root.GetProperty("runtimeId").GetString() != RuntimeId ||
-                root.GetProperty("sourceCommit").GetString() != SourceCommit)
+            if (root.GetProperty("schemaVersion").GetInt32() != 1)
                 throw new InvalidDataException("Unrecognized embedded runtime.");
             var resident = root.GetProperty("resident");
-            if (resident.GetProperty("protocol").GetInt32() != 1 || resident.GetProperty("profile").GetString() != "hy-q8-plain-resident-v1")
+            if (resident.GetProperty("protocol").GetInt32() != PersistentPlainLyricsRunner.ProtocolVersion ||
+                resident.GetProperty("profile").GetString() != PersistentPlainLyricsRunner.ResidentProfileId)
                 throw new InvalidDataException("Unrecognized resident runtime protocol.");
             var variant = gpu ? "vulkan" : _useAvx2 ? "avx2" : "cpu";
             var name = gpu ? "plain-lyrics-worker-vulkan.exe" : _useAvx2 ? "plain-lyrics-worker-avx2.exe" : "plain-lyrics-worker.exe";
@@ -79,7 +86,14 @@ public sealed class AiLyricsRuntimePackage
             hash = hash.ToLowerInvariant();
             var relative = Path.Combine(RuntimeId, hash);
             var path = ReparseSafePathPolicy.PrepareContainedFileDestination(_root, Path.Combine(relative, name));
-            if (await VerifyAsync(path, hash, bytes, token).ConfigureAwait(false)) return path;
+            var expected = Convert.FromHexString(hash);
+            async Task<FileStream?> OpenVerifiedAsync()
+            {
+                if (!File.Exists(path)) return null;
+                ReparseSafePathPolicy.ResolveExistingContainedPath(_root, path);
+                return await FileFingerprint.OpenVerifiedAsync(path, bytes, expected, token).ConfigureAwait(false);
+            }
+            if (await OpenVerifiedAsync().ConfigureAwait(false) is { } cached) return new(path, hash, [cached]);
             var partial = ReparseSafePathPolicy.PrepareContainedFileDestination(_root, Path.Combine(relative, $"{Guid.NewGuid():N}.partial"));
             try
             {
@@ -91,7 +105,9 @@ public sealed class AiLyricsRuntimePackage
                 if (!await VerifyAsync(partial, hash, bytes, token).ConfigureAwait(false)) throw new InvalidDataException("Resident executable SHA256 mismatch.");
                 ReparseSafePathPolicy.RevalidatePreparedDestination(_root, path);
                 File.Move(partial, path, true);
-                return path;
+                var verified = await OpenVerifiedAsync().ConfigureAwait(false)
+                    ?? throw new InvalidDataException("Installed resident executable SHA256 mismatch.");
+                return new(path, hash, [verified]);
             }
             finally { if (File.Exists(partial)) File.Delete(partial); }
         }
@@ -111,8 +127,6 @@ public sealed class AiLyricsRuntimePackage
             using var document = await JsonDocument.ParseAsync(resource, cancellationToken: token).ConfigureAwait(false);
             var root = document.RootElement;
             if (root.GetProperty("schemaVersion").GetInt32() != 1 ||
-                root.GetProperty("runtimeId").GetString() != RuntimeId ||
-                root.GetProperty("sourceCommit").GetString() != SourceCommit ||
                 root.GetProperty("executable").GetString() != ExecutableName)
                 throw new InvalidDataException("Unrecognized embedded local AI runtime.");
             var executableResource = ExecutableResourceName;
@@ -176,5 +190,17 @@ public sealed class AiLyricsRuntimePackage
         if (input.Length != bytes) return false;
         var actual = await SHA256.HashDataAsync(input, token).ConfigureAwait(false);
         return CryptographicOperations.FixedTimeEquals(actual, Convert.FromHexString(hash));
+    }
+}
+
+// Retain the exact verified handles until process exit on every backend.
+// A manifest check alone would leave a gap between verification and launch.
+internal sealed class LyricsComponentLease(string executablePath, string componentId, List<FileStream> streams) : IDisposable
+{
+    internal string ExecutablePath { get; } = executablePath;
+    internal string ComponentId { get; } = componentId;
+    public void Dispose()
+    {
+        foreach (var stream in streams) stream.Dispose();
     }
 }

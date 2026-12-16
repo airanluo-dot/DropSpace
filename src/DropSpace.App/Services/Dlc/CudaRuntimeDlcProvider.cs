@@ -12,7 +12,7 @@ public sealed class CudaRuntimeDlcProvider(CudaLyricsRuntimePackage package, AiL
         get
         {
             // Builds without the exact release trust anchor do not advertise a placeholder.
-            try { return [new(CudaLyricsRuntimePackage.RuntimeId, "NVIDIA CUDA 13", "DlcCudaPurpose",
+            try { return [new(CudaLyricsRuntimePackage.PackageId, "NVIDIA CUDA 13", "DlcCudaPurpose",
                 package.DownloadBytes, true, "github.com/airanluo-dot/DropSpace")]; }
             catch (Exception error) when (error is IOException or InvalidDataException or System.Text.Json.JsonException)
             { return []; }
@@ -21,7 +21,7 @@ public sealed class CudaRuntimeDlcProvider(CudaLyricsRuntimePackage package, AiL
     public event EventHandler? PackagesChanged;
     private static void RequireId(string id)
     {
-        if (id != CudaLyricsRuntimePackage.RuntimeId) throw new ArgumentException("Unknown CUDA package.", nameof(id));
+        if (id != CudaLyricsRuntimePackage.PackageId) throw new ArgumentException("Unknown CUDA package.", nameof(id));
     }
     public async Task<DlcPackageInspection> InspectAsync(string id, CancellationToken token)
     {

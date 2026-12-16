@@ -50,7 +50,8 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
     private readonly AiLyricsRuntimeOptions _options;
     private string _gpuBackend;
     private CudaLyricsRuntimePackage? _automaticCuda;
-    private readonly Func<CancellationToken, Task<CudaLyricsComponentLease>>? _openCudaLease;
+    private readonly AiLyricsRuntimePackage? _embedded;
+    private readonly CudaLyricsRuntimePackage? _explicitCuda;
     private readonly SemaphoreSlim _operation = new(1, 1);
     private int _translationWaiters;
     private CancellationTokenSource? _preparation;
@@ -118,7 +119,7 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
     public bool LastExecutionUsedCpuFallback => LastExecutionStatus?.UsedCpuFallback == true;
 
     public PersistentPlainLyricsRunner(AiLyricsRuntimePackage runtime, AiLyricsRuntimeOptions options)
-        : this((gpu, token) => runtime.EnsureResidentWorkerAsync(gpu, token), options, TimeSpan.FromSeconds(60)) { }
+        : this((gpu, token) => runtime.EnsureResidentWorkerAsync(gpu, token), options, TimeSpan.FromSeconds(60)) { _embedded = runtime; }
 
     /// <summary>Opt-in CUDA component; fallback resolves only the separately trusted shipping CPU worker.
     /// Each runner owns its backend/model failure state. Selected automatically by shipping DI on compatible NVIDIA drivers.</summary>
@@ -126,7 +127,7 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
         AiLyricsRuntimeOptions options)
         : this((gpu, token) => gpu ? cuda.EnsureWorkerAsync(token) : runtime.EnsureResidentWorkerAsync(false, token),
             options, TimeSpan.FromSeconds(60), gpuBackend: "cuda")
-    { _openCudaLease = cuda.OpenWorkerLeaseAsync; }
+    { _embedded = runtime; _explicitCuda = cuda; }
 
     internal PersistentPlainLyricsRunner(Func<bool, CancellationToken, Task<string>> resolve,
         AiLyricsRuntimeOptions options, TimeSpan idleTimeout, Func<CpuMemorySnapshot?>? readMemorySnapshot = null,
@@ -454,24 +455,22 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
         {
             var preferCuda = _options.Backend != LyricsGpuBackend.Vulkan;
             bool? compatibleDriver = preferCuda ? CudaDriverAvailability.IsCompatible() : null;
-            bool? cudaInstalled = preferCuda ? _automaticCuda.HasInstalledFiles : null;
+            bool? cudaInstalled = preferCuda ? _automaticCuda.HasCompatibleFiles(model.Sha256) : null;
             _gpuBackend = compatibleDriver == true && cudaInstalled == true ? "cuda" : "vulkan";
             _logger.LogInformation("Local lyrics runtime selected: preference={Preference}; backend={Backend}; compatibleNvidiaDriver={CompatibleDriver}; cudaInstalled={CudaInstalled}.",
                 _options.Backend, _gpuBackend, compatibleDriver, cudaInstalled);
         }
-        CudaLyricsComponentLease? componentLease = null;
+        LyricsComponentLease? componentLease = null;
         try
         {
         string executable;
         using (var resolve = PlainLyricsMetrics.Measure(PlainLyricsMetrics.Stage.RuntimeResolve, token))
         {
-            if (gpu && _gpuBackend == "cuda" && (_openCudaLease is not null || _automaticCuda is not null))
-            {
-                componentLease = await (_automaticCuda is not null
-                    ? _automaticCuda.OpenWorkerLeaseAsync(token) : _openCudaLease!(token)).ConfigureAwait(false);
-                executable = componentLease.ExecutablePath;
-            }
-            else executable = await _resolve(gpu, token).ConfigureAwait(false);
+            if (gpu && _gpuBackend == "cuda" && (_automaticCuda ?? _explicitCuda) is { } cuda)
+                componentLease = await cuda.OpenWorkerLeaseAsync(model.Sha256, token).ConfigureAwait(false);
+            else if (_embedded is not null)
+                componentLease = await _embedded.OpenResidentLeaseAsync(gpu, token).ConfigureAwait(false);
+            executable = componentLease?.ExecutablePath ?? await _resolve(gpu, token).ConfigureAwait(false);
             resolve.Complete();
         }
         if (nonblocking)
@@ -518,12 +517,12 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
             using var stop = token.Register(() =>
             { starting.MarkCancelled(); _ = child.TerminateAndWaitForExitAsync(); });
             using var ready = await ReadFrameAsync(child.StandardOutput, token).ConfigureAwait(false);
-            if (ready.RootElement.GetProperty("protocol").GetInt32() != 1 || !ready.RootElement.GetProperty("ready").GetBoolean() ||
+            if (ready.RootElement.GetProperty("protocol").GetInt32() != ProtocolVersion || !ready.RootElement.GetProperty("ready").GetBoolean() ||
                 ready.RootElement.GetProperty("backend").GetString() != (gpu ? _gpuBackend : "cpu"))
                 throw new InvalidDataException("Unexpected resident runtime handshake.");
             if (gpu && _gpuBackend == "cuda" &&
                 (!ready.RootElement.TryGetProperty("componentId", out var component) ||
-                    component.GetString() != CudaLyricsRuntimePackage.RuntimeId))
+                    component.ValueKind != JsonValueKind.String || component.GetString() != starting.ComponentLease?.ComponentId))
                 throw new InvalidDataException("Unexpected CUDA component handshake.");
             if (!ready.RootElement.TryGetProperty("modelProfile", out var profile) || profile.GetString() != WorkerProfile(model))
                 throw new InvalidDataException("The resident worker did not confirm the selected model profile.");
@@ -719,7 +718,7 @@ public sealed class PersistentPlainLyricsRunner : IPlainLyricsRunner, ILyricsSel
     private sealed class Session
     {
         internal JsonElement? Device { get; set; }
-        internal CudaLyricsComponentLease? ComponentLease { get; init; }
+        internal LyricsComponentLease? ComponentLease { get; init; }
         internal Session(LocalInferenceProcess child, string model, string modelSha256, long memoryBudget, bool gpu)
         {
             Child = child; Model = model; ModelSha256 = modelSha256; Gpu = gpu;

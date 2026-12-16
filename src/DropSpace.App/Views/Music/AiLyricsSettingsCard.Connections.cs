@@ -1,3 +1,4 @@
+using DropSpace.App.Services.Media;
 using DropSpace.App.Views.Settings;
 using DropSpace.Core.Lyrics;
 using DropSpace.Core.Models;
@@ -111,8 +112,11 @@ public sealed partial class AiLyricsSettingsCard
             string? destination = null;
             if (target.ActiveTranslationProfile != Guid.Empty)
             {
-                var access = await _service.Profiles.OpenAsync(target.ActiveTranslationProfile, selected, token);
-                destination = access.Connection.Name + "\n" + access.Connection.BaseUrl;
+                // The confirmation only needs a destination. A missing or damaged
+                // profile must not lock users out of creating a replacement.
+                var profiles = await _service.Profiles.ListAsync(selected, token);
+                var connection = profiles.FirstOrDefault(p => p.Connection.Id == target.ActiveTranslationProfile)?.Connection;
+                if (connection is not null) destination = connection.Name + "\n" + connection.BaseUrl;
             }
             if (!await ConfirmSourceAsync(selected, destination, token)) return;
             if (await SaveAsync(generation, value => value with { Lyrics = value.Lyrics with { TranslationSource = selected } })
