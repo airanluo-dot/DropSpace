@@ -20,7 +20,7 @@ internal sealed class LyricsRowCollection<TRow>(int maximumRows, Func<LyricsLine
 {
     private readonly List<Entry> _rows = [];
     private IReadOnlyList<LyricsLine>? _lines;
-    private string _trackIdentity = string.Empty;
+    private long _trackRevision = -1;
     private LyricsRowOptions _options;
     private int _firstLine;
     public int Count => _rows.Count;
@@ -30,9 +30,9 @@ internal sealed class LyricsRowCollection<TRow>(int maximumRows, Func<LyricsLine
     internal static bool SameOriginal(LyricsLine left, LyricsLine right) =>
         left.Start == right.Start && left.End == right.End && left.Text == right.Text;
 
-    public bool Update(IReadOnlyList<LyricsLine> lines, string trackIdentity, LyricsRowOptions options, int firstLine = 0)
+    public bool Update(IReadOnlyList<LyricsLine> lines, long trackRevision, LyricsRowOptions options, int firstLine = 0)
     {
-        var trackChanged = !string.Equals(_trackIdentity, trackIdentity, StringComparison.Ordinal);
+        var trackChanged = _trackRevision != trackRevision;
         var optionsChanged = _options != options;
         var pageChanged = _firstLine != firstLine;
         _firstLine = firstLine;
@@ -68,7 +68,7 @@ internal sealed class LyricsRowCollection<TRow>(int maximumRows, Func<LyricsLine
             }
         }
         _lines = lines;
-        _trackIdentity = trackIdentity;
+        _trackRevision = trackRevision;
         _options = options;
         return structureChanged;
     }

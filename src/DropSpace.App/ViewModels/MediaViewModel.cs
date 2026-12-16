@@ -26,7 +26,10 @@ public sealed class MediaViewModel : ObservableObject
     private MediaSessionSnapshot _session = MediaSessionSnapshot.Empty;
     private LyricsHighlightFrame _lyrics = LyricsHighlightFrame.Empty;
     private LyricsDocument _lyricsDocument = LyricsDocument.Empty;
-    private string _lyricsDocumentTrackIdentity = string.Empty;
+    // Metadata keys can recur after a skip. A UI action or lyric document
+    // belongs to just one occurrence, including same-title duration changes.
+    internal long TrackRevision { get; private set; }
+    private long _lyricsTrackRevision = -1;
     private int _currentLyricIndex = -1;
     private static readonly LyricsPresentation NoPresentation = new(false, null, false, false);
     private LyricsPresentation _presentation = NoPresentation;
@@ -120,22 +123,25 @@ public sealed class MediaViewModel : ObservableObject
                 session.Timeline.Start + TimeSpan.FromSeconds(Math.Max(0, seconds));
             var sentAt = DateTimeOffset.UtcNow;
             var request = ++_seekRequest;
-            bool IsCurrent() => request == _seekRequest && session.IsSameTrack(Session);
+            var track = TrackRevision;
+            bool IsCurrent() => request == _seekRequest;
             await Execute(async () =>
             {
                 await media.SeekAsync(target, session);
-                if (session.IsSameTrack(Session)) SeekAccepted?.Invoke(session, target, sentAt, request != _seekRequest);
+                if (track == TrackRevision && session.IsSameTrack(Session))
+                    SeekAccepted?.Invoke(session, target, sentAt, !IsCurrent());
             }, IsCurrent);
         }, _ => CanSeek, AsyncRelayCommandOptions.AllowConcurrentExecutions);
         async Task Execute(Func<Task> action, Func<bool>? isCurrent = null)
         {
+            var track = TrackRevision;
             var session = Session;
             try { ControlErrorMessage = AppUiMessage.Empty; await action(); }
             catch (OperationCanceledException) { }
             catch (Exception exception)
             {
                 logger.LogDebug("Media control failed ({Category}).", exception.GetType().Name);
-                if (session.IsSameTrack(Session) && (isCurrent is null || isCurrent()))
+                if (track == TrackRevision && session.IsSameTrack(Session) && (isCurrent is null || isCurrent()))
                     ControlErrorMessage = AppUiMessage.Resource("MediaControlFailed");
             }
         }
@@ -167,6 +173,7 @@ public sealed class MediaViewModel : ObservableObject
             }
             var couldSeek = CanSeek;
             var hadSpectrumPresentation = HasSpectrumPresentationFor(previousTrack);
+            if (trackChanged) TrackRevision++;
             if (!SetProperty(ref _session, value)) return;
             if (trackChanged)
             {
@@ -244,11 +251,11 @@ public sealed class MediaViewModel : ObservableObject
     }
 
     public IReadOnlyList<LyricsLine> LyricsLines =>
-        string.Equals(_lyricsDocumentTrackIdentity, Session.TrackIdentity, StringComparison.Ordinal) ? _lyricsDocument.Lines : [];
+        _lyricsTrackRevision == TrackRevision ? _lyricsDocument.Lines : [];
     public int CurrentLyricIndex => _currentLyricIndex;
 
     internal bool CanReportMissingTranslation(string target) =>
-        LyricsStatus == LyricsQueryStatus.Found && _lyricsDocumentTrackIdentity == Session.TrackIdentity &&
+        LyricsStatus == LyricsQueryStatus.Found && _lyricsTrackRevision == TrackRevision &&
         LyricsLanguagePolicy.IsAdmissionCurrent(_lyricsDocument, target) &&
         _lyricsDocument.TranslationAdmission!.Decision is LyricsWholeTrackDecision.AllowAi or LyricsWholeTrackDecision.ProviderTarget;
 
@@ -256,12 +263,12 @@ public sealed class MediaViewModel : ObservableObject
     {
         ArgumentNullException.ThrowIfNull(document);
         if (ReferenceEquals(_lyricsDocument, document) &&
-            string.Equals(_lyricsDocumentTrackIdentity, Session.TrackIdentity, StringComparison.Ordinal)) return;
+            _lyricsTrackRevision == TrackRevision) return;
         _lyricsDocument = document;
         _preview = null;
         _presentedLines = null;
         _presentation = NoPresentation;
-        _lyricsDocumentTrackIdentity = Session.TrackIdentity;
+        _lyricsTrackRevision = TrackRevision;
         var index = FindLyricIndex(_lyrics.Line);
         var rowChanged = _currentLyricIndex != index;
         _currentLyricIndex = index;
@@ -398,7 +405,7 @@ public sealed class MediaViewModel : ObservableObject
     {
         get
         {
-            if (!Settings.Lyrics.Enabled || _lyricsDocumentTrackIdentity != Session.TrackIdentity) return null;
+            if (!Settings.Lyrics.Enabled || _lyricsTrackRevision != TrackRevision) return null;
             // The clock may move before the new highlight frame arrives during a seek.
             // Only reuse the preview for the same document, clock and anchor line.
             var position = Position - Session.Timeline.Start;

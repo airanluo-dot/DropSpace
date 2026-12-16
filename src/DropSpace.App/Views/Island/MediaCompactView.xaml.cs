@@ -33,7 +33,7 @@ public sealed partial class MediaCompactView : UserControl
     private bool _layoutPending;
     private bool _geometrySettled = true;
     private readonly Dictionary<int, double> _prefixWidths = [];
-    private string? _trackIdentity;
+    private long _trackRevision = -1;
     private long _lineStartTicks;
     private readonly LyricsMarqueeSession _secondaryMarquee = new();
     private bool? _translationWasVisible;
@@ -430,11 +430,11 @@ public sealed partial class MediaCompactView : UserControl
         _refreshContent = false;
         RefreshCount++;
         var presentation = _view.LyricPresentation;
-        var trackIdentity = _view.Session.TrackIdentity;
+        var trackRevision = _view.TrackRevision;
         var lineStart = presentation.Line?.Start.Ticks ?? 0;
-        if (_trackIdentity != trackIdentity || _lineStartTicks != lineStart)
+        if (_trackRevision != trackRevision || _lineStartTicks != lineStart)
         {
-            _trackIdentity = trackIdentity;
+            _trackRevision = trackRevision;
             _lineStartTicks = lineStart;
             ResetScroll();
             _prefixWidths.Clear();

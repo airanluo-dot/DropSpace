@@ -101,7 +101,7 @@ public sealed partial class MusicWindow : Window
     private readonly DispatcherQueueTimer _seekCommit, _volumeCommit, _manualFollowTimer, _idleTimer;
     private Task _volumeLeaseTask = Task.CompletedTask;
     private byte[]? _backgroundArtwork;
-    private string _trackIdentity = string.Empty;
+    private long _trackRevision = -1;
     private LyricsRowOptions _lyricsOptions;
     private bool _loaded, _closed, _minimized, _lyricsVisible = true, _updating, _lyricsDirty = true, _metadataDirty = true;
     private bool _volumeDesiredActive, _volumeWriting, _volumeWriteFailed, _keyboardControlsIntent;
@@ -833,11 +833,11 @@ public sealed partial class MusicWindow : Window
         _updating = true;
         try
         {
-            if (!string.Equals(_trackIdentity, _media.Session.TrackIdentity, StringComparison.Ordinal))
+            if (_trackRevision != _media.TrackRevision)
             {
                 if (_activeLyric >= 0 && _activeLyric < _rows.Count)
                     _rows[_activeLyric].Highlight(LyricsHighlightFrame.Empty, false, false);
-                _trackIdentity = _media.Session.TrackIdentity; CancelSeek(); _activeLyric = _lastCentered = -1;
+                _trackRevision = _media.TrackRevision; CancelSeek(); _activeLyric = _lastCentered = -1;
                 _audioResponse.Reset(); _audioResponseTick = 0;
                 _manualFollowTimer.Stop(); _manualScrollPending = _manualScrollPointers.Count > 0; _manualScrollInertia = false;
                 _metadataDirty = _lyricsDirty = true;
@@ -980,7 +980,7 @@ public sealed partial class MusicWindow : Window
         var target = LyricsTranslationTargetPolicy.ToLanguageTag(_media.Settings.LyricsTranslationTarget);
         var options = LyricsRowOptions.From(_media.Settings);
         if (_lyricsOptions != options) { _lyricsOptions = options; _lastCentered = -1; }
-        if (_rows.Update(lines, _media.Session.TrackIdentity, options, _firstLyric))
+        if (_rows.Update(lines, _media.TrackRevision, options, _firstLyric))
         {
             if (_activeLyric >= 0 && _activeLyric < _rows.Count)
                 _rows[_activeLyric].Highlight(LyricsHighlightFrame.Empty, false, false);
@@ -1250,7 +1250,7 @@ public sealed partial class MusicWindow : Window
     {
         var revision = _seekInteraction.Revision;
         // The session may change after input but before the next rendered frame.
-        if (CanRender && _trackIdentity == _media.Session.TrackIdentity && _media.SeekCommand.CanExecute(value))
+        if (CanRender && _trackRevision == _media.TrackRevision && _media.SeekCommand.CanExecute(value))
             await _media.SeekCommand.ExecuteAsync(value);
         _seekInteraction.FinishRequest(revision);
         RequestRender();
