@@ -30,7 +30,7 @@ internal static partial class BetaUiDiagnostics
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromSeconds(10));
             var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(overlay);
-            boundsProbe.Source = boundsAfterProbe.Source = popup is null ? "overlay-hwnd-client-rect-to-screen" : "real-popup-automation-peer-screen-rectangle";
+            boundsProbe.Source = boundsAfterProbe.Source = popup is null ? "overlay-hwnd-client-rect-to-screen" : "popup-peer-client-dips-to-screen";
             var peer = popup is null ? null : FrameworkElementAutomationPeer.CreatePeerForElement(popup)
                 ?? throw new DesktopCaptureBlockedException("The real popup has no automation peer; no substitute bounds were used.");
             boundsProbe.PeerType = boundsAfterProbe.PeerType = peer?.GetType().FullName;
@@ -81,7 +81,7 @@ internal static partial class BetaUiDiagnostics
                 before.Bounds.Height, sourceHash, before.Bounds, after.Bounds, before.OverlayHwnd,
                 before.OwnedHwnd, before, after,
                 new { processId = Environment.ProcessId, before.Dpi, before.VirtualScreen,
-                    boundsSource = popup is null ? "overlay-hwnd-client-rect-to-screen" : "real-popup-automation-peer-screen-rectangle",
+                    boundsSource = popup is null ? "overlay-hwnd-client-rect-to-screen" : "popup-peer-client-dips-to-screen",
                     peerType = peer?.GetType().FullName, elapsedMilliseconds = watch.ElapsedMilliseconds }));
         }
         catch (Exception error) when (error is not OutOfMemoryException)
@@ -162,10 +162,15 @@ internal static partial class BetaUiDiagnostics
                 !double.IsFinite(rectangle.Width) || !double.IsFinite(rectangle.Height) ||
                 rectangle.Width <= 0 || rectangle.Height <= 0)
                 throw new DesktopCaptureBlockedException("The real popup peer did not provide a nonempty finite screen rectangle.");
-            var left = checked((int)Math.Floor(rectangle.X));
-            var top = checked((int)Math.Floor(rectangle.Y));
-            return new(left, top, checked((int)Math.Ceiling(rectangle.Right) - left),
-                checked((int)Math.Ceiling(rectangle.Bottom) - top));
+            // The in-process WinUI peer reports XamlRoot-relative DIPs. An
+            // external UIA client would already have physical screen coordinates.
+            var scale = DesktopNative.GetDpiForWindow(overlay) / 96d;
+            var left = checked((int)Math.Floor(rectangle.X * scale));
+            var top = checked((int)Math.Floor(rectangle.Y * scale));
+            var popupOrigin = new DesktopNative.Point { X = left, Y = top };
+            if (!DesktopNative.ClientToScreen(overlay, ref popupOrigin)) throw DesktopError("ClientToScreen(popup)");
+            return new(popupOrigin.X, popupOrigin.Y, checked((int)Math.Ceiling(rectangle.Right * scale) - left),
+                checked((int)Math.Ceiling(rectangle.Bottom * scale) - top));
         }
         if (!DesktopNative.GetClientRect(overlay, out var client)) throw DesktopError("GetClientRect");
         var origin = new DesktopNative.Point { X = client.Left, Y = client.Top };
@@ -198,6 +203,9 @@ internal static partial class BetaUiDiagnostics
         if (!snapshot.IsWindow || !snapshot.IsVisible || snapshot.IsIconic ||
             snapshot.ProcessId != Environment.ProcessId || snapshot.CloakResult != 0 || snapshot.Cloaked != 0 || snapshot.Dpi == 0)
             throw new DesktopCaptureBlockedException("The Overlay HWND is not a visible, uncloaked, current-process window with known DPI.");
+        if (popup && (snapshot.Samples[4].RootHwnd == snapshot.OverlayHwnd ||
+            snapshot.Samples.Any(sample => sample.RootHwnd != snapshot.Samples[4].RootHwnd)))
+            throw new DesktopCaptureBlockedException("Popup bounds hit the Island itself or multiple native windows.");
         if (!snapshot.Samples[4].OwnedByOverlay || (popup && snapshot.Samples.Any(sample => !sample.OwnedByOverlay)))
             throw new DesktopCaptureBlockedException("WindowFromPoint could not prove the ROI center (and every popup sample) belongs to this Overlay owner chain.");
     }
