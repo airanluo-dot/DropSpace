@@ -48,6 +48,38 @@ public static class MotionProbe {
     int retry=kind2>=2 ? second.Right-second.Left : -1;
     return new int[]{kind,error,width,height,visible,kind2,retry};
   }
+  // In the detached test harness only. Pixel readback can take several frames.
+  public sealed class RegionSeries {
+    readonly IntPtr window;
+    readonly System.Diagnostics.Stopwatch elapsed=new System.Diagnostics.Stopwatch();
+    readonly System.Collections.Generic.List<long[]> points=new System.Collections.Generic.List<long[]>();
+    readonly System.Threading.Thread sampler;
+    volatile bool stopped;
+    public RegionSeries(IntPtr window){
+        this.window=window;
+        sampler=new System.Threading.Thread(Collect);
+        sampler.IsBackground=true;
+    }
+    public void Begin(){elapsed.Start();sampler.Start();}
+    public long[][] Finish(){
+        stopped=true;
+        if(!sampler.Join(2000))throw new Exception("Geometry sampler did not retire");
+        return points.ToArray();
+    }
+    void Collect(){
+        int previous=-2,previousHeight=-2;
+        long last=-50000;
+        while(!stopped&&elapsed.ElapsedMilliseconds<8000){
+            long t=(long)(elapsed.Elapsed.TotalMilliseconds*1000);
+            int[] r=MotionProbe.Report(window);
+            if(r[2]!=previous||r[3]!=previousHeight||r[2]!=r[6]||t-last>=50000){
+                points.Add(new long[]{t,r[2],r[3],r[0],r[1],r[4],r[6]});
+                previous=r[2];previousHeight=r[3];last=t;
+            }
+            System.Threading.Thread.Sleep(2);
+        }
+    }
+  }
   public static int[] Bounds(IntPtr w) {
     Rectangle r; if(GetWindowRgnBox(w,out r)<2)throw new Exception("Not visible");
     Point p=new Point{X=r.Left,Y=r.Top};
@@ -129,10 +161,14 @@ function Measure-Acrylic($exe,$name) {
   $rect=[Drawing.Rectangle]::new(0,0,608,1)
   $buf=[byte[]]::new(608*4)
   $samples=[Collections.Generic.List[object]]::new()
+  $regions=[Collections.Generic.List[object]]::new()
   for($cycle=0; $cycle -lt $Cycles; $cycle++){
     Send-InputCommand $run expand $receipt
     Wait-Receipt $receipt $p
     if(![MotionProbe]::Owns($p.Id,($x+304),$y)){throw "Backdrop obscures overlay"}
+    $series=[MotionProbe+RegionSeries]::new($w)
+    $series.Begin()
+    try {
     Send-InputCommand $run compact $receipt
     $sw=[Diagnostics.Stopwatch]::StartNew()
     do{
@@ -149,7 +185,11 @@ function Measure-Acrylic($exe,$name) {
     }while(!(Test-Path $receipt))
     # File creation precedes the completion of the app's write.
     Wait-Receipt $receipt $p
+    }finally{
+      $regions.Add(@{cycle=$cycle;points=$series.Finish()})
+    }
   }
+  @{columns='us width height kind error visible retryWidth';series=$regions}|ConvertTo-Json -Depth 8 -Compress|Set-Content "$dest/region-samples.json"
   $report=@{ wide=$initial;small=$small;columns='cycle ms regionWidth observedWidth left right r g b kind error height visible retryKind retryWidth priorKind priorError priorWidth priorRetryWidth';samples=$samples }
   $report | ConvertTo-Json -Depth 6 -Compress | Set-Content "$dest/widths.json"
   Write-Host "$name $($samples.Count) samples"
