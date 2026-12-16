@@ -18,11 +18,11 @@ void Note(object item) {
     File.WriteAllText("observation.json",JsonSerializer.Serialize(observations,new JsonSerializerOptions{WriteIndented=true}));
 }
 var modelPath = Path.GetFullPath("weights.gguf");
-await using var weights = await FileFingerprint.OpenVerifiedAsync(modelPath,model.Bytes,Convert.FromHexString(model.Sha256),token)
-    ?? throw new InvalidDataException("Model identity");
+await using (var weights = await FileFingerprint.OpenVerifiedAsync(modelPath,model.Bytes,Convert.FromHexString(model.Sha256),token)
+    ?? throw new InvalidDataException("Model identity")) { }
 Note(new {model.Id,model.Bytes,model.Sha256,snapshot=CpuInferenceMemoryPolicy.ReadWindowsSnapshot()});
 Stream? Resolve(string name) => File.OpenRead(Path.Combine(manifest,name["DropSpace.AiLyricsRuntime.".Length..]));
-var modes = args[1]=="7b"?new[]{"avx2","cpu"}:new[]{"avx2","cpu","vulkan"};
+var modes = args[1]=="7b"?new[]{"cpu","avx2"}:new[]{"avx2","cpu","vulkan"};
 foreach(var variant in modes) {
  var runtime=new AiLyricsRuntimePackage(Resolve,root.FullName,variant!="cpu");
  string executable;
@@ -45,6 +45,24 @@ foreach(var variant in modes) {
  try {
     using var track=CancellationTokenSource.CreateLinkedTokenSource(token);
     int? pid=null;
+    if(variant=="avx2" && args[1]=="small")
+    {
+        var stamp=File.GetLastWriteTimeUtc(modelPath);
+        void Flip(){
+            using var io=File.Open(modelPath,FileMode.Open,FileAccess.ReadWrite,FileShare.None);
+            io.Position=io.Length-1;
+            var v=io.ReadByte();
+            io.Position=io.Length-1;
+            io.WriteByte((byte)(v^1));
+        }
+        Flip();File.SetLastWriteTimeUtc(modelPath,stamp);
+        try {
+            await runner.RunPlainAsync("",modelPath,"probe",root.FullName,track.Token,model.Sha256);
+            throw new InvalidOperationException("Accepted changed model");
+        }
+        catch(InvalidDataException e)when(e.Message.Contains("SHA256")){Note(new{variant,modelReplacementRejected=true,noChild=runner.ActiveProcessId==null});}
+        finally{Flip();File.SetLastWriteTimeUtc(modelPath,stamp);}
+    }
     for(int pass=0;pass<2;pass++){
       var sw=Stopwatch.StartNew();
       var prompt=PlainHyLyricsProtocol.BuildPrompt(pass==0?"The last train leaves at sunrise.":"The ticket office is open.","zh");
@@ -52,8 +70,12 @@ foreach(var variant in modes) {
       if(!PlainHyLyricsProtocol.IsCompleteLine(reply)||runner.ActiveProcessId is null||
            (pid.HasValue&&runner.ActiveProcessId!=pid))throw new InvalidDataException();
       pid=runner.ActiveProcessId;
+      var denied=false;
+      try{using var editable=File.Open(modelPath,FileMode.Open,FileAccess.Write,FileShare.ReadWrite);}
+      catch(IOException){denied=true;}
+      if(!denied)throw new InvalidDataException("Modified a live weight file");
       using var proc=Process.GetProcessById(pid.Value);
-      Note(new{variant,pass,backend=runner.LastExecutionBackend,runner.LastExecutionUsedCpuFallback,
+      Note(new{variant,pass,denied,backend=runner.LastExecutionBackend,runner.LastExecutionUsedCpuFallback,
            ms=sw.ElapsedMilliseconds,replyChars=reply.Length,proc.PeakWorkingSet64,proc.PrivateMemorySize64});
     }
     var interrupted=false;
@@ -64,10 +86,14 @@ foreach(var variant in modes) {
     finally{runner.TranslationRequestSent-=Cancel;}
     if(!interrupted) throw new InvalidDataException("Cancellation did not finish");
     await runner.DrainCleanupAsync(token);
-    Note(new{variant,interrupted,stopped=runner.ActiveProcessId is null});
+    using(var editable=File.Open(modelPath,FileMode.Open,FileAccess.Write,FileShare.None)) {}
+    Note(new{variant,interrupted,stopped=runner.ActiveProcessId is null,unlocked=true});
     if(runner.ActiveProcessId is not null)throw new InvalidDataException("Child still active");
  }
+ catch(TimeoutException){Note(new{variant,timedOut=true,snapshot=CpuInferenceMemoryPolicy.ReadWindowsSnapshot()});}
  catch(InferenceResourcesUnavailableException){Note(new{variant,resourceDenied=true,snapshot=CpuInferenceMemoryPolicy.ReadWindowsSnapshot()});}
  finally{await runner.DrainCleanupAsync(token);}
 }
+var outcome=File.ReadAllText("observation.json");
+if(outcome.Contains("timedOut"))return 3;
 return 0;

@@ -45,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tier: [7b]
+        tier: [small, 7b]
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -63,12 +63,22 @@ jobs:
           path: runtime
       - name: Verify binaries and assemble the pinned official Tencent weights
         run: python scripts/HostedWorker/weights.py ${{ matrix.tier }}
-      - name: Measure load and execution separately on an isolated CPU
+      - name: Exercise protocol, worker locks, process cleanup and memory refusal
         shell: pwsh
         run: |
           ./scripts/Test-AiLyricsRuntime.ps1 -RuntimeDirectory runtime
-          python scripts/HostedWorker/binary.py
-          if($LASTEXITCODE){throw 'Standalone timing failed'}
+          dotnet restore scripts/HostedWorker --locked-mode
+          if($LASTEXITCODE){throw 'Restore failed'}
+          dotnet build -c Release --no-restore --disable-build-servers scripts/HostedWorker
+          if($LASTEXITCODE){throw 'Build failure'}
+          dotnet build-server shutdown
+          if($LASTEXITCODE){throw 'SDK shutdown failed'}
+          dotnet scripts/HostedWorker/bin/Release/net10.0/DropSpace.Infrastructure.Tests.dll "$PWD/runtime" ${{ matrix.tier }}
+          if($LASTEXITCODE){throw 'Worker validation failed'}
+          if ((Get-Content observation.json -Raw | ConvertFrom-Json) | Where-Object resourceDenied) {
+            python scripts/HostedWorker/binary.py
+            if($LASTEXITCODE){throw 'Standalone binary failed the protocol check'}
+          }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
