@@ -1,4 +1,4 @@
-param([string] $Candidate, [string] $Baseline, [int] $Cycles = 10)
+param([string] $Candidate, [string] $Baseline, [int] $Cycles = 10, [switch] $Reverse)
 $ErrorActionPreference = 'Stop'
 if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows') {throw 'Use only on an isolated Windows runner.'}
 Add-Type -AssemblyName System.Windows.Forms
@@ -35,6 +35,18 @@ public static class MotionProbe {
       } return true;
     },IntPtr.Zero);
     return result;
+  }
+  [DllImport("user32",EntryPoint="GetWindowRgnBox",SetLastError=true)]
+  static extern int ReadRegion(IntPtr window,out Rectangle rect);
+  public static int[] Report(IntPtr window) {
+    Rectangle r; int kind=ReadRegion(window,out r);
+    int error=kind == 0 ? Marshal.GetLastWin32Error() : 0;
+    int width=kind>=2 ? r.Right-r.Left : -1;
+    int height=kind>=2 ? r.Bottom-r.Top : -1;
+    int visible=IsWindowVisible(window)?1:0;
+    Rectangle second; int kind2=ReadRegion(window,out second);
+    int retry=kind2>=2 ? second.Right-second.Left : -1;
+    return new int[]{kind,error,width,height,visible,kind2,retry};
   }
   public static int[] Bounds(IntPtr w) {
     Rectangle r; if(GetWindowRgnBox(w,out r)<2)throw new Exception("Not visible");
@@ -119,16 +131,17 @@ function Measure-Acrylic($exe,$name) {
     do{
       [System.Windows.Forms.Application]::DoEvents()
       $null=[MotionProbe]::DwmFlush()
+      $prior=[MotionProbe]::Report($w)
       $g.CopyFromScreen($x,$y,0,0,$bitmap.Size)
       $b=$bitmap.LockBits($rect,'ReadOnly',$bitmap.PixelFormat)
       try{[Runtime.InteropServices.Marshal]::Copy($b.Scan0,$buf,0,$buf.Length)}finally{$bitmap.UnlockBits($b)}
       $line=[MotionProbe]::Width($buf)
-      $native=[MotionProbe]::Bounds($w)
-      $samples.Add(@($cycle,[math]::Round($sw.Elapsed.TotalMilliseconds,2),$native[2],$line[2],$line[0],$line[1],$line[3],$line[4],$line[5]))
+      $native=[MotionProbe]::Report($w)
+      $samples.Add(@($cycle,[math]::Round($sw.Elapsed.TotalMilliseconds,2),$native[2],$line[2],$line[0],$line[1],$line[3],$line[4],$line[5],$native[0],$native[1],$native[3],$native[4],$native[5],$native[6],$prior[0],$prior[1],$prior[2],$prior[6]))
       if($sw.Elapsed.TotalSeconds -gt 7) {throw 'No contraction acknowledgement'}
     }while(!(Test-Path $receipt))
   }
-  $report=@{ wide=$initial;small=$small;columns='cycle ms regionWidth observedWidth left right r g b';samples=$samples }
+  $report=@{ wide=$initial;small=$small;columns='cycle ms regionWidth observedWidth left right r g b kind error height visible retryKind retryWidth priorKind priorError priorWidth priorRetryWidth';samples=$samples }
   $report | ConvertTo-Json -Depth 6 -Compress | Set-Content "$dest/widths.json"
   Write-Host "$name $($samples.Count) samples"
  }finally{
@@ -183,7 +196,9 @@ $original=[MotionProbe]::Effects()
 try {
 if($original -eq 0) { [MotionProbe]::Animations($true) }
 Write-Host "Transient runner animation setting $original -> $([MotionProbe]::Effects())"
-foreach ($item in @(@('b4',$Baseline),@('b5',$Candidate))) {
+$order=@(@('b4',$Baseline),@('b5',$Candidate))
+if($Reverse){[array]::Reverse($order)}
+foreach ($item in $order) {
  foreach ($probe in 'Measure-Acrylic','Measure-Search') {
    try { & $probe $item[1] $item[0] } catch {Write-Warning "$($item[0]) $probe $_ at $($_.InvocationInfo.ScriptLineNumber)"}
  }

@@ -56,11 +56,11 @@ jobs:
       actions: read
       contents: read
     runs-on: windows-2025
-    timeout-minutes: 70
+    timeout-minutes: 22
     strategy:
       fail-fast: false
       matrix:
-        lane: [cpu18, cpu7]
+        lane: [oldfirst, newfirst]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -106,23 +106,28 @@ jobs:
           console.log("Verified",rec.sourceCommit,rec.files["DropSpace.exe"].sha256);
           '@ | node --input-type=module
           if ($LASTEXITCODE) { throw 'Payload mismatch' }
-      - name: Test verified shipping DLCs in the Release UI with controlled local lyrics
+      - name: Compare two builds on this same desktop
         shell: pwsh
         env:
-          MODEL_LANE: ${{ matrix.lane }}
+          ORDER: ${{ matrix.lane }}
         run: |
-          dotnet restore scripts/HostedSession --locked-mode
-          if ($LASTEXITCODE) { throw 'Test-only publisher restore' }
-          dotnet publish scripts/HostedSession -c Release --no-restore -o "$PWD/.local/player"
-          if ($LASTEXITCODE) { throw 'Test-only publisher publish' }
-          ./scripts/Check-HostedTranslation.ps1 -Candidate "$PWD/.local/app/DropSpace.exe" -Lane $env:MODEL_LANE
+          $null = New-Item -ItemType Directory -Path .local/public
+          $exe = "$PWD/.local/public/DropSpace.exe"
+          curl.exe --fail --location --silent --show-error --retry 2 -o $exe 'https://github.com/airanluo-dot/DropSpace/releases/download/v1.4.0-beta.4/DropSpace.exe'
+          if ($LASTEXITCODE -or (Get-FileHash $exe -Algorithm SHA256).Hash -ne '9f82fd2aa4c1236fe6928fe2f7a23ee6c38b76916d7f0e19b18d275151765965') { throw 'Public package hash mismatch' }
+          ./scripts/Check-HostedMotion.ps1 -Candidate "$PWD/.local/app/DropSpace.exe" -Baseline $exe -Cycles 50 -Reverse:($env:ORDER -eq "newfirst")
+
+          foreach ($name in 'b4','b5') {
+            foreach ($file in 'widths.json','perf.json') {
+              if (!(Test-Path "receipts/$name/$file")) { throw "Incomplete $name $file" }
+            }
+          }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
           name: verified-${{ matrix.lane }}-${{ github.run_id }}
           path: |
             receipts/*.json
-            receipts/ai-*.png
             receipts/SHA256SUMS.txt
             receipts/album/*.png
             receipts/album/*.jsonl
