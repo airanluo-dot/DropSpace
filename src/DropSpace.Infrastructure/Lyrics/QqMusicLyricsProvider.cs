@@ -38,8 +38,10 @@ public sealed class QqMusicLyricsProvider(LyricsHttpClient http, ILyricsLanguage
         var proofQuery = query.Duration > TimeSpan.Zero && LyricsMatcher.HasFeaturedArtistCredit(query.Title)
             ? query with { Title = LyricsMatcher.TitleWithoutFeaturedArtists(query.Title), CollectSelectionCandidates = false }
             : null;
-        foreach (var terms in LyricsMatcher.SearchTerms(query))
+        var searches = LyricsMatcher.SearchTerms(query, out var scriptFallback);
+        foreach (var terms in searches)
         {
+            if (terms == scriptFallback && original.HasSynchronizedTiming) break;
             if (remaining == 0) break;
             // The website's current SearchCgi contract replaces client_search_cp,
             // which now returns HTTP 500 on otherwise valid searches.

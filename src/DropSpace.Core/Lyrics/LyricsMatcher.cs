@@ -105,9 +105,12 @@ public static partial class LyricsMatcher
         return title.Trim();
     }
 
-    public static IReadOnlyList<string> SearchTerms(LyricsQuery query)
+    public static IReadOnlyList<string> SearchTerms(LyricsQuery query) => SearchTerms(query, out _);
+
+    public static IReadOnlyList<string> SearchTerms(LyricsQuery query, out string? scriptFallback)
     {
         ArgumentNullException.ThrowIfNull(query);
+        scriptFallback = null;
         var title = SearchTitle(query.Title);
         var artists = SearchArtists(query).ToArray();
         var first = artists.FirstOrDefault();
@@ -140,7 +143,12 @@ public static partial class LyricsMatcher
         if (artists.Any(artist => Normalize(artist) == "abeltesfaye")) Add($"{title} The Weeknd");
         if (artists.Length > 1) Add($"{title} {artists[1]}".Trim());
         Add(title);
-        if (terms.Count < 3) Add(ArtistCreditOrthography.AlternateSearchTitle(title));
+        if (terms.Count < 3)
+        {
+            var count = terms.Count;
+            Add(ArtistCreditOrthography.AlternateSearchTitle(title));
+            if (terms.Count > count) scriptFallback = terms[^1];
+        }
         return terms;
     }
 
