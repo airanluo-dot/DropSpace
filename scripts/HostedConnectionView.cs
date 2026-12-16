@@ -109,7 +109,7 @@ internal static partial class AgentIntegrationCheck
             var more = Elements(scroll).OfType<Expander>().Single();
             check(!more.IsExpanded && key.PasswordRevealMode == PasswordRevealMode.Hidden && preset.Items.Count == (cloud ? 7 : 6),
                 source + " starts with advanced options folded and key hidden");
-            await Take(scroll, "view-" + source);
+            await Take(dialog, "view-" + source);
             check(scroll.ScrollableWidth < 1 && scroll.VerticalScrollMode == ScrollMode.Auto,
                 source + " editor fits its actual content viewport horizontally");
             if (cloud)
@@ -123,8 +123,9 @@ internal static partial class AgentIntegrationCheck
                     address.Text.StartsWith("https://api.deepseek.com/"), "Preset change clears and masks key");
                 key.Password = Guid.NewGuid().ToString("N");
                 address.Text = "https://example.invalid/v1";
-                await Wait(() => key.Password.Length == 0, "address key clear");
+                check(key.Password.Length == 0, "Retire old credentials in the same dispatcher turn as an address edit");
                 key.Password = Guid.NewGuid().ToString("N");
+                await Wait(() => Get<Button>(view,"forget").IsEnabled, "wait for native password change event");
                 Click(Get<Button>(view,"forget"));
                 await Wait(() => key.Password.Length == 0, "remove API key");
                 check(!Get<Button>(view,"forget").IsEnabled, "Removing a key keeps the profile editable");
