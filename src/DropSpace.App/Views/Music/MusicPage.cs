@@ -43,8 +43,8 @@ public sealed class MusicPage : UserControl
         var id = AutomationProperties.GetAutomationId(target);
         var local = _editor.Settings.Lyrics.Mode == LyricsMode.LocalLrc;
         var builtIn = _editor.Settings.Lyrics.TranslationSource == LyricsTranslationSource.BuiltIn;
-        if (builtIn && id == "TranslationProfile" || !builtIn &&
-            id is "AiLyricsModel" or "AiLyricsGpuAcceleration" or "AiLyricsGpuBackend")
+        if (id == "TranslationProfile") return builtIn ? _aiPreferences.SourceSelector : _aiPreferences.ProfileControl;
+        if (!builtIn && id is ("AiLyricsModel" or "AiLyricsGpuAcceleration" or "AiLyricsGpuBackend"))
             return _aiPreferences.SourceSelector;
         return (local && id is "LyricsProvider" or "LyricsBackupProvider" or "LyricsSearchRemainingProviders") ||
             (!local && id == "LyricsFolder") ? _lyricsMode : target;
