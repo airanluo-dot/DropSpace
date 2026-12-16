@@ -36,7 +36,7 @@ internal static partial class BetaUiDiagnostics
             boundsProbe.PeerType = boundsAfterProbe.PeerType = peer?.GetType().FullName;
             stage = "validate-before";
             before = ObserveDesktopTarget(hwnd, peer, boundsProbe);
-            ValidateDesktopTarget(before, popup is not null);
+            ValidateDesktopTarget(before, requirePopup: popup is not null);
             receipt.Observations.Add(new { stage = "supplemental-" + name + "-before", state = before });
 
             stage = "desktop-bitblt";
@@ -55,7 +55,7 @@ internal static partial class BetaUiDiagnostics
             }
             stage = "validate-after";
             after = ObserveDesktopTarget(hwnd, peer, boundsAfterProbe);
-            ValidateDesktopTarget(after, popup is not null);
+            ValidateDesktopTarget(after, requirePopup: popup is not null);
             if (before.Bounds != after.Bounds || before.OwnedHwnd != after.OwnedHwnd)
                 throw new DesktopCaptureBlockedException("The target bounds or sampled center HWND changed during readback.");
 
@@ -198,15 +198,15 @@ internal static partial class BetaUiDiagnostics
             throw new DesktopCaptureBlockedException("The complete target ROI is not within the virtual screen; no substitute crop was used.");
     }
 
-    private static void ValidateDesktopTarget(BetaUiDesktopSnapshot snapshot, bool popup)
+    private static void ValidateDesktopTarget(BetaUiDesktopSnapshot snapshot, bool allPoints = false, bool requirePopup = false)
     {
         if (!snapshot.IsWindow || !snapshot.IsVisible || snapshot.IsIconic ||
             snapshot.ProcessId != Environment.ProcessId || snapshot.CloakResult != 0 || snapshot.Cloaked != 0 || snapshot.Dpi == 0)
             throw new DesktopCaptureBlockedException("The Overlay HWND is not a visible, uncloaked, current-process window with known DPI.");
-        if (popup && (snapshot.Samples[4].RootHwnd == snapshot.OverlayHwnd ||
+        if (requirePopup && (snapshot.Samples[4].RootHwnd == snapshot.OverlayHwnd ||
             snapshot.Samples.Any(sample => sample.RootHwnd != snapshot.Samples[4].RootHwnd)))
             throw new DesktopCaptureBlockedException("Popup bounds hit the Island itself or multiple native windows.");
-        if (!snapshot.Samples[4].OwnedByOverlay || (popup && snapshot.Samples.Any(sample => !sample.OwnedByOverlay)))
+        if (!snapshot.Samples[4].OwnedByOverlay || ((allPoints || requirePopup) && snapshot.Samples.Any(sample => !sample.OwnedByOverlay)))
             throw new DesktopCaptureBlockedException("WindowFromPoint could not prove the ROI center (and every popup sample) belongs to this Overlay owner chain.");
     }
 
