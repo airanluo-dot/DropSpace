@@ -78,6 +78,8 @@ jobs:
           $s=[IO.File]::ReadAllText($target)
           [IO.File]::WriteAllText($target,$s.Replace($marker,'        await overlay.ProbePlacement(receipt.Output, (name, popup) => CaptureDesktopAsync(overlay, popup, name, receipt, token), token);'+[Environment]::NewLine+$marker))
           Copy-Item scripts/Beta7Placement.txt src/DropSpace.App/Beta7Placement.cs
+          $desktop="$PWD/src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.DesktopEvidence.cs"
+          [IO.File]::WriteAllText($desktop,[IO.File]::ReadAllText($desktop).Replace('private static byte[] ReadDesktopPixels','internal static byte[] ReadDesktopPixels'))
           Copy-Item scripts/Beta7DockProbe.txt src/DropSpace.App/Beta7DockProbe.cs
           Copy-Item scripts/Beta7Widgets.txt src/DropSpace.App/Services/Diagnostics/Beta7Widgets.cs
           $diag="$PWD/src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.cs"
@@ -112,6 +114,7 @@ jobs:
           name: beta7-ui-${{ github.run_id }}
           path: |
             receipts/edges/anchors.json
+            receipts/edges/pixels.json
             receipts/edges/widgets.json
             receipts/edges/placement.json
             receipts/edges/receipt.json

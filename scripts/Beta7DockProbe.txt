@@ -1,4 +1,5 @@
 using DropSpace.App.ViewModels;
+using DropSpace.App.Services.Diagnostics;
 using DropSpace.App.Services;
 using DropSpace.Core.Media;
 using DropSpace.Core.Models;
@@ -20,6 +21,10 @@ public sealed partial class OverlayWindow
         var saved = media.Settings;
         var savedSession = media.Session;
         var measures=new List<object>();
+        var pixels=new List<object>();
+        var artHost=(Microsoft.UI.Xaml.Controls.Border)MusicCompact.FindName("ArtworkHost");
+        var savedBrush=artHost.Background;
+        artHost.Background=new SolidColorBrush(Microsoft.UI.Colors.Magenta);
         var lines=new[]{new LyricsLine(TimeSpan.Zero,TimeSpan.FromSeconds(5),"Go",null,[]),
             new LyricsLine(TimeSpan.FromSeconds(5),TimeSpan.FromSeconds(15),"Wait until the sun is rising over the mountain", null,[])};
         void Present(OverlayState mode) => ApplySnapshot(_viewModel.Snapshot with { State=mode },
@@ -71,17 +76,39 @@ public sealed partial class OverlayWindow
                 _experience.UpdateMedia(true,true,true,3000);
                 _experience.Collapse();
                 phase="short";Present(OverlayState.Compact);await Settle();
+                var slot=_taskbarAnchor!.Value;
+                using var monitor=CancellationTokenSource.CreateLinkedTokenSource(stop);
+                var vertical=pair.Item2 is TaskbarEdge.Left or TaskbarEdge.Right;
+                var x=slot.AnchorX-(slot.FromRight?(vertical?36:76):0);
+                var y=slot.AnchorY-(slot.FromBottom?(vertical?76:36):0);
+                var roi=new BetaUiDesktopBounds(x,y,vertical?36:76,vertical?76:36);
+                var watch=Task.Run(()=>{
+                    while(!monitor.IsCancellationRequested && !slot.Centered){
+                        var bytes=BetaUiDiagnostics.ReadDesktopPixels(roi);
+                        var lo=int.MaxValue;var hi=-1;
+                        for(int n=0;n<bytes.Length;n+=4){
+                            if(bytes[n]<175||bytes[n+1]>80||bytes[n+2]<175)continue;
+                            var coord=vertical?n/4/roi.Width:n/4%roi.Width;
+                            lo=Math.Min(lo,coord);hi=Math.Max(hi,coord);
+                        }
+                        pixels.Add(new{rowId,phase,lo=hi<0?-1:lo,hi});
+                        System.Threading.Thread.Sleep(4);
+                    }
+                });
                 CompositionTarget.Rendering+=Collect;
                 try {
                     phase="grow";PointTo(1);Present(OverlayState.Compact);await Settle();
                     phase="shrink";PointTo(0);Present(OverlayState.Compact);await Settle();
                     phase="hold";PointTo(1);Present(OverlayState.Compact);await Task.Delay(90,stop);
                     phase="reverse";PointTo(0);Present(OverlayState.Compact);await Settle();
+                    monitor.Cancel();await watch;
                     phase="open";_experience.Open(IslandPage.Widgets);Present(OverlayState.Expanded);await Settle();
                     phase="close";_experience.Collapse();Present(OverlayState.Compact);await Settle();
-                }finally{CompositionTarget.Rendering-=Collect;}
+                }finally{monitor.Cancel();await watch;CompositionTarget.Rendering-=Collect;}
             }
         }finally{
+            artHost.Background = savedBrush;
+            await File.WriteAllTextAsync(Path.Combine(output,"pixels.json"),JsonSerializer.Serialize(pixels));
             _experience.UpdateMedia(false,false,false,3000);
             media.SetLyricsDocument(LyricsDocument.Empty);media.Lyrics=LyricsHighlightFrame.Empty;media.Session=savedSession;media.Settings=saved;
             await File.WriteAllTextAsync(Path.Combine(output,"anchors.json"),JsonSerializer.Serialize(measures));
