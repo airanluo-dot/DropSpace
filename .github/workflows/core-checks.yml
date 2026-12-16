@@ -81,6 +81,7 @@ jobs:
         shell: pwsh
         run: ./scripts/Stage-LyricsLanguageModel.ps1
       - name: Build the self-contained isolated Windows app
+        id: isolated
         shell: pwsh
         run: |
           $project = 'src/DropSpace.App/DropSpace.App.csproj'
@@ -164,6 +165,12 @@ jobs:
           dotnet publish scripts/HostedSession -c Release --no-restore -o "$PWD/.local/player"
           if($LASTEXITCODE){throw 'Publisher build'}
           ./scripts/Check-HostedStacks.ps1 -Candidate "$PWD/.local/app/DropSpace.exe"
+      - name: Check native preference panels in all ten languages
+        if: always() && steps.isolated.outcome == 'success'
+        shell: pwsh
+        run: |
+          powershell.exe -NoLogo -NoProfile -STA -File ./scripts/Check-ReleasePreferenceLayout.ps1 -Candidate "$PWD/.local/app/DropSpace.exe"
+          if($LASTEXITCODE){throw 'Inspect native controls'}
       - name: Keep fixture captures only
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
@@ -172,6 +179,7 @@ jobs:
           path: |
             receipts/system.json
             receipts/density.json
+            receipts/preferences.json
             receipts/*-*-*.jsonl
             receipts/QqMusic.json
             receipts/Combined.json
