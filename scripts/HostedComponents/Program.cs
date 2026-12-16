@@ -9,6 +9,36 @@ using DropSpace.Infrastructure.Downloads;
 
 if(!OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")!="github-hosted" ||
     Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true" || args.Length!=2) return 1;
+if (args[0] == "service") return await LocalProfile.Exercise(args[1]);
+if (args[0] == "large")
+{
+ using var total=new CancellationTokenSource(TimeSpan.FromMinutes(36));
+ var home=Path.GetFullPath(args[1]);
+ if(!home.StartsWith(Path.GetFullPath(Environment.GetEnvironmentVariable("RUNNER_TEMP")!),StringComparison.OrdinalIgnoreCase)
+     ||Directory.EnumerateFileSystemEntries(home).Any())return 6;
+ using var manager=new AiModelPackageService(home);
+ using var delivery=new Transfers();
+ var id=AiLyricsModelCatalog.ExperimentalLargePlain.Id;
+ var watch=Stopwatch.StartNew();
+ var cancelled=false;
+ using(var interrupted=new CancellationTokenSource())
+ {
+  try{await manager.DownloadAsync(id,true,new Callback(ratio=>{if(ratio>0.268&&ratio<0.32)interrupted.Cancel();}),interrupted.Token);}
+  catch(OperationCanceledException)when(interrupted.IsCancellationRequested){cancelled=true;}
+ }
+ var checkpoint=await manager.InspectAsync(id,total.Token);
+ if(!cancelled||!checkpoint.HasArtifacts||checkpoint.IsInstalled)throw new InvalidOperationException("Wrong cancellation state");
+ var firstBefore=delivery.FirstPart;
+ var authorized=await manager.DownloadAsync(id,true,null,total.Token);
+ if(firstBefore==0||firstBefore!=delivery.FirstPart)throw new InvalidOperationException("Repeated completed model part");
+ var final=await manager.InspectAsync(id,total.Token);
+ if(!final.IsInstalled || final.InstalledBytes!=AiLyricsModelCatalog.ExperimentalLargePlain.Bytes)throw new InvalidDataException();
+ var unreachable=new BlockNetwork();
+ using var after=new AiModelPackageService(home,unreachable,AiLyricsModelCatalog.Find);
+ if(await after.DownloadAsync(id,true,null,total.Token)!=authorized||unreachable.Calls!=0)throw new InvalidDataException();
+ File.WriteAllText("receipts/large.json",JsonSerializer.Serialize(new{cancelled,firstBefore,delivery.FirstPart,verified=final.IsInstalled,bytes=final.InstalledBytes,elapsedMs=watch.ElapsedMilliseconds,restartCalls=unreachable.Calls}));
+ return 0;
+}
 var run=Directory.CreateTempSubdirectory("DropSpace-components-");
 var root=run.FullName;
 var receipt=Path.Combine(Environment.CurrentDirectory,"receipts","components.json");
@@ -141,13 +171,14 @@ sealed class BlockNetwork:HttpMessageHandler{
 }
 
 sealed class Transfers:EventListener{
- public int Worker,Libraries,Full;
+ public int Worker,Libraries,Full,FirstPart;
  protected override void OnEventSourceCreated(EventSource source){
    if(source.Name=="System.Net.Http")EnableEvents(source,EventLevel.Informational);
  }
  protected override void OnEventWritten(EventWrittenEventArgs e){
    if(e.EventName!="RequestStart"||e.Payload==null||e.Payload.Count<4||e.Payload[1]?.ToString()!="github.com")return;
    var path=e.Payload[3]?.ToString()?.Split('?')[0]??"";
+   if(path.Contains("Hy-MT3-7B-Q8_0.gguf.part001"))Interlocked.Increment(ref FirstPart);
    if(path.Contains("DropSpace-CUDA-Worker-"))Interlocked.Increment(ref Worker);
    else if(path.Contains("DropSpace-cuBLAS13-"))Interlocked.Increment(ref Libraries);
    else if(path.Contains("DropSpace-CUDA-llama-"))Interlocked.Increment(ref Full);

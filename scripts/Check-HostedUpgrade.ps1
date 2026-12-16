@@ -108,7 +108,8 @@ function Exercise-Installed([string]$build,[string]$setup,[string]$sha){
  $ai=[ordered]@{model=$saved.Lyrics.AiModelId;enabled=$saved.Lyrics.AiTranslationEnabled;gpu=$saved.Lyrics.AiLyricsGpuAccelerationEnabled;backend=$saved.Lyrics.AiLyricsGpuBackend;cache=$saved.Lyrics.CacheMaximumBytes;font=$saved.Lyrics.FontSize;language=$saved.LyricsTranslationTarget}
  $summary[$build]=[ordered]@{ai=$ai;hash=$hash; exit=$p.ExitCode;schema=$database.schema;check=$database.check;captured=$database.ids.Count;files=$database.files.Count;orphans=$database.orphans;title=$saved.LaunchPage;provider=$saved.Lyrics.Provider;backup=$saved.Lyrics.BackupProvider;delay=$saved.Lyrics.DelayMilliseconds;secondary=$saved.Lyrics.SecondaryLyrics}
  if($database.orphans -ne 0 -or $database.check -ne 'ok' -or $database.schema -ne 7 -or $saved.Lyrics.DelayMilliseconds -ne -379 -or $saved.Lyrics.Provider -ne 1 -or $saved.Lyrics.BackupProvider -ne 3 -or !$saved.Lyrics.SecondaryLyrics){throw "Incompatible storage in $build"}
- if ($ai.model -ne 'hy-mt2-7b-q8-plain-beta' -or !$ai.enabled -or !$ai.gpu -or $ai.backend -ne 2 -or $ai.cache -ne 450000000 -or $ai.font -ne 21 -or $ai.language -ne 1){ throw 'AI preferences changed' }
+ $expectedModel=if ($build -eq 'beta4'){'hy-mt2-7b-q8-plain-beta'}else{'hy-mt3-7b-q8-plain-beta'}
+ if ($ai.model -ne $expectedModel -or !$ai.enabled -or !$ai.gpu -or $ai.backend -ne 2 -or $ai.cache -ne 450000000 -or $ai.font -ne 21 -or $ai.language -ne 1){ throw 'AI preferences changed' }
  return $database
 }
 $old="$work/DropSpaceSetup.exe"

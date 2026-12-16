@@ -37,7 +37,7 @@ $items=[Windows.Automation.SelectionPattern]::Pattern
 $option=[Windows.Automation.SelectionItemPattern]::Pattern
 $combo=$ctrl.GetCurrentPattern($expand)
 $details | ConvertTo-Json | Set-Content "$Folder/choice.json" -Encoding UTF8
-$label='Hy-MT2 1.8B Q8_0'
+$label='Hy-MT3 1.8B Q8_0'
 # ComboBoxItem automation may be virtualized while the flyout is being
 # measured. Exercise the accessible keyboard path on this exact selector.
 if($combo.Current.ExpandCollapseState -eq 'Expanded'){ $combo.Collapse() }

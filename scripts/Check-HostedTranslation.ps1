@@ -1,18 +1,32 @@
-param([Parameter(Mandatory)][string]$Candidate,[Parameter(Mandatory)][ValidateSet("cpu18","cpu7")][string]$Lane)
+param([Parameter(Mandatory)][string]$Candidate,[Parameter(Mandatory)][ValidateSet("cpu18","cpu7","prior","service")][string]$Lane)
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Isolated hosted runners only'}
 $manifest='src/DropSpace.Infrastructure/Lyrics/Manifests/models-hy-mt2-q8-v1.json'
-if ((Get-FileHash $manifest).Hash -ne '2da82e004022c52dc4315b8f6414273d13802c6c5202668e5be26a08ba6c0ef9'){throw 'Manifest mismatch'}
+$identity='2da82e004022c52dc4315b8f6414273d13802c6c5202668e5be26a08ba6c0ef9'
+if ($Lane -ne 'prior') {
+    $manifest='src/DropSpace.Infrastructure/Lyrics/Manifests/models-hy-mt3-q8-v1.json'
+    $identity='26180c8c5ecaf83fec6b39aff170c0bcecb29227a240b35ddcf8e7ff9f24c718'
+}
+if ((Get-FileHash $manifest).Hash -ne $identity){throw 'Manifest mismatch'}
 $desc=(Get-Content $manifest -Raw|ConvertFrom-Json).models[[int]($Lane -eq 'cpu7')]
 $root=Join-Path $env:RUNNER_TEMP ('DropSpace-translation-'+[guid]::NewGuid().ToString('N'))
 $null=New-Item -ItemType Directory "$root/data","$root/AiLyrics/Models","$root/songs"
 $weights="$root/AiLyrics/Models/$($desc.fullsha).gguf"
 $receipt=[ordered]@{model=$desc.modelId;size=$desc.fullsize;verified=$false;outcomes=@()}
 function Record-Result { $receipt | ConvertTo-Json -Depth 10 | Set-Content "$PWD/receipts/translation.json" }
+if($Lane -ne 'service'){
+if ($Lane -eq 'cpu7') {
+    dotnet restore scripts/HostedComponents --locked-mode
+    if($LASTEXITCODE){throw 'Component store restore'}
+    dotnet build scripts/HostedComponents -c Release --no-restore --disable-build-servers
+    if($LASTEXITCODE){throw 'Component store build'}
+    dotnet scripts/HostedComponents/bin/Release/net10.0/DropSpace.Infrastructure.Tests.dll large "$root/AiLyrics/Models"
+    if($LASTEXITCODE){throw 'Production five-part download failed'}
+}else{
 $assembly=[IO.FileStream]::new($weights,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write)
 try {
  foreach($part in $desc.parts){
-    if(!$part.url.StartsWith('https://github.com/airanluo-dot/DropSpace/releases/download/models-hy-mt2-q8-v1/')){throw 'Invalid part'}
+    if($part.url -cnotmatch '^https://github\.com/airanluo-dot/DropSpace/releases/download/models-hy-mt[23]-q8-v1/'){throw 'Invalid part'}
     $temp=Join-Path $root ('component'+$part.order)
     curl.exe --silent --show-error --fail --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 580 --max-filesize $part.bytes --output $temp $part.url
     if($LASTEXITCODE -or (Get-Item $temp).Length -ne $part.bytes -or (Get-FileHash $temp).Hash -ne $part.sha256){throw 'Invalid component'}
@@ -22,6 +36,7 @@ try {
     Write-Host "Verified model part $($part.order) of $($desc.parts.Count)"
  }
 }finally{$assembly.Dispose(); Record-Result}
+}
 if((Get-Item $weights).Length -ne $desc.fullsize -or (Get-FileHash $weights).Hash -ne $desc.fullsha){throw 'Unexpected model hash'}
 $receipt.verified=$true
 if($Lane -eq 'cpu7'){
@@ -29,6 +44,21 @@ if($Lane -eq 'cpu7'){
     $target="$root/AiLyrics/Models/$($small.fullsha).gguf"
     curl.exe --silent --show-error --fail --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 580 --max-filesize $small.fullsize --output $target $small.parts[0].url
     if($LASTEXITCODE -or (Get-Item $target).Length -ne $small.fullsize -or (Get-FileHash $target).Hash -ne $small.fullsha){throw 'Small model identity'}
+}
+}else{
+ $receipt.model="temporary-loopback"
+ $receipt.size=0
+ dotnet restore scripts/HostedComponents --locked-mode
+ if($LASTEXITCODE){throw 'Component restore failed'}
+ dotnet build scripts/HostedComponents -c Release --no-restore --disable-build-servers
+ if($LASTEXITCODE){throw 'Component build failed'}
+ $svc=Start-Process -PassThru -FilePath 'dotnet' -WorkingDirectory $PWD -ArgumentList @('scripts/HostedComponents/bin/Release/net10.0/DropSpace.Infrastructure.Tests.dll','service',$root)
+ $opening=[Diagnostics.Stopwatch]::StartNew()
+ while(!(Test-Path "$root/ready-profile.txt")){
+  if($svc.HasExited -or $opening.Elapsed.TotalSeconds -gt 45){throw 'Fixture not running'}
+  Start-Sleep -Milliseconds 160
+ }
+ $profile=[IO.File]::ReadAllText("$root/ready-profile.txt")
 }
 Add-Type @'
 using System;
@@ -66,8 +96,11 @@ foreach($item in 'Automatic','Vulkan','Cuda'){
     'Cuda'{'Tonight the bridge has no reflection.'}
   }
 }
-$weightWrite=(Get-Item $weights).LastWriteTimeUtc
-if($Lane -eq 'cpu18'){
+if($Lane -eq 'service'){
+ $settings.Lyrics.TranslationSource=1
+ $settings.Lyrics.LocalTranslationProfile=$profile
+}else{$weightWrite=(Get-Item $weights).LastWriteTimeUtc}
+if($Lane -eq 'prior'){
    $null=New-Item -ItemType Directory "$root/old"
    $reference="$root/old/DropSpace.exe"
    curl.exe --fail --silent --show-error --location --retry 2 -o $reference 'https://github.com/airanluo-dot/DropSpace/releases/download/v1.4.0-beta.4/DropSpace.exe'
@@ -246,6 +279,10 @@ function Measure-LocalTranslation([string]$cycle) {
    $new=@(Get-ChildItem "$root/logs" -File -ErrorAction SilentlyContinue|ForEach-Object { Get-Content $_.FullName }|Select-Object -Skip $knownLogLines)
    $info.launches=@(foreach($line in $new){if($line -match 'Local lyrics worker launch: backend=(cpu|cuda|vulkan)'){$Matches[1]}})
    $info.completed=@(foreach($line in $new){if($line -match 'Local lyrics inference completed: .*backend=(cpu|cuda|vulkan).*cpuFallback=(True|False)'){"$($Matches[1])-$($Matches[2])"}})
+   if($Lane -eq 'service'){
+      if($info.peakWorkerBytes -ne 0 -or (Get-ChildItem "$root/AiLyrics/Models" -File).Count -ne 0 -or
+        $saved.Lyrics.TranslationSource -ne 1 -or $saved.Lyrics.LocalTranslationProfile -ne $profile){$info.success=$false}
+   }
    if($gpu -and ($info.cacheHit -or $info.peakWorkerBytes -eq 0)){$info.success=$false}
    $info.workerLeft=@(Get-Process -Name 'plain-lyrics-worker*' -ErrorAction SilentlyContinue).Count
    $receipt.outcomes+=@($info)
@@ -253,11 +290,18 @@ function Measure-LocalTranslation([string]$cycle) {
    Write-Host "$cycle translated $($info.translated), stale $($info.stale), cache $($info.cacheHit), changes $($info.changes), exit $($info.exit), workerLeft $($info.workerLeft)"
  }
 }
-$cases=if($Lane -eq 'cpu7'){@('pressure')}else{@('beta4','upgrade','switch','restart','Automatic','Vulkan','Cuda')}
-foreach($case in $cases){
-   Measure-LocalTranslation $case
+$cases=if($Lane -eq 'service'){@('direct','restart')}elseif($Lane -eq 'cpu7'){@('pressure')}elseif($Lane -eq 'prior'){@('beta4','upgrade','switch','restart')}else{@('switch','restart','Automatic','Vulkan','Cuda')}
+try {
+ foreach($case in $cases){ Measure-LocalTranslation $case }
+} finally {
+ if($Lane -eq 'service'){
+    [IO.File]::WriteAllText("$root/finish-service.txt","stop")
+    if(!$svc.WaitForExit(24000) -or $svc.ExitCode -ne 0){throw 'Unexpected service traffic, pairing or plaintext persistence'}
+ }
 }
+if($Lane -ne 'service'){
 $receipt.weightReused=(Get-Item $weights).LastWriteTimeUtc -eq $weightWrite -and (Get-FileHash $weights).Hash -eq $desc.fullsha
 Record-Result
 if(!$receipt.weightReused){throw 'The model file changed'}
+}
 if(@($receipt.outcomes|Where-Object {!$_.success -or $_.workerLeft -or $_.exit -ne 0}).Count -gt 0){throw 'Inspect translation results and timing'}
