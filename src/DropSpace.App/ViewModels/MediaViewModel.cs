@@ -253,6 +253,9 @@ public sealed class MediaViewModel : ObservableObject
         _lyricsTrackRevision == TrackRevision ? _lyricsDocument.Lines : [];
     public int CurrentLyricIndex => _currentLyricIndex;
 
+    internal TimeSpan LyricSeekDuration => CanSeek && Settings.Lyrics.Enabled && _lyricsTrackRevision == TrackRevision &&
+        _lyricsDocument.HasSynchronizedTiming ? Session.Timeline.Duration : TimeSpan.Zero;
+
     internal bool CanReportMissingTranslation(string target) =>
         LyricsStatus == LyricsQueryStatus.Found && _lyricsTrackRevision == TrackRevision &&
         LyricsLanguagePolicy.IsAdmissionCurrent(_lyricsDocument, target) &&

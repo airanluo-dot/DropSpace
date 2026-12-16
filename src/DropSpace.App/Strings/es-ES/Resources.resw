@@ -1082,6 +1082,7 @@ La descarga no activa la IA ni cambia el modelo seleccionado o el modo de GPU.</
   <data name="MusicWindowShowLyrics" xml:space="preserve"><value>Mostrar letra</value></data>
   <data name="MusicWindowHideLyrics" xml:space="preserve"><value>Ocultar letra</value></data>
   <data name="MusicWindowTranslation" xml:space="preserve"><value>Traducción</value></data>
+  <data name="MusicWindowSeekLine" xml:space="preserve"><value>Saltar a {0}</value></data>
   <data name="MusicWindowNoArtwork" xml:space="preserve"><value>Sin carátula</value></data>
   <data name="MusicWindowNoTranslation" xml:space="preserve"><value>No hay traducción disponible para esta canción.</value></data>
   <data name="MusicWindowSeekUnavailable" xml:space="preserve"><value>Este reproductor no permite desplazarse a una posición de reproducción exacta.</value></data>

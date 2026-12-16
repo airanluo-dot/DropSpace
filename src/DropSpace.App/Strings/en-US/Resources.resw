@@ -1084,6 +1084,7 @@ Downloading does not enable AI or change your selected model or GPU mode.</value
   <data name="MusicWindowShowLyrics" xml:space="preserve"><value>Show lyrics</value></data>
   <data name="MusicWindowHideLyrics" xml:space="preserve"><value>Hide lyrics</value></data>
   <data name="MusicWindowTranslation" xml:space="preserve"><value>Translation</value></data>
+  <data name="MusicWindowSeekLine" xml:space="preserve"><value>Jump to {0}</value></data>
   <data name="MusicWindowNoArtwork" xml:space="preserve"><value>No artwork</value></data>
   <data name="MusicWindowNoTranslation" xml:space="preserve"><value>Translation is not available for this track.</value></data>
   <data name="MusicWindowSeekUnavailable" xml:space="preserve"><value>This player does not provide an exact, seekable timeline.</value></data>
