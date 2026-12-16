@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Candidate)
+param([Parameter(Mandatory)][string]$Candidate,[switch]$UseTrace)
 $ErrorActionPreference='Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Disposable desktop required'}
 . "$PSScriptRoot/HostedWindow.ps1"
@@ -62,24 +62,46 @@ foreach($build in 'b4','b5'){
    Start-Sleep -Milliseconds 80
   }
   $env:DROPSPACE_TEST_DATA_ROOT=$root
-  $env:DROPSPACE_LYRICS_TRACE=$trace
+  if($UseTrace){$env:DROPSPACE_LYRICS_TRACE=$trace}else{$env:DROPSPACE_LYRICS_TRACE=$null}
   $app=Start-Process -PassThru -FilePath $exe -WorkingDirectory (Split-Path $exe) -ArgumentList @('--test-mode','--smoke-language','en-US')
   $info.stage='wait-for-frozen-lyric'
-  while(!(Test-Path $trace) -or !(Select-String -LiteralPath $trace -SimpleMatch '"stage":"ui-source"' -Quiet)){
+  $info.traced=[bool]$UseTrace
+  while($UseTrace -and (!(Test-Path $trace) -or !(Select-String -LiteralPath $trace -SimpleMatch '"stage":"ui-source"' -Quiet))){
     if($app.HasExited -or $timer.Elapsed.TotalSeconds -gt 50){throw "Window not ready for $build, exited $($app.HasExited)"}
     Start-Sleep -Milliseconds 200
   }
-  $window=[OwnScreen]::FindOwnedWindow($app.Id)
+  do{
+    Start-Sleep -Milliseconds 250
+    $window=[OwnScreen]::FindOwnedWindow($app.Id)
+  }while($window -eq [IntPtr]::Zero -and !$app.HasExited -and $timer.Elapsed.TotalSeconds -lt 45)
   if($window -eq [IntPtr]::Zero){throw 'Missing music window'}
   $info.stage='measuring'
   $null=[OwnScreen]::ShowWindowAsync($window,3)
-  Start-Sleep -Seconds 3
+  $null=[OwnScreen]::SetForegroundWindow($window)
+  Start-Sleep -Seconds 5
+  $next=0
+  $target="$PWD/receipts/probes-$build"
+  $null=New-Item -ItemType Directory -Path $target
   Set-Content "$root/transport/start.txt" "begin"
   $timer.Restart()
   while(!$publisher.HasExited -and !$app.HasExited -and $timer.Elapsed.TotalSeconds -lt 62){
     $before=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     $wait=[WakeCheck]::Sample($window,$app.Id)
     $list.Add(@($before,[math]::Round($wait,3)))
+    if(!$UseTrace -and $next -lt $items.Count -and $timer.ElapsedMilliseconds -ge (1870+2565*$next)){
+      $area=[OwnScreen]::Read($window,$app.Id)
+      if(!$area){Write-Host "Occluded fixture at index $next minimized $([OwnScreen]::IsIconic($window))"}
+      if($area){
+        $pic=[Drawing.Bitmap]::new($area[2],$area[3])
+        $g=[Drawing.Graphics]::FromImage($pic)
+        try {
+          $stamp=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+          $g.CopyFromScreen($area[0],$area[1],0,0,$pic.Size)
+          $pic.Save("$target/$build-$next-$stamp.png",[Drawing.Imaging.ImageFormat]::Png)
+        } finally {$g.Dispose();$pic.Dispose()}
+      }
+      $next++
+    }
     Start-Sleep -Milliseconds 13
   }
   if($app.HasExited -or !$publisher.HasExited -or $publisher.ExitCode -ne 0){throw 'Not all songs completed'}
@@ -102,6 +124,7 @@ foreach($build in 'b4','b5'){
   $info.songs=@(Get-Content "$root/transport/publisher.jsonl" |ForEach-Object {$rec=$_|ConvertFrom-Json -DateKind Offset;if($rec.data.metadata -and $rec.data.metadata -ne 'Init'){@{id=$rec.data.metadata;ms=$rec.time.ToUnixTimeMilliseconds()}}})
   }
   if(Test-Path $trace){
+  $info.traceBytes=(Get-Item $trace).Length
   $info.progress=@(Get-Content $trace |ForEach-Object{$row=$_|ConvertFrom-Json -DateKind Offset
        if($row.stage -eq 'ui-source' -or ($row.request -eq 'playback' -and $row.data.frameMs -gt 80)){
         @{time=$row.time.ToUnixTimeMilliseconds();stage=$row.stage;lines=$row.data.lines;gap=$row.data.frameMs}
