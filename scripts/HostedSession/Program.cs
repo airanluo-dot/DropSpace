@@ -94,7 +94,12 @@ try
         if (delay > 0) await Task.Delay((int)delay);
         if (time is 0 or 10800) Status(MediaPlaybackStatus.Playing);
         if (time == 9750) Status(MediaPlaybackStatus.Paused);
-        if (time is 12400 or 12500 or 12600) Metadata(time == 12500 ? "A" : "B");
+        if (time is 12400 or 12500 or 12600)
+        {
+            Metadata(time == 12500 ? "A" : "B");
+            // Exercise a real metadata notification before a timeline reset.
+            if (time == 12400) await Task.Delay(40);
+        }
         if (time == 14500) File.WriteAllText(Path.Combine(path,"minimize.txt"),"minimize");
         if (time == 19500) File.WriteAllText(Path.Combine(path,"restore.txt"),"restore");
         Position(pos);

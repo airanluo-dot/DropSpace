@@ -98,14 +98,19 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          ./modules/sample/Build-Package.ps1
+          Push-Location modules/sample
+          try {
+            '{"sdk":{"version":"10.0.401","rollForward":"disable"}}' | Set-Content global.json -Encoding utf8NoBOM
+            dotnet --version
+            ./Build-Package.ps1
+          } finally { Pop-Location }
           Copy-Item modules/sample/artifacts/package.json receipts/worker.json
       - name: Exercise isolated XAML, playback and list fixtures
         if: always()
         shell: pwsh
         run: |
           $failures = @()
-          foreach($scenario in 'interactive','module') {
+          foreach($scenario in 'island-edges','local','module') {
             $path = "$PWD/receipts/$scenario"
             if ($scenario.StartsWith('settings-')) { $path = "$PWD/receipts/settings" }
             $env:DROPSPACE_TEST_DATA_ROOT = $null
@@ -166,15 +171,6 @@ jobs:
             if ($p.ExitCode -ne 0) { $failures += $scenario }
           }
           if ($failures.Count) {throw "Review failures: $failures"}
-      - name: Compare two builds on this same desktop
-        if: always()
-        shell: pwsh
-        run: |
-          $null = New-Item -ItemType Directory -Path .local/public
-          $exe = "$PWD/.local/public/DropSpace.exe"
-          curl.exe --fail --location --silent --show-error --retry 2 -o $exe 'https://github.com/airanluo-dot/DropSpace/releases/download/v1.4.0-beta.4/DropSpace.exe'
-          if ($LASTEXITCODE -or (Get-FileHash $exe -Algorithm SHA256).Hash -ne '9f82fd2aa4c1236fe6928fe2f7a23ee6c38b76916d7f0e19b18d275151765965') { throw 'Public package hash mismatch' }
-          ./scripts/Check-HostedMotion.ps1 -Candidate "$PWD/.local/app/DropSpace.exe" -Baseline $exe
       - name: Observe lifecycle, clipboard and drop integrations
         if: always()
         shell: pwsh

@@ -31,6 +31,28 @@ public static class OwnScreen {
   [DllImport("user32")]static extern int GetWindowThreadProcessId(IntPtr h,out int id);
   [DllImport("user32")]public static extern bool IsIconic(IntPtr h);
   [DllImport("user32")]public static extern bool ShowWindowAsync(IntPtr h,int mode);
+  delegate bool Loop(IntPtr w,IntPtr p);
+  [DllImport("user32")]static extern bool EnumWindows(Loop fn,IntPtr p);
+  [DllImport("user32")]static extern bool IsWindowVisible(IntPtr w);
+  [DllImport("user32")]static extern int GetWindowRgnBox(IntPtr w,out Rect area);
+  [DllImport("user32",EntryPoint="GetWindowLongPtrW")]static extern IntPtr Style(IntPtr w,int index);
+  [DllImport("user32")]public static extern bool SetForegroundWindow(IntPtr w);
+  [DllImport("user32",EntryPoint="PostMessageW")]public static extern bool Post(IntPtr w,uint msg,IntPtr arg,IntPtr data);
+  public static IntPtr Main(int pid) {
+    IntPtr selected=IntPtr.Zero; long largest=0;
+    EnumWindows((w,p)=>{
+      int id;
+      GetWindowThreadProcessId(w,out id); if(id!=pid||!IsWindowVisible(w))return true;
+      Rect b,region; if(!GetClientRect(w,out b))return true;
+      long style=Style(w,-20).ToInt64();
+      int kind=GetWindowRgnBox(w,out region);
+      Console.WriteLine("Test process window {0}x{1} style {2:x} region {3}",b.R,b.B,style,kind);
+      long size=(long)b.R*b.B;
+      if ((style&0x80)==0 && b.R>550 && b.B>400 && size>largest){largest=size;selected=w;}
+      return true;
+    },IntPtr.Zero);
+    return selected;
+  }
   public static int[] Read(IntPtr h,int pid){
     Point p=new Point();
     Rect rect;
@@ -40,11 +62,11 @@ public static class OwnScreen {
     p.X=Math.Max(0,p.X);p.Y=Math.Max(0,p.Y);
     if(width<200||height<120)return null;
     int id;
-    foreach(var x in new int[]{p.X+6,p.X+width/2,p.X+width-6})
-    foreach(var y in new int[]{p.Y+50,p.Y+height/2,p.Y+height-50}){
+    foreach(var x in new int[]{p.X+50,p.X+width/2,p.X+width-50})
+    foreach(var y in new int[]{p.Y+80,p.Y+height/2,p.Y+height-88}){
       GetWindowThreadProcessId(WindowFromPoint(new Point{X=x,Y=y}),out id);if(pid!=id)return null;
     }
-    return new int[]{p.X,p.Y+40,width,height-80};
+    return new int[]{p.X+40,p.Y+72,width-80,height-156};
   }
 }
 '@
@@ -67,8 +89,12 @@ try {
   }
   Start-Sleep -Seconds 4
   $app.Refresh()
-  $handle=$app.MainWindowHandle
-  Write-Host "Visible main window $($handle -ne 0)"
+  $handle=[OwnScreen]::Main($app.Id)
+  Write-Host "Visible main window $($handle -ne 0), matches Process $($handle -eq $app.MainWindowHandle)"
+  if($handle){ $null=[OwnScreen]::ShowWindowAsync($handle,3);$null=[OwnScreen]::SetForegroundWindow($handle) }
+  $actual=Get-Content "$profile/data/settings.json" -Raw | ConvertFrom-Json
+  Write-Host "Startup page $($actual.LaunchPage) close $($actual.CloseBehavior) activity $($actual.IslandActivity.EnableMediaActivity)"
+  Start-Sleep -Milliseconds 500
   Set-Content "$target/start.txt" 'Begin'
   $clock.Restart()
   $minimized=$false; $restored=$false;$sampleIndex=0
@@ -87,6 +113,7 @@ try {
     if($sampleIndex -lt $times.Count -and $clock.ElapsedMilliseconds -ge $times[$sampleIndex]){
       $sampleIndex++
       $area=[OwnScreen]::Read($handle,$app.Id)
+      if(!$area){Write-Host "Occluded fixture at index $sampleIndex"}
       if($area){
         $pic=[Drawing.Bitmap]::new($area[2],$area[3])
         $g=[Drawing.Graphics]::FromImage($pic)
@@ -103,8 +130,8 @@ try {
   Start-Sleep -Milliseconds 400
 } finally {
   if ($app -and !$app.HasExited) {
-    $null=$app.CloseMainWindow()
-    if(!$app.WaitForExit(10000)) {Write-Warning "Closing disposable test process"; $app.Kill($true);$app.WaitForExit()}
+    if($handle){$null=[OwnScreen]::Post($handle,16,0,0)}else{$null=$app.CloseMainWindow()}
+    if(!$app.WaitForExit(26000)) {Write-Warning "Closing disposable test process"; $app.Kill($true);$app.WaitForExit()}
     Write-Host "Closed test-mode app $($app.ExitCode)"
   }
   if(!$publisher.HasExited){$publisher.Kill($true); $publisher.WaitForExit()}
