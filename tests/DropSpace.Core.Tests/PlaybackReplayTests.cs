@@ -32,6 +32,91 @@ public sealed class PlaybackReplayTests
     }
 
     [TestMethod]
+    [DataRow(279.75, 2.25)] // natural change
+    [DataRow(84, 1.75)]    // manual skip
+    public void AppleNewPositionCannotInheritTheAgeOfTheOutgoingSong(double oldPosition, double age)
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        clock.Update(time.Read(oldPosition));
+        time.At = age;
+        clock.Update(time.Read(0, stamp: 0, length: 215) with { TrackTitle = "B" });
+        Assert.AreEqual(0, clock.Position.TotalSeconds, .001);
+        for (var i = 1; i <= 4; i++)
+        {
+            time.At = age + i;
+            clock.Update(time.Read(i, length: 215) with { TrackTitle = "B" });
+            Assert.AreEqual(i, clock.Position.TotalSeconds, .001);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(280)]
+    [DataRow(84)]
+    public void AppleTitleFirstDiscardsTheOldCounterEvenIfItsStampOrPositionAdvances(int old)
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        var prior = time.Read(old);
+        clock.Update(prior);
+        time.At = .05;
+        clock.Update(prior with { TrackTitle = "B", LastUpdated = time.GetUtcNow() });
+        time.At = .20;
+        clock.Update(time.Read(old) with { TrackTitle = "B" });
+        Assert.AreEqual(.15, clock.Position.TotalSeconds, .001);
+        time.At = 1.05;
+        clock.Update(time.Read(old + 1, length: 213) with { TrackTitle = "B" });
+        Assert.AreEqual(1, clock.Position.TotalSeconds, .001);
+        time.At = 1.25;
+        clock.Update(time.Read(0, stamp: 1.2, length: 213) with { TrackTitle = "B" });
+        Assert.AreEqual(.05, clock.Position.TotalSeconds, .001);
+        // The user can still seek or restart immediately.
+        clock.Update(time.Read(94, length: 213) with { TrackTitle = "B" });
+        Assert.AreEqual(94, clock.Position.TotalSeconds, .001);
+        clock.Update(time.Read(0, length: 213) with { TrackTitle = "B" });
+        Assert.AreEqual(0, clock.Position.TotalSeconds, .001);
+    }
+
+    [TestMethod]
+    [DataRow(4)]
+    [DataRow(0)]
+    public void AppleAlreadyRunningIncomingSongKeepsItsTimeWhenItsTitleFollows(int overlap)
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        clock.Update(time.Read(271));
+        time.At = .1;
+        var next = time.Read(overlap, length: 236);
+        clock.Update(next);
+        time.At = .43;
+        clock.Update(next with { LastUpdated = time.GetUtcNow(), TrackTitle = "B" });
+        Assert.AreEqual(overlap + .33, clock.Position.TotalSeconds, .001);
+        time.At = .51;
+        clock.Update(next with { LastUpdated = time.GetUtcNow(), TrackTitle = "B", AlbumTitle = "Album" });
+        Assert.AreEqual(overlap + .41, clock.Position.TotalSeconds, .001);
+    }
+
+    [TestMethod]
+    public void AppleLateLengthCannotRestoreTheOutgoingPositionOrAStaleLead()
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        var a = time.Read(193);
+        clock.Update(a);
+        time.At = 4;
+        clock.Update(time.Read(0, stamp: 2, length: 218) with { TrackTitle = "B" });
+        time.At = 5;
+        clock.Update(time.Read(1, length: 218) with { TrackTitle = "B" });
+        Assert.AreEqual(1, clock.Position.TotalSeconds, .001);
+        time.At = 5.1;
+        clock.Update(a with { TrackTitle = "B", LastUpdated = time.GetUtcNow() });
+        Assert.AreEqual(1.1, clock.Position.TotalSeconds, .001);
+        time.At = 5.2;
+        clock.Update(time.Read(72, length: 218) with { TrackTitle = "B" });
+        Assert.AreEqual(72, clock.Position.TotalSeconds, .001);
+    }
+
+    [TestMethod]
     [DataRow(Apple)]
     [DataRow(CloudMusic)]
     public void JoiningAtThirtyKeepsTheSameCueThroughDuplicateTicksAndSparseReports(string app)
