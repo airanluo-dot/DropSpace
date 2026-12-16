@@ -38,7 +38,11 @@ public sealed class AiModelPackageService : IDisposable
         _client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
     }
 
-    public async Task<string?> GetInstalledPathAsync(string modelId, CancellationToken token)
+    public Task<string?> GetInstalledPathAsync(string modelId, CancellationToken token) =>
+        GetInstalledPathAsync(modelId, token, beforeVerification: null);
+
+    internal async Task<string?> GetInstalledPathAsync(string modelId, CancellationToken token,
+        Action<AiLyricsModelDescriptor>? beforeVerification)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var model = _resolve(modelId);
@@ -46,7 +50,7 @@ public sealed class AiModelPackageService : IDisposable
         var path = Path.Combine(_root, model.Sha256 + ".gguf");
         if (!File.Exists(path)) return null;
         ReparseSafePathPolicy.ResolveExistingContainedPath(_root, path);
-        return await VerifyAsync(path, model, token).ConfigureAwait(false) ? path : null;
+        return await VerifyAsync(path, model, token, beforeVerification).ConfigureAwait(false) ? path : null;
     }
 
     public bool HasArtifacts(string modelId)
@@ -274,11 +278,14 @@ public sealed class AiModelPackageService : IDisposable
         return offset;
     }
 
-    private static async Task<bool> VerifyAsync(string path, AiLyricsModelDescriptor model, CancellationToken token)
+    private static async Task<bool> VerifyAsync(string path, AiLyricsModelDescriptor model, CancellationToken token,
+        Action<AiLyricsModelDescriptor>? beforeVerification = null)
     {
         if (!File.Exists(path) || new FileInfo(path).Length != model.Bytes) return false;
         await using var input = ReparseSafeFileOpen.OpenRead(path, 1);
         if (input.Length != model.Bytes) return false;
+        token.ThrowIfCancellationRequested();
+        beforeVerification?.Invoke(model);
         var hash = await FileFingerprint.ComputeHashAsync(input, model.Bytes, token).ConfigureAwait(false);
         return CryptographicOperations.FixedTimeEquals(hash, Convert.FromHexString(model.Sha256));
     }
