@@ -53,6 +53,19 @@ public sealed class AiModelPackageService : IDisposable
         return await VerifyAsync(path, model, token, beforeVerification).ConfigureAwait(false) ? path : null;
     }
 
+    // Metadata check only. A resident activation requires the complete SHA-256
+    // under a retained read handle immediately before starting its process.
+    internal string? GetResidentCandidate(AiLyricsModelDescriptor model, CancellationToken token)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        token.ThrowIfCancellationRequested();
+        if (_resolve(model.Id) != model) throw new InvalidDataException("Unknown resident model.");
+        var file = Path.Combine(_root, model.Sha256 + ".gguf");
+        if (!File.Exists(file)) return null;
+        var path = ReparseSafePathPolicy.ResolveExistingContainedPath(_root, file);
+        return new FileInfo(path).Length == model.Bytes ? path : null;
+    }
+
     // Prefer the requested download. A missing replacement may reuse the
     // previous tier only. Its complete hash is still verified before launch.
     public string ResolveInstalledSelection(string selected)

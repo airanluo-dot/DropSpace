@@ -36,6 +36,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
     private int _lyricsDiagnosticCount, _lyricsDiagnosticsSuppressed;
     public AiLyricsService AiLyrics { get; }
     private readonly LyricsTimelineEngine _timeline = new();
+    private readonly LyricsResumePreview _resumePreview = new();
     private readonly MediaPlaybackClock _clock = new();
     private readonly PlaybackTrace? _playbackTrace = LyricsRequestTrace.Enabled ? new() : null;
     private readonly Channel<bool> _changes = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { SingleReader = true, FullMode = BoundedChannelFullMode.DropOldest });
@@ -276,6 +277,8 @@ public sealed class MediaExperienceService : IAsyncDisposable
             await _dispatcher.EnqueueAsync(() =>
             {
                 if (_disposed || linked.IsCancellationRequested) return Task.CompletedTask;
+                _resumePreview.Clear();
+                _sourceDocument = LyricsDocument.Empty;
                 _document = LyricsDocument.Empty;
                 _view.SetLyricsDocument(LyricsDocument.Empty);
                 _view.Lyrics = LyricsHighlightFrame.Empty;
@@ -395,6 +398,17 @@ public sealed class MediaExperienceService : IAsyncDisposable
                             !ReferenceEquals(settings, Volatile.Read(ref _settings))) return Task.CompletedTask;
                         _clock.Update(session);
                         var resetLyrics = trackChanged || improvedLyricsEvidence || lyricsSettingsChanged || previousReloadRequest != reloadRequest;
+                        // Disabling observation intentionally publishes Empty and
+                        // detaches WinRT. Keep one source-only frame for a confirmed
+                        // return, without skipping normal LRC and cache validation.
+                        LyricsDocument? resume = null;
+                        if (lyricsSettingsChanged || previousMedia is null ||
+                            _sourceRefresh.IsPending(_sourceRefresh.Capture())) _resumePreview.Clear();
+                        else if (resetLyrics && !observe && !session.IsActive && _view.Session.IsActive &&
+                            _view.LyricsStatus == LyricsQueryStatus.Found)
+                            _resumePreview.Capture(_view.Session, _sourceDocument, settings, _lyricsCache.ExecutionGeneration);
+                        else if (trackChanged && observe && !string.IsNullOrWhiteSpace(session.TrackTitle))
+                            resume = _resumePreview.Take(session, settings, _lyricsCache.ExecutionGeneration);
                         // Clear the old frame before publishing the new session. Property
                         // subscribers render synchronously, so assigning Session first would
                         // briefly display the previous song's lyric under the new title.
@@ -408,7 +422,13 @@ public sealed class MediaExperienceService : IAsyncDisposable
                         if (coverChanged) _view.SetArtworkColor(null);
                         if (trackChanged || (coverChanged && session.Artwork is null)) _view.Artwork = null;
                         _view.Settings = settings; _view.Session = session; _view.PositionEstimated = _clock.IsEstimated;
-                        if (resetLyrics)
+                        if (resume is not null)
+                        {
+                            _document = InPlaybackGeneration(resume, generation);
+                            _view.SetLyricsDocument(_document);
+                            _view.LyricsStatus = LyricsQueryStatus.Found;
+                        }
+                        else if (resetLyrics)
                             _view.LyricsStatus = settings.Lyrics.Enabled && !string.IsNullOrWhiteSpace(session.TrackTitle)
                                 ? LyricsQueryStatus.Loading : LyricsQueryStatus.Disabled;
                         ApplyVisualPreferences();
