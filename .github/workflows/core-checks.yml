@@ -45,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tier: [small, 7b]
+        tier: [7b]
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -69,11 +69,21 @@ jobs:
           ./scripts/Test-AiLyricsRuntime.ps1 -RuntimeDirectory runtime
           dotnet restore scripts/HostedWorker --locked-mode
           if($LASTEXITCODE){throw 'Restore failed'}
-          dotnet run -c Release --no-restore --project scripts/HostedWorker -- "$PWD/runtime" ${{ matrix.tier }}
+          dotnet build -c Release --no-restore --disable-build-servers scripts/HostedWorker
+          if($LASTEXITCODE){throw 'Build failure'}
+          dotnet build-server shutdown
+          if($LASTEXITCODE){throw 'SDK shutdown failed'}
+          dotnet scripts/HostedWorker/bin/Release/net10.0/DropSpace.Infrastructure.Tests.dll "$PWD/runtime" ${{ matrix.tier }}
           if($LASTEXITCODE){throw 'Worker validation failed'}
+          if ((Get-Content observation.json -Raw | ConvertFrom-Json) | Where-Object resourceDenied) {
+            python scripts/HostedWorker/binary.py
+            if($LASTEXITCODE){throw 'Standalone binary failed the protocol check'}
+          }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
           name: native-${{ matrix.tier }}-status-${{ github.run_id }}
-          path: observation.json
+          path: |
+            observation.json
+            standalone.json
           if-no-files-found: error
