@@ -78,25 +78,16 @@ public sealed class ConnectedTranslationProvider(TranslationAccess access, ChatT
             rows.Add(keys);
         }
 
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token);
         foreach (var group in requested.Chunk(access.Connection.BatchSize).Chunk(access.Connection.Concurrency))
         {
             token.ThrowIfCancellationRequested();
             // Validate the entire group before returning anything to the row
             // mapper. A malformed reply cannot shift later timestamps.
-            var translated = await Task.WhenAll(group.Select(async batch =>
-            {
-                try
-                {
-                    return await client.TranslateAsync(access, batch.Select(p => p.Value).ToArray(), target, stop.Token)
-                        .ConfigureAwait(false);
-                }
-                catch
-                {
-                    await stop.CancelAsync().ConfigureAwait(false);
-                    throw;
-                }
-            })).ConfigureAwait(false);
+            // An early rejection cannot retract sibling POSTs already sent.
+            // Drain that bounded window before accepting more work. Track and
+            // settings cancellation still stop every pending network read.
+            var translated = await Task.WhenAll(group.Select(batch =>
+                client.TranslateAsync(access, batch.Select(p => p.Value).ToArray(), target, token))).ConfigureAwait(false);
             for (var batch = 0; batch < group.Length; batch++)
             {
                 for (var item = 0; item < group[batch].Length; item++)

@@ -1060,6 +1060,7 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
         {
             // The dispatcher only owns the native read. Normalize and fingerprint
             // on the signal worker, including synchronous provider completions.
+            if (ClipboardPrivacyPolicy.IsStandaloneServiceKey(text)) return null;
             var observed = new ClipboardTextSnapshot(text);
             return new ClipboardSnapshot(observed, null, null, observed.Fingerprint, 0, 0, null, null);
         }
@@ -1111,7 +1112,8 @@ public sealed class ClipboardCaptureService : IAsyncDisposable
         RecordDiagnostic(ClipboardDiagnosticDecision.ClipboardViewRead, signal);
 
         // A pairing prompt is deliberately excluded even after a restart or self-write marker expiry.
-        if (view.Contains("DropSpace.Sensitive")) return new ClipboardReadResult(null, null);
+        if (view.Contains("DropSpace.Sensitive") || view.Contains("ExcludeClipboardContentFromMonitorProcessing"))
+            return new ClipboardReadResult(null, null);
 
         if (view.Contains(StandardDataFormats.StorageItems))
             return await ReadDeferredProviderAsync(signal, async token =>

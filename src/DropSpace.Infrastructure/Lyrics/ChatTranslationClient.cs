@@ -86,6 +86,7 @@ public sealed class ChatTranslationClient : IDisposable
             var id = item.ValueKind == JsonValueKind.String ? item.GetString() :
                 StringField(item, "id") ?? StringField(item, "name");
             if (!TranslationConnection.IsField(id, 256)) continue;
+            if (access.ContainsCredential(id!)) throw Invalid();
             ids.Add(id!);
             if (ids.Count >= 1000) break;
         }
@@ -154,7 +155,9 @@ public sealed class ChatTranslationClient : IDisposable
                 StringField(data[0], "text"),
             _ => null,
         };
-        return Decode(output, lines.Count, single);
+        var translations = Decode(output, lines.Count, single);
+        if (translations.Any(access.ContainsCredential)) throw Invalid();
+        return translations;
     }
 
     private static string[] Decode(string? output, int count, bool single)

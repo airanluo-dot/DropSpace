@@ -198,6 +198,7 @@ try
     try { await old; throw new InvalidOperationException("Cancelled query returned a winner."); }
     catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
     Check(!stalePublished && next.Document.Match?.Title == "Example", "Ignored cancellation cannot overwrite next song");
+    await TranslationServiceChecks.RunAsync(Path.Combine(root.FullName, "translation"), Check);
 }
 finally { root.Delete(recursive: true); }
 
