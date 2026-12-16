@@ -1,0 +1,46 @@
+[
+  {
+    "Id": "hy-mt3-7b-q8-plain-beta",
+    "Bytes": 8725748608,
+    "Sha256": "f116ef733c802630375183ba5f6c8f92506f2d354ed708f5b2b9efb7cf621849",
+    "snapshot": {
+      "AvailablePhysicalBytes": 14192332800,
+      "AvailableCommitBytes": 17532399616
+    }
+  },
+  {
+    "variant": "avx2",
+    "locked": true,
+    "corrected": true
+  },
+  {
+    "variant": "avx2",
+    "pass": 0,
+    "backend": "cpu",
+    "LastExecutionUsedCpuFallback": false,
+    "ms": 22198,
+    "replyChars": 11,
+    "PeakWorkingSet64": 9343512576,
+    "PrivateMemorySize64": 9682550784
+  },
+  {
+    "variant": "avx2",
+    "pass": 1,
+    "backend": "cpu",
+    "LastExecutionUsedCpuFallback": false,
+    "ms": 3975,
+    "replyChars": 6,
+    "PeakWorkingSet64": 9343516672,
+    "PrivateMemorySize64": 9682554880
+  },
+  {
+    "variant": "avx2",
+    "interrupted": true,
+    "stopped": true
+  },
+  {
+    "variant": "cpu",
+    "locked": true,
+    "corrected": true
+  }
+]

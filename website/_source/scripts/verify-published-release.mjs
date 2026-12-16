@@ -1,3 +1,4 @@
+import { verifyCudaComponent } from "../../../scripts/cuda-component.mjs";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import path from "node:path";
@@ -128,9 +129,10 @@ if (assets.has(cudaMetadata[0])) {
     metadata.set(name, bytes);
   }
   const descriptor = JSON.parse(metadata.get(cudaMetadata[0]).toString("utf8"));
-  if (![1, 2].includes(descriptor.schemaVersion) ||
-      descriptor.appRelease?.tag !== tag || !/^[0-9a-f]{40}$/.test(descriptor.appRelease?.sourceCommit ?? "") ||
-      descriptor.appRelease.sourceCommit !== release.target_commitish ||
+  if (![1, 2, 3].includes(descriptor.schemaVersion) ||
+      (descriptor.schemaVersion < 3 && (descriptor.appRelease?.tag !== tag ||
+       !/^[0-9a-f]{40}$/.test(descriptor.appRelease?.sourceCommit ?? "") ||
+       descriptor.appRelease.sourceCommit !== release.target_commitish)) ||
       descriptor.manifest?.name !== cudaMetadata[1] ||
       descriptor.manifest?.bytes !== metadata.get(cudaMetadata[1]).length ||
       descriptor.manifest?.sha256 !== checksumMap.get(cudaMetadata[1])) {
@@ -144,26 +146,34 @@ if (assets.has(cudaMetadata[0])) {
       throw new Error("Published CUDA metadata does not bind the release and runtime assets.");
     }
   } else {
-    const componentTag = `cuda-${cudaComponent.runtimeId}`;
-    const archiveName = `DropSpace-CUDA-${cudaComponent.runtimeId}.zip`;
-    const componentUrl = `https://github.com/${repository}/releases/download/${componentTag}/`;
-    const inner = JSON.parse(metadata.get(cudaMetadata[1]).toString("utf8"));
-    if (assets.has(cudaAsset) || descriptor.repository !== repository ||
-        descriptor.componentRelease?.tag !== componentTag || descriptor.runtimeId !== cudaComponent.runtimeId ||
-        descriptor.componentSourceCommit !== cudaComponent.sourceCommit || descriptor.backend !== "cuda" ||
-        descriptor.platform !== "win-x64" || descriptor.protocol !== 1 || descriptor.profile !== cudaComponent.profile ||
-        descriptor.engineSourceCommit !== cudaComponent.engineSourceCommit ||
-        descriptor.workerSourceSha256 !== inner.workerSourceSha256 ||
-        inner.schemaVersion !== 1 || inner.runtimeId !== cudaComponent.runtimeId || inner.backend !== "cuda" ||
-        inner.protocol !== 1 || inner.profile !== cudaComponent.profile ||
-        inner.sourceRepository !== "https://github.com/ggml-org/llama.cpp" || inner.sourceCommit !== cudaComponent.engineSourceCommit ||
-        !Array.isArray(descriptor.files) || descriptor.files.length !== inner.files.length ||
-        descriptor.files.some((file, index) => ["name", "bytes", "sha256"].some(key => file?.[key] !== inner.files[index][key])) ||
-        descriptor.download?.name !== archiveName || descriptor.download?.url !== `${componentUrl}${archiveName}` ||
-        descriptor.download?.bytes !== cudaComponent.archiveBytes || descriptor.download?.sha256 !== cudaComponent.archiveSha256 ||
-        descriptor.manifest.bytes !== cudaComponent.manifestBytes || descriptor.manifest.sha256 !== cudaComponent.manifestSha256) {
-      throw new Error("Published CUDA metadata does not bind the reviewed independent component.");
+    let reviewed;
+    if (descriptor.schemaVersion === 3) {
+      if (assets.has(cudaAsset)) throw new Error("The split CUDA component cannot be bundled with the App.");
+      reviewed = verifyCudaComponent(metadata.get(cudaMetadata[0]), metadata.get(cudaMetadata[1]));
+    } else {
+      const componentTag = `cuda-${cudaComponent.runtimeId}`;
+      const archiveName = `DropSpace-CUDA-${cudaComponent.runtimeId}.zip`;
+      const componentUrl = `https://github.com/${repository}/releases/download/${componentTag}/`;
+      const inner = JSON.parse(metadata.get(cudaMetadata[1]).toString("utf8"));
+      if (assets.has(cudaAsset) || descriptor.repository !== repository ||
+          descriptor.componentRelease?.tag !== componentTag || descriptor.runtimeId !== cudaComponent.runtimeId ||
+          descriptor.componentSourceCommit !== cudaComponent.sourceCommit || descriptor.backend !== "cuda" ||
+          descriptor.platform !== "win-x64" || descriptor.protocol !== 1 || descriptor.profile !== cudaComponent.profile ||
+          descriptor.engineSourceCommit !== cudaComponent.engineSourceCommit ||
+          descriptor.workerSourceSha256 !== inner.workerSourceSha256 ||
+          inner.schemaVersion !== 1 || inner.runtimeId !== cudaComponent.runtimeId || inner.backend !== "cuda" ||
+          inner.protocol !== 1 || inner.profile !== cudaComponent.profile ||
+          inner.sourceRepository !== "https://github.com/ggml-org/llama.cpp" || inner.sourceCommit !== cudaComponent.engineSourceCommit ||
+          !Array.isArray(descriptor.files) || descriptor.files.length !== inner.files.length ||
+          descriptor.files.some((file, index) => ["name", "bytes", "sha256"].some(key => file?.[key] !== inner.files[index][key])) ||
+          descriptor.download?.name !== archiveName || descriptor.download?.url !== `${componentUrl}${archiveName}` ||
+          descriptor.download?.bytes !== cudaComponent.archiveBytes || descriptor.download?.sha256 !== cudaComponent.archiveSha256 ||
+          descriptor.manifest.bytes !== cudaComponent.manifestBytes || descriptor.manifest.sha256 !== cudaComponent.manifestSha256) {
+        throw new Error("Published CUDA metadata does not bind the reviewed independent component.");
+      }
+      reviewed = { tag: componentTag, url: componentUrl, assets: [descriptor.download, descriptor.manifest] };
     }
+    const { tag: componentTag, url: componentUrl } = reviewed;
     // Inspect GitHub's uploaded asset identities; never fetch the large ZIP.
     const component = await (await fetchOk(`https://api.github.com/repos/${repository}/releases/tags/${componentTag}`, { headers })).json();
     // Resource releases are prereleases so they never replace the latest App.
@@ -172,7 +182,7 @@ if (assets.has(cudaMetadata[0])) {
         !Array.isArray(component.assets) || new Set(component.assets.map(asset => asset.name)).size !== component.assets.length) {
       throw new Error("Independent CUDA component release identity disagrees with the reviewed component.");
     }
-    for (const identity of [descriptor.download, descriptor.manifest]) {
+    for (const identity of reviewed.assets) {
       const asset = component.assets.find(candidate => candidate.name === identity.name);
       if (asset?.browser_download_url !== `${componentUrl}${identity.name}` ||
           asset?.size !== identity.bytes || asset?.digest !== `sha256:${identity.sha256}`) {

@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "vcpkgBaseline": "f05ff9f0adbd630c4fada9072b4a68eeeb7d738a",
+  "triplet": "x64-windows",
+  "vcpkgExecutableSha256": "2a4ae1467b9e797964c60c919d057b9e5dc1ec03f4b9632c1150026db25201f2",
+  "vcpkgStatus": "Package: vcpkg-cmake-config\nVersion: 2026-07-21\nArchitecture: x64-windows\nMulti-Arch: same\nAbi: c1ba7b67a4b6a171aadb023ae962990725e5429052867a26e2357615600333b3\nStatus: install ok installed\n\nPackage: vcpkg-cmake\nVersion: 2025-08-07\nArchitecture: x64-windows\nMulti-Arch: same\nAbi: cec8c19daa1ab13ea7ba6c06f29bd7fe60bf51eb0592a7eb1e1db0d610412a27\nStatus: install ok installed\n\nPackage: spirv-headers\nVersion: 1.4.357.0\nDepends: vcpkg-cmake, vcpkg-cmake-config\nArchitecture: x64-windows\nMulti-Arch: same\nAbi: 407c5d761e64cda740f25814f5c3d547e2be5acb650c93de2f8bfc97d96b4e19\nDescription: Machine-readable files for the SPIR-V Registry\nStatus: install ok installed\n\nPackage: spirv-tools\nVersion: 1.4.357.0\nDepends: spirv-headers, vcpkg-cmake, vcpkg-cmake-config\nArchitecture: x64-windows\nMulti-Arch: same\nAbi: 6f3b8f0ce8c9ccbd5f82600453921a46e389d462db5de137f9cc23be9dcbcb4c\nDescription: API and commands for processing SPIR-V modules\nStatus: install ok installed\n\nPackage: glslang\nVersion: 16.4.0\nDepends: vcpkg-cmake, vcpkg-cmake-config\nArchitecture: x64-windows\nMulti-Arch: same\nAbi: 64a5dde19433a85d0dbd476b36f80c053e8b30d3fac82386c838f09a1b215837\nDescription: Khronos-reference front end for GLSL/ESSL, partial front end for HLSL, and a SPIR-V generator.\nStatus: install ok installed\n\nPackage: shaderc\nVersion: 2026.2\nDepends: glslang, spirv-tools, vcpkg-cmake, vcpkg-cmake-config\nArchitecture: x64-windows\nMulti-Arch: same\nAbi: 4e027b6cfb6b58d9bc55c011e6790e291b47aef3a7374dcc51f221e1660bdc66\nDescription: A collection of tools, libraries and tests for shader compilation.\nStatus: install ok installed\n\nPackage: vulkan-headers\nVersion: 1.4.357.0\nDepends: vcpkg-cmake, vcpkg-cmake-config\nArchitecture: x64-windows\nMulti-Arch: same\nAbi: e5055756fad46184d35afad0c269b7d12990279964cb2300e72eacafba22bca4\nDescription: Vulkan header files and API registry\nStatus: install ok installed\n\nPackage: vulkan-loader\nVersion: 1.4.357.0\nDepends: vcpkg-cmake, vcpkg-cmake-config, vulkan-headers\nArchitecture: x64-windows\nMulti-Arch: same\nAbi: 909c732d2afc19e0cd2832abd760474c6b607101e64173366c32dbf0e158c7e6\nDescription: Vulkan Development Tools\nStatus: install ok installed\n\n",
+  "files": [
+    {
+      "path": "Bin/glslc.exe",
+      "bytes": 5208064,
+      "sha256": "ae66510156e62f5759e7d416960ee83a1246e9b580fc05950fc50b687153adf7"
+    },
+    {
+      "path": "Include/vulkan/vulkan.h",
+      "bytes": 1620,
+      "sha256": "096f50152d0b298d8df84a561a37d8190c8a60af34dff0e2cc8328b24491a640"
+    },
+    {
+      "path": "Include/vulkan/vulkan.hpp",
+      "bytes": 1223000,
+      "sha256": "1b381bb1c00c36006ea5d8cb4cce6435702c6e30be784b3420d2edaf1911b1e1"
+    },
+    {
+      "path": "Lib/vulkan-1.lib",
+      "bytes": 66154,
+      "sha256": "cf99e0a653577c4f9e339b817485dfbd8f174fdb687282a178da0d9f262cb4be"
+    },
+    {
+      "path": "share/spirv-headers/SPIRV-HeadersConfig.cmake",
+      "bytes": 4221,
+      "sha256": "59bc94650d467f9a5dead4bc049f603b756ff411c271775616c2f37216b9d66e"
+    }
+  ]
+}
