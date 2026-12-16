@@ -132,7 +132,10 @@ internal static partial class AgentIntegrationCheck
             await Search("API");
             await Switch(2,false);
             await Switch(1);
+            var card=Elements(page).OfType<AiLyricsSettingsCard>().First();
+            check(card.ProfileControl==Control<Button>("TranslationAdd"), "No empty profile selector before the first save");
             var first=await Edit("A");
+            check(card.ProfileControl==Control<ComboBox>("TranslationProfile"), "Actual saved profiles expose a chooser");
             var second=await Edit("B");
             await Edit("B",true,true);
             var selector=Control<ComboBox>("TranslationProfile");
@@ -155,6 +158,7 @@ internal static partial class AgentIntegrationCheck
             await Switch(2);
             check(vm.Settings.Lyrics.ActiveTranslationProfile==cloud,"Separate cloud profile retained");
             await Remove();
+            check(card.ProfileControl==Control<Button>("TranslationAdd"), "Last profile removal restores the single add action");
             await Switch(0);
             check((await service.Profiles.ListAsync(LyricsTranslationSource.LocalService,default)).Count==0 &&
                 (await service.Profiles.ListAsync(LyricsTranslationSource.CloudApi,default)).Count==0,
