@@ -74,6 +74,14 @@ public sealed class ChatTranslationClient : IDisposable
     public TranslationUsage? Usage(Guid profile) => _usage.TryGetValue(profile, out var value) ? value : null;
     public void ForgetUsage(Guid profile) => _usage.TryRemove(profile, out _);
 
+    public void CombineUsage(Guid from, Guid to)
+    {
+        if (from == to || !_usage.TryRemove(from, out var count)) return;
+        _usage.AddOrUpdate(to, count, (_, old) => new(old.InputTokens + count.InputTokens,
+            old.OutputTokens + count.OutputTokens, old.TotalTokens + count.TotalTokens));
+        UsageChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     public async Task<IReadOnlyList<string>> ListModelsAsync(TranslationAccess access, CancellationToken token)
     {
         using var response = await SendAsync(access, null, token).ConfigureAwait(false);

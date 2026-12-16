@@ -45,6 +45,9 @@ public sealed record TranslationPreset(string Id, string Name, string BaseUrl)
 public sealed record TranslationConnection(
     Guid Id, LyricsTranslationSource Source, string Name, string Preset, string BaseUrl, string Model)
 {
+    // Edits use a fresh immutable credential snapshot. A rename or transport
+    // adjustment can retain the same cache partition within that account.
+    public Guid CachePartition { get; init; }
     public int TimeoutSeconds { get; init; } = 45;
     public int Retries { get; init; }
     public int Concurrency { get; init; } = 1;
@@ -100,7 +103,8 @@ public sealed record TranslationConnection(
     public string InferenceIdentity(string target) => Convert.ToHexStringLower(SHA256.HashData(
         JsonSerializer.SerializeToUtf8Bytes(new
         {
-            provider = Source, Preset, endpoint = CanonicalAddress(Source, BaseUrl), Id, Model,
+            provider = Source, Preset, endpoint = CanonicalAddress(Source, BaseUrl),
+            Id = CachePartition == Guid.Empty ? Id : CachePartition, Model,
             target = LyricsLanguagePolicy.NormalizeTarget(target), prompt = PromptVersion,
             BatchSize, ContextLines, Temperature, MaxOutputTokens,
         })));

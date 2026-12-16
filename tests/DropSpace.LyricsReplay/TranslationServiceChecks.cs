@@ -19,6 +19,14 @@ internal static class TranslationServiceChecks
         var secret = Guid.NewGuid().ToString("N");
         TranslationAccess Access(TranslationConnection? profile = null) => new(profile ?? connection, secret);
         var access = Access();
+        var edited = connection with { Id = Guid.NewGuid() };
+        var renamed = Access(edited with { Name = "Renamed", TimeoutSeconds = 25 }).AsEditOf(access);
+        check(ReferenceEquals(Access(edited).AsEditOf(access), access), "No-op saves preserve the active request and credential");
+        check(renamed.Connection.Id != connection.Id && renamed.Connection.InferenceIdentity("zh") == connection.InferenceIdentity("zh"),
+            "Rename retains the completed translation cache");
+        check(new TranslationAccess(edited, Guid.NewGuid().ToString("N")).AsEditOf(access).Connection.InferenceIdentity("zh") !=
+            connection.InferenceIdentity("zh") && Access(edited with { BaseUrl = server.Url + "/second" })
+            .AsEditOf(access).Connection.CachePartition == Guid.Empty, "Account and URL changes cannot inherit cached translations");
         async Task Failure(Func<Task> operation, TranslationFailure expected)
         {
             try { await operation(); }
