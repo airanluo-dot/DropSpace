@@ -5,10 +5,9 @@ using DropSpace.Infrastructure.Network;
 
 namespace DropSpace.Infrastructure.Lyrics;
 
-public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>? diagnostic = null, QqMusicSession? qqMusicSession = null,
+public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>? diagnostic = null,
     TimeProvider? timeProvider = null)
 {
-    internal QqMusicSession? QqSession => qqMusicSession;
     private const int MaximumResponseBytes = 3 * 1024 * 1024;
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     private readonly LyricsRequestHealth _health = new(timeProvider ?? TimeProvider.System);
@@ -28,12 +27,9 @@ public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>
         LyricsDiagnosticStage stage = LyricsDiagnosticStage.Search)
         => (await RequestAsync(url, token, referer, json, stage).ConfigureAwait(false)).Document;
 
-    // The public suggestion and detail endpoints share QQ's timeouts,
-    // health and redirect rules. A concurrent sign-in must never attach a
-    // cookie or persist a response cookie for these anonymous calls.
+    // Suggestions and album metadata share the normal QQ search budget.
     internal async Task<JsonDocument> PublicQqSearchAsync(string url, string? json, CancellationToken token) =>
-        (await RequestAsync(url, token, "https://y.qq.com/", json, LyricsDiagnosticStage.Search,
-            anonymous: true).ConfigureAwait(false)).Document;
+        (await RequestAsync(url, token, "https://y.qq.com/", json, LyricsDiagnosticStage.Search).ConfigureAwait(false)).Document;
 
     internal readonly record struct Response(JsonDocument Document, int Status, ReadOnlyMemory<byte> Json);
 
@@ -41,7 +37,7 @@ public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>
         RequestAsync(url, token, null, null, null);
 
     private async Task<Response> RequestAsync(string url, CancellationToken token, string? referer, string? json,
-        LyricsDiagnosticStage? requestedStage, bool anonymous = false)
+        LyricsDiagnosticStage? requestedStage)
     {
         var uri = new Uri(url);
         var provider = uri.Host.ToLowerInvariant() switch
@@ -77,7 +73,7 @@ public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>
                 }
                 finally { _netEaseAdmission.Release(); }
             }
-            var response = await GetCoreAsync(uri, token, referer, json, provider, stage, anonymous).ConfigureAwait(false);
+            var response = await GetCoreAsync(uri, token, referer, json, provider, stage).ConfigureAwait(false);
             var (document, status, _) = response;
             var (code, rejected) = BusinessStatus(document.RootElement, provider, uri.Host == "songsearch.kugou.com");
             if (code == 429 || provider == DropSpace.Core.Models.LyricsProviderKind.NetEase && code == 405)
@@ -162,16 +158,22 @@ public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>
             };
             if (rejected) return (code, true);
         }
+        if (provider == DropSpace.Core.Models.LyricsProviderKind.QqMusic)
+            foreach (var part in root.EnumerateObject())
+                if (part.Value.ValueKind == JsonValueKind.Object && part.Value.TryGetProperty("code", out var value) &&
+                    value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var nested) && nested == 429 &&
+                    part.Name.StartsWith("req_", StringComparison.Ordinal))
+                    return (nested, true);
         return (seen, false);
     }
 
     private async Task<Response> GetCoreAsync(Uri uri, CancellationToken token, string? referer, string? jsonBody,
-        DropSpace.Core.Models.LyricsProviderKind provider, LyricsDiagnosticStage stage, bool anonymous)
+        DropSpace.Core.Models.LyricsProviderKind provider, LyricsDiagnosticStage stage)
     {
         if (uri.Scheme != "https" || !Hosts.Contains(uri.Host) || !uri.IsDefaultPort || !string.IsNullOrEmpty(uri.UserInfo)) throw new InvalidDataException("Untrusted lyrics host.");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(8));
-        using var response = await SendAsync(uri, referer, timeout.Token, jsonBody, anonymous).ConfigureAwait(false);
+        using var response = await SendAsync(uri, referer, timeout.Token, jsonBody).ConfigureAwait(false);
         var retryAfter = response.Headers.RetryAfter?.Delta ??
             (response.Headers.RetryAfter?.Date is { } date ? date - _clock.GetUtcNow() : (TimeSpan?)null);
         if (!token.IsCancellationRequested && response.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
@@ -228,32 +230,15 @@ public sealed class LyricsHttpClient(HttpClient client, Action<LyricsDiagnostic>
 
     // The production transport disables automatic redirects. Follow only bounded,
     // same-origin HTTPS redirects so metadata cannot be forwarded to another service.
-    private async Task<HttpResponseMessage> SendAsync(Uri uri, string? referer, CancellationToken token, string? jsonBody, bool anonymous)
+    private async Task<HttpResponseMessage> SendAsync(Uri uri, string? referer, CancellationToken token, string? jsonBody)
     {
         for (var redirects = 0; ; redirects++)
         {
-            var isQq = uri.Host is "u.y.qq.com" or "c.y.qq.com";
-            if (isQq) qqMusicSession?.EnsureUsable();
             using var request = new HttpRequestMessage(jsonBody is null ? HttpMethod.Get : HttpMethod.Post, uri);
             if (jsonBody is not null) request.Content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
-            var sessionGeneration = qqMusicSession?.Generation ?? 0;
-            var cookieHeader = anonymous ? null : qqMusicSession?.CookieHeader(uri);
-            if (!string.IsNullOrEmpty(cookieHeader)) request.Headers.Add("Cookie", cookieHeader);
             request.Headers.UserAgent.ParseAdd("DropSpace/0.3 (+https://github.com/airanluo-dot/DropSpace)");
             if (referer is not null) request.Headers.Referrer = new(referer);
             var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-            if (isQq && response.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
-                qqMusicSession?.ReportAccess(sessionGeneration, false, httpStatus: response.StatusCode);
-            if (!string.IsNullOrEmpty(cookieHeader) && qqMusicSession is not null)
-            {
-                if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
-                    qqMusicSession.ReportAccess(sessionGeneration, false, httpStatus: response.StatusCode);
-                if (response.Headers.TryGetValues("Set-Cookie", out var updates))
-                {
-                    try { await qqMusicSession.ApplyResponseCookiesAsync(uri, updates, sessionGeneration, token).ConfigureAwait(false); }
-                    catch { response.Dispose(); throw; }
-                }
-            }
             if ((int)response.StatusCode is not (301 or 302 or 303 or 307 or 308)) return response;
             var location = response.Headers.Location;
             response.Dispose();

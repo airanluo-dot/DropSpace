@@ -23,7 +23,7 @@ public sealed partial class QqMusicLyricsProvider
         using var hints = await HintsAsync(terms, token).ConfigureAwait(false);
         var list = HintList(hints.RootElement, "song");
         var ids = new List<string>(4);
-        var payload = new Dictionary<string, object> { ["comm"] = WebClient(("0", 5381)) };
+        var payload = new Dictionary<string, object> { ["comm"] = WebClient };
         foreach (var item in list.EnumerateArray().Take(4))
         {
             if (seen.Count == LyricsCandidateRequests.MaximumCandidates) break;
@@ -33,7 +33,7 @@ public sealed partial class QqMusicLyricsProvider
             payload["req_" + ids.Count] = new { module = "music.pf_song_detail_svr", method = "get_song_detail_yqq",
                 param = new { song_mid = mid } };
         }
-        if (ids.Count == 0 || !SignedOut) return [];
+        if (ids.Count == 0) return [];
         using var details = await http.PublicQqSearchAsync(MusicUrl, JsonSerializer.Serialize(payload), token).ConfigureAwait(false);
         RequireSuccess(details.RootElement);
         var rows = new List<JsonElement>(ids.Count);
@@ -55,12 +55,12 @@ public sealed partial class QqMusicLyricsProvider
         var albums = HintList(hints.RootElement, "album").EnumerateArray().Take(4).Where(album =>
             LyricsCandidateRules.SameReleaseTitle(query.Album, Text(album, "name")) &&
             LyricsMatcher.AreArtistCreditsCompatible(query.ArtistCandidates[0], Text(album, "singer"))).ToArray();
-        if (albums.Length != 1 || !SignedOut) return [];
+        if (albums.Length != 1) return [];
         var mid = Text(albums[0], "mid");
         if (!ValidId(mid) || !long.TryParse(Text(albums[0], "id"), out var id) || id <= 0) return [];
         var payload = JsonSerializer.Serialize(new
         {
-            comm = WebClient(("0", 5381)),
+            comm = WebClient,
             req_1 = new { module = "music.musichallAlbum.AlbumSongList", method = "GetAlbumSongList",
                 param = new { albumID = id, order = 2, begin = 0, num = 50 } },
         });

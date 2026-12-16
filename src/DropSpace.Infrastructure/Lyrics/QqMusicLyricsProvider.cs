@@ -23,11 +23,6 @@ public sealed partial class QqMusicLyricsProvider(LyricsHttpClient http, ILyrics
     public async Task<LyricsDocument> QueryAsync(LyricsQuery query, CancellationToken cancellationToken,
         Action<LyricsDocument> reportCandidate)
     {
-        if (http.QqSession is { } session)
-        {
-            await session.LoadAsync(cancellationToken).ConfigureAwait(false);
-            session.EnsureUsable();
-        }
         var attempted = new HashSet<string>(StringComparer.Ordinal);
         var remaining = LyricsCandidateRequests.MaximumCandidates;
         var requests = new LyricsCandidateRequests();
@@ -53,7 +48,6 @@ public sealed partial class QqMusicLyricsProvider(LyricsHttpClient http, ILyrics
             if (terms == scriptFallback && original.HasSynchronizedTiming) break;
             if (remaining == 0) break;
             LyricsRequestTrace.Active?.Write("search", new { provider = "QqMusic", terms });
-            var generation = http.QqSession?.Generation ?? 0;
             using var search = filtered is null ? await SearchDesktopAsync(terms, cancellationToken).ConfigureAwait(false) : null;
             JsonElement songs = default;
             if (search is not null)
@@ -62,13 +56,9 @@ public sealed partial class QqMusicLyricsProvider(LyricsHttpClient http, ILyrics
                 {
                     ThrowIfRejected(search.RootElement);
                     songs = SearchSongs(search.RootElement);
-                    if (songs.GetArrayLength() > 0) http.QqSession?.ReportAccess(generation, true);
                 }
-                catch (LyricsProviderRejectedException error)
+                catch (LyricsProviderRejectedException error) when (error.ApiCode == -2 && FilteredDesktopSearch(search.RootElement))
                 {
-                    http.QqSession?.ReportAccess(generation, false, error.ApiCode);
-                    if (error.ApiCode != -2 || !SignedOut || generation != (http.QqSession?.Generation ?? 0) ||
-                        !FilteredDesktopSearch(search.RootElement)) throw;
                     filtered = error;
                     LyricsRequestTrace.Active?.Write("search-filtered", new { provider = "QqMusic", filter = -2 });
                 }
@@ -77,7 +67,6 @@ public sealed partial class QqMusicLyricsProvider(LyricsHttpClient http, ILyrics
             if (filtered is null) rows = songs.EnumerateArray();
             else
             {
-                if (!SignedOut) break;
                 if (albumSearch) rows = await AlbumTracksAsync(query, terms, cancellationToken).ConfigureAwait(false);
                 else
                 {
@@ -160,21 +149,19 @@ public sealed partial class QqMusicLyricsProvider(LyricsHttpClient http, ILyrics
         return original;
     }
 
-    private bool SignedOut => http.QqSession is null or { State: QqMusicSessionState.SignedOut };
     private const string MusicUrl = "https://u.y.qq.com/cgi-bin/musicu.fcg";
 
-    private static object WebClient((string Uin, int Gtk) identity) => new
+    private static readonly object WebClient = new
     {
         ct = 24, cv = 4747474, format = "json", inCharset = "utf-8", outCharset = "utf-8",
-        notice = 0, platform = "yqq.json", needNewCode = 1, uin = identity.Uin,
-        g_tk = identity.Gtk, g_tk_new_20200303 = identity.Gtk,
+        notice = 0, platform = "yqq.json", needNewCode = 1,
     };
 
     private Task<JsonDocument> SearchDesktopAsync(string terms, CancellationToken token)
     {
         var payload = JsonSerializer.Serialize(new
         {
-            comm = WebClient(http.QqSession?.Identity() ?? ("0", 5381)),
+            comm = WebClient,
             req_1 = new { module = "music.search.SearchCgiService", method = "DoSearchForQQMusicDesktop",
                 param = new { query = terms, search_type = 0, num_per_page = 20, page_num = 1 } },
         });
@@ -187,31 +174,20 @@ public sealed partial class QqMusicLyricsProvider(LyricsHttpClient http, ILyrics
 
     private async Task<LyricsDocument> ReadLyricsAsync(string songId, CancellationToken token, Action<string[]> reportVocalCredits)
     {
-        var identity = http.QqSession?.Identity() ?? (Uin: "0", Gtk: 5381);
-        var generation = http.QqSession?.Generation ?? 0;
         var payload = JsonSerializer.Serialize(new
         {
-            comm = WebClient(identity),
+            comm = WebClient,
             req_1 = new { module = "music.musichallSong.PlayLyricInfo", method = "GetPlayLyricInfo",
                 param = new { songMID = songId, trans = 1 } },
         });
         using var lyric = await http.PostAsync(MusicUrl, payload, token,
             "https://y.qq.com/", LyricsDiagnosticStage.Lyric);
-        try
-        {
-            var document = ParseLyrics(lyric.RootElement, token);
-            var credits = document.Lines.Take(24).Where(line => line.Start <= TimeSpan.FromSeconds(10))
-                .Select(line => VocalCredit.Match(line.Text.Trim())).Where(match => match.Success)
-                .Select(match => match.Groups[1].Value.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Take(4).ToArray();
-            reportVocalCredits(credits);
-            return document;
-        }
-        catch (LyricsProviderRejectedException error)
-        {
-            if (error.ApiCode is 1000 or 2001 or 101010 or 401 or 429)
-                http.QqSession?.ReportAccess(generation, false, error.ApiCode);
-            throw;
-        }
+        var document = ParseLyrics(lyric.RootElement, token);
+        var credits = document.Lines.Take(24).Where(line => line.Start <= TimeSpan.FromSeconds(10))
+            .Select(line => VocalCredit.Match(line.Text.Trim())).Where(match => match.Success)
+            .Select(match => match.Groups[1].Value.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Take(4).ToArray();
+        reportVocalCredits(credits);
+        return document;
     }
 
     private LyricsDocument ParseLyrics(JsonElement root, CancellationToken token)

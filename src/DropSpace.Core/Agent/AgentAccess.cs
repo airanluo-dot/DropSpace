@@ -48,7 +48,7 @@ public static class AgentAccessPolicy
             "reference.state" => access.HasFlag(AgentAccess.Content),
             "clipboard.status" or "clipboard.clear_preview" => access.HasFlag(AgentAccess.Clipboard),
             "recent.directories" => access.HasFlag(AgentAccess.Recent),
-            "music.state" or "music.window_state" or "music.qq_status" or "music.netease_inspect" or
+            "music.state" or "music.window_state" or "music.netease_inspect" or
                 "lyrics.get" or "ai.status" or "ai.model_inspect" => access.HasFlag(AgentAccess.Music),
             "downloads.list" or "downloads.get" => access.HasFlag(AgentAccess.Downloads),
             "devices.status" or "devices.list" or "devices.discover" or "clipboard.peers" or

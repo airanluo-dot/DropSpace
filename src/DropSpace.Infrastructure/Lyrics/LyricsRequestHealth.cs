@@ -57,6 +57,14 @@ internal sealed class LyricsRequestHealth(TimeProvider clock)
             // Honor long server requests separately from short outage backoff.
             // Cap pathological values at one day; ordinary 429 defaults to 30 seconds.
             state.RateLimitUntil = Math.Max(state.RateLimitUntil, Until(retryAfter?.TotalSeconds ?? 30, 86_400));
+            if (provider == LyricsProviderKind.QqMusic)
+            {
+                // The anonymous lyric and catalogue methods share one service.
+                // Manual refresh cannot bypass an active limit on either.
+                var other = Get(provider, stage == LyricsDiagnosticStage.Search
+                    ? LyricsDiagnosticStage.Lyric : LyricsDiagnosticStage.Search);
+                other.RateLimitUntil = Math.Max(other.RateLimitUntil, state.RateLimitUntil);
+            }
         }
     }
 

@@ -7,15 +7,14 @@ using DropSpace.Infrastructure.Lyrics;
 
 internal static class QqCatalogueChecks
 {
-    internal static async Task RunAsync(string root, Action<bool, string> check, CancellationToken token)
+    internal static async Task RunAsync(Action<bool, string> check, CancellationToken token)
     {
         var query = new LyricsQuery("Home", "Singer", "Record", TimeSpan.FromSeconds(180));
         var settings = new LyricsSettings { Provider = LyricsProviderKind.QqMusic, SearchRemainingProviders = false };
-        var session = new QqMusicSession(Path.Combine(root, "qq"));
         async Task<LyricsQueryResult> LookupAsync(Responses responses, LyricsQuery input)
         {
             using var client = new HttpClient(responses);
-            var service = new LyricsService(new LyricsProviderRegistry(new LyricsHttpClient(client, qqMusicSession: session), () => ""));
+            var service = new LyricsService(new LyricsProviderRegistry(new LyricsHttpClient(client), () => ""));
             return await service.QueryDetailedAsync(input, settings, token);
         }
         var matches = new Responses("songs");
@@ -33,24 +32,22 @@ internal static class QqCatalogueChecks
         var empty = new Responses("empty");
         check((await LookupAsync(empty, query)).Status == LyricsQueryStatus.NotFound && empty.Hints == 0,
             "A completed QQ miss stays distinct from an unavailable catalogue");
-        foreach (var refusal in new[] { "403", "2001", "429" })
+        foreach (var refusal in new[] { "403", "2001" })
         {
             var denied = new Responses(refusal);
             check((await LookupAsync(denied, query)).Status == LyricsQueryStatus.Failed && denied.Count == 1,
                 "No extra QQ calls on refusal " + refusal);
         }
-        var cooling = new Responses("songs");
-        check((await LookupAsync(cooling, query)).Status == LyricsQueryStatus.Failed && cooling.Count == 0,
-            "The QQ rate-limit window applies across fresh registry instances");
-        if (!OperatingSystem.IsWindows()) return;
-        session = new QqMusicSession(Path.Combine(root, "saved"));
-        // Disposable, synthetic state. This handler has no network implementation.
-        await session.SaveAsync([new QqMusicCookie { Name = "qm_keyst", Value = "fixture", Domain = ".y.qq.com" }], token);
-        var signedIn = new Responses("songs");
-        check((await LookupAsync(signedIn, query)).Status == LyricsQueryStatus.Failed &&
-            signedIn is { Count: 1, Cookies: 1, Hints: 0 } && session.HasSavedSession,
-            "A signed-in QQ refusal never silently switches account modes");
-        await session.SignOutAsync(token);
+        foreach (var status in new[] { "429", "nested-limit" })
+        {
+            var limited = new Responses(status);
+            using var client = new HttpClient(limited);
+            var service = new LyricsService(new LyricsProviderRegistry(new LyricsHttpClient(client), () => ""));
+            var first = await service.QueryDetailedAsync(query, settings, token);
+            var again = await service.QueryDetailedAsync(query, settings, token, refresh: true);
+            check(first.Status == LyricsQueryStatus.Failed && again.Status == LyricsQueryStatus.Failed &&
+                limited.Count == 1, "QQ refresh respects " + status);
+        }
     }
 
     private sealed class Responses(string scenario) : HttpMessageHandler
@@ -76,6 +73,9 @@ internal static class QqCatalogueChecks
                 } });
             }
             using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            if (json.RootElement.GetProperty("comm").EnumerateObject().Any(property =>
+                property.Name is not ("ct" or "cv" or "format" or "inCharset" or "outCharset" or "notice" or "platform" or "needNewCode")))
+                throw new InvalidDataException("Unexpected account metadata.");
             var first = json.RootElement.GetProperty("req_1");
             object Song(string mid, string name = "Home", string title = "Home") => new
             {
@@ -87,6 +87,7 @@ internal static class QqCatalogueChecks
                 case "DoSearchForQQMusicDesktop":
                     if (scenario == "403") return Reply(new { }, HttpStatusCode.Forbidden);
                     if (scenario == "429") return Reply(new { }, HttpStatusCode.TooManyRequests);
+                    if (scenario == "nested-limit") return Reply(new { code = 0, req_1 = new { code = 429 } });
                     if (scenario == "2001") return Reply(new { code = 0, req_1 = new { code = 2001 } });
                     return Reply(new { code = 0, req_1 = new { code = 0, data = new
                     {

@@ -859,29 +859,6 @@
   <data name="DownloadStatePaused" xml:space="preserve"><value>一時停止中</value></data>
   <data name="DownloadStateFailed" xml:space="preserve"><value>ダウンロードに失敗しました。再試行可能</value></data>
   <data name="DownloadStateCancelled" xml:space="preserve"><value>キャンセルされました</value></data>
-  <data name="QqMusicCheck" xml:space="preserve"><value>再試行</value></data>
-  <data name="QqMusicCheckFailed" xml:space="preserve"><value>接続できません。後でもう一度試してください。</value></data>
-  <data name="QqMusicChecking" xml:space="preserve"><value>接続中…</value></data>
-  <data name="QqMusicCloseLogin" xml:space="preserve"><value>閉じる</value></data>
-  <data name="QqMusicCompleteLogin" xml:space="preserve"><value>サインインを待っています…</value></data>
-  <data name="QqMusicLoginHelp" xml:space="preserve"><value>QQ または WeChat でサインインし、[保存] を選択します。</value></data>
-  <data name="QqMusicLoginMissing" xml:space="preserve"><value>まずサインインしてください。</value></data>
-  <data name="QqMusicLoginTitle" xml:space="preserve"><value>QQ Music サインイン</value></data>
-  <data name="QqMusicNavigationBlocked" xml:space="preserve"><value>このページは利用できません。</value></data>
-  <data name="QqMusicOpening" xml:space="preserve"><value>サインインを開いています…</value></data>
-  <data name="QqMusicPageFailed" xml:space="preserve"><value>サインインを開けません。後でもう一度試してください。</value></data>
-  <data name="QqMusicSaveFailed" xml:space="preserve"><value>変更を保存できません。再試行してください。</value></data>
-  <data name="QqMusicSignIn" xml:space="preserve"><value>QQ Music にサインインします</value></data>
-  <data name="QqMusicSignOut" xml:space="preserve"><value>サインアウト</value></data>
-  <data name="QqMusicStateConnected" xml:space="preserve"><value>サインインしました</value></data>
-  <data name="QqMusicStateExpired" xml:space="preserve"><value>サインインの有効期限が切れました。再度サインインしてください。</value></data>
-  <data name="QqMusicStateRejected" xml:space="preserve"><value>QQ Music に接続できません。後でもう一度試してください。</value></data>
-  <data name="QqMusicStateSaved" xml:space="preserve"><value>サインインしました</value></data>
-  <data name="QqMusicStateSignedOut" xml:space="preserve"><value>ログインなしでも歌詞を検索できます。ログインすると検索結果が増える場合があります。</value></data>
-  <data name="QqMusicStateStorageError" xml:space="preserve"><value>サインインを復元できません。再度サインインしてください。</value></data>
-  <data name="QqMusicUseLogin" xml:space="preserve"><value>保存</value></data>
-  <data name="QqMusicLoginReady" xml:space="preserve"><value>サインインしました</value></data>
-  <data name="QqMusicSignInAgain" xml:space="preserve"><value>再度サインインしてください</value></data>
   <data name="DlcVisualCppTitle" xml:space="preserve"><value>Microsoft Visual C++ Runtime</value></data>
   <data name="DlcVisualCppPurpose" xml:space="preserve"><value>NetEase Music 拡張で必要です。</value></data>
   <data name="DlcVisualCppShared" xml:space="preserve"><value>Windows によって管理されており、他のアプリで使用される可能性があります。</value></data>

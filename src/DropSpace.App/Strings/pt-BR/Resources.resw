@@ -859,29 +859,6 @@ O download não ativa a IA nem altera o modelo ou o modo de GPU selecionado.</va
   <data name="DownloadStatePaused" xml:space="preserve"><value>Pausado</value></data>
   <data name="DownloadStateFailed" xml:space="preserve"><value>Falha no download; tentar novamente disponível</value></data>
   <data name="DownloadStateCancelled" xml:space="preserve"><value>Cancelado</value></data>
-  <data name="QqMusicCheck" xml:space="preserve"><value>Tentar novamente</value></data>
-  <data name="QqMusicCheckFailed" xml:space="preserve"><value>Não foi possível conectar. Tente novamente mais tarde.</value></data>
-  <data name="QqMusicChecking" xml:space="preserve"><value>Conectando…</value></data>
-  <data name="QqMusicCloseLogin" xml:space="preserve"><value>Fechar</value></data>
-  <data name="QqMusicCompleteLogin" xml:space="preserve"><value>Aguardando login…</value></data>
-  <data name="QqMusicLoginHelp" xml:space="preserve"><value>Faça login com QQ ou WeChat e selecione Salvar.</value></data>
-  <data name="QqMusicLoginMissing" xml:space="preserve"><value>Por favor, faça login primeiro.</value></data>
-  <data name="QqMusicLoginTitle" xml:space="preserve"><value>QQ Music login</value></data>
-  <data name="QqMusicNavigationBlocked" xml:space="preserve"><value>Esta página não está disponível.</value></data>
-  <data name="QqMusicOpening" xml:space="preserve"><value>Abrindo login…</value></data>
-  <data name="QqMusicPageFailed" xml:space="preserve"><value>Não foi possível abrir o login. Tente novamente mais tarde.</value></data>
-  <data name="QqMusicSaveFailed" xml:space="preserve"><value>Não foi possível salvar as alterações. Por favor, tente novamente.</value></data>
-  <data name="QqMusicSignIn" xml:space="preserve"><value>Faça login em QQ Music</value></data>
-  <data name="QqMusicSignOut" xml:space="preserve"><value>Sair da conta</value></data>
-  <data name="QqMusicStateConnected" xml:space="preserve"><value>Conectado</value></data>
-  <data name="QqMusicStateExpired" xml:space="preserve"><value>O login expirou. Faça login novamente.</value></data>
-  <data name="QqMusicStateRejected" xml:space="preserve"><value>Não é possível conectar-se a QQ Music. Tente novamente mais tarde.</value></data>
-  <data name="QqMusicStateSaved" xml:space="preserve"><value>Conectado</value></data>
-  <data name="QqMusicStateSignedOut" xml:space="preserve"><value>Você pode buscar letras sem fazer login. Ao entrar, pode encontrar mais resultados.</value></data>
-  <data name="QqMusicStateStorageError" xml:space="preserve"><value>Não foi possível restaurar o login. Faça login novamente.</value></data>
-  <data name="QqMusicUseLogin" xml:space="preserve"><value>Salvar</value></data>
-  <data name="QqMusicLoginReady" xml:space="preserve"><value>Conectado</value></data>
-  <data name="QqMusicSignInAgain" xml:space="preserve"><value>Faça login novamente</value></data>
   <data name="DlcVisualCppTitle" xml:space="preserve"><value>Microsoft Visual C++ Runtime</value></data>
   <data name="DlcVisualCppPurpose" xml:space="preserve"><value>Exigido pelo aprimoramento NetEase Music.</value></data>
   <data name="DlcVisualCppShared" xml:space="preserve"><value>Gerenciado pelo Windows e pode ser usado por outros aplicativos.</value></data>
