@@ -36,7 +36,7 @@ public sealed record LyricsSettings
         LyricsTranslationSource.CloudApi => CloudTranslationProfile,
         _ => Guid.Empty,
     };
-    // AI itself remains opt-in. When enabled, prefer verified GPU acceleration with CPU fallback.
+    // Built-in translation requires a verified local download. GPU acceleration can fall back to CPU.
     public bool AiLyricsGpuAccelerationEnabled { get; init; } = true;
     public LyricsGpuBackend AiLyricsGpuBackend { get; init; } = LyricsGpuBackend.Automatic;
     public string AiModelId { get; init; } = "hy-mt3-18-q8-plain-beta";

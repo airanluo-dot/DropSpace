@@ -791,7 +791,7 @@
   <data name="AiLyricsTranslating" xml:space="preserve"><value>本機翻譯...第一次完整翻譯可能需要幾分鐘。完成的翻譯逐行顯示；未完成的臺詞保留原來的歌詞。</value></data>
   <data name="AiLyricsTemporarilyUnavailable" xml:space="preserve"><value>AI翻譯暫時無法使用。原歌詞不變。</value></data>
   <data name="AiLyricsTranslationComplete" xml:space="preserve"><value>AI 翻譯準備就緒。</value></data>
-  <data name="LyricsOnlinePrivacyHelp" xml:space="preserve"><value>線上歌詞會將目前歌曲的標題、演出者、專輯與時長傳送至你允許的歌詞來源（預設優先使用網易雲音樂、不設後備來源並搜尋其餘來源）。你可隨時停用歌詞或切換來源，或選擇「本機 LRC」離線讀取。AI 歌詞翻譯全程在本機完成。</value></data>
+  <data name="LyricsOnlinePrivacyHelp" xml:space="preserve"><value>線上歌詞會將目前歌曲的標題、演出者、專輯與時長傳送至你允許的歌詞來源（預設優先使用網易雲音樂、不設後備來源並搜尋其餘來源）。你可隨時停用歌詞或切換來源，或選擇「本機 LRC」離線讀取。內建模型在本機翻譯。選擇外部服務或雲端 API 後，歌詞會傳送至該服務。</value></data>
   <data name="AiLyricsClearingCache" xml:space="preserve"><value>正在清除歌詞快取…</value></data>
   <data name="FirstRunPrivacyTitle" xml:space="preserve"><value>選擇在背景執行的內容</value></data>
   <data name="FirstRunPrivacyBody" xml:space="preserve"><value>暫存空間不需啟用剪貼簿記錄即可使用。啟用後，DropSpace 會在本機儲存複製的文字、影像與檔案參照，即使視窗已關閉並隱藏至系統匣也會持續記錄。您可以在「剪貼簿」與「設定」中暫停記錄、清除歷史記錄並調整保留規則。隱藏至系統匣不會結束程式；請選擇「結束」以停止 DropSpace。這些選擇之後都可以變更。</value></data>

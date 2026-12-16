@@ -791,7 +791,7 @@
   <data name="AiLyricsTranslating" xml:space="preserve"><value>ローカルで翻訳中… 最初の完全な翻訳には数分かかる場合があります。完成した翻訳は 1 行ずつ表示されます。未完成の行は元の歌詞を保持します。</value></data>
   <data name="AiLyricsTemporarilyUnavailable" xml:space="preserve"><value>AI 翻訳は一時的に利用できません。オリジナルの歌詞は変更されていません。</value></data>
   <data name="AiLyricsTranslationComplete" xml:space="preserve"><value>AI 翻訳の準備ができました。</value></data>
-  <data name="LyricsOnlinePrivacyHelp" xml:space="preserve"><value>オンライン歌詞では、現在の曲のタイトル、アーティスト、アルバム、再生時間を、有効にした歌詞プロバイダーに送信します。新規インストール時は NetEase を優先し、予備のプロバイダーは未設定で、ほかのプロバイダーの検索は有効です。歌詞を無効にしたり、プロバイダーを変更したり、オフラインで読むために「ローカル LRC」を選んだりできます。AI 翻訳は常にこのデバイス上で実行されます。</value></data>
+  <data name="LyricsOnlinePrivacyHelp" xml:space="preserve"><value>オンライン歌詞では、現在の曲のタイトル、アーティスト、アルバム、再生時間を、有効にした歌詞プロバイダーに送信します。新規インストール時は NetEase を優先し、予備のプロバイダーは未設定で、ほかのプロバイダーの検索は有効です。歌詞を無効にしたり、プロバイダーを変更したり、オフラインで読むために「ローカル LRC」を選んだりできます。内蔵モデルはこのデバイス上で翻訳します。外部サービスまたはクラウド API を選ぶと、歌詞はそのサービスに送信されます。</value></data>
   <data name="AiLyricsClearingCache" xml:space="preserve"><value>歌詞キャッシュを消去しています…</value></data>
   <data name="FirstRunPrivacyTitle" xml:space="preserve"><value>バックグラウンドで実行するものを選択する</value></data>
   <data name="FirstRunPrivacyBody" xml:space="preserve"><value>一時スペースは、クリップボードの記録を有効にしなくても使えます。有効にすると、DropSpace はコピーしたテキスト、画像、ファイルへの参照をローカルに保存します。ウィンドウを閉じてトレイに格納している間も記録は続きます。「クリップボード」と「設定」で、記録の一時停止、履歴の消去、保存期間の変更ができます。トレイへの格納ではアプリは終了しません。DropSpace を停止するには「終了」を選択してください。これらの設定は後から変更できます。</value></data>
