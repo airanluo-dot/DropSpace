@@ -91,11 +91,16 @@ public sealed partial class OverlayWindow
 
     private void SetTaskbarAnchor(TaskbarDockSlot? anchor)
     {
+        var previousEdge = _taskbarAnchor?.Edge;
         _taskbarAnchor = anchor;
+        if (previousEdge != anchor?.Edge) ApplyDockEdge();
+    }
+
+    private void ApplyDockEdge()
+    {
         // Floating placements grow down from their top edge. ReverseAlong only
         // changes which end of a taskbar slot is fixed, never its inward normal.
-        var edge = anchor?.Edge ?? TaskbarEdge.Top;
-        if (_glow.DockEdge == edge && CollapseChevron.SymbolKey is not null) return;
+        var edge = _taskbarAnchor?.Edge ?? TaskbarEdge.Top;
         _glow.DockEdge = edge;
         (CollapseChevron.SymbolKey, FileChevron.SymbolKey) = edge switch
         {

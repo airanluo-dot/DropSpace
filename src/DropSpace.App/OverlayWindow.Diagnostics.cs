@@ -52,6 +52,8 @@ public sealed partial class OverlayWindow
     internal object CompareGlassSampling(bool compareWidth = false) => _materialController.CompareGlassSampling(compareWidth);
     internal void FreezeGlassForDiagnosticCapture() => _materialController.FreezeGlassForDiagnosticCapture();
     internal FrameworkElement DiagnosticSurface => Surface;
+    internal (string? Collapse, string? Expand) DiagnosticChevrons =>
+        ((OtherPageCollapse.Content as Controls.DropSpaceSymbol)?.SymbolKey, FileChevron.SymbolKey);
     internal void InvokeMusicWindowWidgetForDiagnostic() => WidgetsExpanded.InvokeMusicWindowWidgetForDiagnostic();
     internal QuickRetrievalView DiagnosticRetrievalView => RetrievalView;
     internal void DiagnosticShowPage(IslandPage page)

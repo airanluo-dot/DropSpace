@@ -336,6 +336,7 @@ public sealed partial class OverlayWindow : Window
             SystemBackdrop = new IslandTransparentBackdrop();
             _nativeRegionController = new OverlayNativeRegionController(_windowHandle);
             _glow = new IslandGlowController(_windowHandle, _monitor.Scale, _dispatcher, logger);
+            ApplyDockEdge();
             _mediaViewModel.PropertyChanged += OnGlowMediaChanged;
             MusicCompact.TranslationVisibilityChanged += OnGlowTranslationVisibilityChanged;
             MusicExpanded.TranslationVisibilityChanged += OnGlowTranslationVisibilityChanged;
