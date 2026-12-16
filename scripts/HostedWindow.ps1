@@ -18,7 +18,7 @@ public static class OwnScreen {
   [DllImport("user32",EntryPoint="GetWindowLongPtrW")]static extern IntPtr Style(IntPtr w,int index);
   [DllImport("user32")]public static extern bool SetForegroundWindow(IntPtr w);
   [DllImport("user32",EntryPoint="PostMessageW")]public static extern bool Post(IntPtr w,uint msg,IntPtr arg,IntPtr data);
-  public static IntPtr Main(int pid) {
+  public static IntPtr FindOwnedWindow(int pid) {
     IntPtr selected=IntPtr.Zero; long largest=0;
     EnumWindows((w,p)=>{
       int id;

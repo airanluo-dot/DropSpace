@@ -40,7 +40,7 @@ try {
     Start-Sleep -Milliseconds 200
   }
   Start-Sleep -Seconds 3
-  $handle=[OwnScreen]::Main($app.Id)
+  $handle=[OwnScreen]::FindOwnedWindow($app.Id)
   if($handle -eq 0){throw 'Missing main window'}
   $null=[OwnScreen]::ShowWindowAsync($handle,3);$null=[OwnScreen]::SetForegroundWindow($handle)
   Set-Content "$target/start.txt" 'begin'

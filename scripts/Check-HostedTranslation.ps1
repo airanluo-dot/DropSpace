@@ -158,7 +158,7 @@ function Measure-LocalTranslation([string]$cycle) {
    while(!$app.HasExited -and !$p.HasExited -and $timer.Elapsed.TotalSeconds -lt 660){
      Start-Sleep -Milliseconds 190
      if($handle -eq 0 -and $timer.Elapsed.TotalSeconds -ge 4){
-       $handle=[OwnScreen]::Main($app.Id)
+       $handle=[OwnScreen]::FindOwnedWindow($app.Id)
        if($handle -ne 0){$null=[OwnScreen]::ShowWindowAsync($handle,3);$null=[OwnScreen]::SetForegroundWindow($handle)}
      }
      foreach($w in Get-Process -Name 'plain-lyrics-worker*' -ErrorAction SilentlyContinue){
@@ -205,7 +205,7 @@ function Measure-LocalTranslation([string]$cycle) {
               continue
            }
            Start-Sleep -Milliseconds 900
-           if($handle -eq 0){$handle=[OwnScreen]::Main($app.Id)}
+           if($handle -eq 0){$handle=[OwnScreen]::FindOwnedWindow($app.Id)}
            if($handle -eq 0){throw 'No window for model selection'}
            powershell.exe -NoLogo -NoProfile -Sta -File ./scripts/Use-HostedModelCombo.ps1 -AppId $app.Id -MainWindow $handle.ToInt64() -Folder $folder
            if(Test-Path "$folder/choice.json"){$info.choice=Get-Content "$folder/choice.json" -Raw|ConvertFrom-Json}
@@ -247,7 +247,7 @@ function Measure-LocalTranslation([string]$cycle) {
         $info.resources=@($report|Where-Object { $_.stage -in 'ai-resource-admission','ai-inference-finished' -and $_.outcome -eq 'ResourcesUnavailable' }).Count
         $info.success=$info.success -and $info.resources -eq 4 -and $info.persisted -and $info.choice.resourceNotice -and $info.choice.admission -and !$info.choice.paused
       }
-      if($handle -eq 0){$handle=[OwnScreen]::Main($app.Id)}
+      if($handle -eq 0){$handle=[OwnScreen]::FindOwnedWindow($app.Id)}
       if($handle -ne 0){
         $null=[OwnScreen]::ShowWindowAsync($handle,3);$null=[OwnScreen]::SetForegroundWindow($handle)
         Start-Sleep -Milliseconds 1300
@@ -265,7 +265,7 @@ function Measure-LocalTranslation([string]$cycle) {
  }finally{
    $info.events=$report.ToArray()
    if($app -and !$app.HasExited){
-     if($handle -eq 0){$handle=[OwnScreen]::Main($app.Id)}
+     if($handle -eq 0){$handle=[OwnScreen]::FindOwnedWindow($app.Id)}
      if($handle -ne 0){$null=[OwnScreen]::Post($handle,16,0,0)}
      if(!$app.WaitForExit(42000)){$app.Kill($true);$app.WaitForExit()}
    }

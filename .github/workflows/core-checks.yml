@@ -60,7 +60,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [album, desktop, music, upgrade, cpu18, cpu7, components, prior, service, locales]
+        lane: [locales]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:

@@ -38,7 +38,7 @@ try {
   }
   Start-Sleep -Seconds 4
   $app.Refresh()
-  $handle=[OwnScreen]::Main($app.Id)
+  $handle=[OwnScreen]::FindOwnedWindow($app.Id)
   Write-Host "Visible main window $($handle -ne 0), matches Process $($handle -eq $app.MainWindowHandle)"
   if($handle -ne 0){ $null=[OwnScreen]::ShowWindowAsync($handle,3);$null=[OwnScreen]::SetForegroundWindow($handle) }
   $actual=Get-Content "$profile/data/settings.json" -Raw | ConvertFrom-Json

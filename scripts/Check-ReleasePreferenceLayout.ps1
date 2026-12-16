@@ -95,7 +95,7 @@ foreach($language in 'en-US','zh-CN','zh-TW','ja-JP','ko-KR','de-DE','fr-FR','es
     $clock=[Diagnostics.Stopwatch]::StartNew()
     do{
        Start-Sleep -Milliseconds 300
-       $window=[OwnScreen]::Main($app.Id)
+       $window=[OwnScreen]::FindOwnedWindow($app.Id)
     }while ($window -eq [IntPtr]::Zero -and !$app.HasExited -and $clock.Elapsed.TotalSeconds -lt 35)
     if($window -eq [IntPtr]::Zero){throw 'No own window'}
     $null=[OwnScreen]::ShowWindowAsync($window,3)
