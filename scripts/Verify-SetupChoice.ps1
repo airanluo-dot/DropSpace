@@ -234,8 +234,13 @@ try{
  Verify ($r.WaitForExit(45000) -and !$r.ExitCode -and (Test-Path "$root/data/mustremain.txt")) 'Normal uninstall still preserves the data folder'
  [IO.File]::WriteAllText("$root/data/marker.txt","keep")
  Install-Silent @('/TASKS=')
- $r=Start-Process -PassThru $remover -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/PURGEDATA=1')
- Verify ($r.WaitForExit(45000) -and !$r.ExitCode -and !(Test-Path $root) -and (Test-Path "$outside/keep.txt")) 'Full uninstall uses the same boundary'
+ $remover=(Get-ChildItem "$dest/uninstall" -Filter 'unins*.exe'|Select-Object -First 1).FullName
+ $r=Start-Process -PassThru $remover -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/PURGEDATA=1',"/LOG=$work/fully.log")
+ if(!$r.WaitForExit(45000)){throw 'Uninstall timeout'}
+ for($j=0;$j -lt 15 -and (Test-Path $root);$j++){Start-Sleep -Milliseconds 200}
+ Write-Host "Purge process $($r.ExitCode) app $(Test-Path "$dest/DropSpace.exe") data $(Test-Path $root) marker $(Test-Path "$root/data/marker.txt") external $(Test-Path "$outside/keep.txt")"
+ Get-Content "$work/fully.log" | Select-String 'message|requ|error|exit|purge|code|data |script|deleting|uninstall'|ForEach-Object {$_.Line -replace '(?i)[a-z]:\\[^ ]+','PATH'} | Select-Object -Last 21
+ Verify (!$r.ExitCode -and !(Test-Path $root) -and (Test-Path "$outside/keep.txt")) 'Full uninstall uses the same boundary'
 } catch {
  foreach($w in [UserWizard]::Visible([IntPtr]::Zero,$script:owner)){
    if($script:owner -eq 0){break}
