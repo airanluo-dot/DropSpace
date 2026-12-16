@@ -90,7 +90,7 @@ jobs:
         shell: pwsh
         run: |
           $failures = @()
-          foreach($scenario in 'settings-navigation','settings-restart') {
+          foreach($scenario in 'local','beta2','module','interactive') {
             $path = "$PWD/receipts/$scenario"
             if ($scenario.StartsWith('settings-')) { $path = "$PWD/receipts/settings" }
             $env:DROPSPACE_TEST_DATA_ROOT = $null
@@ -99,6 +99,16 @@ jobs:
               {$_ -in 'baseline','interactive'} { @('--music-window-check',$path,'--music-check-focus',$scenario) }
               {$_ -in 'settings-navigation','settings-restart'} { @('--agent-integration-check',$path,'--agent-check-focus',$scenario) }
               'agent' { @('--agent-integration-check',$path) }
+              'module' {
+                $record = (Get-Content "modules/sample/fixture-catalog.json" -Raw | ConvertFrom-Json).packages[0]
+                $asset = "$PWD/.local/dropspace.sample-1.0.0-win-x64.zip"
+                $descriptor = "$PWD/.local/definition.json"
+                $record | ConvertTo-Json -Compress | Set-Content $descriptor -Encoding utf8NoBOM
+                curl.exe --fail --location --silent --show-error --retry 2 -o $asset $record.url
+                if ($LASTEXITCODE -or (Get-FileHash $asset -Algorithm SHA256).Hash -ne 'f1825c582671fa211e4445c28df426cff043fe358f96735a40fdfd2fbca3ff4f') { throw 'Module hash mismatch' }
+                $env:DROPSPACE_TEST_DATA_ROOT = Join-Path ([IO.Path]::GetTempPath()) ('DropSpace-module-ui-'+[guid]::NewGuid().ToString('N'))
+                @('--test-mode','--feature-module-ui-smoke','--module-ui-package',$asset,'--module-ui-record',$descriptor)
+              }
               {$_ -in 'en-US','zh-CN'} {
                 $env:DROPSPACE_TEST_DATA_ROOT = Join-Path ([IO.Path]::GetTempPath()) ('DropSpace-visual-'+[guid]::NewGuid().ToString('N'))
                 @('--test-mode','--music-visual-smoke','--smoke-language',$scenario)
@@ -113,7 +123,7 @@ jobs:
               if ((Test-Path "$path/ready.txt") -and !(Test-Path "$path/finish.txt")) {
                 if($scenario -eq 'interactive' -and !$probeSent){
                   $probeSent = $true
-                  foreach($command in 'session-probe','beta2-performance'){
+                  foreach($command in 'layout-check','beta2-edges','beta2-spacing','beta2-focus'){
                     $result = "$path/command-result.json"
                     [IO.File]::Delete($result)
                     [IO.File]::WriteAllText("$path/command.tmp",(@{name=$command} | ConvertTo-Json -Compress))
@@ -129,6 +139,12 @@ jobs:
             }
             if(!$p.HasExited) { $p.Kill($true); $p.WaitForExit() }
             $p.Refresh()
+            if ($scenario -eq 'module' -and (Test-Path "$env:DROPSPACE_TEST_DATA_ROOT/module-ui-evidence")) {
+              Copy-Item "$env:DROPSPACE_TEST_DATA_ROOT/module-ui-evidence" -Destination $path -Recurse
+            }
+            if ($scenario -eq 'module' -and (Test-Path "$env:DROPSPACE_TEST_DATA_ROOT/module-ui-startup-failure.json")) {
+              Copy-Item "$env:DROPSPACE_TEST_DATA_ROOT/module-ui-startup-failure.json" -Destination "$PWD/receipts/module-failed.json"
+            }
             if($env:DROPSPACE_TEST_DATA_ROOT -and (Test-Path "$env:DROPSPACE_TEST_DATA_ROOT/captures")) {
               Copy-Item "$env:DROPSPACE_TEST_DATA_ROOT/captures" -Destination $path -Recurse
             }
@@ -140,10 +156,24 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          $exe = "$PWD/.local/Beta4.exe"
+          $null = New-Item -ItemType Directory -Path .local/public
+          $exe = "$PWD/.local/public/DropSpace.exe"
           curl.exe --fail --location --silent --show-error --retry 2 -o $exe 'https://github.com/airanluo-dot/DropSpace/releases/download/v1.4.0-beta.4/DropSpace.exe'
           if ($LASTEXITCODE -or (Get-FileHash $exe -Algorithm SHA256).Hash -ne '9f82fd2aa4c1236fe6928fe2f7a23ee6c38b76916d7f0e19b18d275151765965') { throw 'Public package hash mismatch' }
           ./scripts/Check-HostedMotion.ps1 -Candidate "$PWD/.local/app/DropSpace.exe" -Baseline $exe
+      - name: Check window movement, capture and resource retirement
+        if: always()
+        shell: pwsh
+        run: |
+          ./scripts/Measure-LiquidGlass.ps1 -Executable "$PWD/.local/app/DropSpace.exe" -OutputDirectory "$PWD/receipts/glass" -Samples 1 -Tier Standard -CheckProjection -CheckMovement -CheckLifecycle
+      - name: Check download recovery on Windows
+        if: always()
+        shell: pwsh
+        run: |
+          dotnet restore tests/DropSpace.DownloadTail --locked-mode -p:Configuration=Release
+          if ($LASTEXITCODE) { throw 'DownloadTail restore' }
+          dotnet run --project tests/DropSpace.DownloadTail -c Release --no-restore
+          if ($LASTEXITCODE) { throw 'DownloadTail assertions' }
       - name: Keep fixture captures only
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
@@ -151,6 +181,9 @@ jobs:
           name: beta5-ui-${{ github.run_id }}
           path: |
             receipts/system.json
+            receipts/module-failed.json
+            receipts/glass/*/*.json
+            receipts/interactive/*/receipt.json
             receipts/b4/*
             receipts/b5/*
             receipts/*/*.png

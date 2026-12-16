@@ -17,6 +17,13 @@ public static class MotionProbe {
   [DllImport("user32")] static extern bool ClientToScreen(IntPtr w,ref Point p);
   [DllImport("user32")] static extern int GetWindowRgnBox(IntPtr w,out Rectangle r);
   [DllImport("dwmapi")] public static extern int DwmFlush();
+  [DllImport("user32",EntryPoint="SystemParametersInfoW")] static extern bool SpiGet(int key,int unused,out int value,int flags);
+  [DllImport("user32",EntryPoint="SystemParametersInfoW")] static extern bool SpiSet(int key,int unused,IntPtr value,int flags);
+  public static int Effects(){
+    int value;
+    return SpiGet(0x1042,0,out value,0) ? value : -1;
+  }
+  public static bool Animations(bool value){return SpiSet(0x1043,0,(IntPtr)(value?1:0),2);}
   public static IntPtr Overlay(int id) {
     var result=IntPtr.Zero;
     EnumWindows((h,p)=> {
@@ -137,29 +144,44 @@ function Measure-Search($exe,$name) {
   $w=[MotionProbe]::Overlay($p.Id)
   if(!$w){throw 'No visible search test overlay'}
   $initial=[MotionProbe]::Bounds($w)
-  $x=$initial[0]+30; $y=$initial[1]+1
+  $x=$initial[0]+10; $y=$initial[1]+6
+  foreach ($mode in 'cold','warm') {
+  if ($mode -eq 'warm') {
+    Send-InputCommand $run island-hide $result
+    Wait-Receipt $result $p
+    Send-InputCommand $run island-music $result
+    Wait-Receipt $result $p
+  }
   $frames=[Collections.Generic.List[object]]::new()
   Send-InputCommand $run retrieval $result
   $sw=[Diagnostics.Stopwatch]::StartNew()
   do{
    $null=[MotionProbe]::DwmFlush()
    if(![MotionProbe]::Owns($p.Id,($x+250),($y+170))){throw "Search screen not owned by diagnostic"}
-   $image=[Drawing.Bitmap]::new(500,338)
+   $image=[Drawing.Bitmap]::new(540,328)
    $g=[Drawing.Graphics]::FromImage($image)
    try{$g.CopyFromScreen($x,$y,0,0,$image.Size)}finally{$g.Dispose()}
    $frames.Add(@($sw.ElapsedMilliseconds,$image))
    if($frames.Count -gt 85){break}
-  }while($sw.ElapsedMilliseconds -lt 700)
-  foreach($f in $frames){$f[1].Save(("$dest/search-{0:d4}.png" -f $f[0]),[Drawing.Imaging.ImageFormat]::Png); $f[1].Dispose()}
+  }while($sw.ElapsedMilliseconds -lt 970)
+  foreach($f in $frames){$f[1].Save(("$dest/$mode-{0:d4}.png" -f $f[0]),[Drawing.Imaging.ImageFormat]::Png); $f[1].Dispose()}
   Wait-Receipt $result $p
-  Copy-Item $result "$dest/search.json"
+  Copy-Item $result "$dest/$mode.json"
+  }
   Send-InputCommand $run beta2-performance $result
   Wait-Receipt $result $p 55
   Copy-Item "$run/beta2-performance/receipt.json" "$dest/perf.json"
  } finally { Close-LocalCheck $p $run }
 }
+$original=[MotionProbe]::Effects()
+try {
+if($original -eq 0) { [MotionProbe]::Animations($true) }
+Write-Host "Transient runner animation setting $original -> $([MotionProbe]::Effects())"
 foreach ($item in @(@('b4',$Baseline),@('b5',$Candidate))) {
  foreach ($probe in 'Measure-Acrylic','Measure-Search') {
    try { & $probe $item[1] $item[0] } catch {Write-Warning "$($item[0]) $probe $_ at $($_.InvocationInfo.ScriptLineNumber)"}
  }
 }
+ } finally {
+ if($original -eq 0){[MotionProbe]::Animations($false)}
+ }
