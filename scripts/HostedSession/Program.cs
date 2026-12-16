@@ -42,9 +42,9 @@ try
         updater.Update();
         Emit(new { metadata = suffix });
     }
-    void Position(double seconds)
+    void Position(double seconds, double duration=282)
     {
-        var end = TimeSpan.FromSeconds(282);
+        var end = TimeSpan.FromSeconds(duration);
         controls.UpdateTimelineProperties(new SystemMediaTransportControlsTimelineProperties
         {
             StartTime = TimeSpan.Zero, MinSeekTime = TimeSpan.Zero,
@@ -56,6 +56,29 @@ try
     {
         controls.PlaybackStatus = state;
         Emit(new { state = state.ToString() });
+    }
+    if (args.Length == 2 && args[1] == "stacks")
+    {
+        Metadata("Init"); Position(12); Status(MediaPlaybackStatus.Playing);
+        await Task.Delay(200); Status(MediaPlaybackStatus.Paused); Position(12);
+        File.WriteAllText(Path.Combine(path,"ready.txt"), "ready");
+        var stall=Stopwatch.StartNew();
+        while (!File.Exists(Path.Combine(path,"start.txt")) && stall.Elapsed.TotalSeconds < 80)
+            await Task.Delay(60);
+        if(!File.Exists(Path.Combine(path,"start.txt")))return 4;
+        Status(MediaPlaybackStatus.Playing);
+        foreach(var entry in File.ReadAllLines(Path.Combine(path,"playlist.txt")))
+        {
+            var count=int.Parse(entry.Split('-')[0]);
+            var position=12.23;
+            Metadata(entry); Position(position, 3*count);
+            var t=Stopwatch.StartNew();
+            await Task.Delay(900);Position(position+t.Elapsed.TotalSeconds, 3*count);
+            await Task.Delay(1650);
+        }
+        Status(MediaPlaybackStatus.Stopped);
+        controls.IsEnabled=false;
+        return 0;
     }
     if (args.Length == 2 && args[1] == "translate")
     {
