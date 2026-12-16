@@ -298,6 +298,18 @@ internal static class MusicVisualSmoke
         var progress = Descendants(expanded).OfType<Slider>().Single(element => element.Name == "Progress");
         progress.Value += 10;
         if (!expanded.HasPendingSeekWork) failures.Add("The visible seek fixture did not create pending work.");
+        var original = media.Session;
+        var version = media.TrackRevision;
+        media.Session = original with { Timeline = original.Timeline with { End = original.Timeline.End + TimeSpan.FromSeconds(1) } };
+        if (media.TrackRevision != version || media.LyricsLines.Count == 0)
+            failures.Add("Ordinary duration rounding retired the current track.");
+        media.Session = original with { Timeline = original.Timeline with { End = TimeSpan.FromSeconds(230) } };
+        media.Session = original;
+        expanded.RefreshForPresentation();
+        if (media.LyricsLines.Count != 0 || expanded.HasPendingSeekWork || media.TrackRevision == version)
+            failures.Add("A same-title recording change revived a retired lyric or seek.");
+        progress.Value += 10;
+        if (!expanded.HasPendingSeekWork) failures.Add("The current recording lost control of its slider.");
         expanded.SetActive(false);
         var seekWorkRetired = !expanded.HasPendingSeekWork;
         progress.Value += 1;

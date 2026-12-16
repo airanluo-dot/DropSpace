@@ -39,7 +39,7 @@ public sealed partial class ExpandedIslandMusicView : UserControl
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _seekCommitTimer;
     private uint? _activePointerId;
     private double? _queuedSeekSeconds;
-    private string _trackIdentity = string.Empty;
+    private long _trackRevision = -1;
     private string _lyricViewportText = string.Empty;
     private readonly MediaTimeline _timeline = new();
     private bool _contentDirty = true;
@@ -182,10 +182,10 @@ public sealed partial class ExpandedIslandMusicView : UserControl
         _updating = true;
         try
         {
-            var trackIdentity = _view.Session.TrackIdentity;
-            if (!string.Equals(_trackIdentity, trackIdentity, StringComparison.Ordinal))
+            var trackRevision = _view.TrackRevision;
+            if (_trackRevision != trackRevision)
             {
-                _trackIdentity = trackIdentity;
+                _trackRevision = trackRevision;
                 _lyricViewportText = string.Empty;
                 CancelSeekInteraction();
             }
@@ -371,7 +371,7 @@ public sealed partial class ExpandedIslandMusicView : UserControl
     {
         var revision = _seekInteraction.Revision;
         // The session may change after input but before the next rendered frame.
-        if (CanRender && _view is { } view && _trackIdentity == view.Session.TrackIdentity && view.SeekCommand.CanExecute(seconds))
+        if (CanRender && _view is { } view && _trackRevision == view.TrackRevision && view.SeekCommand.CanExecute(seconds))
             await view.SeekCommand.ExecuteAsync(seconds);
         _seekInteraction.FinishRequest(revision);
         RequestRender();
