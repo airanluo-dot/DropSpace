@@ -195,8 +195,10 @@ public sealed class AiLyricsService : IDisposable
 
     public async Task DownloadAsync(string modelId, bool consent, IProgress<double>? progress, CancellationToken token, IProgress<DropSpace.Core.Downloads.TrackProgress>? transferProgress = null)
     {
-        if (AiLyricsModelCatalog.FindSelectable(modelId) is null)
-            throw new ArgumentException("This legacy model is available only for removal.", nameof(modelId));
+        var model = AiLyricsModelCatalog.FindRunnable(modelId);
+        if (model is null || AiLyricsModelCatalog.IsPrevious(model) &&
+            await _models.InspectAsync(modelId, token).ConfigureAwait(false) is not { HasArtifacts: true, IsInstalled: false })
+            throw new ArgumentException("Only incomplete previous Q8 downloads can be resumed.", nameof(modelId));
         await _models.DownloadAsync(modelId, consent, progress, token, RuntimeExtractionMiB * 1_048_576, transferProgress).ConfigureAwait(false);
         InvalidateNativeResource(modelId);
         ModelDownloaded?.Invoke(this, new NativeLyricsResourceChanged(modelId));

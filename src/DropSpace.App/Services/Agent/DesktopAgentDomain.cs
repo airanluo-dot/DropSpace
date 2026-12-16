@@ -92,7 +92,7 @@ public sealed class DesktopAgentDomain : AppAgentDomain
             if(next.Lyrics.TranslationSource==LyricsTranslationSource.BuiltIn && next.Lyrics.AiTranslationEnabled &&
                 (!previous.Lyrics.AiTranslationEnabled || next.Lyrics.AiModelId!=previous.Lyrics.AiModelId))
             {
-                if(!dlc.Packages.Any(p=>p.Package.Id==next.Lyrics.AiModelId && p.State==DlcPackageState.Installed))
+                if(dlc.InstalledModelFor(next.Lyrics.AiModelId) is null)
                     return await PendingAsync(desktop,"DLC","install_ai_lyrics_model",new { command="dlc.download",id=next.Lyrics.AiModelId });
                 if(!previous.Lyrics.Enabled && next.Lyrics.Mode==LyricsMode.Online &&
                     !await desktop.ConfirmAsync("settings.ai_online_lyrics",strings.Get("LyricsOnlinePrivacyHelp"),t))return Result(new { status="cancelled" });

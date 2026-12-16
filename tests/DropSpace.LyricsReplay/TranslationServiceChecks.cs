@@ -47,6 +47,22 @@ internal static class TranslationServiceChecks
             check(normalized.AiModelId == AiLyricsModelCatalog.UpgradeSelection(previous.Id) &&
                 normalized with { AiModelId = old.AiModelId } == old, "Model tier retains GPU preferences " + previous.Name);
         }
+        var modelFolder = Directory.CreateDirectory(Path.Combine(folder, "previous-models")).FullName;
+        using (var packages = new AiModelPackageService(modelFolder))
+        {
+            var old = AiLyricsModelCatalog.PreviousPlain;
+            var current = AiLyricsModelCatalog.ExperimentalPlain;
+            File.WriteAllBytes(Path.Combine(modelFolder, old.Sha256 + ".gguf"), [0]);
+            var inspected = await packages.InspectAsync(old.Id, token);
+            check(inspected is { HasArtifacts: true, IsInstalled: false } &&
+                packages.ResolveInstalledSelection(current.Id) == current.Id,
+                "A truncated previous model is repairable and never activated");
+            await packages.DeleteAsync(old.Id, token);
+            File.WriteAllBytes(Path.Combine(modelFolder, old.Sha256 + ".partial"), [1, 2, 3]);
+            inspected = await packages.InspectAsync(old.Id, token);
+            check(inspected is { HasArtifacts: true, IsInstalled: false, InstalledBytes: 3 } &&
+                !packages.HasArtifacts(current.Id), "Previous Q8 partial remains separate from its replacement");
+        }
         var native = new LyricsSettings { Enabled = true, AiTranslationEnabled = true, AiLyricsGpuAccelerationEnabled = true };
         check(LyricsReloadPolicy.UsesNativeResource(native, AiLyricsModelCatalog.PreviousPlain.Id) &&
             !LyricsReloadPolicy.UsesNativeResource(native, AiLyricsModelCatalog.ExperimentalLargePlain.Id) &&

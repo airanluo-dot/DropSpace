@@ -14,13 +14,14 @@ public sealed class AiModelDlcProvider(AiLyricsService service) : IDlcPackagePro
             AiLyricsModelCatalog.IsPrevious(model) ? "TranslationPreviousPurpose" :
             model.Id == AiLyricsModelCatalog.ExperimentalLargePlain.Id ? "DlcLargeModelPurpose" :
             AiLyricsModelCatalog.FindSelectable(model.Id) is not null ? "DlcModelPurpose" : "DlcLegacyModelPurpose",
-            model.Bytes, AiLyricsModelCatalog.FindSelectable(model.Id) is not null,
-            AiLyricsModelCatalog.FindSelectable(model.Id) is not null ? "github.com/airanluo-dot/DropSpace" : model.DownloadUri.Host + "/" + string.Join('/', model.DownloadUri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).Take(2))))
+            model.Bytes, AiLyricsModelCatalog.FindRunnable(model.Id) is not null,
+            AiLyricsModelCatalog.FindRunnable(model.Id) is not null ? "github.com/airanluo-dot/DropSpace" : model.DownloadUri.Host + "/" + string.Join('/', model.DownloadUri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).Take(2)))
+        { ResumeOnly = AiLyricsModelCatalog.IsPrevious(model) })
         .ToArray();
 
     internal static string? CpuMemoryHint(string id, IAppStringLocalizer strings)
     {
-        if (AiLyricsModelCatalog.FindSelectable(id) is not { } model) return null;
+        if (AiLyricsModelCatalog.FindRunnable(id) is not { } model) return null;
         var gib = CpuInferenceMemoryPolicy.RequiredForModel(model) / (1024d * 1024 * 1024);
         return strings.Format("AiLyricsCpuMemoryHint", gib.ToString("0.##", strings.Culture));
     }
