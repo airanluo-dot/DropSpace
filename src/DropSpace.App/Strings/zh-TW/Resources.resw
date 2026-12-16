@@ -583,6 +583,7 @@
   <data name="WidgetsEditorHelp" xml:space="preserve"><value>按一下下方的小工具即可加入。選取後可拖曳或用方向鍵移動，也能調整大小。</value></data>
   <data name="WidgetsExpandedMode" xml:space="preserve"><value>展開·4行×8列</value></data>
   <data name="LyricsSecondary" xml:space="preserve"><value>顯示第二行歌詞</value></data>
+  <data name="LyricsSecondaryHint" xml:space="preserve"><value>開啟後，音樂頁和動態島會顯示已有的譯文。</value></data>
   <data name="WidgetSettingsName" xml:space="preserve"><value>設定捷徑</value></data>
   <data name="WidgetBattery.Text" xml:space="preserve"><value>電源</value></data>
   <data name="ClipboardIslandPin.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>切換固定狀態</value></data>
@@ -753,7 +754,8 @@
   <data name="AiLyricsNotNow" xml:space="preserve"><value>稍後再說</value></data>
   <data name="AiLyricsChecking" xml:space="preserve"><value>檢查下載的模型...</value></data>
   <data name="AiLyricsReady" xml:space="preserve"><value>已下載 · 可以使用</value></data>
-  <data name="AiLyricsNeedsDownload" xml:space="preserve"><value>在開啟 AI 翻譯之前下載此模型。</value></data>
+  <data name="AiLyricsNeedsDownload" xml:space="preserve"><value>下載此模型後即可在本機翻譯。</value></data>
+  <data name="AiLyricsInstalledAlternative" xml:space="preserve"><value>已安裝 {0}，可在上方選取。</value></data>
   <data name="AiLyricsDownloading" xml:space="preserve"><value>正在下載模型...先前的進度將在可用時還原。</value></data>
   <data name="AiLyricsVerifying" xml:space="preserve"><value>模型已下載，正在驗證…</value></data>
   <data name="AiLyricsDownloadComplete" xml:space="preserve"><value>模型已下載並驗證。準備使用。</value></data>

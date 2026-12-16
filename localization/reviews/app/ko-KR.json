@@ -2524,8 +2524,8 @@
       "7a86050c2252863da5a4362a9a8db42125ded13781f40d92d48b3c7330d411fa"
     ],
     "AiLyricsNeedsDownload": [
-      "50935b0d562481502208fc767dc8cb378a491693c0818de95661559c279a883e",
-      "13fbff9365b1474810ac7fdc3e62281d983fc26b36fc2da0d2c538585201ad7e"
+      "2def5102c7d5cad41ab80218c229d25d37fe7b4f221adefc169be855a99de767",
+      "1bf42e3fdf4fa7e31d8dc5322175d15a92b283b477929e85ec0ed842f6505c9f"
     ],
     "AiLyricsDownloading": [
       "af37f3de484abf82943ac75bf379cd157983d031d4f39d31fe5679916f7fa600",
@@ -4590,21 +4590,31 @@
     "Installer.CustomMessages.CleanInstallBlocked": [
       "24426606056867f2a43f7ef7ef543756c4ca7f2f58e319143bc737ce35d4a63e",
       "f7626c4db2fc07700df6a5f9492a3c0a70c63964afbfeec45888d893a8ae37a3"
+    ],
+    "LyricsSecondaryHint": [
+      "74293cb72de58a6b73a955de7f0fea2af9c91749bbff71636fb701155f574d95",
+      "cce290b00453238472365ffb5c3d861d9bc4b0e5868931c5babdc24b92d9fec4"
+    ],
+    "AiLyricsInstalledAlternative": [
+      "337accee07f3cd0f1f45663a89bb111c7cf800576926f0568e4d0d8588a31be9",
+      "2b39cc2ad459c221a78752c7bc17ae4d9bddac45536e2bfbc5c0a7ec4bf34bfd"
+    ],
+    "MusicWindowSeekLine": [
+      "8afb3d56764e228e2d1054829a053d94fe36b9e60e4ef5b1b3ff456b5a8355dd",
+      "570381f5bbfca382c25e39b50b516adf8cddeb1d34a1db0b10a76b6d7bbf2d5b"
     ]
   },
-  "reviewedBy": "Codex, ko-KR installer opt-in, shared-data warning, explicit confirmation and recovery messages",
-  "reviewedAt": "2026-12-16T21:01:37.533Z",
+  "reviewedBy": "Codex, ko-KR lyric seeking, translation visibility and model availability",
+  "reviewedAt": "2026-12-16T22:53:14.646Z",
   "initialReviewMethod": "app_resources: initial machine-assisted UI translations with regional/context/high-risk review; authored installer custom UI; no automatic semantic certification",
   "latestReviewScope": {
     "ids": [
-      "Installer.CustomMessages.CleanInstallGroup",
-      "Installer.CustomMessages.CleanInstallTask",
-      "Installer.CustomMessages.CleanInstallWarning",
-      "Installer.CustomMessages.CleanInstallFailed",
-      "Installer.CustomMessages.CleanInstallTitle",
-      "Installer.CustomMessages.CleanInstallBlocked"
+      "LyricsSecondaryHint",
+      "AiLyricsNeedsDownload",
+      "AiLyricsInstalledAlternative",
+      "MusicWindowSeekLine"
     ],
-    "reviewedBy": "Codex, ko-KR installer opt-in, shared-data warning, explicit confirmation and recovery messages",
-    "reviewedAt": "2026-12-16T21:01:37.533Z"
+    "reviewedBy": "Codex, ko-KR lyric seeking, translation visibility and model availability",
+    "reviewedAt": "2026-12-16T22:53:14.646Z"
   }
 }

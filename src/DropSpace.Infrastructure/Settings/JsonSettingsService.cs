@@ -348,9 +348,16 @@ public sealed class JsonSettingsService : ISettingsService
         if (fields.TryGetValue(nameof(AppSettings.Lyrics), out var lyrics) && lyrics.ValueKind == JsonValueKind.Object)
             foreach (var property in lyrics.EnumerateObject()) lyricsFields.Add(property.Name);
         var previousLyrics = settings.Lyrics ?? new LyricsSettings();
+        // Until Beta 7 the window and the Island shared one visibility switch.
+        // Missing legacy fields used to be false, including the AI opt-in.
+        var secondary = lyricsFields.Contains(nameof(LyricsSettings.SecondaryLyrics)) && previousLyrics.SecondaryLyrics;
         var persistedLyrics = previousLyrics with
         {
             Enabled = lyricsFields.Contains(nameof(LyricsSettings.Enabled)) && previousLyrics.Enabled,
+            AiTranslationEnabled = lyricsFields.Contains(nameof(LyricsSettings.AiTranslationEnabled)) && previousLyrics.AiTranslationEnabled,
+            SecondaryLyrics = secondary,
+            ShowMusicWindowTranslation = lyricsFields.Contains(nameof(LyricsSettings.ShowMusicWindowTranslation))
+                ? previousLyrics.ShowMusicWindowTranslation : secondary,
             SearchRemainingProviders = lyricsFields.Contains(nameof(LyricsSettings.SearchRemainingProviders)) && previousLyrics.SearchRemainingProviders,
         };
         if (persistedLyrics != settings.Lyrics) settings = settings with { Lyrics = persistedLyrics };

@@ -2524,8 +2524,8 @@
       "1349ed2be72e006e8a87879b8acc32db90566e42f84f4996eecd6d0932d9639f"
     ],
     "AiLyricsNeedsDownload": [
-      "50935b0d562481502208fc767dc8cb378a491693c0818de95661559c279a883e",
-      "fd8b0d694f1f12a4ce2820ff9cbb20a30b3a218d5060f29b0bf45a887182a312"
+      "2def5102c7d5cad41ab80218c229d25d37fe7b4f221adefc169be855a99de767",
+      "4cf6b2235a43dcfc0b1142172878e28a0622eff9ffec355a76d9ce49e8fb04e3"
     ],
     "AiLyricsDownloading": [
       "af37f3de484abf82943ac75bf379cd157983d031d4f39d31fe5679916f7fa600",
@@ -4590,21 +4590,31 @@
     "Installer.CustomMessages.CleanInstallBlocked": [
       "24426606056867f2a43f7ef7ef543756c4ca7f2f58e319143bc737ce35d4a63e",
       "15b45d81a50d1027ee79a85a0f275f233ae9a30b7928c18c27d13a5b59624840"
+    ],
+    "LyricsSecondaryHint": [
+      "74293cb72de58a6b73a955de7f0fea2af9c91749bbff71636fb701155f574d95",
+      "9313ec7f80e65c229457b557cad99a924b3d1f2b5f8b89e5fda243d18b2ba4e0"
+    ],
+    "AiLyricsInstalledAlternative": [
+      "337accee07f3cd0f1f45663a89bb111c7cf800576926f0568e4d0d8588a31be9",
+      "c2bcbc389dd815a30e96e3fd3a3667d606e20dc2f8c99f27e8b89f290f32b335"
+    ],
+    "MusicWindowSeekLine": [
+      "8afb3d56764e228e2d1054829a053d94fe36b9e60e4ef5b1b3ff456b5a8355dd",
+      "21b598fb3c0dc5642570bd23cafeb8a53699324b663527d1edc1dc39de0fb0f7"
     ]
   },
-  "reviewedBy": "Codex, de-DE installer opt-in, shared-data warning, explicit confirmation and recovery messages",
-  "reviewedAt": "2026-12-16T21:01:38.143Z",
+  "reviewedBy": "Codex, de-DE lyric seeking, translation visibility and model availability",
+  "reviewedAt": "2026-12-16T22:53:12.706Z",
   "initialReviewMethod": "app_resources: initial machine-assisted UI translations with regional/context/high-risk review; authored installer custom UI; no automatic semantic certification",
   "latestReviewScope": {
     "ids": [
-      "Installer.CustomMessages.CleanInstallGroup",
-      "Installer.CustomMessages.CleanInstallTask",
-      "Installer.CustomMessages.CleanInstallWarning",
-      "Installer.CustomMessages.CleanInstallFailed",
-      "Installer.CustomMessages.CleanInstallTitle",
-      "Installer.CustomMessages.CleanInstallBlocked"
+      "LyricsSecondaryHint",
+      "AiLyricsNeedsDownload",
+      "AiLyricsInstalledAlternative",
+      "MusicWindowSeekLine"
     ],
-    "reviewedBy": "Codex, de-DE installer opt-in, shared-data warning, explicit confirmation and recovery messages",
-    "reviewedAt": "2026-12-16T21:01:38.143Z"
+    "reviewedBy": "Codex, de-DE lyric seeking, translation visibility and model availability",
+    "reviewedAt": "2026-12-16T22:53:12.706Z"
   }
 }

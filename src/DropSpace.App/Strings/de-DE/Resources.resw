@@ -583,6 +583,7 @@ Es wird nichts automatisch geöffnet.</value></data>
   <data name="WidgetsEditorHelp" xml:space="preserve"><value>Klicke unten auf ein Widget, um es hinzuzufügen. Wähle es aus, um die Größe zu ändern oder es per Maus oder Pfeiltasten zu verschieben.</value></data>
   <data name="WidgetsExpandedMode" xml:space="preserve"><value>Erweitert · 4 Zeilen × 8 Spalten</value></data>
   <data name="LyricsSecondary" xml:space="preserve"><value>Sekundäre Liedtexte anzeigen</value></data>
+  <data name="LyricsSecondaryHint" xml:space="preserve"><value>Aktivieren, um Übersetzungen auf der Musikseite und in der Dynamic Island anzuzeigen.</value></data>
   <data name="WidgetSettingsName" xml:space="preserve"><value>Verknüpfung zu Einstellungen</value></data>
   <data name="WidgetBattery.Text" xml:space="preserve"><value>Energie</value></data>
   <data name="ClipboardIslandPin.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Anheften umschalten</value></data>
@@ -753,7 +754,8 @@ Ein Modell wird auf diesen Computer heruntergeladen. Die Internetverbindung wird
   <data name="AiLyricsNotNow" xml:space="preserve"><value>Nicht jetzt</value></data>
   <data name="AiLyricsChecking" xml:space="preserve"><value>Heruntergeladene Modelle werden überprüft…</value></data>
   <data name="AiLyricsReady" xml:space="preserve"><value>Heruntergeladen · einsatzbereit</value></data>
-  <data name="AiLyricsNeedsDownload" xml:space="preserve"><value>Laden Sie dieses Modell herunter, bevor Sie die KI-Übersetzung aktivieren.</value></data>
+  <data name="AiLyricsNeedsDownload" xml:space="preserve"><value>Laden Sie dieses Modell für die lokale Übersetzung herunter.</value></data>
+  <data name="AiLyricsInstalledAlternative" xml:space="preserve"><value>{0} ist installiert. Sie können das Modell oben auswählen.</value></data>
   <data name="AiLyricsDownloading" xml:space="preserve"><value>Das Modell wird heruntergeladen… Der vorherige Fortschritt wird fortgesetzt, sofern verfügbar.</value></data>
   <data name="AiLyricsVerifying" xml:space="preserve"><value>Download erhalten. Überprüfung des Modells…</value></data>
   <data name="AiLyricsDownloadComplete" xml:space="preserve"><value>Modell heruntergeladen und überprüft. Gebrauchsfertig.</value></data>

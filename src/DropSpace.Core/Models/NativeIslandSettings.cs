@@ -22,8 +22,8 @@ public sealed record IslandActivitySettings
 public sealed record LyricsSettings
 {
     public long CacheMaximumBytes { get; init; } = 1_000_000_000;
-    public bool AiTranslationEnabled { get; init; }
-    public LyricsTranslationSource TranslationSource { get; init; }
+    public bool AiTranslationEnabled { get; init; } = true;
+    public LyricsTranslationSource TranslationSource { get; init; } = LyricsTranslationSource.BuiltIn;
     // IDs refer to per-user protected profiles. No addresses, tokens or drafts
     // are serialized into settings, exported preferences or Agent responses.
     public Guid LocalTranslationProfile { get; init; }
@@ -60,7 +60,8 @@ public sealed record LyricsSettings
     [System.Text.Json.Serialization.JsonIgnore]
     public LyricsSelectionMode SelectionMode { get; init; } = LyricsSelectionMode.Rules;
     public bool ShowMusicWindowNextLyric { get; init; }
-    public bool SecondaryLyrics { get; init; }
+    public bool SecondaryLyrics { get; init; } = true;
+    public bool ShowMusicWindowTranslation { get; init; } = true;
     public bool ShowAiLyricsLabel { get; init; } = true;
     public bool WordSyncedHighlighting { get; init; } = true;
     public int DelayMilliseconds { get; init; }
