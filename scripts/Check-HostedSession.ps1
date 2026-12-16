@@ -97,7 +97,7 @@ try {
   Start-Sleep -Milliseconds 500
   Set-Content "$target/start.txt" 'Begin'
   $clock.Restart()
-  $minimized=$false; $restored=$false;$sampleIndex=0
+  $minimized=$false; $restored=$false;$sampleIndex=0;$dragged=$false
   $times=@(1800,4700,7650,8450,9610,10400,11600,13900,19900,21400,22400,23300)
   while(!$publisher.HasExited -and !$app.HasExited -and $clock.Elapsed.TotalSeconds -lt 40) {
     if (!$minimized -and (Test-Path "$target/minimize.txt")){
@@ -112,6 +112,11 @@ try {
         $null=[OwnScreen]::ShowWindowAsync($handle,3)
         $null=[OwnScreen]::SetForegroundWindow($handle)
       }
+    }
+    if (!$dragged -and (Test-Path "$target/seek.txt")){
+      $dragged=$true
+      powershell.exe -NoProfile -File ./scripts/Use-HostedSlider.ps1 -AppId $app.Id -MainWindow $handle.ToInt64() -Folder $target
+      if($LASTEXITCODE) { throw 'Interactive fixture slider operation' }
     }
     if($sampleIndex -lt $times.Count -and $clock.ElapsedMilliseconds -ge $times[$sampleIndex]){
       $sampleIndex++

@@ -24,7 +24,12 @@ try
     controls.IsEnabled = true;
     controls.IsPlayEnabled = true;
     controls.IsPauseEnabled = true;
-    controls.PlaybackPositionChangeRequested += (_, e) => Emit(new { seekTo = e.RequestedPlaybackPosition.TotalMilliseconds });
+    var requests = System.Threading.Channels.Channel.CreateUnbounded<TimeSpan>();
+    controls.PlaybackPositionChangeRequested += (_, e) =>
+    {
+        Emit(new { seekTo = e.RequestedPlaybackPosition.TotalMilliseconds });
+        requests.Writer.TryWrite(e.RequestedPlaybackPosition);
+    };
     controls.ButtonPressed += (_, e) => Emit(new { button = e.Button.ToString() });
     controls.PlaybackRate = 1;
     void Metadata(string suffix)
@@ -106,7 +111,20 @@ try
         await Task.Delay(55);
         Read();
     }
-    await Task.Delay(500);
+    File.WriteAllText(Path.Combine(path,"seek.txt"), "fixture controls");
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(14));
+    for (int i=0; i<2; i++)
+    {
+        var requested = await requests.Reader.ReadAsync(timeout.Token);
+        if (i == 0 && Math.Abs(requested.TotalSeconds - 120) > 4 || i == 1 && Math.Abs(requested.TotalSeconds - 45) > .5)
+            throw new InvalidOperationException("The app sent an unexpected seek");
+        await Task.Delay(150);
+        Position(requested.TotalSeconds);
+        await Task.Delay(60);
+        Read();
+    }
+    await Task.Delay(800);
+    if (requests.Reader.TryPeek(out _)) throw new InvalidOperationException("Duplicate seek");
     Status(MediaPlaybackStatus.Stopped);
     controls.IsEnabled = false;
     Emit(new { complete = true });

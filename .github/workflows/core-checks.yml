@@ -86,30 +86,20 @@ jobs:
           if ($LASTEXITCODE) {throw 'Restore failed'}
           dotnet publish $project -c Debug --no-restore -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:AppxPackageSigningEnabled=false -p:GenerateAppxPackageOnBuild=false -p:PublishSingleFile=false -o "$PWD/.local/app"
           if ($LASTEXITCODE) {throw 'Publish failed'}
-      - name: Check out the original internal sample inputs
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          ref: e2f15f3c4824d0bbb181f9846c8ba1c5612b1659
-          path: .local/fixture-source
-          persist-credentials: false
-      - name: Reproduce committed sample in an isolated build
+      - name: Exercise a manual SMTC publisher through real Windows subscription
         shell: pwsh
         run: |
-          Push-Location .local/fixture-source/modules/sample
-          try {
-            if ((git rev-parse HEAD).Trim() -ne "e2f15f3c4824d0bbb181f9846c8ba1c5612b1659") { throw 'Expected the archived fixture input' }
-            '{"sdk":{"version":"10.0.401","rollForward":"disable"}}' | Set-Content global.json -Encoding utf8NoBOM
-            dotnet --version
-            ./Build-Package.ps1
-          } finally { Pop-Location }
-          Copy-Item .local/fixture-source/modules/sample/artifacts/package.json receipts/worker.json
-          Copy-Item .local/fixture-source/modules/sample/artifacts/dropspace.sample-1.0.0-win-x64.zip .local/
+          dotnet restore scripts/HostedSession --locked-mode
+          if ($LASTEXITCODE) { throw 'Test-only publisher restore' }
+          dotnet publish scripts/HostedSession -c Release --no-restore -o "$PWD/.local/player"
+          if ($LASTEXITCODE) { throw 'Test-only publisher publish' }
+          ./scripts/Check-HostedSession.ps1 -Candidate "$PWD/.local/app/DropSpace.exe"
       - name: Exercise isolated XAML, playback and list fixtures
         if: always()
         shell: pwsh
         run: |
           $failures = @()
-          foreach($scenario in 'batch-selection','timers','module') {
+          foreach($scenario in 'batch-selection','en-US','zh-CN','island-edges','local') {
             $path = "$PWD/receipts/$scenario"
             if ($scenario.StartsWith('settings-')) { $path = "$PWD/receipts/settings" }
             $env:DROPSPACE_TEST_DATA_ROOT = $null
@@ -180,6 +170,7 @@ jobs:
             receipts/module-failed.json
             receipts/smtc/??*.jsonl
             receipts/smtc/timing.json
+            receipts/smtc/controls.json
             receipts/worker.json
             receipts/smoke.json
             receipts/glass/*/*.json
