@@ -676,7 +676,6 @@ public sealed partial class OverlayWindow : Window
         _presentationSnapshot = snapshot;
         var previousAnchor = _taskbarAnchor;
         RefreshTaskbarAnchor();
-        _glow.DockEdge = _taskbarAnchor?.Edge ?? TaskbarEdge.Top;
         // A new monitor has no measured slot yet. Its first visible frame should
         // already be at the dock, including a cold start from a drag or hotkey.
         if (!_isVisible && isActiveWindow && activationEnabled && TaskbarPlacementEnabled &&
@@ -2191,7 +2190,7 @@ public sealed partial class OverlayWindow : Window
         SetClipboardPresentationActive(false);
         ResetMotionBlur();
         _suppressedForPlacementEdit = false;
-        _taskbarAnchor = null;
+        SetTaskbarAnchor(null);
         _placementEdit.Arm(savedOriginal, projectedStart);
         _placementEditActive = true;
         _isActiveWindow = true;
