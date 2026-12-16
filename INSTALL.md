@@ -18,6 +18,14 @@ AppId: E11EC281-BCE7-4F98-8EEF-2387E202CF0F
 
 Program files and user data are separate. The selected install directory contains `DropSpace.exe` and the uninstaller. Database, settings, Clipboard payloads, cache, logs, backups and quarantine remain below `%LOCALAPPDATA%\DropSpace` for installed, portable and MSIX builds.
 
+## Clean install
+
+To start over, run `DropSpaceSetup.exe` interactively and select **App data → Clean install** on the additional tasks page. Review the selection, click **Install** and confirm the permanent deletion. The confirmation defaults to **No**. Setup never remembers this option. Silent installs and the updater always keep user data.
+
+This resets all DropSpace editions sharing the current Windows profile. It permanently clears `%LOCALAPPDATA%\DropSpace`, including the database, stored copies, clipboard history, settings, backups, device and agent authorizations, caches, old sign-in files, models and optional components. It also removes DropSpace's startup value and its saved translation credentials from Windows Credential Manager. It leaves the system clipboard, original files, exports outside the data folder and external applications alone. Back up any copies you need outside the data folder first.
+
+Setup checks for a running instance, locked data and an unsafe installation path before installation. Deletion runs only after the program files install successfully. If cleanup fails partway, close the app and any open files and repeat the clean install. Deleted data cannot be recovered by the installer.
+
 ## Windows Share identity
 
 DropSpace's permanent external-location package identity is:
@@ -38,7 +46,7 @@ On first run, DropSpace asks whether to record the clipboard locally and start a
 
 Normal uninstall removes program files, the Start Menu/Desktop shortcuts, DropSpace install metadata and any future DropSpace-owned startup/protocol entries, but preserves `%LOCALAPPDATA%\DropSpace` for reinstall.
 
-The uninstaller also presents “Also delete all DropSpace local data and settings”. Selecting it deletes the exact `%LOCALAPPDATA%\DropSpace` app-owned root. It never reads `dropspace.db` for deletion targets and never follows Temporary Space references, so original files and folders elsewhere are outside the deletion scope. A signed Setup also unregisters `AiranLuo.DropSpace.Identity` in both uninstall modes so no orphan Share Target remains.
+The uninstaller also presents “Also delete all DropSpace local data and settings”. Selecting it removes DropSpace translation credentials and deletes the exact `%LOCALAPPDATA%\DropSpace` app-owned root. It never reads `dropspace.db` for deletion targets and never follows Temporary Space references, so original files and folders elsewhere are outside the deletion scope. A signed Setup also unregisters `AiranLuo.DropSpace.Identity` in both uninstall modes so no orphan Share Target remains.
 
 Silent equivalents for isolated automation are:
 
