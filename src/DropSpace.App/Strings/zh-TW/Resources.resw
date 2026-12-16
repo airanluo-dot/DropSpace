@@ -885,6 +885,9 @@
   <data name="DlcPackageProgress" xml:space="preserve"><value>{0}下載進度</value></data>
   <data name="DlcPackageAction" xml:space="preserve"><value>{0}：{1}</value></data>
   <data name="DlcOperationFailed" xml:space="preserve"><value>無法完成此操作，請再試一次。</value></data>
+  <data name="DlcUpdateWorker" xml:space="preserve"><value>更新</value></data>
+  <data name="DlcUpdateAvailable" xml:space="preserve"><value>有可用更新</value></data>
+  <data name="DlcCudaReuse" xml:space="preserve"><value>現有 NVIDIA 函式庫通過驗證後，只需下載 {0} MiB 的 CUDA 推論程式。完整修復最多下載 {1} MiB。</value></data>
   <data name="DlcCudaPurpose" xml:space="preserve"><value>在相容的 NVIDIA GPU 上離線 AI 歌詞加速；重複使用已安裝的模型。</value></data>
   <data name="DlcCudaUnsupported" xml:space="preserve"><value>需要相容的 NVIDIA 驅動程式。</value></data>
   <data name="DownloadCustom" xml:space="preserve"><value>下載自訂檔案</value></data>

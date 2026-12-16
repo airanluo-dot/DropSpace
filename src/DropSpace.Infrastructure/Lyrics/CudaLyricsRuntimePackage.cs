@@ -36,6 +36,7 @@ public sealed class CudaLyricsRuntimePackage
     private readonly string _root;
     private readonly HttpRangeDownloader _downloads;
     private readonly Lazy<Inventory> _inventory;
+    private volatile bool _needsRepair;
     private readonly Func<string, Stream?> _openResource;
 
     private sealed record FileEntry(string Name, long Bytes, string Sha256);
@@ -146,7 +147,7 @@ public sealed class CudaLyricsRuntimePackage
     });
 
     private bool CurrentInstalled(Inventory inventory) =>
-        Present(inventory.Directory, inventory.Binaries) && Present(inventory.Directory, inventory.Notices);
+        !_needsRepair && Present(inventory.Directory, inventory.Binaries) && Present(inventory.Directory, inventory.Notices);
 
     public bool HasInstalledFiles => HasCompatibleFiles(null);
 
@@ -186,7 +187,13 @@ public sealed class CudaLyricsRuntimePackage
             foreach (var file in legacy ? Previous : inventory.Binaries)
             {
                 var input = await VerifyAsync(directory, file, token).ConfigureAwait(false);
-                if (input is null) throw new InvalidDataException("Missing or invalid CUDA component.");
+                if (input is null)
+                {
+                    // Fail closed for this component. The independent embedded
+                    // CPU worker can still run after releasing all GPU handles.
+                    if (!legacy) _needsRepair = true;
+                    throw new IOException("CUDA installation needs repair.");
+                }
                 leases.Add(input);
             }
             token.ThrowIfCancellationRequested();
@@ -260,7 +267,12 @@ public sealed class CudaLyricsRuntimePackage
                 any = true;
                 bytes = checked(bytes + new FileInfo(path).Length);
             }
-            return new DlcPackageInspection(installed, any, bytes);
+            var canUpdate = !installed && !_needsRepair && Present(PreviousDirectory, Previous) &&
+                inventory.Binaries.Skip(1).SequenceEqual(Previous.Skip(1));
+            return new DlcPackageInspection(installed, any, bytes)
+            {
+                UpdateDownloadBytes = canUpdate ? inventory.Worker.Zip.Bytes : null,
+            };
         }
         finally { ExtractionGate.Release(); }
     }, token);
@@ -315,6 +327,7 @@ public sealed class CudaLyricsRuntimePackage
                 completed += package.Zip.Bytes;
             }
             if (missing.Count != 0) throw Invalid();
+            _needsRepair = false;
             progress?.Report(1);
         }
         finally { ExtractionGate.Release(); }

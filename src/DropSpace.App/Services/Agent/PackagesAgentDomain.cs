@@ -18,12 +18,15 @@ public sealed class PackagesAgentDomain : AppAgentDomain
         string Module(JsonElement a) { var id=String(a,"id",max:128);if(!modules.Snapshots.Any(p=>p.Installation.Id==id))throw new AppAgentCommandException("not_found","Official module not found.");return id; }
         string PackageConfirmation(string id, bool download)
         {
-            var p=dlc.Packages.First(x=>x.Package.Id==id).Package;
+            var snapshot=dlc.Packages.First(x=>x.Package.Id==id);
+            var p=snapshot.Package;
             var size=p.DownloadBytes is { } bytes ? strings.Format("DlcSizeFormat",(bytes/1_000_000_000d).ToString("0.00",strings.Culture),bytes.ToString("N0",strings.Culture)) : strings.Get("DlcUnknownSize");
             var details=download ? strings.Format("DlcDownloadConfirm",p.Name,size) : strings.Format("DlcDeleteConfirm",p.Name);
+            if(download && snapshot.Installation?.UpdateDownloadBytes is not null)
+                details=p.Name+"\n\n"+DlcProgressPresentation.ReuseHint(strings,snapshot);
             if(download && p.Source is { } source)details+="\n\n"+strings.Format("DlcSource",source);
             if((download?p.DownloadConfirmationResourceKey:p.DeleteConfirmationResourceKey) is { } notice)details+="\n\n"+strings.Get(notice);
-            if(!download && id==main.Settings.Lyrics.AiModelId && main.Settings.Lyrics.AiTranslationEnabled)details+="\n\n"+strings.Get("DlcDeleteEnabledModel");
+            if(!download && dlc.IsActiveModel(id,main.Settings.Lyrics))details+="\n\n"+strings.Get("DlcDeleteEnabledModel");
             return details;
         }
         Add("downloads.list","Read ordinary downloads and bounded completed history (limit 0..500).",false,"historyLimit:integer",(a,t)=>Value(new { downloads.RecoveryError,tasks=downloads.GetVisibleTasks(Integer(a,"historyLimit",100,0,500)) }));

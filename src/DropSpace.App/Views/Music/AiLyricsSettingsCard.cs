@@ -273,10 +273,13 @@ public sealed partial class AiLyricsSettingsCard : UserControl
     {
         if (!ShouldOfferCuda() || !IsCurrent(generation)) return;
         _cudaPromptShown = true;
+        var package = _dlc.Packages.First(item => item.Package.Id == CudaId);
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot, Title = _strings.Get("AiLyricsCudaTitle"),
-            Content = _strings.Format("AiLyricsCudaDownloadBody", (_dlc.Packages.First(item => item.Package.Id == CudaId).Package.DownloadBytes.GetValueOrDefault() / 1_048_576d).ToString("0.0", _strings.Culture)),
+            Content = package.Installation?.UpdateDownloadBytes is not null
+                ? DlcProgressPresentation.ReuseHint(_strings, package)
+                : _strings.Format("AiLyricsCudaDownloadBody", (package.Package.DownloadBytes.GetValueOrDefault() / 1_048_576d).ToString("0.0", _strings.Culture)),
             PrimaryButtonText = _strings.Get("AiLyricsCudaComponents"), CloseButtonText = _strings.Get("AiLyricsNotNow"),
             DefaultButton = ContentDialogButton.Close,
         };
@@ -288,7 +291,10 @@ public sealed partial class AiLyricsSettingsCard : UserControl
     private bool CudaAvailable => _dlc.Packages.Any(item => item.Package.Id == CudaId && item.Installation?.CanDownload == true);
     private bool ShouldOfferCuda() => IsBuiltIn && CudaAvailable && _editor.Settings.Lyrics.AiLyricsGpuAccelerationEnabled &&
         _editor.Settings.Lyrics.AiLyricsGpuBackend != LyricsGpuBackend.Vulkan &&
-        _dlc.Packages.Any(item => item.Package.Id == CudaId && item.State == DlcPackageState.Available && item.Package.CanDownload);
+        _dlc.Packages.Any(item => item.Package.Id == CudaId && item.State == DlcPackageState.Available && item.Package.CanDownload &&
+            (item.Installation?.UpdateDownloadBytes is null ||
+                _dlc.Packages.Any(model => model.Package.Id == _editor.Settings.Lyrics.AiModelId &&
+                    model.State == DlcPackageState.Installed)));
 
     private void OnModelSelected(object sender, SelectionChangedEventArgs args)
     {

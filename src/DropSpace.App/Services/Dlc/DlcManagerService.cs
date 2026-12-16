@@ -1,4 +1,6 @@
 using DropSpace.Core.Downloads;
+using DropSpace.Core.Models;
+using DropSpace.Core.Lyrics;
 using DropSpace.Core.Abstractions;
 using Microsoft.Extensions.Logging;
 using DropSpace.Infrastructure.Storage;
@@ -84,6 +86,18 @@ public sealed class DlcManagerService : IAsyncDisposable
         {
             lock (_sync) return _snapshots.Values.Where(item => item.Package.CanDownload ||
                 item.Installation?.HasArtifacts == true).ToArray();
+        }
+    }
+
+    public bool IsActiveModel(string id, LyricsSettings lyrics)
+    {
+        if (!lyrics.Enabled || !lyrics.AiTranslationEnabled || lyrics.TranslationSource != LyricsTranslationSource.BuiltIn)
+            return false;
+        lock (_sync)
+        {
+            bool Installed(string key) => _snapshots.TryGetValue(key, out var current) && current.Installation?.IsInstalled == true;
+            return Installed(lyrics.AiModelId) ? id == lyrics.AiModelId :
+                AiLyricsModelCatalog.PreviousFor(lyrics.AiModelId)?.Id == id && Installed(id);
         }
     }
 

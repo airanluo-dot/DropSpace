@@ -228,15 +228,18 @@ public sealed class DlcPage : UserControl
         try
         {
             var download = action == DlcPackageAction.Download;
-            var title = _strings.Get(download ? "DlcDownload" : "DlcDelete");
+            var title = _strings.Get(download ? snapshot.Installation?.UpdateDownloadBytes is not null
+                ? "DlcUpdateWorker" : "DlcDownload" : "DlcDelete");
             var content = download ? _strings.Format("DlcDownloadConfirm", snapshot.Package.Name,
                 PackageCard.Size(_strings, snapshot.Package.DownloadBytes)) : _strings.Format("DlcDeleteConfirm", snapshot.Package.Name);
+            if (download && snapshot.Installation?.UpdateDownloadBytes is not null)
+                content = snapshot.Package.Name + "\n\n" + DlcProgressPresentation.ReuseHint(_strings, snapshot);
             if (download && AiModelDlcProvider.CpuMemoryHint(id, _strings) is { } memoryHint)
                 content += "\n\n" + memoryHint;
             if (download && snapshot.Package.Source is { } source) content += "\n\n" + _strings.Format("DlcSource", source);
             if ((download ? snapshot.Package.DownloadConfirmationResourceKey : snapshot.Package.DeleteConfirmationResourceKey) is { } notice)
                 content += "\n\n" + _strings.Get(notice);
-            if (!download && id == _editor.Settings.Lyrics.AiModelId && _editor.Settings.Lyrics.AiTranslationEnabled)
+            if (!download && _manager.IsActiveModel(id, _editor.Settings.Lyrics))
                 content += "\n\n" + _strings.Get("DlcDeleteEnabledModel");
             var dialog = new ContentDialog
             {
@@ -316,7 +319,9 @@ public sealed class DlcPage : UserControl
             _name.Text = item.Package.Name;
             _purpose.Text = _strings.Get(item.Package.PurposeResourceKey);
             _size.Text = _strings.Format("DlcInstalledSize", Size(_strings, item.Installation?.InstalledBytes));
-            if (item.Package.CanDownload) _size.Text += "\n" + _strings.Format("DlcDownloadSize", Size(_strings, item.Package.DownloadBytes));
+            if (item.Installation?.UpdateDownloadBytes is not null)
+                _size.Text += "\n" + DlcProgressPresentation.ReuseHint(_strings, item);
+            else if (item.Package.CanDownload) _size.Text += "\n" + _strings.Format("DlcDownloadSize", Size(_strings, item.Package.DownloadBytes));
             var downloading = item.State is DlcPackageState.Downloading or DlcPackageState.Canceling;
             var key = item.State switch
             {
@@ -329,7 +334,8 @@ public sealed class DlcPage : UserControl
                 {
                     DlcPackageAction.Download => "DlcDownloadFailed", DlcPackageAction.Delete => "DlcDeleteFailed", _ => "DlcInspectFailed",
                 },
-                _ => item.WasCanceled ? "DlcCanceled" : item.Installation?.HasArtifacts == true ? "DlcIncomplete" : "DlcNotInstalled",
+                _ => item.WasCanceled ? "DlcCanceled" : item.Installation?.UpdateDownloadBytes is not null ? "DlcUpdateAvailable" :
+                    item.Installation?.HasArtifacts == true ? "DlcIncomplete" : "DlcNotInstalled",
             };
             var status = item.State == DlcPackageState.Downloading && item.Transfer is { } transfer
                 ? DlcProgressPresentation.Describe(transfer, _strings) : _strings.Get(key);
@@ -342,7 +348,8 @@ public sealed class DlcPage : UserControl
             _progress.IsIndeterminate = item.Progress is null || item.Progress >= 1 || item.State == DlcPackageState.Canceling;
             _progress.Value = (item.Progress ?? 0) * 100;
             var canDownload = item.Package.CanDownload && item.Installation is { CanDownload: true };
-            UpdateButton(_download, item.WasCanceled || item.Installation?.HasArtifacts == true ? "DlcResume" : "DlcDownload",
+            UpdateButton(_download, item.Installation?.UpdateDownloadBytes is not null && !item.WasCanceled ? "DlcUpdateWorker" :
+                item.WasCanceled || item.Installation?.HasArtifacts == true ? "DlcResume" : "DlcDownload",
                 item.Installation?.IsInstalled != true && item.State != DlcPackageState.Failed && !downloading && item.Package.CanDownload, !busy && canDownload, item.Package.Name);
             UpdateButton(_delete, "DlcDelete", item.Installation is { HasArtifacts: true, CanDelete: true } && !downloading, !busy, item.Package.Name);
             _retryAction = item.FailedAction ?? DlcPackageAction.Inspect;
