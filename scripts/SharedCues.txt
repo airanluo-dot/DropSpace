@@ -1,0 +1,61 @@
+// Independently specified source and user offsets. These controls share the
+            // same production MediaViewModel. This check does not stand in for audio.
+            var pageView = new MediaExpandedView { ViewModel = media, Width = 520, Height = 340 };
+            var upright = new MediaCompactView { ViewModel = media, Width=56, Height=360 };
+            upright.SetAvailableWidth(56);
+            upright.SetTaskbarLayout(360, 4, true);
+            var panels = new StackPanel {Orientation=Orientation.Horizontal};
+            panels.Children.Add(pageView);
+            panels.Children.Add(upright);
+            var verifyWindow=new Window { Content=panels };
+            try
+            {
+                verifyWindow.Activate();
+                media.Settings=media.Settings with {
+                    IslandActivity=media.Settings.IslandActivity with {ShowLyricsInCompact=true,ShowSpectrum=false},
+                    IslandAppearance=media.Settings.IslandAppearance with {ShowVerticalTaskbarLyrics=true},
+                    Lyrics=media.Settings.Lyrics with {WordSyncedHighlighting=true, DelayMilliseconds=500}
+                };
+                await UntilAsync(()=>upright.IsLoaded&&pageView.IsLoaded);
+                var measured=new List<object>();
+                foreach(var variant in new[]{"wide","tall"})
+                {
+                    ResizeMusicDips(window,variant=="wide"?1000:460,variant=="wide"?620:750);
+                    await UntilAsync(()=>music.GetState().Portrait==(variant=="tall")&&!music.GetState().TransitionRunning,8000);
+                    foreach(var title in new[]{"A","B","A"})
+                    {
+                        var content="[offset:250]\n"+string.Join("\n",Enumerable.Range(0,16).Select(i=>$"[00:{2*i:D2}.00]<00:{2*i:D2}.00>{title}<00:{2*i+1:D2}.00>{i:D2}"));
+                        var source=LyricsParser.Parse(content,LyricsProviderKind.LocalLrc);
+                        media.Session=media.Session with {TrackTitle=title,PlaybackState=MediaPlaybackState.Paused};
+                        media.SetLyricsDocument(source);
+                        media.LyricsStatus=LyricsQueryStatus.Found;
+                        foreach(var at in new[]{1250,7820,19500,18470,3130,30030,150})
+                        {
+                            // Effective cue time is raw+250ms file offset+500ms user setting.
+                            int index=(at+750)/2000;
+                            var expected=title+index.ToString("D2");
+                            var relative=TimeSpan.FromMilliseconds(at);
+                            media.Position=media.Session.Timeline.Start+relative;
+                            var frame=timeline.GetFrame(source,relative,media.Settings.Lyrics.DelayMilliseconds,out var row);
+                            media.SetLyricFrame(frame,row);
+                            await Task.Delay(120);
+                            var layout=JsonSerializer.SerializeToElement(window.LayoutSnapshot);
+                            var normal=((TextBlock)compact.FindName("BaseLine")).Text;
+                            var vertical=((VerticalLyricColumn)upright.FindName("VerticalOriginal")).Line;
+                            var large=((TextBlock)expanded.FindName("OriginalLyric")).Text;
+                            var page=((TextBlock)pageView.FindName("OriginalLyric")).Text;
+                            var standalone=layout.GetProperty("LyricAnchor").GetInt32();
+                            var actualWord=frame.WordIndex;
+                            var visible=((StackPanel)upright.FindName("VerticalLyrics")).Visibility==Visibility.Visible;
+                            var witness=new {title,at,expected,variant,normal,vertical,large,page,standalone,actualWord,visible,
+                                framePosition=media.Position.TotalSeconds,model=media.CurrentLyricIndex};
+                            measured.Add(witness);
+                            check(visible && normal==expected && vertical==expected && large==expected && page==expected && standalone==index &&
+                                media.CurrentLyricIndex==index && actualWord==((at+750)/1000)%2,"shared-cues",
+                                "A single offset-adjusted line on all five surfaces "+variant+" "+expected,witness);
+                        }
+                    }
+                }
+                check(measured.Count==42,"shared-cues","All episodes were observed",measured.Count);
+            }
+            finally{verifyWindow.Close();}
