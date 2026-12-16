@@ -158,15 +158,47 @@ function Verify([bool]$Actual,[string]$Meaning){
  Write-Host "OK $Meaning"
  $checks|ConvertTo-Json -AsArray|Set-Content receipts/clean.json
 }
+$profileId=[guid]::NewGuid().ToString('N')
+$name="DropSpace/Translation/$profileId"
+$orphan='DropSpace/Translation/'+[guid]::NewGuid().ToString('N')
+$other="DropSpace/Translation/qa-$profileId"
+$startup='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$keepName="Keep-$profileId"
+if(Test-Path $startup){if((Get-ItemProperty $startup).DropSpace){throw 'Unexpected startup setting'}}else{$null=New-Item -Path $startup -Force}
+Set-ItemProperty $startup -Name DropSpace -Value 'TestOnly'
+Set-ItemProperty $startup -Name $keepName -Value 'Keep'
+function Has-QAEntry([string]$Name){
+ $s=& "$env:WINDIR\System32\cmdkey.exe" "/list:$Name"
+ return ($s -join ' ').Contains($Name)
+}
+foreach($id in $name,$orphan,$other){
+ & "$env:WINDIR\System32\cmdkey.exe" "/generic:$id" '/user:isolated-profile' '/pass:disposable-fixture'|Out-Null
+ if($LASTEXITCODE -or !(Has-QAEntry $id)){throw 'Unable to stage synthetic Windows test credential'}
+}
+foreach($s in 'AiLyrics/Connections','AiLyrics/Models','AiLyrics/Runtime','Agent','cache/lyrics','payloads','Modules','Downloads','Updates','backups','exports','quarantine','data/QqMusic'){
+ $null=New-Item -Type Directory -Path "$root/$s" -Force
+ [IO.File]::WriteAllText("$root/$s/marker.txt",'owned')
+}
+[IO.File]::WriteAllText("$root/AiLyrics/Connections/$profileId.bin",'synthetic profile')
+[IO.File]::WriteAllText("$root/data/dropspace.db",'fixture')
+$outside="$work/Original"
+$null=New-Item -Type Directory $outside
+[IO.File]::WriteAllText("$outside/keep.txt",'external')
+$null=New-Item -ItemType Junction -Path "$root/data/link" -Target $outside
+[IO.File]::WriteAllText("$root/data/settings.json",(@{lyrics=@{localLrcDirectory=$outside}}|ConvertTo-Json))
 try{
  Wiz-Start 'interactive' @()
  Wiz-Ready 'interactive' $true
  Wiz-Dialog 'decline' 7
  Verify (Test-Path "$root/data/marker.txt") 'Declining does not reset a profile'
+ Verify ((Has-QAEntry $name) -and (Has-QAEntry $orphan) -and (Get-ItemProperty $startup).DropSpace -eq 'TestOnly') 'Decline preserves the credentials and startup value'
  Wiz-Click (Wiz-Button $form '^Install$')
  Wiz-Dialog 'accept' 6
  Wiz-Finish 'accept'
  Verify (!(Test-Path $root)) 'The confirmed interactive reset clears the data root'
+ Verify (!(Has-QAEntry $name) -and !(Has-QAEntry $orphan) -and (Has-QAEntry $other)) 'Only the exact app translation target format is cleared, including an orphan'
+ Verify ((Get-ItemProperty $startup).$keepName -eq 'Keep' -and !(Get-ItemProperty $startup).DropSpace) 'Only DropSpace startup state was cleared'
+ Verify ([IO.File]::ReadAllText("$outside/keep.txt") -eq 'external') 'External originals survive a nested directory junction and a custom path'
  Verify (Test-Path "$dest/DropSpace.exe") 'New application payload remains installed'
  $null=New-Item -ItemType Directory "$root/data"
  [IO.File]::WriteAllText("$root/data/marker.txt","keep")
