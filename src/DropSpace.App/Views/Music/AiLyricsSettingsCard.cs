@@ -232,7 +232,13 @@ public sealed partial class AiLyricsSettingsCard : UserControl
                     if (!await ConfirmSourceAsync(lyrics.TranslationSource, saved.Connection.BaseUrl, token)) return;
                 }
             }
-            if (enable && IsBuiltIn && !await EnsureInstalledAsync(model, generation, token)) return;
+            if (enable && IsBuiltIn)
+            {
+                await _dlc.RefreshModelsAsync().WaitAsync(token);
+                if (!IsCurrent(generation) || !IsBuiltIn) return;
+                model = ModelForActivation(_editor.Settings.Lyrics.AiModelId);
+                if (_dlc.InstalledModelFor(model.Id) is null) { _openDlc(); return; }
+            }
             if (enable && ShouldOfferCuda()) await OfferCudaAsync(generation, token);
             await SaveAsync(generation, settings => settings with
             {
@@ -301,8 +307,13 @@ public sealed partial class AiLyricsSettingsCard : UserControl
         if (_syncing || _models.SelectedItem is not ComboBoxItem { Tag: AiLyricsModelDescriptor model }) return;
         StartOperation(async (generation, token) =>
         {
-            // A missing replacement cannot silently interrupt the current working model.
-            if (_editor.Settings.Lyrics.AiTranslationEnabled && !await EnsureInstalledAsync(model, generation, token)) return;
+            // Deliberately choosing a missing replacement still opens its download page.
+            if (_dlc.InstalledModelFor(model.Id) is null &&
+                (_editor.Settings.Lyrics.AiTranslationEnabled || ModelForActivation(model.Id) != model))
+            {
+                _openDlc();
+                return;
+            }
             await SaveAsync(generation, settings => settings with { Lyrics = settings.Lyrics with { AiModelId = model.Id } });
         });
     }
@@ -376,13 +387,13 @@ public sealed partial class AiLyricsSettingsCard : UserControl
         }
     }
 
-    private Task<bool> EnsureInstalledAsync(AiLyricsModelDescriptor model, int generation, CancellationToken token)
+    // Preview the only usable tier without writing a preference on download.
+    // Commit the same choice only when the user actually enables translation.
+    private AiLyricsModelDescriptor ModelForActivation(string preferred)
     {
-        token.ThrowIfCancellationRequested();
-        if (!IsCurrent(generation)) return Task.FromResult(false);
-        if (_dlc.InstalledModelFor(model.Id) is not null) return Task.FromResult(true);
-        _openDlc();
-        return Task.FromResult(false);
+        var selected = AiLyricsModelCatalog.FindSelectable(preferred) ?? AiLyricsModelCatalog.ExperimentalPlain;
+        if (_dlc.InstalledModelFor(selected.Id) is not null) return selected;
+        return AiLyricsModelCatalog.All.FirstOrDefault(m => _dlc.InstalledModelFor(m.Id) is not null) ?? selected;
     }
 
     private async Task<bool> SaveAsync(int generation, Func<AppSettings, AppSettings> change)
@@ -465,19 +476,19 @@ public sealed partial class AiLyricsSettingsCard : UserControl
             _retryGpu.IsEnabled = !_busy && !_inspecting;
             // Retain the candidate while a settings operation is running.
             if (!_busy)
+            {
+                var id = settings.AiTranslationEnabled ? settings.AiModelId : ModelForActivation(settings.AiModelId).Id;
                 _models.SelectedItem = _models.Items.OfType<ComboBoxItem>().FirstOrDefault(item =>
-                    item.Tag is AiLyricsModelDescriptor model && model.Id == settings.AiModelId) ?? _models.Items.OfType<ComboBoxItem>().FirstOrDefault();
+                    item.Tag is AiLyricsModelDescriptor model && model.Id == id) ?? _models.Items[0];
+            }
             var selected = SelectedModel();
             var package = _dlc.Packages.FirstOrDefault(item => item.Package.Id == selected.Id);
-            var installed = package?.State == DlcPackageState.Installed;
+            var installedId = _dlc.InstalledModelFor(selected.Id);
+            var installed = installedId is not null;
             var details = _strings.Format("AiLyricsModelDetails", selected.Name, SizeLabel(selected), SourceLabel(selected)) + "\n" + ModelHelp(selected);
             if (AiModelDlcProvider.CpuMemoryHint(selected.Id, _strings) is { } memoryHint) details += "\n" + memoryHint;
-            if (!installed && AiLyricsModelCatalog.PreviousFor(selected.Id) is { } previous &&
-                _dlc.Packages.Any(item => item.Package.Id == previous.Id && item.State == DlcPackageState.Installed))
-            {
-                installed = true;
+            if (AiLyricsModelCatalog.PreviousFor(selected.Id) is { } previous && installedId == previous.Id)
                 details += "\n" + _strings.Format("TranslationPreviousTier", previous.Name, selected.Name);
-            }
             _details.Text = details;
             _status.Text = package?.State is DlcPackageState.Downloading or DlcPackageState.Canceling or DlcPackageState.Removing or DlcPackageState.Failed
                 ? _strings.Get(package.State switch
