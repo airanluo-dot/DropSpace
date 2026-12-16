@@ -346,6 +346,8 @@ internal static partial class BetaUiDiagnostics
                 ActionStep("open-duration-menu", () => Invoke(durationButton));
                 await WaitStep("duration-menu-open", () => menu.IsOpen);
                 var submenu = menu.Items.OfType<MenuFlyoutSubItem>().Single();
+                await WaitStep("duration-presenter", () => submenu.IsLoaded && submenu.ActualWidth > 0);
+                await WaitForStablePeerBoundsAsync(submenu, "timer-" + id + "-root-bounds", receipt, token);
                 var submenuPeer = FrameworkElementAutomationPeer.CreatePeerForElement(submenu)
                     ?? throw new InvalidOperationException("Duration submenu has no real automation peer.");
                 ActionStep("expand-duration-submenu", () =>
@@ -362,8 +364,9 @@ internal static partial class BetaUiDiagnostics
                     stage = "timer-menu-expanded", timer = id.ToString(), popup = Bounds(popup, popup),
                     choice = Bounds(choice, popup), menuOpen = menu.IsOpen,
                 });
-                await CaptureAsync(popup, "timer-menu-" + id, receipt, token);
+                await WaitForStablePeerBoundsAsync(popup, "timer-" + id + "-submenu-bounds", receipt, token);
                 await CaptureDesktopAsync(overlay, popup, "timer-menu-" + id, receipt, token);
+                await CaptureAsync(popup, "timer-menu-" + id, receipt, token);
                 Stage(receipt, "timer-" + id + "-choice-automation-pattern");
                 var choicePeer = FrameworkElementAutomationPeer.CreatePeerForElement(choice)
                     ?? throw new InvalidOperationException("Duration choice has no real automation peer.");
@@ -432,8 +435,8 @@ internal static partial class BetaUiDiagnostics
         BetaUiDiagnosticReceipt receipt, CancellationToken token)
     {
         Stage(receipt, "batch-seed-and-realize");
-        var anchorItem = await repository.AddSpaceTextAsync(new("Diagnostic trailing row", Guid.NewGuid().ToString("N"),
-            ItemKind.Text, "Diagnostic trailing row", DetectedSubtype.Plain, DetectionConfidence.High, null), cancellationToken: token);
+        var anchorItem = await repository.AddSpaceTextAsync(new("Diagnostic trailing row 中文检索", Guid.NewGuid().ToString("N"),
+            ItemKind.Text, "Diagnostic trailing row 中文检索", DetectedSubtype.Plain, DetectionConfidence.High, null), cancellationToken: token);
         var batch = Guid.NewGuid();
         for (var index = 0; index < 3; index++)
         {
@@ -460,6 +463,9 @@ internal static partial class BetaUiDiagnostics
             return Descendants(current).OfType<Button>().Single(button =>
                 ReferenceEquals(button.Tag, header) && button.Content is string text && text == header.BatchToggleLabel);
         }
+        Require(page.RowAt(list) is null && page.RowAt(Toggle()) is null &&
+            ReferenceEquals(page.RowAt(list.ContainerFromItem(header)), header),
+            "Only the originating row can own the double-tap action.");
         Invoke(Toggle());
         await WaitAtStageAsync(receipt, "batch-expanded-members-realized", () => cards.All(card => card.IsBatchMemberVisible) &&
             cards.All(card => list.ContainerFromItem(card) is ListViewItem { ActualHeight: > 0, Visibility: Visibility.Visible }), token);
@@ -509,5 +515,20 @@ internal static partial class BetaUiDiagnostics
             hiddenMembers = cards.Count(card => !card.IsBatchMemberVisible), scale = page.XamlRoot.RasterizationScale,
         });
         await CaptureAsync(page, "batch-collapsed-selection", receipt, token);
+
+        // Real editor and query, simulated composition boundaries, no installed IME required.
+        var search = Descendants(page).OfType<AutoSuggestBox>().Single(box => box.Name == "SearchBox");
+        Require(search.Focus(FocusState.Keyboard), "The collection search did not take keyboard focus.");
+        await WaitAtStageAsync(receipt, "search-editor", () => page.SearchInput.Observing, token);
+        page.SearchInput.Begin();
+        search.Text = "zhong";
+        await Task.Delay(180, token);
+        Require(main.SearchText.Length == 0 && main.Items.Count == 4, "An uncommitted composition replaced the list.");
+        search.Text = "中文检索";
+        page.SearchInput.Complete();
+        await WaitAtStageAsync(receipt, "search-committed", () => main.Items.Count == 1 &&
+            main.Items[0].Id == anchor.Id && main.SearchText == "中文检索", token);
+        search.Text = string.Empty;
+        await WaitAtStageAsync(receipt, "search-cleared", () => main.SearchText.Length == 0 && main.Items.Count == 4, token);
     }
 }

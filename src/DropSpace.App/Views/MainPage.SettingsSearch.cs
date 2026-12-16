@@ -85,9 +85,13 @@ public sealed partial class MainPage
             }
         }
 
+        var composition = new SearchComposition(SettingsFind, () => Suggest(SettingsFind));
         SettingsFind.TextChanged += (box, args) =>
         {
-            if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
+            if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput && !composition.Active) Suggest(box);
+        };
+        void Suggest(AutoSuggestBox box)
+        {
             ++searchRevision;
             var text = box.Text.Trim();
             if (text.Length == 0) { box.ItemsSource = null; return; }
@@ -104,9 +108,10 @@ public sealed partial class MainPage
             box.ItemsSource = results.Length == 0
                 ? new[] { new SettingHit("", "", _strings.Get("SearchNoMatches"), null, null) }
                 : results;
-        };
+        }
         SettingsFind.QuerySubmitted += async (box, args) =>
         {
+            if (composition.Active) return;
             var hit = args.ChosenSuggestion as SettingHit ?? (box.ItemsSource as SettingHit[])?.FirstOrDefault();
             if (hit is null || hit.Key.Length == 0) return;
             var revision = ++searchRevision;

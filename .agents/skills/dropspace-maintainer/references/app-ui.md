@@ -3,7 +3,7 @@
 ## Product surfaces
 
 - The main window has Space, Clipboard, Pinned and Music, with Settings in the navigation
-  footer. Item search runs within the current collection. See `src/DropSpace.App/Views`
+  footer. Item search spans collections and preserves source labels. See `src/DropSpace.App/Views`
   and `src/DropSpace.App/ViewModels`. `CardRows` publishes replacements to the main list
   and Island retrieval. The main list keeps folded members in its underlying projection.
 - Compact and expanded Island views live in `src/DropSpace.App/Views/Island`.
