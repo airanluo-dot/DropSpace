@@ -60,8 +60,9 @@ try
     if (args.Length == 2 && args[1] == "translate")
     {
         var watchdog=Stopwatch.StartNew();
-        var cue=Path.Combine(path,"lantern.txt");
-        var last=File.Exists(cue) ? "Lantern" : "Blue";
+        var cue=Path.Combine(path,"fixture.txt");
+        var last=File.Exists(cue) ? File.ReadAllText(cue).Trim() : "Blue";
+        if (last is not ("Lantern" or "Blue" or "Automatic" or "Vulkan" or "Cuda")) return 9;
         Metadata(last); Position(12); Status(MediaPlaybackStatus.Playing);
         await Task.Delay(200);
         Status(MediaPlaybackStatus.Paused); Position(12);

@@ -58,6 +58,21 @@ $songs=@{
   Red=@("Who closed the shop on Saturday?","The last cup stayed in the cupboard.","I can hear you in the empty kitchen.","She rang twice but nobody came.","All our coats came home together.","Who closed the shop on Saturday?")
   Lantern=@("我把晚霞缝进了袖口。","他并非没来，只是没敲门。","别替我原谅你自己。","欠你的那场雪，来年再还。","我倒着数，数到一就放手。","我把晚霞缝进了袖口。")
 }
+foreach($item in 'Automatic','Vulkan','Cuda'){
+  $songs[$item]=$songs.Red.Clone()
+  $songs[$item][3]=switch($item){
+    'Automatic'{'The boat arrived before the tide.'}
+    'Vulkan'{'I am the last to open my eyes.'}
+    'Cuda'{'Tonight the bridge has no reflection.'}
+  }
+}
+$weightWrite=(Get-Item $weights).LastWriteTimeUtc
+if($Lane -eq 'cpu18'){
+   $null=New-Item -ItemType Directory "$root/old"
+   $reference="$root/old/DropSpace.exe"
+   curl.exe --fail --silent --show-error --location --retry 2 -o $reference 'https://github.com/airanluo-dot/DropSpace/releases/download/v1.4.0-beta.4/DropSpace.exe'
+   if ($LASTEXITCODE -or (Get-FileHash $reference).Hash -ne '9f82fd2aa4c1236fe6928fe2f7a23ee6c38b76916d7f0e19b18d275151765965') { throw 'Wrong baseline' }
+}
 foreach($name in $songs.Keys){
   $lines=@("[ti:Transport $name]",'[ar:Frozen Fixture]','[al:QA Session]')
   for($i=0;$i -lt 6;$i++){
@@ -70,8 +85,18 @@ foreach($name in $songs.Keys){
 function Measure-LocalTranslation([string]$cycle) {
  $folder="$root/$cycle"
  $null=New-Item -ItemType Directory $folder
- if($cycle -eq 'en') { $settings.LyricsTranslationTarget=0;Set-Content "$folder/lantern.txt" 'en' }
- $settings | ConvertTo-Json -Depth 6 | Set-Content "$root/data/settings.json" -Encoding utf8NoBOM
+ $exe=if($cycle -eq 'beta4'){$reference}else{$Candidate}
+ $backends=@{Automatic=0;Vulkan=1;Cuda=2}
+ $gpu=$backends.ContainsKey($cycle)
+ $song=if($cycle -in 'beta4','upgrade'){'Lantern'}elseif($gpu){$cycle}else{'Blue'}
+ Set-Content "$folder/fixture.txt" $song -Encoding utf8NoBOM
+ $settings.LyricsTranslationTarget=[int]($song -ne 'Lantern')
+ $settings.Lyrics.AiLyricsGpuAccelerationEnabled=$gpu
+ $settings.Lyrics.AiLyricsGpuBackend=if($gpu){$backends[$cycle]}else{1}
+ if ($cycle -notin 'upgrade','restart') {
+    $settings | ConvertTo-Json -Depth 6 | Set-Content "$root/data/settings.json" -Encoding utf8NoBOM
+ }
+ $knownLogLines=@(Get-ChildItem "$root/logs" -File -ErrorAction SilentlyContinue | ForEach-Object {Get-Content $_.FullName}).Count
  $env:DROPSPACE_LYRICS_TRACE=$null
  $env:DROPSPACE_TEST_DATA_ROOT=$null
  $info=[ordered]@{cycle=$cycle;exit=$null;peakWorkerBytes=0;stale=0;changes=0;events=@();cacheHit=$false;success=$false}
@@ -82,6 +107,7 @@ function Measure-LocalTranslation([string]$cycle) {
  $timer=[Diagnostics.Stopwatch]::StartNew()
  $handle=0
  $selected=$null
+ $workerNames=@{}
  try {
    while(!(Test-Path "$folder/ready.txt")){
      if($p.HasExited -or $timer.Elapsed.TotalSeconds -gt 40){ throw "Failed to create isolated session" }
@@ -89,13 +115,13 @@ function Measure-LocalTranslation([string]$cycle) {
    }
    $env:DROPSPACE_TEST_DATA_ROOT=$root
    $env:DROPSPACE_LYRICS_TRACE=$trace
-   $app=Start-Process -PassThru -FilePath $Candidate -WorkingDirectory (Split-Path $Candidate) -ArgumentList @('--test-mode','--smoke-language','en-US')
+   $app=Start-Process -PassThru -FilePath $exe -WorkingDirectory (Split-Path $exe) -ArgumentList @('--test-mode','--smoke-language','en-US')
    $timer.Restart()
    $info.denied=0
    $info.pressure=$false
    $choiceMade=$false
    $seen=0;$current=0;$requests=@{};$index=0;$latest=$null;$switched=$false;$returned=$false;$title=$null
-   $expected=if($cycle -eq 'en'){'Transport Lantern'}else{'Transport Blue'}
+   $expected="Transport $song"
    while(!$app.HasExited -and !$p.HasExited -and $timer.Elapsed.TotalSeconds -lt 660){
      Start-Sleep -Milliseconds 190
      if($handle -eq 0 -and $timer.Elapsed.TotalSeconds -ge 4){
@@ -103,6 +129,7 @@ function Measure-LocalTranslation([string]$cycle) {
        if($handle -ne 0){$null=[OwnScreen]::ShowWindowAsync($handle,3);$null=[OwnScreen]::SetForegroundWindow($handle)}
      }
      foreach($w in Get-Process -Name 'plain-lyrics-worker*' -ErrorAction SilentlyContinue){
+       if($w.ProcessName -match '^plain-lyrics-worker(-avx2|-vulkan|-cuda)?$'){$workerNames[$w.ProcessName]=$true}
        $info.peakWorkerBytes=[Math]::Max([long]$info.peakWorkerBytes,[long]$w.PeakWorkingSet64)
      }
      if(!(Test-Path $trace)){continue}
@@ -117,14 +144,14 @@ function Measure-LocalTranslation([string]$cycle) {
        }
        if (!$requests.ContainsKey($e.request)){continue}
        $id=$requests[$e.request]
-       if($e.stage -notin 'request','ui-source','ai-plan','ai-admission','ai-cache-result','ai-inference-start','ai-inference-finished','ai-line-failure','ui-ai-progress','ui-ai-final','ai-result-discarded'){continue}
+       if($e.stage -notin 'request','ui-source','ai-plan','ai-admission','ai-cache-result','ai-resource-admission','ai-inference-start','ai-inference-finished','ai-line-failure','ui-ai-progress','ui-ai-final','ai-result-discarded'){continue}
        $d=$e.data
        $row=[ordered]@{timestamp=$e.time;request=$id;stage=$e.stage}
        foreach($k in 'eligible','Reason','hit','outcome','targetLanguage','translated','lines','origins'){
          if($null -ne $d.$k){$row[$k]=$d.$k}
        }
        if($d.rows){$row.reasons=@($d.rows.reason|Where-Object {$_}|Sort-Object -Unique)}
-       if($e.stage -eq 'ai-inference-start'){$row.budget=[HostBudget]::Free()}
+       if($e.stage -in 'ai-inference-start','ai-resource-admission'){$row.budget=[HostBudget]::Free()}
        $report.Add($row)
        if($id -ne $current -and $e.stage -like 'ui-ai-*'){$info.stale++}
        if($id -ne $current){continue}
@@ -182,10 +209,10 @@ function Measure-LocalTranslation([string]$cycle) {
    $info.translated=$selected.translated
    if($selected){
       $info.refrain=([string]$selected.rows[0].secondary).Length -gt 0 -and $selected.rows[0].secondary -eq $selected.rows[5].secondary
-      $info.success=$selected.lines -eq 6 -and $selected.translated -eq 6 -and $info.refrain -and $info.stale -eq 0 -and ($cycle -ne 'restart' -or $info.cacheHit)
+      $info.success=$selected.lines -eq 6 -and $selected.translated -eq 6 -and $info.refrain -and $info.stale -eq 0 -and ($cycle -notin 'restart','upgrade' -or ($info.cacheHit -and $info.peakWorkerBytes -eq 0))
       if($info.pressure){
-        $info.resources=@($report|Where-Object { $_.stage -eq 'ai-inference-finished' -and $_.outcome -eq 'ResourcesUnavailable' }).Count
-        $info.success=$info.success -and $info.resources -eq 4 -and $info.persisted -and $info.choice.resourceNotice -and !$info.choice.paused
+        $info.resources=@($report|Where-Object { $_.stage -in 'ai-resource-admission','ai-inference-finished' -and $_.outcome -eq 'ResourcesUnavailable' }).Count
+        $info.success=$info.success -and $info.resources -eq 4 -and $info.persisted -and $info.choice.resourceNotice -and $info.choice.admission -and !$info.choice.paused
       }
       if($handle -eq 0){$handle=[OwnScreen]::Main($app.Id)}
       if($handle -ne 0){
@@ -212,14 +239,25 @@ function Measure-LocalTranslation([string]$cycle) {
    Set-Content "$folder/done.txt" "done"
    if(!$p.WaitForExit(9000)){$p.Kill($true);$p.WaitForExit()}
    $info.exit=$app.ExitCode
+   $info.workers=@($workerNames.Keys)
+   $saved=Get-Content "$root/data/settings.json" -Raw|ConvertFrom-Json
+   $info.settings=[ordered]@{target=$saved.LyricsTranslationTarget;gpu=$saved.Lyrics.AiLyricsGpuAccelerationEnabled;backend=$saved.Lyrics.AiLyricsGpuBackend;model=$saved.Lyrics.AiModelId;ai=$saved.Lyrics.AiTranslationEnabled;secondary=$saved.Lyrics.SecondaryLyrics}
+   if(!$info.settings.ai -or !$info.settings.secondary -or $info.settings.gpu -ne $gpu -or $info.settings.backend -ne $settings.Lyrics.AiLyricsGpuBackend -or $info.settings.target -ne $settings.LyricsTranslationTarget){ $info.success=$false }
+   $new=@(Get-ChildItem "$root/logs" -File -ErrorAction SilentlyContinue|ForEach-Object { Get-Content $_.FullName }|Select-Object -Skip $knownLogLines)
+   $info.launches=@(foreach($line in $new){if($line -match 'Local lyrics worker launch: backend=(cpu|cuda|vulkan)'){$Matches[1]}})
+   $info.completed=@(foreach($line in $new){if($line -match 'Local lyrics inference completed: .*backend=(cpu|cuda|vulkan).*cpuFallback=(True|False)'){"$($Matches[1])-$($Matches[2])"}})
+   if($gpu -and ($info.cacheHit -or $info.peakWorkerBytes -eq 0)){$info.success=$false}
    $info.workerLeft=@(Get-Process -Name 'plain-lyrics-worker*' -ErrorAction SilentlyContinue).Count
    $receipt.outcomes+=@($info)
    Record-Result
    Write-Host "$cycle translated $($info.translated), stale $($info.stale), cache $($info.cacheHit), changes $($info.changes), exit $($info.exit), workerLeft $($info.workerLeft)"
  }
 }
-$cases=if($Lane -eq 'cpu7'){@('pressure')}else{@('switch','restart','en')}
+$cases=if($Lane -eq 'cpu7'){@('pressure')}else{@('beta4','upgrade','switch','restart','Automatic','Vulkan','Cuda')}
 foreach($case in $cases){
    Measure-LocalTranslation $case
 }
+$receipt.weightReused=(Get-Item $weights).LastWriteTimeUtc -eq $weightWrite -and (Get-FileHash $weights).Hash -eq $desc.fullsha
+Record-Result
+if(!$receipt.weightReused){throw 'The model file changed'}
 if(@($receipt.outcomes|Where-Object {!$_.success -or $_.workerLeft -or $_.exit -ne 0}).Count -gt 0){throw 'Inspect translation results and timing'}

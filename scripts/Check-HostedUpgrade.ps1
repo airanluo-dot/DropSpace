@@ -39,7 +39,9 @@ $settings=@{
  Version=15; PrivacyChoicesCompleted=$true; StartWithWindows=$false; LaunchPage='Space'; ClipboardPaused=$false
  CaptureFiles=$true;CaptureImages=$false;CloseBehavior=1;CloseExplanationShown=$true;EnableDeviceHandoff=$false
  EnableCrossDeviceClipboard=$false;EnableNearbySharing=$false;EnableInternetSharing=$false;AutoCheckForUpdates=$false
- Lyrics=@{Enabled=$false; Mode=0; Provider=1; BackupProvider=3;SearchRemainingProviders=$false;DelayMilliseconds=-379;SecondaryLyrics=$true;AiTranslationEnabled=$false}
+ LyricsTranslationTarget=1;LyricsTranslationTargetExplicit=$true
+ Lyrics=@{Enabled=$false; Mode=0; Provider=1; BackupProvider=3;SearchRemainingProviders=$false;DelayMilliseconds=-379;SecondaryLyrics=$true
+   AiModelId='hy-mt2-7b-q8-plain-beta';AiTranslationEnabled=$true;AiLyricsGpuAccelerationEnabled=$true;AiLyricsGpuBackend=2;CacheMaximumBytes=450000000;FontSize=21}
  IslandAppearance=@{Resident=$false;MaterialStyle=0; CompactScale=1;ExpandedScale=1}
  IslandActivity=@{EnableMediaActivity=$false;ShowSpectrum=$false;ShowProgress=$true;ShowLyricsInCompact=$true}
 }
@@ -103,8 +105,10 @@ function Exercise-Installed([string]$build,[string]$setup,[string]$sha){
  }finally{if(!$p.HasExited){$p.Kill($true);$p.WaitForExit()}}
  $database=Read-Store
  $saved=Get-Content "$root/data/settings.json" -Raw|ConvertFrom-Json
- $summary[$build]=[ordered]@{hash=$hash; exit=$p.ExitCode;schema=$database.schema;check=$database.check;captured=$database.ids.Count;files=$database.files.Count;orphans=$database.orphans;title=$saved.LaunchPage;provider=$saved.Lyrics.Provider;backup=$saved.Lyrics.BackupProvider;delay=$saved.Lyrics.DelayMilliseconds;secondary=$saved.Lyrics.SecondaryLyrics}
+ $ai=[ordered]@{model=$saved.Lyrics.AiModelId;enabled=$saved.Lyrics.AiTranslationEnabled;gpu=$saved.Lyrics.AiLyricsGpuAccelerationEnabled;backend=$saved.Lyrics.AiLyricsGpuBackend;cache=$saved.Lyrics.CacheMaximumBytes;font=$saved.Lyrics.FontSize;language=$saved.LyricsTranslationTarget}
+ $summary[$build]=[ordered]@{ai=$ai;hash=$hash; exit=$p.ExitCode;schema=$database.schema;check=$database.check;captured=$database.ids.Count;files=$database.files.Count;orphans=$database.orphans;title=$saved.LaunchPage;provider=$saved.Lyrics.Provider;backup=$saved.Lyrics.BackupProvider;delay=$saved.Lyrics.DelayMilliseconds;secondary=$saved.Lyrics.SecondaryLyrics}
  if($database.orphans -ne 0 -or $database.check -ne 'ok' -or $database.schema -ne 7 -or $saved.Lyrics.DelayMilliseconds -ne -379 -or $saved.Lyrics.Provider -ne 1 -or $saved.Lyrics.BackupProvider -ne 3 -or !$saved.Lyrics.SecondaryLyrics){throw "Incompatible storage in $build"}
+ if ($ai.model -ne 'hy-mt2-7b-q8-plain-beta' -or !$ai.enabled -or !$ai.gpu -or $ai.backend -ne 2 -or $ai.cache -ne 450000000 -or $ai.font -ne 21 -or $ai.language -ne 1){ throw 'AI preferences changed' }
  return $database
 }
 $old="$work/DropSpaceSetup.exe"
@@ -129,3 +133,4 @@ try{
   $summary|ConvertTo-Json -Depth 5|Set-Content "$PWD/receipts/upgrade.json"
  }
 }
+if(!$summary.uninstalled -or !$summary.dataSurvivedUninstall){throw 'Incomplete uninstall or unexpected profile mutation'}

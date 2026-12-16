@@ -1,0 +1,12 @@
+AiLyricsCacheTests
+AiLyricsRuntimePackageTests
+AiLyricsWorkLifetimeTests
+AiModelPackageServiceTests
+CpuInferenceMemoryPolicyTests
+CudaLyricsRuntimePackageTests
+PersistentPlainLyricsRunnerTests
+PlainLyricsMetricCapture
+ResidentRuntimePackageTests
+WindowsInferenceProcessTests
+WindowsProcessFixture
+GlowSettingsPersistenceTests
