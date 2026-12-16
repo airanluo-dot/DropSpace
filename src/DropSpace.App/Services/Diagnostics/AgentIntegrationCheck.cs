@@ -100,6 +100,8 @@ internal static partial class AgentIntegrationCheck
             var catalogue = await ClientAsync("Catalog");
             var commands = catalogue.Json.GetProperty("commands");
             Check(commands.GetArrayLength() >= 100 && commands.EnumerateArray().Select(c => c.GetProperty("name").GetString()).Distinct().Count() == commands.GetArrayLength(), "Full App command catalog is unique and discoverable through the shipped client");
+            Check(!commands.EnumerateArray().Any(c => c.GetProperty("name").GetString()?.StartsWith("music.qq_", StringComparison.Ordinal) == true),
+                "The live catalog exposes no account operations for the anonymous lyrics provider");
             await File.WriteAllTextAsync(Path.Combine(output, "catalog.json"), commands.GetRawText());
             var item = await ExecuteAsync("space.add_text", new { text = "Agent 中文集成验收🙂\n" + string.Join('\n', Enumerable.Range(1, 80).Select(i => $"第 {i} 行：同一资料对象。")) });
             var id = item.GetProperty("id").GetGuid();

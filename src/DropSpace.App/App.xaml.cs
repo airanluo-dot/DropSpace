@@ -815,8 +815,6 @@ public partial class App : Application
         services.AddSingleton<Services.Audio.WindowsProcessLoopbackService>();
         services.AddSingleton<Services.Media.MediaProcessResolver>();
         services.AddSingleton<Services.Media.MediaArtworkService>();
-        services.AddSingleton(provider => new QqMusicSession(Path.Combine(provider.GetRequiredService<AppStoragePaths>().Data, "QqMusic")));
-        services.AddSingleton<Services.Media.QqMusicLoginService>();
         services.AddSingleton<MediaViewModel>();
         services.AddSingleton<Services.NeteaseEnhancement.NeteaseInstallationProbe>();
         services.AddSingleton<Services.NeteaseEnhancement.NeteaseSmtcVerifier>();

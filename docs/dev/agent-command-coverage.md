@@ -27,7 +27,7 @@ for categories and shared-data rules.
 | Main window, settings pages and island | `app.state`, `windows.*`, `settings.*`, `island.*`; existing desktop callbacks/state owner | Only an explicit command opens a window or changes island selection. Background events keep existing no-focus-steal behavior. |
 | Appearance, behavior, shortcuts, language, music/lyrics preferences, download limits, device switches, widgets and update preferences | `settings.get/patch`; MainViewModel settings coordinator | Camel-case finite top-level allowlist, known nested fields, normal validation/preflight. Returns actual normalized settings. Separate authorization store is not included. Relay directories have dedicated commands. |
 | Widgets and system-activity display | `widgets.*`, `activities.*`; WidgetViewModel and activity/island owners | Passive state reads do not enable sampling or notification access. Calculator uses its existing fixed Windows URI. |
-| Media, lyrics, AI status, QQ login and managed NetEase support | `music.*`, `lyrics.*`, `ai.*`; existing media/AI/login/enhancement owners | Publisher capabilities checked. Requests are reported as requested rather than guaranteed playback. QQ cookies and credentials never serialized. |
+| Media, lyrics, AI status and managed NetEase support | `music.*`, `lyrics.*`, `ai.*`; existing media/AI/enhancement owners | Publisher capabilities checked. Requests are reported as requested rather than guaranteed playback. QQ Music lyric search is anonymous. |
 | Independent music window and Windows system volume | `music.window_*`, `volume.*`; MusicWindowService and WindowsVolumeActivityService | Explicit opening only; shares the existing media session. Volume operates the Windows default output endpoint, not an individual player. |
 | Ordinary downloads, resource DLC, feature modules and updates | `downloads.*`, `dlc.*`, `modules.*`, `updates.*`; existing download/package/runtime/updater owners | Official manifest allowlist remains in force. No arbitrary assemblies, process commands, package URLs or module actions. |
 | Devices, transfers, cross-device clipboard and sharing | `devices.*`, `transfers.*`, `clipboard.peers/configure_peer/remove_peer/send_item`, `shares.*`; TransferAgentDomain | Existing trust/discovery/service checks apply. Caller cannot provide arbitrary peer endpoints. Source paths resolve from existing content objects. |
@@ -35,7 +35,6 @@ for categories and shared-data rules.
 ## Deliberate interaction boundaries and unverified behavior
 
 - Agent binding creation, pairing-key display, revocation and reauthorization are local native UI operations only. They are absent from the callable catalog and generic settings patch. A paired agent cannot create a replacement grant after revocation.
-- QQ login opens its existing user login window and returns `pending_confirmation`. Credentials, browser cookies and tokens are never accepted/read through these commands. Completion must be inspected with `music.qq_status`.
 - Notification enablement invokes the existing Windows permission request. Denial returns `permission_denied`; the API cannot approve the OS prompt.
 - Cleanup, overwriting an existing image-export destination, resource-package download/deletion, module data deletion, NetEase initial installation/reinstallation and update installation use native confirmation before calling the existing service. Cancellation is explicit. The DLC confirmation includes original package notices, source and the warning for an active AI model.
 - AI enablement/model replacement requires the selected resource package to be installed. If missing, `settings.patch` opens DLC, returns `pending_confirmation` with a usable `dlc.download` command and applies no part of the patch. The caller can finish the resource step and retry. Existing online-lyrics privacy consent is retained.
@@ -114,7 +113,7 @@ Parameters marked `!` are required. Parameters use JSON types; descriptions iden
 | `activities.dismiss` | `` | true | Dismiss the current notification/volume island presentation. Does not delete Windows notifications. |
 | `storage.status` | `` | false | Read the app storage location and refreshed storage summary. |
 
-### MediaAgentDomain (28 commands)
+### MediaAgentDomain (24 commands)
 
 | Command | Parameters | Mutates | Behavior |
 | --- | --- | --- | --- |
@@ -138,10 +137,6 @@ Parameters marked `!` are required. Parameters use JSON types; descriptions iden
 | `ai.resume` | `` | true | Resume translation after its existing circuit pause. |
 | `ai.retry_gpu` | `` | true | Run the existing GPU retry path and report resulting execution state. |
 | `ai.model_inspect` | `id!:string` | false | Inspect a declared local lyric model's installed resources. Model downloads/deletion use dlc commands. |
-| `music.qq_status` | `` | false | Read QQ Music sign-in state without cookies, credentials or browser data. |
-| `music.qq_login` | `` | true | Open the existing native QQ Music login window. The user completes sign-in; no credentials are accepted over this API. |
-| `music.qq_verify` | `` | true | Verify the currently saved QQ Music session without exposing credentials. |
-| `music.qq_sign_out` | `` | true | Sign out of the existing QQ Music session. |
 | `music.netease_inspect` | `` | false | Inspect the existing managed NetEase enhancement. |
 | `music.netease_install` | `reinstall:boolean` | true | Ask in the native app before deploying or reinstalling the managed NetEase enhancement; returns actual state. |
 | `music.netease_update` | `` | true | Update an existing managed NetEase enhancement using its normal action. |
@@ -208,4 +203,4 @@ Parameters marked `!` are required. Parameters use JSON types; descriptions iden
 | `shares.revoke_nearby` | `id!:string` | true | Revoke a nearby share without deleting its original files. |
 | `shares.revoke_internet` | `id!:string` | true | Revoke an encrypted Internet share using the locally owned revoke handle. |
 
-Total explicitly registered commands in this source inventory: **136**. The HTTP host validates against the live catalog before dispatch, and the dispatcher independently validates names, parameter types, required fields and unknown arguments.
+This inventory contains **132** explicitly registered commands. The HTTP host validates against the live catalog before dispatch, and the dispatcher independently validates names, parameter types, required fields and unknown arguments.

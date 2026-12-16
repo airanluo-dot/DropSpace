@@ -226,7 +226,7 @@ function checkApp(root, manifest, source, policy, issues) {
     if (filename.includes('/Diagnostics/')) continue; // Explicit diagnostics are not product UI.
     for (const [, id] of content.matchAll(/\b(?:_strings|strings|localizer|_localizer)\.(?:Get|Format)\("([^"]+)"\s*[,)]/g)) if (!Object.hasOwn(source, id)) issues.push(`${filename}: missing resource reference '${id}'`);
     for (const [, id] of content.matchAll(/\bAppUiMessage\.Resource\("([^"]+)"\s*[,)]/g)) if (!Object.hasOwn(source, id)) issues.push(`${filename}: missing stable message resource reference '${id}'`);
-    for (const [, prefix] of content.matchAll(/\b(?:_strings|strings)\.Get\("([^"]+)"\s*\+/g)) if (!['DownloadStage','DownloadState','QqMusicState','LyricsProvider'].includes(prefix) || !Object.keys(source).some(id=>id.startsWith(prefix))) issues.push(`${filename}: undeclared or unbound dynamic resource prefix '${prefix}'`);
+    for (const [, prefix] of content.matchAll(/\b(?:_strings|strings)\.Get\("([^"]+)"\s*\+/g)) if (!['DownloadStage','DownloadState','LyricsProvider'].includes(prefix) || !Object.keys(source).some(id=>id.startsWith(prefix))) issues.push(`${filename}: undeclared or unbound dynamic resource prefix '${prefix}'`);
     for (const [, uid] of content.matchAll(/XamlResourceOverride\.Uid="([^"]+)"/g)) uids.add(uid);
     if (file.endsWith('.xaml') && /\bx:Uid=/.test(content)) issues.push(`${filename}: use XamlResourceOverride.Uid for unpackaged localization`);
     const matcher = file.endsWith('.xaml') ? /\b(?:Text|Header|Content|PlaceholderText|AutomationProperties\.Name|ToolTipService\.ToolTip)="([^"{]+)"/g : /(?<![\w])(?:Title|Content|Header|Text|PlaceholderText|StatusText|AccessibleName)\s*=\s*"((?:\\.|[^"\\])*)"/g;
@@ -250,7 +250,7 @@ function checkApp(root, manifest, source, policy, issues) {
     if (!new RegExp(`XamlResourceOverride\\.Apply\\(\\s*${target}\\s*,\\s*"${uid}"\\s*\\)`).test(content)) issues.push(`${filename}: window localization '${uid}' must be applied explicitly`);
     if (loaded && !/AppTitleBar\.Loaded\s*\+=/.test(content)) issues.push(`${filename}: title-bar localization must wait for the native Loaded event`);
   }
-  const dynamicEnums=[['DownloadStage','src/DropSpace.Core/Downloads/DownloadModels.cs','DownloadStage'],['DownloadState','src/DropSpace.Core/Downloads/DownloadModels.cs','DownloadTaskState'],['QqMusicState','src/DropSpace.Infrastructure/Lyrics/QqMusicSession.cs','QqMusicSessionState'],['LyricsProvider','src/DropSpace.Core/Models/NativeIslandSettings.cs','LyricsProviderKind']];
+  const dynamicEnums=[['DownloadStage','src/DropSpace.Core/Downloads/DownloadModels.cs','DownloadStage'],['DownloadState','src/DropSpace.Core/Downloads/DownloadModels.cs','DownloadTaskState'],['LyricsProvider','src/DropSpace.Core/Models/NativeIslandSettings.cs','LyricsProviderKind']];
   for (const [prefix,file,name] of dynamicEnums) {
     const body=read(path.join(root,file)).match(new RegExp(`enum\\s+${name}\\s*\\{([^}]+)\\}`))?.[1];
     if (!body) { issues.push(`${file}: dynamic resource enum '${name}' missing`); continue; }

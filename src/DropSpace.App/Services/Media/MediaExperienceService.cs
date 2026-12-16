@@ -35,7 +35,6 @@ public sealed class MediaExperienceService : IAsyncDisposable
     private long _lyricsDiagnosticWindow = Stopwatch.GetTimestamp();
     private int _lyricsDiagnosticCount, _lyricsDiagnosticsSuppressed;
     public AiLyricsService AiLyrics { get; }
-    public QqMusicLoginService QqMusicLogin { get; }
     private readonly LyricsTimelineEngine _timeline = new();
     private readonly MediaPlaybackClock _clock = new();
     private readonly PlaybackTrace? _playbackTrace = LyricsRequestTrace.Enabled ? new() : null;
@@ -69,18 +68,16 @@ public sealed class MediaExperienceService : IAsyncDisposable
     public MediaExperienceService(MainViewModel main, MediaViewModel view, WindowsMediaSessionService media,
         WindowsProcessLoopbackService audio, MediaProcessResolver processes, MediaArtworkService artwork,
         IslandExperienceCoordinator experience, DispatcherQueue dispatcher, ILogger<MediaExperienceService> logger,
-        SystemVisualPreferenceService visualPreferences, AiLyricsService aiLyrics, LyricsCache lyricsCache, QqMusicLoginService qqMusicLogin,
+        SystemVisualPreferenceService visualPreferences, AiLyricsService aiLyrics, LyricsCache lyricsCache,
         ILyricsLanguageIdentifier languageIdentifier)
     {
         _main = main; _view = view; _media = media; _audio = audio; _processes = processes; _artwork = artwork;
         _experience = experience; _dispatcher = dispatcher; _logger = logger;
         _visualPreferences = visualPreferences; AiLyrics = aiLyrics; _lyricsCache = lyricsCache;
         _languageIdentifier = languageIdentifier;
-        QqMusicLogin = qqMusicLogin;
-        QqMusicLogin.Session.CredentialsChanged += OnQqCredentialsChanged;
         AiLyrics.ModelDownloaded += OnModelDownloaded;
         _http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = Timeout.InfiniteTimeSpan };
-        _lyrics = new LyricsService(new LyricsProviderRegistry(new LyricsHttpClient(_http, RecordLyricsDiagnostic, qqMusicLogin.Session),
+        _lyrics = new LyricsService(new LyricsProviderRegistry(new LyricsHttpClient(_http, RecordLyricsDiagnostic),
             () => Volatile.Read(ref _settings).Lyrics.LocalLrcDirectory, languageIdentifier), lyricsCache, RecordLyricsDiagnostic, languageIdentifier);
         _frames = dispatcher.CreateTimer(); _frames.Interval = TimeSpan.FromMilliseconds(33); _frames.IsRepeating = true;
         _frames.Tick += OnFrame;
@@ -99,41 +96,6 @@ public sealed class MediaExperienceService : IAsyncDisposable
         _experience.Changed += OnExperienceChanged;
         _visualPreferences.Changed += OnVisualPreferencesChanged;
         _view.PropertyChanged += OnPresentationChanged;
-    }
-
-    private void OnQqCredentialsChanged(object? sender, EventArgs args)
-    {
-        if (_disposed) return;
-        _sourceRefresh.Request();
-        Interlocked.Increment(ref _reloadRequest);
-        Interlocked.Increment(ref _generation);
-        _lyricsWork.CancelCurrent();
-        _changes.Writer.TryWrite(true);
-    }
-
-    public async Task VerifyQqMusicAsync(CancellationToken token)
-    {
-        await QqMusicLogin.Session.LoadAsync(token).ConfigureAwait(false);
-        var current = Volatile.Read(ref _latest);
-        var query = string.IsNullOrWhiteSpace(current.TrackTitle)
-            ? new LyricsQuery("Happier", "Ed Sheeran", "", TimeSpan.FromSeconds(207))
-            : LyricsQuery.FromSession(current);
-        query = query with { PreferredTranslationLanguage = "zh-Hans" };
-        using var trace = LyricsRequestTrace.Enabled ? LyricsRequestTrace.Begin(new { diagnostic = "qq-login-check", query.Title, query.Artist,
-            query.Album, duration = query.Duration.TotalSeconds }) : null;
-        using var caller = CancellationTokenSource.CreateLinkedTokenSource(token, _stop.Token);
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(caller.Token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(12));
-        await QqMusicLogin.Session.VerifyAccessAsync(async () =>
-        {
-            var result = await _lyrics.QueryDetailedAsync(query, Volatile.Read(ref _settings).Lyrics with
-            {
-                Enabled = true, Mode = LyricsMode.Online, Provider = LyricsProviderKind.QqMusic,
-                BackupProvider = null, SearchRemainingProviders = false, SelectionMode = LyricsSelectionMode.Rules,
-            }, deadline.Token, refresh: true).ConfigureAwait(false);
-            trace?.Write("qq-login-result", new { status = result.Status.ToString(), result.TranslationLookupIncomplete,
-                document = LyricsRequestTrace.Describe(result.Document) });
-        }, caller.Token).ConfigureAwait(false);
     }
 
     public Task InitializeAsync(AppSettings settings, DisplayTopologyWatcher? displayEvents = null)
@@ -878,7 +840,6 @@ public sealed class MediaExperienceService : IAsyncDisposable
         _visualPreferences.Changed -= OnVisualPreferencesChanged;
         _view.PropertyChanged -= OnPresentationChanged;
         AiLyrics.ModelDownloaded -= OnModelDownloaded;
-        QqMusicLogin.Session.CredentialsChanged -= OnQqCredentialsChanged;
         _main.PropertyChanged -= OnSettingsChanged; _media.Changed -= OnMediaChanged; _audio.Changed -= OnSpectrumChanged;
         var restartRetirement = _restart.StopAsync();
         var stopCallbacks = _stop.CancelAsync();

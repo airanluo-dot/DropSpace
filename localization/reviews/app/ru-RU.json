@@ -3167,98 +3167,6 @@
       "13ca2ee2499310d97a5515fb5fd80b75da66f4cf2775273658eb2b3fdcd3bd3d",
       "23a2a9bfcf74c4a1d09d4f60823bad9a2c1e02f9204a028507ad690d0374d8ed"
     ],
-    "QqMusicCheck": [
-      "942087cc2d41e01304b7195558d093d10c72af8e838c7556d6a02d471ee71852",
-      "9ab9e9a0b14eb2e284b3be5eb89eed42402867a39d9ed113193265138e0b7c98"
-    ],
-    "QqMusicCheckFailed": [
-      "9c3a8845dc1d529d09ff60ab2d2634ba3f4c909b0cb401fec27438ac2d769360",
-      "160d09f1cb7cd3839f53c927c86452e778a90aa0cb224533979fea676901d578"
-    ],
-    "QqMusicChecking": [
-      "72021eb70e91b4d58254586a8519393a281eb830c165bf1ec42a5057d425bcaf",
-      "e2449ea8e46ec3c34e394a357c3ada5beeb97c861af0889b4f97f19743994993"
-    ],
-    "QqMusicCloseLogin": [
-      "7d9eb7acb13e24625c404401d8e88b2350e32162455885f18276cf802f7701ed",
-      "a7a4033657e89fc91b2c512f19a15d0f3c11a113b23192193db9063e2283f908"
-    ],
-    "QqMusicCompleteLogin": [
-      "20ff194db3253bd173e9add97ec20055a3ff3dd12129af58aa6d0f440b854785",
-      "520e44d6798459e83f5465a1b6d885dc3408a45ecf2c2f0c4bb5ce9aa48015bf"
-    ],
-    "QqMusicLoginHelp": [
-      "c5f9cd3d19e0ffd85098536f6fc4cdcb8d45bcd7b1c0bef2bf2eec8580ccc959",
-      "7eaa5f63872c1b20c1593e265275f09027d714730b416c2bc3fee51568d2d8f1"
-    ],
-    "QqMusicLoginMissing": [
-      "708821b693b09c657b16fd28410becb52de5d8af1e3e627951449600a28149cd",
-      "c01cd3c3caaa872b4ba2795b4243db20d3cd2df280ed3069f5508ab7e1b36ac8"
-    ],
-    "QqMusicLoginTitle": [
-      "45addc68e004bf62e56be57711a5e1ea5964d04bd6e317d56c67b795f703a4de",
-      "04af31ca29bf012347b01935ae0e8d1b9b79761fe1eda77c580e440fb345c74b"
-    ],
-    "QqMusicNavigationBlocked": [
-      "65d1cb2e193cbca0168e8de3a1c19cbc83af6b6ca80e1e565e470413c34501c2",
-      "0bfd16e4b5ab5795935d53afd3f33d920ff433d5b52e98180bed323e02037336"
-    ],
-    "QqMusicOpening": [
-      "530dc05dadaf4fafff97a41ab5cdd566485005cfd2093d61a16299a676fef7ac",
-      "82161f3c5978b5cb60da6e86be1e67411ce42a5983b36f125830328aaaa1a356"
-    ],
-    "QqMusicPageFailed": [
-      "2776fa8ca98f2a6706f5254ffe311b432ce99340e5d3b2875c07f3ac8e9d2fd1",
-      "1058912ad1e226036a4a27508786d4e0381355fbe60dc588a50aa2ce1de5766b"
-    ],
-    "QqMusicSaveFailed": [
-      "14fe64eb6570c7654045068da1508a3e1d8b8915026d61bb957fdb46e61f7164",
-      "19579b717b9f1b5c96b23b359828fab3d0253c9ae6420fdb2b199719c2755d9e"
-    ],
-    "QqMusicSignIn": [
-      "72f814fe6cfc7b59ce77eaa24e5877ef9fe2b6fb23c10a7671e076d2f0c3eb96",
-      "4787d98b3316b20ef7509419a4fd6f811aded2e978ddb74a6403c36cad2e2d28"
-    ],
-    "QqMusicSignOut": [
-      "48f0d3d397d49f135f116d947a805b49f084f637154a8e9913e7233a11dc16a0",
-      "5690c2e63b9da5a0850da4489903418a68f997e56b1aa6458902a437caa5ace7"
-    ],
-    "QqMusicStateConnected": [
-      "ca566c8968e7e881d55617e7caaf0c126924ab1cb64ca80edb2f37ef386492d8",
-      "8ffd780bec2902dda406e376c7da4d7d5c8c23868cf52c2571ac43554c4b8e79"
-    ],
-    "QqMusicStateExpired": [
-      "8d13680e6dae0c01d07442e509de0170ea96c693f95fad0fd79803aa940cbfb8",
-      "8e5963e76cd8fbf2eb2e92ff80391ef3a0905b246492ba7668a0ef28a8299ec7"
-    ],
-    "QqMusicStateRejected": [
-      "da38de94c9e864764756aae9a44c8d2d3673a58e787768d9be95d29e34abdd52",
-      "ac63bc7f3fbcb05ff006e48f93bd16ac0b269dda7a9bca8d726f5fbad9857c4f"
-    ],
-    "QqMusicStateSaved": [
-      "ca566c8968e7e881d55617e7caaf0c126924ab1cb64ca80edb2f37ef386492d8",
-      "8ffd780bec2902dda406e376c7da4d7d5c8c23868cf52c2571ac43554c4b8e79"
-    ],
-    "QqMusicStateSignedOut": [
-      "d0e407b03fae84157e16d4b9af8bdc0ae68bf057f42fa40f006878452222d483",
-      "634f87260b312b893c40ea4d9536e1cd4c77cac5eb69f9a71ab1c0f1f4081563"
-    ],
-    "QqMusicStateStorageError": [
-      "ee983e682fd5368f50eea0cf381759867ccc16cd5be4502b4ad7a89c33285a43",
-      "a52d6acb6060eb418a3304e58b85acc1155f56e7d31207dd2f43bd744bde5032"
-    ],
-    "QqMusicUseLogin": [
-      "1509f561f2416598629b886ad7d3c05a7e221e4e0675c84bbff4ee6d9e03913d",
-      "b4d30cae52894cf0a87c1c072b864768dace8b01d2d800a9e8741a6f1b50791e"
-    ],
-    "QqMusicLoginReady": [
-      "ca566c8968e7e881d55617e7caaf0c126924ab1cb64ca80edb2f37ef386492d8",
-      "8ffd780bec2902dda406e376c7da4d7d5c8c23868cf52c2571ac43554c4b8e79"
-    ],
-    "QqMusicSignInAgain": [
-      "51fbe1dc8a7319b7974fb540f157a3ea3edaa985b8f1d970cec9406a20122dc2",
-      "74ddb7107bdd594543ad1df83780c74ab440b3a3f94fe9ac7fe349109a1272f9"
-    ],
     "DlcVisualCppTitle": [
       "4fe52bffcaefc0a1705fbd115ff1a1a90cb1048ab5dbf747257f7bccaba823a2",
       "4fe52bffcaefc0a1705fbd115ff1a1a90cb1048ab5dbf747257f7bccaba823a2"
@@ -4408,7 +4316,7 @@
       "cabfa556e986536759716dfbdc3a30ec6096db93cf6a79562ae1bd1066d371d8"
     ]
   },
-  "reviewedBy": "Codex, group actions, counts, pin undo and optional QQ Music sign-in",
+  "reviewedBy": "Codex, group actions, counts and pin undo messages",
   "reviewedAt": "2026-12-16T15:40:31.752Z",
   "initialReviewMethod": "app_resources: initial machine-assisted UI translations with regional/context/high-risk review; authored installer custom UI; no automatic semantic certification",
   "latestReviewScope": {
@@ -4420,10 +4328,9 @@
       "UndoPinnedOne",
       "UndoUnpinnedOne",
       "UndoPinned",
-      "UndoUnpinned",
-      "QqMusicStateSignedOut"
+      "UndoUnpinned"
     ],
-    "reviewedBy": "Codex, group actions, counts, pin undo and optional QQ Music sign-in",
+    "reviewedBy": "Codex, group actions, counts and pin undo messages",
     "reviewedAt": "2026-12-16T15:40:31.752Z"
   }
 }

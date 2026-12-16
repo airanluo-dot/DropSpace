@@ -649,7 +649,7 @@ public sealed class LyricsService
             // The anonymous QQ catalogue may refuse access even for a well-formed request.
             // Preserve its actual diagnostic, but it cannot invalidate an exhaustive clean
             // search of the other accessible catalogues. QQ alone still has zero completions.
-            if (kind == LyricsProviderKind.QqMusic && _providers.QqMusicSignedOut &&
+            if (kind == LyricsProviderKind.QqMusic &&
                 (error is LyricsProviderRejectedException { ApiCode: -2 or 1000 or 2001 or 101010 or 401 or 403 } ||
                  error is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden }))
                 return new(LyricsDocument.Empty, false, AccessUnavailable: true);

@@ -209,7 +209,6 @@ public sealed class MusicPage : UserControl
             (s,v) => s with { Lyrics = s.Lyrics with { BackupProvider = v.Value == s.Lyrics.Provider ? null : v.Value } });
         online.AddToggle("LyricsSearchRemainingProviders", s => s.Lyrics.SearchRemainingProviders,
             (s,v) => s with { Lyrics = s.Lyrics with { SearchRemainingProviders = v } });
-        online.Rows.Children.Add(new QqMusicLoginCard(experience, strings));
         form.AddConditionalContent(online, s => s.Lyrics.Mode == LyricsMode.Online);
         var local = new SettingsForm(editor, strings);
         var folderButton = new Button { Content = strings.Get("ChooseFolder") };

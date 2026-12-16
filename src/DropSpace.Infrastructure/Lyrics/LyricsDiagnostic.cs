@@ -15,7 +15,7 @@ internal static class LyricsDiagnostics
 {
     public static LyricsDiagnosticOutcome Classify(Exception error, bool cancelled) => error switch
     {
-        LyricsProviderRejectedException { ApiCode: 405 } => LyricsDiagnosticOutcome.RateLimited,
+        LyricsProviderRejectedException { ApiCode: 405 or 429 } => LyricsDiagnosticOutcome.RateLimited,
         LyricsProviderRejectedException => LyricsDiagnosticOutcome.Rejected,
         HttpRequestException { StatusCode: System.Net.HttpStatusCode.TooManyRequests } => LyricsDiagnosticOutcome.RateLimited,
         HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden } => LyricsDiagnosticOutcome.Rejected,

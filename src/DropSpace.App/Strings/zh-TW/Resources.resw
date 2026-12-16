@@ -859,29 +859,6 @@
   <data name="DownloadStatePaused" xml:space="preserve"><value>已暫停</value></data>
   <data name="DownloadStateFailed" xml:space="preserve"><value>下載失敗，可重試</value></data>
   <data name="DownloadStateCancelled" xml:space="preserve"><value>取消</value></data>
-  <data name="QqMusicCheck" xml:space="preserve"><value>重試</value></data>
-  <data name="QqMusicCheckFailed" xml:space="preserve"><value>無法連線。稍後再試。</value></data>
-  <data name="QqMusicChecking" xml:space="preserve"><value>正在連線…</value></data>
-  <data name="QqMusicCloseLogin" xml:space="preserve"><value>關閉</value></data>
-  <data name="QqMusicCompleteLogin" xml:space="preserve"><value>等待登入...</value></data>
-  <data name="QqMusicLoginHelp" xml:space="preserve"><value>使用QQ或WeChat登入，然後選擇「儲存」。</value></data>
-  <data name="QqMusicLoginMissing" xml:space="preserve"><value>請先登入。</value></data>
-  <data name="QqMusicLoginTitle" xml:space="preserve"><value>QQ Music 登入</value></data>
-  <data name="QqMusicNavigationBlocked" xml:space="preserve"><value>該頁面不可用。</value></data>
-  <data name="QqMusicOpening" xml:space="preserve"><value>正在開啟登入...</value></data>
-  <data name="QqMusicPageFailed" xml:space="preserve"><value>無法開啟登入。稍後再試。</value></data>
-  <data name="QqMusicSaveFailed" xml:space="preserve"><value>無法儲存變更。請重試。</value></data>
-  <data name="QqMusicSignIn" xml:space="preserve"><value>登入 QQ Music</value></data>
-  <data name="QqMusicSignOut" xml:space="preserve"><value>登出</value></data>
-  <data name="QqMusicStateConnected" xml:space="preserve"><value>已登入</value></data>
-  <data name="QqMusicStateExpired" xml:space="preserve"><value>登入已過期。請重新登入。</value></data>
-  <data name="QqMusicStateRejected" xml:space="preserve"><value>無法連線到 QQ Music。稍後再試。</value></data>
-  <data name="QqMusicStateSaved" xml:space="preserve"><value>已登入</value></data>
-  <data name="QqMusicStateSignedOut" xml:space="preserve"><value>不登入也能搜尋歌詞，登入後可能有更多結果。</value></data>
-  <data name="QqMusicStateStorageError" xml:space="preserve"><value>無法還原登入。請重新登入。</value></data>
-  <data name="QqMusicUseLogin" xml:space="preserve"><value>儲存</value></data>
-  <data name="QqMusicLoginReady" xml:space="preserve"><value>已登入</value></data>
-  <data name="QqMusicSignInAgain" xml:space="preserve"><value>重新登入</value></data>
   <data name="DlcVisualCppTitle" xml:space="preserve"><value>Microsoft Visual C++ Runtime</value></data>
   <data name="DlcVisualCppPurpose" xml:space="preserve"><value>NetEase Music 增強所需。</value></data>
   <data name="DlcVisualCppShared" xml:space="preserve"><value>由 Windows 管理，可由其他應用程式使用。</value></data>

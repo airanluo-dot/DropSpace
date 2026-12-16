@@ -3,7 +3,6 @@ using DropSpace.App.ViewModels;
 using DropSpace.Core.Agent;
 using DropSpace.Core.Abstractions;
 using DropSpace.Core.Media;
-using Microsoft.UI.Xaml;
 
 namespace DropSpace.App.Services.Agent;
 
@@ -15,7 +14,6 @@ public sealed class MediaAgentDomain : AppAgentDomain
     {
         var ai=experience.AiLyrics;
         object MusicState() => new { media.IsAvailable,media.AvailabilityReason,media.AvailableSources,session=media.Current with { Artwork=null },view.PositionSeconds,view.DurationSeconds,view.PositionEstimated,view.ControlError };
-        object LoginState() => new { experience.QqMusicLogin.Session.State,experience.QqMusicLogin.Session.HasSavedSession };
         object EnhancementState() => new { netease.IsBusy,netease.IsEnhanced,netease.IsManaged,netease.Status,netease.Error };
         Add("music.state","Read current media capabilities, source, position and availability; album image bytes are excluded.",false,"",(a,t)=>Value(MusicState()));
         Add("music.window_state","Read the independent music window state without opening it.",false,"",(a,t)=>Value(musicWindow.GetState()));
@@ -37,10 +35,6 @@ public sealed class MediaAgentDomain : AppAgentDomain
         Add("ai.resume","Resume translation after its existing circuit pause.",true,"",(a,t)=>{ai.ResumeTranslation();return Value(new { ai.TranslationState,ai.TranslationPaused });});
         Add("ai.retry_gpu","Run the existing GPU retry path and report resulting execution state.",true,"",async(a,t)=>{await ai.RetryGpuAsync(t);return Result(ai.GetExecutionStatus(main.Settings.Lyrics));});
         Add("ai.model_inspect","Inspect a declared local lyric model's installed resources. Model downloads/deletion use dlc commands.",false,"id!:string",async(a,t)=>Result(await ai.InspectModelAsync(String(a,"id",max:128),t)));
-        Add("music.qq_status","Read QQ Music sign-in state without cookies, credentials or browser data.",false,"",(a,t)=>Value(LoginState()));
-        Add("music.qq_login","Open the existing native QQ Music login window. The user completes sign-in; no credentials are accepted over this API.",true,"",(a,t)=>{experience.QqMusicLogin.Open(experience.VerifyQqMusicAsync,ElementTheme.Default);return Value(new { status="pending_confirmation",nextStep="Complete sign-in in the opened QQ Music login window." });});
-        Add("music.qq_verify","Verify the currently saved QQ Music session without exposing credentials.",true,"",async(a,t)=>{await experience.VerifyQqMusicAsync(t);return Result(LoginState());});
-        Add("music.qq_sign_out","Sign out of the existing QQ Music session.",true,"",async(a,t)=>{await experience.QqMusicLogin.SignOutAsync();return Result(LoginState());});
         Add("music.netease_inspect","Inspect the existing managed NetEase enhancement.",false,"",async(a,t)=>{await netease.InspectAsync();return Result(EnhancementState());});
         Add("music.netease_install","Ask in the native app before deploying or reinstalling the managed NetEase enhancement; returns actual state.",true,"reinstall:boolean",async(a,t)=>{if(!await desktop.ConfirmAsync("music.netease_install",strings.Get("NeteaseEnhancementConfirmBody"),t))return Result(new { status="cancelled" });await netease.EnhanceAsync(Boolean(a,"reinstall"));return Result(EnhancementState());});
         Add("music.netease_update","Update an existing managed NetEase enhancement using its normal action.",true,"",async(a,t)=>{if(!netease.IsManaged)throw new AppAgentCommandException("action_unavailable","Install the managed enhancement first.");await netease.EnhanceAsync();return Result(EnhancementState());});

@@ -859,29 +859,6 @@ La descarga no activa la IA ni cambia el modelo seleccionado o el modo de GPU.</
   <data name="DownloadStatePaused" xml:space="preserve"><value>En pausa</value></data>
   <data name="DownloadStateFailed" xml:space="preserve"><value>La descarga falló; reintento disponible</value></data>
   <data name="DownloadStateCancelled" xml:space="preserve"><value>Cancelada</value></data>
-  <data name="QqMusicCheck" xml:space="preserve"><value>Reintentar</value></data>
-  <data name="QqMusicCheckFailed" xml:space="preserve"><value>No se puede conectar. Vuelve a intentarlo más tarde.</value></data>
-  <data name="QqMusicChecking" xml:space="preserve"><value>Conectando…</value></data>
-  <data name="QqMusicCloseLogin" xml:space="preserve"><value>Cerrar</value></data>
-  <data name="QqMusicCompleteLogin" xml:space="preserve"><value>Esperando iniciar sesión...</value></data>
-  <data name="QqMusicLoginHelp" xml:space="preserve"><value>Inicie sesión con QQ o WeChat, luego seleccione Guardar.</value></data>
-  <data name="QqMusicLoginMissing" xml:space="preserve"><value>Por favor inicia sesión primero.</value></data>
-  <data name="QqMusicLoginTitle" xml:space="preserve"><value>QQ Music iniciar sesión</value></data>
-  <data name="QqMusicNavigationBlocked" xml:space="preserve"><value>Esta página no está disponible.</value></data>
-  <data name="QqMusicOpening" xml:space="preserve"><value>Abriendo inicio de sesión…</value></data>
-  <data name="QqMusicPageFailed" xml:space="preserve"><value>No se puede abrir el inicio de sesión. Vuelve a intentarlo más tarde.</value></data>
-  <data name="QqMusicSaveFailed" xml:space="preserve"><value>No se pueden guardar los cambios. Vuelva a intentarlo.</value></data>
-  <data name="QqMusicSignIn" xml:space="preserve"><value>Inicia sesión en QQ Music</value></data>
-  <data name="QqMusicSignOut" xml:space="preserve"><value>Cerrar sesión</value></data>
-  <data name="QqMusicStateConnected" xml:space="preserve"><value>Iniciado sesión</value></data>
-  <data name="QqMusicStateExpired" xml:space="preserve"><value>El inicio de sesión expiró. Por favor inicia sesión nuevamente.</value></data>
-  <data name="QqMusicStateRejected" xml:space="preserve"><value>No se puede conectar a QQ Music. Vuelve a intentarlo más tarde.</value></data>
-  <data name="QqMusicStateSaved" xml:space="preserve"><value>Iniciado sesión</value></data>
-  <data name="QqMusicStateSignedOut" xml:space="preserve"><value>Puedes buscar letras sin iniciar sesión. Al iniciar sesión, podrías obtener más resultados.</value></data>
-  <data name="QqMusicStateStorageError" xml:space="preserve"><value>No se puede restaurar el inicio de sesión. Por favor inicia sesión nuevamente.</value></data>
-  <data name="QqMusicUseLogin" xml:space="preserve"><value>Guardar</value></data>
-  <data name="QqMusicLoginReady" xml:space="preserve"><value>Iniciado sesión</value></data>
-  <data name="QqMusicSignInAgain" xml:space="preserve"><value>Iniciar sesión nuevamente</value></data>
   <data name="DlcVisualCppTitle" xml:space="preserve"><value>Microsoft Visual C++ Runtime</value></data>
   <data name="DlcVisualCppPurpose" xml:space="preserve"><value>Requerido por la mejora NetEase Music.</value></data>
   <data name="DlcVisualCppShared" xml:space="preserve"><value>Administrado por Windows y puede ser utilizado por otras aplicaciones.</value></data>
