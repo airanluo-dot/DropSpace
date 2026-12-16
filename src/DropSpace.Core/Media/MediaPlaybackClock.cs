@@ -12,6 +12,27 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
     private long _lastObservation;
     private double _lastObservedPosition;
     private bool _hasSnapshot;
+    private long? _suspendedAt;
+    private long Timestamp => _suspendedAt ?? _time.GetTimestamp();
+    public bool IsSuspended => _suspendedAt.HasValue;
+
+    // Windows can advance the monotonic clock across sleep. Minimize, by
+    // contrast, never stops playback. Exclude only a real OS suspension.
+    public void SetSuspended(bool suspended)
+    {
+        if (suspended)
+        {
+            _suspendedAt ??= _time.GetTimestamp();
+            return;
+        }
+        if (_suspendedAt is not { } start) return;
+        var gap = _time.GetTimestamp() - start;
+        _suspendedAt = null;
+        _anchor += gap;
+        _lastObservation += gap;
+        if (_acceptedSeek is { } seek) _acceptedSeek = seek with { Anchor = seek.Anchor + gap };
+    }
+
     // The Windows MediaPlayer used in the native trace publishes positions about every
     // six seconds. One report can arrive after the transport command already succeeded.
     public static readonly TimeSpan SeekObservationWindow = TimeSpan.FromSeconds(8);
@@ -37,7 +58,7 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
     {
         if (!_hasSnapshot || !_session.IsSameTrack(before) || !_session.IsActive) return;
         _supersededSeeks.RemoveAll(seek => _time.GetElapsedTime(seek.AcceptedAt) >= SeekObservationWindow);
-        var now = _time.GetTimestamp();
+        var now = Timestamp;
         var pending = new AcceptedSeek(target, target.TotalSeconds, now, now, sentAt, before.Timeline);
         if (superseded) { _supersededSeeks.Add(pending); return; }
         if (_acceptedSeek is { } previous) _supersededSeeks.Add(previous);
@@ -86,7 +107,7 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
     {
         get
         {
-            _lastObservation = _time.GetTimestamp();
+            _lastObservation = Timestamp;
             _lastObservedPosition = ReadPosition(_position, _anchor, at: _lastObservation);
             return ToTimeSpan(_lastObservedPosition);
         }
@@ -106,7 +127,7 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
     private double ReadPosition(double position, long anchor, double deliveryDelay = 0, long? at = null)
     {
         var elapsed = _hasSnapshot && _session.PlaybackState == MediaPlaybackState.Playing
-            ? Math.Max(0, _time.GetElapsedTime(anchor, at ?? _time.GetTimestamp()).TotalSeconds - deliveryDelay) * Rate(_session.Timeline) : 0;
+            ? Math.Max(0, _time.GetElapsedTime(anchor, at ?? Timestamp).TotalSeconds - deliveryDelay) * Rate(_session.Timeline) : 0;
         var minimum = Math.Max(0, _session.Timeline.Start.TotalSeconds);
         var maximum = _session.Timeline.End > _session.Timeline.Start ? _session.Timeline.End.TotalSeconds : 86_400;
         return Math.Clamp(position + elapsed, minimum, Math.Max(minimum, maximum));
@@ -114,7 +135,7 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
 
     public void Update(MediaSessionSnapshot session)
     {
-        var tick = _time.GetTimestamp();
+        var tick = Timestamp;
         var now = _time.GetUtcNow();
         var sameTrack = _hasSnapshot && _session.IsSameTrack(session);
         var timeline = session.Timeline;

@@ -37,8 +37,8 @@ internal sealed class MediaTimeline
             var maximum = slider.Maximum;
             if (_held == seconds && _previewMaximum == maximum) return;
             _previewMaximum = maximum;
-            current = FormatSeconds(seconds);
-            left = previewMinus + FormatSeconds(maximum - seconds);
+            current = MediaViewModel.FormatSeconds((long)Math.Max(0, seconds));
+            left = MediaViewModel.FormatSeconds((long)Math.Max(0, maximum - seconds), previewMinus);
         }
         else
         {
@@ -48,11 +48,5 @@ internal sealed class MediaTimeline
         _held = held;
         if (_elapsed != current) elapsed.Text = _elapsed = current;
         if (_remaining != left) remaining.Text = _remaining = left;
-    }
-
-    private static string FormatSeconds(double seconds)
-    {
-        var time = TimeSpan.FromSeconds(Math.Max(0, seconds));
-        return time.TotalHours >= 1 ? $"{(int)time.TotalHours}:{time.Minutes:00}:{time.Seconds:00}" : $"{(int)time.TotalMinutes}:{time.Seconds:00}";
     }
 }

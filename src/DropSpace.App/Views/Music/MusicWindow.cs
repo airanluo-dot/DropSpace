@@ -863,7 +863,7 @@ public sealed partial class MusicWindow : Window
                     _ = UpdateBackgroundAsync(_backgroundArtwork);
                 }
             }
-            var seekEnabled = _media.Session.CanSeek && !_media.PositionEstimated;
+            var seekEnabled = _media.CanSeek;
             if (!seekEnabled && (_seekInteraction.IsDragging || _seekInteraction.IsPreviewing)) CancelSeek();
             _timeline.SetRange(_seek, seekEnabled, _media.DurationSeconds);
             if (_seekInteraction.ShouldApplyPlayback(seekEnabled)) _timeline.SetPlayback(_seek, _media.ProgressSliderSeconds);

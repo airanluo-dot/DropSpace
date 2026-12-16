@@ -232,6 +232,29 @@ public sealed class PlaybackReplayTests
     }
 
     [TestMethod]
+    public void HiddenPlaybackAdvancesButSystemSleepDoesNotConsumeTheRestOfTheTrack()
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        var source = time.Read(30);
+        clock.Update(source);
+        time.At = 40.5;
+        Assert.AreEqual(70.5, clock.Position.TotalSeconds, .0001);
+        clock.SetSuspended(true);
+        time.At += 3600;
+        clock.SetSuspended(true);
+        Assert.AreEqual(70.5, clock.Position.TotalSeconds, .0001);
+        clock.SetSuspended(false);
+        clock.SetSuspended(false);
+        clock.Update(source);
+        Assert.AreEqual(70.5, clock.Position.TotalSeconds, .0001);
+        time.At += .25;
+        Assert.AreEqual(70.75, clock.Position.TotalSeconds, .0001);
+        clock.Update(time.Read(92.75));
+        Assert.AreEqual(92.75, clock.Position.TotalSeconds, .0001);
+    }
+
+    [TestMethod]
     public void NonzeroMediaStartFileOffsetAndUserDelayEachApplyOnce()
     {
         var time = new Replay(CloudMusic);

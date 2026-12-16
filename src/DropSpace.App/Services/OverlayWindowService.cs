@@ -49,6 +49,7 @@ public sealed class OverlayWindowService : IDisposable
     private readonly List<OverlayWindow> _windows = [];
     private readonly List<DragActivationHost> _activationHosts = [];
     private DisplayTopologyWatcher? _displayTopologyWatcher;
+    internal DisplayTopologyWatcher? DisplayEvents => _displayTopologyWatcher;
     private MonitorDescriptor? _primaryMonitor;
     private IReadOnlyList<MonitorDescriptor> _surfaceMonitors = [];
     private AppLanguagePreference _displayLanguage;
@@ -1535,6 +1536,11 @@ public sealed class OverlayWindowService : IDisposable
                 if (_windows.Count == _surfaceMonitors.Count && SameMonitorTopology(_surfaceMonitors, monitors))
                 {
                     foreach (var window in _windows) window.RefreshAnimationRefreshRate();
+                    // Explorer can move the taskbar without changing the work
+                    // area. Discard a pre-broadcast probe for the previous edge.
+                    ++_taskbarProbeGeneration;
+                    _nextTaskbarProbe = 0;
+                    RefreshTaskbarLayoutIfDue();
                     _logger.LogDebug("Display broadcast did not change monitor topology; existing island surfaces retained.");
                     return;
                 }

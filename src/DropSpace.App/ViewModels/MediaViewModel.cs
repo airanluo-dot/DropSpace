@@ -114,9 +114,10 @@ public sealed class MediaViewModel : ObservableObject
         NextCommand = new AsyncRelayCommand(token => Execute(() => media.SkipNextAsync(token)), () => Session.CanSkipNext);
         SeekCommand = new AsyncRelayCommand<double?>(async value =>
         {
-            if (value is not { } seconds || !double.IsFinite(seconds)) return;
+            if (!CanSeek || value is not { } seconds || !double.IsFinite(seconds)) return;
             var session = Session;
-            var target = session.Timeline.Start + TimeSpan.FromSeconds(seconds);
+            var target = seconds >= session.Timeline.Duration.TotalSeconds ? session.Timeline.End :
+                session.Timeline.Start + TimeSpan.FromSeconds(Math.Max(0, seconds));
             var sentAt = DateTimeOffset.UtcNow;
             var request = ++_seekRequest;
             bool IsCurrent() => request == _seekRequest && session.IsSameTrack(Session);
@@ -125,18 +126,21 @@ public sealed class MediaViewModel : ObservableObject
                 await media.SeekAsync(target, session);
                 if (session.IsSameTrack(Session)) SeekAccepted?.Invoke(session, target, sentAt, request != _seekRequest);
             }, IsCurrent);
-        }, _ => Session.CanSeek && !PositionEstimated, AsyncRelayCommandOptions.AllowConcurrentExecutions);
+        }, _ => CanSeek, AsyncRelayCommandOptions.AllowConcurrentExecutions);
         async Task Execute(Func<Task> action, Func<bool>? isCurrent = null)
         {
+            var session = Session;
             try { ControlErrorMessage = AppUiMessage.Empty; await action(); }
             catch (OperationCanceledException) { }
             catch (Exception exception)
             {
                 logger.LogDebug("Media control failed ({Category}).", exception.GetType().Name);
-                if (isCurrent is null || isCurrent()) ControlErrorMessage = AppUiMessage.Resource("MediaControlFailed");
+                if (session.IsSameTrack(Session) && (isCurrent is null || isCurrent()))
+                    ControlErrorMessage = AppUiMessage.Resource("MediaControlFailed");
             }
         }
     }
+    internal bool CanSeek => Session.CanSeek && !PositionEstimated && Session.Timeline.Duration > TimeSpan.Zero;
     public string ControlError => _controlError.Render(_strings);
     private AppUiMessage ControlErrorMessage { set => SetProperty(ref _controlError, value, nameof(ControlError)); }
     public bool IsReducedMotion { get => _isReducedMotion; internal set => SetProperty(ref _isReducedMotion, value); }
@@ -149,11 +153,24 @@ public sealed class MediaViewModel : ObservableObject
             var previous = _session;
             var previousTrack = previous.TrackIdentity;
             var currentTrack = value.TrackIdentity;
-            var trackChanged = !string.Equals(previousTrack, currentTrack, StringComparison.Ordinal);
+            var trackChanged = !previous.IsSameTrack(value);
+            // Keep the latest snapshot for transport commands, without making
+            // timestamp-only SMTC updates reapply fonts, controls and layout.
+            if (!trackChanged && ReferenceEquals(previous.Artwork, value.Artwork) &&
+                previous.SourceDisplayName == value.SourceDisplayName && previous.PlaybackState == value.PlaybackState &&
+                previous.Timeline.Start == value.Timeline.Start && previous.Timeline.End == value.Timeline.End &&
+                previous.CanSeek == value.CanSeek && previous.CanPlay == value.CanPlay && previous.CanPause == value.CanPause &&
+                previous.CanSkipNext == value.CanSkipNext && previous.CanSkipPrevious == value.CanSkipPrevious)
+            {
+                _session = value;
+                return;
+            }
+            var couldSeek = CanSeek;
             var hadSpectrumPresentation = HasSpectrumPresentationFor(previousTrack);
             if (!SetProperty(ref _session, value)) return;
             if (trackChanged)
             {
+                ControlErrorMessage = AppUiMessage.Empty;
                 _spectrumPresentationTrackIdentity = null;
                 _capsules.Reset();
                 _spectrumTick = 0;
@@ -192,7 +209,7 @@ public sealed class MediaViewModel : ObservableObject
                 PlayPauseCommand.NotifyCanExecuteChanged();
             if (previous.CanSkipPrevious != value.CanSkipPrevious) PreviousCommand.NotifyCanExecuteChanged();
             if (previous.CanSkipNext != value.CanSkipNext) NextCommand.NotifyCanExecuteChanged();
-            if (previous.CanSeek != value.CanSeek) SeekCommand.NotifyCanExecuteChanged();
+            if (couldSeek != CanSeek) SeekCommand.NotifyCanExecuteChanged();
         }
     }
     public LyricsHighlightFrame Lyrics
@@ -461,7 +478,11 @@ public sealed class MediaViewModel : ObservableObject
     {
         var seconds = DisplaySeconds(time);
         if (last.Seconds != seconds || last.Text is null)
-            last = (seconds, $"{prefix}{seconds / 60}:{seconds % 60:00}");
+            last = (seconds, FormatSeconds(seconds, prefix));
         return last.Text;
     }
+
+    internal static string FormatSeconds(long seconds, string prefix = "") => seconds >= 3600
+        ? $"{prefix}{seconds / 3600}:{seconds / 60 % 60:00}:{seconds % 60:00}"
+        : $"{prefix}{seconds / 60}:{seconds % 60:00}";
 }

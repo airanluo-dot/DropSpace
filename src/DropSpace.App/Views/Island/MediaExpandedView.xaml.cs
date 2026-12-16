@@ -141,7 +141,7 @@ public sealed partial class MediaExpandedView : UserControl
                 _lyricViewportText = string.Empty;
                 CancelSeekInteraction();
             }
-            var canSeek = _view.Session.CanSeek && !_view.PositionEstimated;
+            var canSeek = _view.CanSeek;
             if (!canSeek && (_seekInteraction.IsDragging || _seekInteraction.IsPreviewing)) CancelSeekInteraction();
             if (!_seekInteraction.IsDragging && !_seekInteraction.IsPreviewing)
                 _timeline.SetRange(Progress, canSeek, _view.DurationSeconds);
