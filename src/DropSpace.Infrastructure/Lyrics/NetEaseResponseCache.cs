@@ -25,6 +25,9 @@ internal sealed class NetEaseResponseCache(LyricsHttpClient http, TimeProvider? 
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private int _bytes;
     private long _order;
+    private long _searchRevision;
+    private long? _catalogueSince;
+    private static readonly TimeSpan PositiveLifetime = TimeSpan.FromMinutes(10);
 
     private sealed class Entry
     {
@@ -50,7 +53,36 @@ internal sealed class NetEaseResponseCache(LyricsHttpClient http, TimeProvider? 
 
     public void Clear()
     {
-        lock (_gate) { _entries.Clear(); _bytes = 0; }
+        lock (_gate)
+        {
+            _entries.Clear();
+            _bytes = 0;
+            _catalogueSince = null;
+            _searchRevision++;
+        }
+    }
+
+    // Once an opaque web response has been resolved to a usable song, the
+    // next tracks can start with the working public representation. Only
+    // the response shape is shared, never a recording or a failure. Do not
+    // extend the lifetime just because another track took the fast path.
+    public (long Revision, bool Catalogue) BeginSearch(bool refresh)
+    {
+        lock (_gate)
+        {
+            if (refresh || _catalogueSince is { } start && _clock.GetElapsedTime(start) >= PositiveLifetime)
+            {
+                _searchRevision++;
+                _catalogueSince = null;
+            }
+            return (_searchRevision, _catalogueSince.HasValue);
+        }
+    }
+
+    public void ConfirmCatalogue(long revision)
+    {
+        lock (_gate)
+            if (_searchRevision == revision) _catalogueSince ??= _clock.GetTimestamp();
     }
 
     public async Task<Response> GetAsync(string url, CancellationToken token, bool refresh = false, string? translationTarget = null)
@@ -195,7 +227,7 @@ internal sealed class NetEaseResponseCache(LyricsHttpClient http, TimeProvider? 
         original = null;
         if (isSearch)
             return root.GetProperty("result").GetProperty("songs").GetArrayLength() > 0
-                ? TimeSpan.FromMinutes(10) : TimeSpan.FromSeconds(1);
+                ? PositiveLifetime : TimeSpan.FromSeconds(1);
         // Use the exact provider pairing/admission policy, not just the presence
         // of tlyric: credit-only, wrong-language and unaligned text are not a win.
         original = NetEaseLyricsProvider.ParseLyrics(root);
@@ -203,7 +235,7 @@ internal sealed class NetEaseResponseCache(LyricsHttpClient http, TimeProvider? 
         var complete = document.Lines.Count > 0 && (target.Length == 0 ||
             !LyricsTranslationPolicy.NeedsProviderTranslation(document, target) ||
             LyricsTranslationPolicy.HasMatchingProviderTranslation(document, target));
-        return complete ? TimeSpan.FromMinutes(10) : TimeSpan.FromSeconds(1);
+        return complete ? PositiveLifetime : TimeSpan.FromSeconds(1);
     }
 
     private static bool Reusable(JsonElement root, bool isSearch)
