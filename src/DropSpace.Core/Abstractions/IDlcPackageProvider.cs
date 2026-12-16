@@ -5,7 +5,11 @@ namespace DropSpace.Core.Abstractions;
 public sealed record DlcPackageDescriptor(
     string Id, string Name, string PurposeResourceKey, long? DownloadBytes,
     bool CanDownload = true, string? Source = null,
-    string? DownloadConfirmationResourceKey = null, string? DeleteConfirmationResourceKey = null);
+    string? DownloadConfirmationResourceKey = null, string? DeleteConfirmationResourceKey = null)
+{
+    // Expose a retired download only to finish an existing local installation.
+    public bool ResumeOnly { get; init; }
+}
 
 /// <summary>Local installation inventory and actual app-owned bytes, including resumable artifacts.
 /// IsInstalled means the expected final files and sizes are present, not permission to load them.

@@ -72,8 +72,8 @@ public sealed class AiModelPackageService : IDisposable
     {
         var previous = AiLyricsModelCatalog.PreviousFor(selected);
         if (previous is null || AiLyricsModelCatalog.FindSelectable(selected) is not { } current ||
-            File.Exists(Path.Combine(_root, current.Sha256 + ".gguf"))) return selected;
-        return File.Exists(Path.Combine(_root, previous.Sha256 + ".gguf")) ? previous.Id : selected;
+            GetResidentCandidate(current, default) is not null) return selected;
+        return GetResidentCandidate(previous, default) is not null ? previous.Id : selected;
     }
 
     public bool HasArtifacts(string modelId)
@@ -283,7 +283,8 @@ public sealed class AiModelPackageService : IDisposable
     // The optional 7B payload is over four times larger. Keep its total transfer and
     // hash-verification budget bounded without changing the 1.8B or per-read budgets.
     internal static TimeSpan DownloadBudget(AiLyricsModelDescriptor model) =>
-        model.Id == AiLyricsModelCatalog.ExperimentalLargePlain.Id ? TimeSpan.FromHours(2) : TimeSpan.FromMinutes(30);
+        model.Id == AiLyricsModelCatalog.ExperimentalLargePlain.Id || model.Id == AiLyricsModelCatalog.PreviousLargePlain.Id
+            ? TimeSpan.FromHours(2) : TimeSpan.FromMinutes(30);
 
     internal static long ValidateDownloadResponse(HttpResponseMessage response, long offset, long expectedBytes)
     {

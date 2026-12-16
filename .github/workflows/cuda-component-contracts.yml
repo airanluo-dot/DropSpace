@@ -33,3 +33,5 @@ jobs:
           python scripts/stage-reviewed-cuda-metadata.py
           if ($LASTEXITCODE -ne 0) { throw 'Reviewed independent CUDA metadata staging failed.' }
           ./scripts/Test-CudaBuildBinding.ps1 -MetadataDirectory artifacts/cuda-runtime/win-x64
+          powershell.exe -NoProfile -NoLogo -NonInteractive -ExecutionPolicy Bypass -File ./scripts/Test-CudaBuildBinding.ps1 -MetadataDirectory artifacts/cuda-runtime/win-x64
+          if ($LASTEXITCODE -ne 0) { throw 'Windows PowerShell build-time metadata check failed.' }

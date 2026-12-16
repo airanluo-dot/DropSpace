@@ -380,9 +380,7 @@ public sealed partial class AiLyricsSettingsCard : UserControl
     {
         token.ThrowIfCancellationRequested();
         if (!IsCurrent(generation)) return Task.FromResult(false);
-        if (_dlc.Packages.Any(item => (item.Package.Id == model.Id ||
-            item.Package.Id == AiLyricsModelCatalog.PreviousFor(model.Id)?.Id) && item.State == DlcPackageState.Installed))
-            return Task.FromResult(true);
+        if (_dlc.InstalledModelFor(model.Id) is not null) return Task.FromResult(true);
         _openDlc();
         return Task.FromResult(false);
     }

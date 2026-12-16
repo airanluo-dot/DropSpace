@@ -5,11 +5,17 @@ $ErrorActionPreference = 'Stop'
 # Compilers can be invoked outside CI. Reject even a self-consistent pair of
 # local files unless both match the exact independently reviewed resources.
 $review = Join-Path $PSScriptRoot 'ai-model-qa/evidence/cuda13-v2'
+function Get-ComponentDigest([string]$Path) {
+    # MSBuild may launch Windows PowerShell without the optional script modules
+    # on PSModulePath. Use the same SHA-256 implementation in both hosts.
+    $provider = [System.Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($provider.ComputeHash([IO.File]::ReadAllBytes($Path))) }
+    finally { $provider.Dispose() }
+}
 function Confirm-ReviewedMetadata([string]$Name, [string]$ReviewedName) {
     $item = Get-Item -LiteralPath (Join-Path $MetadataDirectory $Name)
     if ($item.Length -le 0 -or $item.Length -gt 16384 -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
-        (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash -cne
-        (Get-FileHash -LiteralPath (Join-Path $review $ReviewedName) -Algorithm SHA256).Hash) {
+        (Get-ComponentDigest $item.FullName) -cne (Get-ComponentDigest (Join-Path $review $ReviewedName))) {
         throw "Unreviewed CUDA metadata: $Name"
     }
     return (Get-Content -LiteralPath $item.FullName -Raw -Encoding UTF8 | ConvertFrom-Json)
