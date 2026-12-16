@@ -296,6 +296,9 @@ public sealed class MediaExperienceService : IAsyncDisposable
     }
     private void OnModelDownloaded(object? sender, EventArgs args)
     {
+        var settings = Volatile.Read(ref _settings).Lyrics;
+        if (settings.TranslationSource != LyricsTranslationSource.BuiltIn ||
+            args is NativeLyricsResourceChanged change && !change.Affects(settings)) return;
         Interlocked.Increment(ref _generation);
         _lyricsWork.CancelCurrent();
         AiLyrics.InvalidateTranslation();
