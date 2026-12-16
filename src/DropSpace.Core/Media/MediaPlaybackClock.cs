@@ -8,6 +8,7 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
     private MediaSessionSnapshot _session = MediaSessionSnapshot.Empty;
     private MediaTimelineSnapshot? _lastNativeTimeline, _retiredTimeline;
     private double _position;
+    private double _displayLead;
     private long _anchor;
     private long _lastObservation;
     private double _lastObservedPosition;
@@ -108,10 +109,15 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
         get
         {
             _lastObservation = Timestamp;
-            _lastObservedPosition = ReadPosition(_position, _anchor, at: _lastObservation);
+            _lastObservedPosition = ReadPosition(_position + RemainingLead(_lastObservation), _anchor, at: _lastObservation);
             return ToTimeSpan(_lastObservedPosition);
         }
     }
+
+    // Pay back a small observation correction at one quarter of playback
+    // speed. The native anchor stays exact, including across duplicate reads.
+    private double RemainingLead(long tick) => _displayLead <= 0 ? 0 :
+        Math.Max(0, _displayLead - .25 * _time.GetElapsedTime(_anchor, tick).TotalSeconds * Rate(_session.Timeline));
 
     // Truncating a floating-point sum just below a cue boundary can leave
     // the previous word visible for one extra display frame.
@@ -144,7 +150,8 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
         // onto the new lyrics, including during cover/album follow-ups.
         // A fresh timestamp, a changed position or a different publisher
         // immediately restores ordinary native authority.
-        if (_retiredTimeline is not null || !sameTrack)
+        var awaitingNewTimeline = _retiredTimeline is not null;
+        if (awaitingNewTimeline || !sameTrack)
         {
             var old = _retiredTimeline ?? _lastNativeTimeline;
             var carried = old is not null && session.IsActive && _session.IsActive &&
@@ -171,7 +178,13 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
         // clock adjustment must not pin playback until UTC catches up.
         var late = previousNative is not null && validTimelineTimestamp && timeline.HasReportedPosition &&
             timeline.LastUpdated < previousNative.LastUpdated && previousNative.LastUpdated <= now;
-        var native = !late && _retiredTimeline is null && validTimelineTimestamp && timeline.HasReportedPosition;
+        // A publisher can leave the Windows epoch in every report. A
+        // changed, bounded position is still useful at read time. Retain
+        // estimated status and never turn borrowed bounds into a seek.
+        var undatedChange = !validTimelineTimestamp && positionChangedWithoutTimestamp &&
+            timeline.LastUpdated.Year < 2000 && !timeline.BoundsFromPreviousSnapshot &&
+            timeline.End > timeline.Start && timeline.Position >= timeline.Start && timeline.Position <= timeline.End;
+        var native = !late && _retiredTimeline is null && (validTimelineTimestamp || undatedChange) && timeline.HasReportedPosition;
         // A repeated read stamp gives no evidence of queue latency. It is
         // common for a state-only event to reuse the previous snapshot.
         var readAt = validSessionTimestamp && (!sameTrack || session.LastUpdated > _session.LastUpdated)
@@ -210,6 +223,9 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
         }
         if (!sameTrack && !native && session.PlaybackState == MediaPlaybackState.Playing && validSessionTimestamp)
             position += Math.Clamp((now - session.LastUpdated).TotalSeconds, 0, 30);
+        var continuing = sameTrack && !transportChanged && session.PlaybackState == MediaPlaybackState.Playing &&
+            !observedSeek && _acceptedSeek is null;
+        var lead = continuing ? RemainingLead(tick) : 0;
         if (native && (nativeChanged || observedSeek))
         {
             var interpolated = position;
@@ -227,7 +243,7 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
                 advance is >= 0 and <= 2 && lag is >= 0 and < 3;
             position = staleStateTransition ? interpolated : nativeSeconds;
             if (appleSeconds && previousNative is not null && session.PlaybackState is MediaPlaybackState.Paused or MediaPlaybackState.Unknown &&
-                lag >= 0)
+                advance >= 0 && lag >= 0)
             {
                 var confirmingStop = _session.PlaybackState == MediaPlaybackState.Playing ||
                     interpolated >= previousNative.Position.TotalSeconds + 1;
@@ -259,12 +275,22 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
                     var tolerance = appleSeconds && advance is > 0 and <= 2 ? 3 : 1;
                     if (interpolated >= position && interpolated - position < tolerance) position = interpolated;
                 }
+
+                // Native traces also show a few milliseconds of negative
+                // jitter between forward fractional samples and when a split
+                // title/timeline pair resolves. Reconcile only a reversal of
+                // an already observed frame below the 100 ms long-frame
+                // threshold. Even a tiny actual reverse seek stays immediate.
+                var difference = interpolated + lead - position;
+                lead = continuing && (awaitingNewTimeline || previousNative is not null && advance > 0) &&
+                    lastObservedPosition > position && difference is > 0 and < .1 ? difference : 0;
             }
         }
         else position += afterRead;
+        _displayLead = lead;
         _position = position; _anchor = tick; _session = session; _hasSnapshot = true;
-        _lastObservedPosition = position; _lastObservation = _anchor;
-        if (!late) IsEstimated = !native;
+        _lastObservedPosition = position + lead; _lastObservation = _anchor;
+        if (!late) IsEstimated = !native || undatedChange;
         _lastNativeTimeline = native ? timeline : previousNative;
     }
 }

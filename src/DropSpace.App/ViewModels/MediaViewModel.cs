@@ -204,8 +204,7 @@ public sealed class MediaViewModel : ObservableObject
             {
                 OnPropertyChanged(PositionSecondsChanged); OnPropertyChanged(nameof(ElapsedText));
             }
-            if (previous.Timeline.End != value.Timeline.End ||
-                (previous.Timeline.Duration > TimeSpan.Zero) != (value.Timeline.Duration > TimeSpan.Zero))
+            if (startChanged || previous.Timeline.End != value.Timeline.End)
                 OnPropertyChanged(nameof(RemainingText));
             if (artistChanged || previous.AlbumTitle != value.AlbumTitle) OnPropertyChanged(nameof(ArtistAlbum));
             if (titleChanged)
@@ -333,15 +332,16 @@ public sealed class MediaViewModel : ObservableObject
         internal set
         {
             if (_position == value) return;
-            var oldElapsed = DisplaySeconds(Position - Session.Timeline.Start);
-            var oldRemaining = DisplaySeconds(Session.Timeline.End - Position);
+            var oldElapsed = (long)PositionSeconds;
             OnPropertyChanging(PositionChanging);
             _position = value;
             OnPropertyChanged(PositionChanged);
             OnPropertyChanged(PositionSecondsChanged);
-            if (oldElapsed != DisplaySeconds(Position - Session.Timeline.Start)) OnPropertyChanged(nameof(ElapsedText));
-            if (Session.Timeline.Duration > TimeSpan.Zero && oldRemaining != DisplaySeconds(Session.Timeline.End - Position))
-                OnPropertyChanged(nameof(RemainingText));
+            if (oldElapsed != (long)PositionSeconds)
+            {
+                OnPropertyChanged(nameof(ElapsedText));
+                if (Session.Timeline.Duration > TimeSpan.Zero) OnPropertyChanged(nameof(RemainingText));
+            }
             NotifyLyricTextChanges();
         }
     }
@@ -434,9 +434,14 @@ public sealed class MediaViewModel : ObservableObject
     public double PositionSeconds => Math.Max(0, (Position - Session.Timeline.Start).TotalSeconds);
     public double ProgressSliderSeconds => Math.Min(PositionSeconds, Session.Timeline.Duration.TotalSeconds);
     public double DurationSeconds => Math.Max(1, Session.Timeline.Duration.TotalSeconds);
-    public string ElapsedText => FormatTime(Position - Session.Timeline.Start, ref _elapsed);
+    public string ElapsedText => FormatTime((long)PositionSeconds, ref _elapsed);
     public string RemainingText => Session.Timeline.Duration > TimeSpan.Zero
-        ? FormatTime(Session.Timeline.End - Position, ref _remaining, "-") : "—";
+        ? FormatTime(RemainingSeconds(Session.Timeline.Duration.TotalSeconds, PositionSeconds), ref _remaining, "-") : "—";
+
+    // Both ends of the slider must add up to the displayed duration.
+    // Truncating the two fractional intervals independently loses a second.
+    internal static long RemainingSeconds(double duration, double elapsed) =>
+        Math.Max(0, (long)duration - (long)Math.Max(0, elapsed));
     public IAsyncRelayCommand PlayPauseCommand { get; }
     public IAsyncRelayCommand PreviousCommand { get; }
     public IAsyncRelayCommand NextCommand { get; }
@@ -480,10 +485,8 @@ public sealed class MediaViewModel : ObservableObject
 
     private static bool SameOriginal(LyricsLine left, LyricsLine right) =>
         left.Start == right.Start && left.End == right.End && left.IsBackground == right.IsBackground && left.Text == right.Text;
-    private static long DisplaySeconds(TimeSpan time) => Math.Max(0, (long)time.TotalSeconds);
-    private static string FormatTime(TimeSpan time, ref (long Seconds, string? Text) last, string prefix = "")
+    private static string FormatTime(long seconds, ref (long Seconds, string? Text) last, string prefix = "")
     {
-        var seconds = DisplaySeconds(time);
         if (last.Seconds != seconds || last.Text is null)
             last = (seconds, FormatSeconds(seconds, prefix));
         return last.Text;
