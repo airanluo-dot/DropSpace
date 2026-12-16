@@ -108,6 +108,26 @@ try
     Check(file.Document.Provider == LocalLrc && file.Document.Lines[0].Start == TimeSpan.FromSeconds(29.75) &&
         transport.Requests.Count == count, "Local LRC across scripts stays offline");
 
+    var clock = new CatalogueClock();
+    var sessionSource = new NetEaseLyricsProvider(new(client), clock);
+    await sessionSource.QueryAsync(query, token);
+    count = transport.Requests.Count;
+    var nextSong = query with { Title = "又是艳阳天", Artist = "郭静", Album = "陪着我的时候想着她" };
+    var nextResult = await sessionSource.QueryAsync(nextSong, token);
+    Check(nextResult.HasSynchronizedTiming && transport.Requests.Skip(count).First().AbsolutePath == "/api/search/get",
+        "A working catalogue shape avoids repeated opaque lookups");
+    count = transport.Requests.Count;
+    clock.Minutes = 11;
+    await sessionSource.QueryAsync(query, token);
+    Check(transport.Requests.Skip(count).First().AbsolutePath == "/api/search/get/web", "Catalogue hint expires");
+    count = transport.Requests.Count;
+    await sessionSource.QueryAsync(query with { BypassProviderResponseCache = true }, token);
+    Check(transport.Requests.Skip(count).First().AbsolutePath == "/api/search/get/web", "Manual refresh probes the default representation");
+    sessionSource.ClearResponseCache();
+    count = transport.Requests.Count;
+    await sessionSource.QueryAsync(query, token);
+    Check(transport.Requests.Skip(count).First().AbsolutePath == "/api/search/get/web", "Clearing the cache retires endpoint hints");
+
     var solo = settings with { BackupProvider = null };
     var limited = await service.QueryDetailedAsync(simple with { Title = "Limited" }, solo, token);
     count = transport.Requests.Count;
@@ -137,6 +157,13 @@ static void Check(bool condition, string name)
 {
     if (!condition) throw new InvalidOperationException(name);
     Console.WriteLine($"PASS {name}");
+}
+
+sealed class CatalogueClock : TimeProvider
+{
+    public int Minutes { get; set; }
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+    public override long GetTimestamp() => TimeSpan.FromMinutes(Minutes).Ticks;
 }
 
 sealed class LateProvider : IProgressiveLyricsProvider

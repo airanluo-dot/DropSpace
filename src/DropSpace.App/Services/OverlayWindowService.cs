@@ -210,9 +210,14 @@ public sealed class OverlayWindowService : IDisposable
         var expandedVisualProbe = ProbeActiveVisualCenter();
         var compactVisualTargetDiscoverable = compactVisualProbe.IsRootOrDescendant;
         var expandedVisualTargetDiscoverable = expandedVisualProbe.IsRootOrDescendant;
-        // Activation-host discovery is meaningful only while the visual Overlay is truly hidden.
+        // Restore clears the file projection. The shared presence owner
+        // still retains a compact surface through the configured hide delay.
+        // Exercise a real dismissal before probing the idle OLE band.
         _stateMachine.Restore(0);
+        _experience.DismissNow();
         await WaitForOverlayMotionSettledAsync(cancellationToken);
+        if (_experience.Current.State != OverlayState.Hidden)
+            throw new InvalidOperationException("The visual Island did not dismiss before the idle drop-target probe.");
         if (!compactVisualTargetDiscoverable || !expandedVisualTargetDiscoverable)
         {
             throw new InvalidOperationException(

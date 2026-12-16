@@ -97,7 +97,7 @@ public sealed class LyricsService
                 var oldKey = target.Length == 0 ? OriginalSourceKey(version, beta4Matcher, query) :
                     TargetSourceKey(version, beta4Matcher, query);
                 cached = await _cache.ReadDocumentAsync(oldKey, cancellationToken).ConfigureAwait(false);
-                recheck = cached is not null && (!cached.HasSynchronizedTiming ||
+                recheck = cached is not null && ((!cached.HasSynchronizedTiming && !IsConfirmedInstrumental(cached)) ||
                     !LyricsCandidateRules.HasAllRecordingEvidence(query, cached.Match));
             }
             if (cached is null && _cache is not null && query.CombinedAppleCredit is { } combined)

@@ -24,6 +24,10 @@ internal sealed class PlaybackTrace
         var visible = view.IsPresentationVisible;
         var frameMs = !changed && visible && _visible && session.PlaybackState == MediaPlaybackState.Playing &&
             _previous?.PlaybackState == MediaPlaybackState.Playing ? Stopwatch.GetElapsedTime(_lastFrame, now).TotalMilliseconds : 0;
+        // Compare adjacent prepared frames here. An ordinary 500 ms sample
+        // interval can completely conceal a smaller retrograde correction.
+        var backwardMs = frameMs > 0 && !seek && position < _position
+            ? (_position - position).TotalMilliseconds : 0;
         var sample = changed || snapshot && !ReferenceEquals(session, _previous) || seek || visible != _visible ||
             _line != line || position < _position || frameMs >= 100 || Stopwatch.GetElapsedTime(_lastSample, now).TotalMilliseconds >= 500;
         _previous = session;
@@ -41,7 +45,8 @@ internal sealed class PlaybackTrace
             ms = Stopwatch.GetElapsedTime(_origin, now).TotalMilliseconds,
             state = session.PlaybackState.ToString(), visible, snapshot, seek, awaiting,
             estimated = view.PositionEstimated || view.SeekEstimate,
-            positionMs = position.TotalMilliseconds, line, word, frameMs,
+            positionMs = position.TotalMilliseconds, line, word, frameMs, backwardMs,
+            canSeek = session.CanSeek,
             delayMs = view.Settings.Lyrics.DelayMilliseconds,
             rawMs = timeline.Position.TotalMilliseconds,
             startMs = timeline.Start.TotalMilliseconds, durationMs = timeline.Duration.TotalMilliseconds,

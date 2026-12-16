@@ -1,5 +1,24 @@
 [
   {
+    "tag": "v1.4.0-beta.5",
+    "date": "2026-12-16",
+    "en": [
+      "Island search opens smoothly from the magnifier.",
+      "Apple Music lyrics are less likely to jump backward.",
+      "More songs with Chinese or bilingual titles find timed lyrics."
+    ],
+    "zh-CN": [
+      "灵动岛搜索从放大镜处平滑展开。",
+      "减少 Apple Music 播放时的歌词回跳。",
+      "简繁和双语歌名更容易匹配同步歌词。"
+    ],
+    "zh-TW": [
+      "動態島搜尋從放大鏡處平順展開。",
+      "減少 Apple Music 播放時的歌詞回跳。",
+      "繁簡和雙語歌名更容易找到同步歌詞。"
+    ]
+  },
+  {
     "tag": "v1.4.0-beta.4",
     "date": "2026-12-15",
     "en": [

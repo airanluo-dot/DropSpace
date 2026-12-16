@@ -6,7 +6,7 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
     private static readonly TimeSpan MaximumEstimatedObservationGap = TimeSpan.FromSeconds(5);
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private MediaSessionSnapshot _session = MediaSessionSnapshot.Empty;
-    private MediaTimelineSnapshot? _lastNativeTimeline;
+    private MediaTimelineSnapshot? _lastNativeTimeline, _retiredTimeline;
     private double _position;
     private long _anchor;
     private long _lastObservation;
@@ -139,6 +139,20 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
         var now = _time.GetUtcNow();
         var sameTrack = _hasSnapshot && _session.IsSameTrack(session);
         var timeline = session.Timeline;
+        // SMTC can publish a new title while still returning the previous
+        // song's exact position and timestamp. Never project that sample
+        // onto the new lyrics, including during cover/album follow-ups.
+        // A fresh timestamp, a changed position or a different publisher
+        // immediately restores ordinary native authority.
+        if (_retiredTimeline is not null || !sameTrack)
+        {
+            var old = _retiredTimeline ?? _lastNativeTimeline;
+            var carried = old is not null && session.IsActive && _session.IsActive &&
+                old.Position > old.Start && timeline.Position == old.Position && timeline.LastUpdated == old.LastUpdated &&
+                session.SessionId == _session.SessionId && session.SourceAppUserModelId == _session.SourceAppUserModelId &&
+                (_retiredTimeline is not null || !string.Equals(session.TrackTitle, _session.TrackTitle, StringComparison.OrdinalIgnoreCase));
+            _retiredTimeline = carried ? old : null;
+        }
         var previousNative = sameTrack ? _lastNativeTimeline : null;
         var previousReport = previousNative ?? (sameTrack ? _session.Timeline : null);
         var positionChangedWithoutTimestamp = previousReport?.LastUpdated == timeline.LastUpdated &&
@@ -157,7 +171,7 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
         // clock adjustment must not pin playback until UTC catches up.
         var late = previousNative is not null && validTimelineTimestamp && timeline.HasReportedPosition &&
             timeline.LastUpdated < previousNative.LastUpdated && previousNative.LastUpdated <= now;
-        var native = !late && validTimelineTimestamp && timeline.HasReportedPosition;
+        var native = !late && _retiredTimeline is null && validTimelineTimestamp && timeline.HasReportedPosition;
         // A repeated read stamp gives no evidence of queue latency. It is
         // common for a state-only event to reuse the previous snapshot.
         var readAt = validSessionTimestamp && (!sameTrack || session.LastUpdated > _session.LastUpdated)
@@ -176,7 +190,8 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
         var lastObservedPosition = _lastObservedPosition;
         // Integrate to the read instant at the previous rate. Only delivery
         // after that instant belongs to the new transport state and rate.
-        var position = sameTrack ? ReadPosition(_position, _anchor, delivery, tick) : Math.Max(0, timeline.Position.TotalSeconds);
+        var initial = _retiredTimeline is null ? timeline.Position : timeline.Start;
+        var position = sameTrack ? ReadPosition(_position, _anchor, delivery, tick) : Math.Max(0, initial.TotalSeconds);
         var observedSeek = sameTrack && native && _acceptedSeek is { } seek && IsNewSeekObservation(previousReport, timeline, seek);
         if (!sameTrack || !session.IsActive || !session.CanSeek || observedSeek) ClearAcceptedSeek();
         else if (_acceptedSeek is { } awaiting && transportChanged)

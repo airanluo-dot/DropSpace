@@ -116,6 +116,38 @@ public sealed class PlaybackReplayTests
     }
 
     [TestMethod]
+    public void NewTitleCannotBorrowTheLastNativeSampleOfThePreviousSong()
+    {
+        // Observed on Windows 26100. The metadata event won by one UI frame.
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        var a = time.Read(14.05);
+        clock.Update(a);
+        time.At = .295;
+        var b = time.Read(14.05, stamp: 0) with { TrackTitle = "B" };
+        clock.Update(b);
+        Assert.IsTrue(clock.IsEstimated);
+        Assert.IsTrue(clock.Position.TotalSeconds < .001);
+        time.At = .306;
+        clock.Update(b with { AlbumTitle = "Album" });
+        Assert.IsTrue(clock.Position.TotalSeconds < .02);
+        time.At = .313;
+        clock.Update(time.Read(0, stamp: .295) with { TrackTitle = "B", AlbumTitle = "Album" });
+        Assert.IsFalse(clock.IsEstimated);
+        Assert.AreEqual(.018, clock.Position.TotalSeconds, .0001);
+
+        // Identical positions from a different session or an updated stamp
+        // are observations in their own right. Do not force every song to zero.
+        time.At = .4;
+        clock.Update(time.Read(27) with { SessionId = "another" });
+        time.At = .6;
+        clock.Update(time.Read(27, stamp: .4) with { TrackTitle = "C" });
+        Assert.AreEqual(27.2, clock.Position.TotalSeconds, .0001);
+        clock.Update(time.Read(27) with { TrackTitle = "D" });
+        Assert.AreEqual(27, clock.Position.TotalSeconds, .0001);
+    }
+
+    [TestMethod]
     public void AcceptedDragSurvivesPriorTrajectoryAndOutOfOrderConfirmations()
     {
         var time = new Replay();

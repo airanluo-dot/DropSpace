@@ -27,7 +27,8 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
         var original = LyricsDocument.Empty;
         var target = LyricsTranslationPolicy.NormalizeLanguage(query.PreferredTranslationLanguage);
 
-        var catalogue = false;
+        var (revision, catalogue) = _responses.BeginSearch(query.BypassProviderResponseCache);
+        var recovered = false;
         foreach (var terms in searches)
         {
             if (remaining == 0 || terms == scriptFallback && original.HasSynchronizedTiming) break;
@@ -53,6 +54,12 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
                 if (document.Lines.Count == 0) continue;
                 if (languageIdentifier is not null && target.Length > 0)
                     document = await languageIdentifier.PrepareAsync(document, target, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (recovered && LyricsMatcher.Score(query, document.Match!) >= 4)
+                {
+                    _responses.ConfirmCatalogue(revision);
+                    recovered = false;
+                }
                 reportCandidate(document);
                 original = LyricsCandidateRules.Best([
                     LyricsCandidateRules.Describe("current", original, target),
@@ -76,7 +83,7 @@ public sealed class NetEaseLyricsProvider(LyricsHttpClient http, TimeProvider? t
                 // A successful web envelope can carry an opaque string. Retry
                 // the same public query in the catalogue format, once per song.
                 // Empty searches, errors and rate limits never take this path.
-                catalogue = true;
+                catalogue = recovered = true;
             }
             return await _responses.GetAsync(endpoint + parameters, cancellationToken,
                 query.BypassProviderResponseCache, query.PreferredTranslationLanguage).ConfigureAwait(false);
