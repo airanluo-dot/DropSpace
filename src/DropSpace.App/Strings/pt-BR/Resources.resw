@@ -885,6 +885,9 @@ O download não ativa a IA nem altera o modelo ou o modo de GPU selecionado.</va
   <data name="DlcPackageProgress" xml:space="preserve"><value>{0} progresso do download</value></data>
   <data name="DlcPackageAction" xml:space="preserve"><value>{0}: {1}</value></data>
   <data name="DlcOperationFailed" xml:space="preserve"><value>Não foi possível concluir esta ação. Tente novamente.</value></data>
+  <data name="DlcUpdateWorker" xml:space="preserve"><value>Atualizar</value></data>
+  <data name="DlcUpdateAvailable" xml:space="preserve"><value>Atualização disponível</value></data>
+  <data name="DlcCudaReuse" xml:space="preserve"><value>Se as bibliotecas NVIDIA instaladas passarem na verificação, apenas o mecanismo CUDA ({0} MiB) será baixado. O reparo completo requer até {1} MiB.</value></data>
   <data name="DlcCudaPurpose" xml:space="preserve"><value>Aceleração de letras offline IA em GPUs NVIDIA compatíveis; reutiliza modelos instalados.</value></data>
   <data name="DlcCudaUnsupported" xml:space="preserve"><value>É necessário um driver NVIDIA compatível.</value></data>
   <data name="DownloadCustom" xml:space="preserve"><value>Baixe um arquivo personalizado</value></data>

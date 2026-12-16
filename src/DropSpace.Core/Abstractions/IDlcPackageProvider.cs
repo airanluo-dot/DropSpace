@@ -12,7 +12,12 @@ public sealed record DlcPackageDescriptor(
 /// Execution and installation must perform their own full integrity verification.</summary>
 public sealed record DlcPackageInspection(
     bool IsInstalled, bool HasArtifacts, long? InstalledBytes,
-    bool CanDownload = true, string? UnavailableReasonResourceKey = null, bool CanDelete = true);
+    bool CanDownload = true, string? UnavailableReasonResourceKey = null, bool CanDelete = true)
+{
+    // A previous complete installation may let the installer reuse verified
+    // files. The descriptor still records the full transfer bound for repairs.
+    public long? UpdateDownloadBytes { get; init; }
+}
 
 /// <summary>
 /// Adapts an existing model/runtime package service. IDs must be globally unique.

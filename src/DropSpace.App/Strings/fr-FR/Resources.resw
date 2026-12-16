@@ -885,6 +885,9 @@ Le téléchargement n’active pas l’IA et ne modifie ni le modèle sélection
   <data name="DlcPackageProgress" xml:space="preserve"><value>{0} progression du téléchargement</value></data>
   <data name="DlcPackageAction" xml:space="preserve"><value>{0} : {1}</value></data>
   <data name="DlcOperationFailed" xml:space="preserve"><value>Impossible de terminer cette action. Veuillez réessayer.</value></data>
+  <data name="DlcUpdateWorker" xml:space="preserve"><value>Mettre à jour</value></data>
+  <data name="DlcUpdateAvailable" xml:space="preserve"><value>Mise à jour disponible</value></data>
+  <data name="DlcCudaReuse" xml:space="preserve"><value>Si les bibliothèques NVIDIA installées sont valides, seul le moteur CUDA ({0} Mio) sera téléchargé. Une réparation complète nécessite jusqu’à {1} Mio.</value></data>
   <data name="DlcCudaPurpose" xml:space="preserve"><value>Accélération des paroles IA hors ligne sur les GPU NVIDIA compatibles ; réutilise les modèles installés.</value></data>
   <data name="DlcCudaUnsupported" xml:space="preserve"><value>Un pilote NVIDIA compatible est requis.</value></data>
   <data name="DownloadCustom" xml:space="preserve"><value>Télécharger un fichier personnalisé</value></data>

@@ -5,6 +5,12 @@ namespace DropSpace.App.Services.Dlc;
 
 internal static class DlcProgressPresentation
 {
+    internal static string ReuseHint(IAppStringLocalizer strings, DlcPackageSnapshot package)
+    {
+        string Size(long? bytes) => (bytes.GetValueOrDefault() / 1_048_576d).ToString("0.0", strings.Culture);
+        return strings.Format("DlcCudaReuse", Size(package.Installation?.UpdateDownloadBytes), Size(package.Package.DownloadBytes));
+    }
+
     internal static string Describe(TrackProgress progress, IAppStringLocalizer strings)
     {
         var text = strings.Get("DownloadStage" + progress.Stage);

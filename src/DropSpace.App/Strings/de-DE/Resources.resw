@@ -885,6 +885,9 @@ Der Download aktiviert die KI nicht und ändert weder das ausgewählte Modell no
   <data name="DlcPackageProgress" xml:space="preserve"><value>{0} Download-Fortschritt</value></data>
   <data name="DlcPackageAction" xml:space="preserve"><value>{0}: {1}</value></data>
   <data name="DlcOperationFailed" xml:space="preserve"><value>Diese Aktion konnte nicht abgeschlossen werden. Bitte versuchen Sie es erneut.</value></data>
+  <data name="DlcUpdateWorker" xml:space="preserve"><value>Aktualisieren</value></data>
+  <data name="DlcUpdateAvailable" xml:space="preserve"><value>Update verfügbar</value></data>
+  <data name="DlcCudaReuse" xml:space="preserve"><value>Bestehen die installierten NVIDIA-Bibliotheken die Prüfung, wird nur das CUDA-Inferenzprogramm ({0} MiB) geladen. Die vollständige Reparatur erfordert bis zu {1} MiB.</value></data>
   <data name="DlcCudaPurpose" xml:space="preserve"><value>Offline-KI Liedtextbeschleunigung auf kompatiblen NVIDIA GPUs; Verwendet installierte Modelle wieder.</value></data>
   <data name="DlcCudaUnsupported" xml:space="preserve"><value>Ein kompatibler NVIDIA-Treiber ist erforderlich.</value></data>
   <data name="DownloadCustom" xml:space="preserve"><value>Laden Sie eine benutzerdefinierte Datei herunter</value></data>

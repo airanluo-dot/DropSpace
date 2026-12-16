@@ -1,0 +1,101 @@
+[
+  {
+    "Id": "hy-mt3-18-q8-plain-beta",
+    "Bytes": 1908528448,
+    "Sha256": "03e246991a57d31fe01ac203331e032eabd327ffd0098e570411b811f6119af8",
+    "snapshot": {
+      "AvailablePhysicalBytes": 13620674560,
+      "AvailableCommitBytes": 16951746560
+    }
+  },
+  {
+    "variant": "avx2",
+    "locked": true,
+    "corrected": true
+  },
+  {
+    "variant": "avx2",
+    "pass": 0,
+    "backend": "cpu",
+    "LastExecutionUsedCpuFallback": false,
+    "ms": 9765,
+    "replyChars": 11,
+    "PeakWorkingSet64": 2235166720,
+    "PrivateMemorySize64": 2540879872
+  },
+  {
+    "variant": "avx2",
+    "pass": 1,
+    "backend": "cpu",
+    "LastExecutionUsedCpuFallback": false,
+    "ms": 4453,
+    "replyChars": 6,
+    "PeakWorkingSet64": 2235166720,
+    "PrivateMemorySize64": 2540879872
+  },
+  {
+    "variant": "avx2",
+    "interrupted": true,
+    "stopped": true
+  },
+  {
+    "variant": "cpu",
+    "locked": true,
+    "corrected": true
+  },
+  {
+    "variant": "cpu",
+    "pass": 0,
+    "backend": "cpu",
+    "LastExecutionUsedCpuFallback": false,
+    "ms": 14070,
+    "replyChars": 11,
+    "PeakWorkingSet64": 2234560512,
+    "PrivateMemorySize64": 2540380160
+  },
+  {
+    "variant": "cpu",
+    "pass": 1,
+    "backend": "cpu",
+    "LastExecutionUsedCpuFallback": false,
+    "ms": 10232,
+    "replyChars": 6,
+    "PeakWorkingSet64": 2234560512,
+    "PrivateMemorySize64": 2540380160
+  },
+  {
+    "variant": "cpu",
+    "interrupted": true,
+    "stopped": true
+  },
+  {
+    "variant": "vulkan",
+    "locked": true,
+    "corrected": true
+  },
+  {
+    "variant": "vulkan",
+    "pass": 0,
+    "backend": "cpu",
+    "LastExecutionUsedCpuFallback": true,
+    "ms": 2938,
+    "replyChars": 11,
+    "PeakWorkingSet64": 2233450496,
+    "PrivateMemorySize64": 2539945984
+  },
+  {
+    "variant": "vulkan",
+    "pass": 1,
+    "backend": "cpu",
+    "LastExecutionUsedCpuFallback": true,
+    "ms": 1114,
+    "replyChars": 6,
+    "PeakWorkingSet64": 2233450496,
+    "PrivateMemorySize64": 2539945984
+  },
+  {
+    "variant": "vulkan",
+    "interrupted": true,
+    "stopped": true
+  }
+]

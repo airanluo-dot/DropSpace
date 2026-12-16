@@ -1,3 +1,4 @@
+import {verifyCudaComponent} from './cuda-component.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,13 +30,20 @@ export function verifyIndependentCudaMetadata(directory,sourceCommit,releaseVers
   assert.ok(usesIndependentCuda(releaseVersion),'Unreviewed independent CUDA App release');
   const descriptor=read(path.join(directory,'cuda-runtime-download.json'));
   const manifest=identity(path.join(directory,'cuda-runtime-manifest.json'));
-  assert.equal(descriptor.schemaVersion,2,'Independent component contract required');
-  assert.deepEqual(descriptor.appRelease,{tag:releaseVersion,sourceCommit},'CUDA metadata differs from the actual App build commit');
-  assert.equal(descriptor.componentRelease?.tag,'cuda-llama-cpp-v0.5.0-cuda13-win-x64-v1');
-  assert.equal(descriptor.download?.url,'https://github.com/airanluo-dot/DropSpace/releases/download/cuda-llama-cpp-v0.5.0-cuda13-win-x64-v1/DropSpace-CUDA-llama-cpp-v0.5.0-cuda13-win-x64-v1.zip');
-  assert.equal(descriptor.download.bytes,540873572);
-  assert.equal(descriptor.download.sha256,'79e8deb4f8c35e7c9c94da0efa0752826bafe510fcb1e54da23062f2d6f40a0b');
-  assert.deepEqual(manifest,{bytes:1815,sha256:'da8742d806541edf452061eec408f645be704445952a93895bc8e9d6a200215a'});
+  if (descriptor.schemaVersion === 3) {
+    verifyCudaComponent(fs.readFileSync(path.join(directory,'cuda-runtime-download.json')),
+      fs.readFileSync(path.join(directory,'cuda-runtime-manifest.json')));
+  } else {
+    // Verification of published schema 2 receipts preserves their original checks.
+    assert.match(releaseVersion, /^v(?:0\.|1\.(?:[0-3]\.|4\.0-beta\.[1-4]$))/, 'Split CUDA metadata required');
+    assert.equal(descriptor.schemaVersion,2,'Independent component contract required');
+    assert.deepEqual(descriptor.appRelease,{tag:releaseVersion,sourceCommit},'CUDA metadata differs from the actual App build commit');
+    assert.equal(descriptor.componentRelease?.tag,'cuda-llama-cpp-v0.5.0-cuda13-win-x64-v1');
+    assert.equal(descriptor.download?.url,'https://github.com/airanluo-dot/DropSpace/releases/download/cuda-llama-cpp-v0.5.0-cuda13-win-x64-v1/DropSpace-CUDA-llama-cpp-v0.5.0-cuda13-win-x64-v1.zip');
+    assert.equal(descriptor.download.bytes,540873572);
+    assert.equal(descriptor.download.sha256,'79e8deb4f8c35e7c9c94da0efa0752826bafe510fcb1e54da23062f2d6f40a0b');
+    assert.deepEqual(manifest,{bytes:1815,sha256:'da8742d806541edf452061eec408f645be704445952a93895bc8e9d6a200215a'});
+  }
   assert.equal(descriptor.manifest?.bytes,manifest.bytes);
   assert.equal(descriptor.manifest?.sha256,manifest.sha256);
   const names=promotionPayloads(releaseVersion).filter(name=>!['DropSpace.Identity.msix','SHA256SUMS.txt','localization-publication.json'].includes(name));

@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "runtimeId": "llama-cpp-v0.5.0-cuda13-win-x64-v2",
+  "backend": "cuda",
+  "sourceRepository": "https://github.com/ggml-org/llama.cpp",
+  "sourceCommit": "7fe450e19305b828c199d602c23a8337aaa1f03b",
+  "protocol": 1,
+  "profile": "hy-q8-plain-resident-v1",
+  "workerSourceSha256": "1e6e0b1fcaa92a5aa22fe73125efc00b61ad4a092467c0506b0dc2fc4e665cc8",
+  "files": [
+    {
+      "name": "plain-lyrics-worker-cuda.exe",
+      "sha256": "9ff31ab04d425760a7391f2dc4d99e2b54251b23c4a99a407feea8f84bd10000",
+      "bytes": 134470144
+    },
+    {
+      "name": "cublas64_13.dll",
+      "sha256": "1119dbca0a808e0c8850bb4221e330daf0b5ddb348d62d37b6ac533854723df9",
+      "bytes": 54942320
+    },
+    {
+      "name": "cublasLt64_13.dll",
+      "sha256": "0f5bc315fef706b5626248ebd74e8a48a9e82fa2f0cad38330f5f70984913107",
+      "bytes": 492752496
+    }
+  ],
+  "build": {
+    "architectures": "75;86;120",
+    "toolkitVersion": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2026 NVIDIA Corporation\nBuilt on Sun_Aug_03_13:24:32_Pacific_Standard_Time_2026\nCuda compilation tools, release 13.4, V13.4.59\nBuild cuda_13.4.r13.4/compiler.38657139_0",
+    "sharedLibraries": false,
+    "dynamicBackends": false,
+    "vulkan": false,
+    "hip": false,
+    "cudaRuntime": "static",
+    "cublas": "bundled-cuda13",
+    "pdl": "pinned-upstream-default",
+    "inputSha256": [
+      "6EDAE7CF80FB8D2BBC22DF397706EB62AF0F615968320E73B85067CEDE566BE3",
+      "E1FFC105393364E479B49C077EEDD8A2056ADDB0F48358205212FD1EF4D2051A",
+      "ECDE1F6E55E50B1BF9FF539530172E47CCCBA03A53B3E420EE3609CBEF9B7F41",
+      "F5C870B8ADFFD1CCD024A5E980B3598AF600FCE53839B59E7F85D950F2173EFD",
+      "1B33A14955364B666910A18B87D21884AD3B68ECA5E4B3B6FD9E9F68CF18853F"
+    ]
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "runtimeId": "llama-cpp-v0.5.0-cuda13-win-x64-v2",
+  "componentSourceCommit": "2e259915e9c5f5726eb20a1d0fe3a852f1b9fd2f",
+  "engineSourceCommit": "7fe450e19305b828c199d602c23a8337aaa1f03b",
+  "workerSourceSha256": "1e6e0b1fcaa92a5aa22fe73125efc00b61ad4a092467c0506b0dc2fc4e665cc8",
+  "manifest": {
+    "name": "cuda-runtime-manifest.json",
+    "sha256": "45b11efea48bc5fadd631b7934c74c981e10dc2c0e4a00d511eca79840b70ba2",
+    "bytes": 1815
+  },
+  "files": [
+    {
+      "name": "plain-lyrics-worker-cuda.exe",
+      "sha256": "9ff31ab04d425760a7391f2dc4d99e2b54251b23c4a99a407feea8f84bd10000",
+      "bytes": 134470144
+    },
+    {
+      "name": "cublas64_13.dll",
+      "sha256": "1119dbca0a808e0c8850bb4221e330daf0b5ddb348d62d37b6ac533854723df9",
+      "bytes": 54942320
+    },
+    {
+      "name": "cublasLt64_13.dll",
+      "sha256": "0f5bc315fef706b5626248ebd74e8a48a9e82fa2f0cad38330f5f70984913107",
+      "bytes": 492752496
+    }
+  ],
+  "notices": [
+    {
+      "name": "LICENSE-llama.cpp",
+      "sha256": "e4854d4e31c854dff9b50361b23c95f158428881dae48ff78927838399dbb7dd",
+      "bytes": 12444
+    },
+    {
+      "name": "LICENSE-CUDA.txt",
+      "sha256": "1756133af847b4f19cdd1c8f509e93ba7826723187f5f8bf22ee25df04d2c01a",
+      "bytes": 158682
+    }
+  ],
+  "archive": {
+    "name": "DropSpace-CUDA-llama-cpp-v0.5.0-cuda13-win-x64-v2.zip",
+    "sha256": "5684b0cb3ed06f3c3da59b0f1601e820b04fa5109d2124e72ad4b75cbf3de31e",
+    "bytes": 540810402
+  },
+  "workerArchive": {
+    "name": "DropSpace-CUDA-Worker-llama-cpp-v0.5.0-cuda13-win-x64-v2.zip",
+    "sha256": "7cb1a85c396c2083c60825546e1b18615a897d4fffef92615fdb6fb81a15de74",
+    "bytes": 116502658
+  },
+  "producer": {
+    "runId": 49862454439,
+    "runAttempt": 1
+  },
+  "librariesArchive": {
+    "name": "DropSpace-cuBLAS13-fe8dbe520a006bb1.zip",
+    "sha256": "07ab707171d20ef7bd05f45e7f16f529397c3974bb35dbc20e6802c1dceafd59",
+    "bytes": 424344206
+  }
+}
