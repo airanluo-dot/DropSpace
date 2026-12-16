@@ -61,9 +61,7 @@ jobs:
           artifact-ids: 17033919812
           merge-multiple: true
           path: runtime
-      - name: Verify all binary hashes and assemble official weights
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Verify binaries and assemble the pinned official Tencent weights
         run: python scripts/HostedWorker/weights.py ${{ matrix.tier }}
       - name: Exercise protocol, worker locks, process cleanup and memory refusal
         shell: pwsh
