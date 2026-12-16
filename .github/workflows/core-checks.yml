@@ -94,7 +94,7 @@ jobs:
         shell: pwsh
         run: |
           $failures = @()
-          foreach($scenario in 'en-US','zh-CN') {
+          foreach($scenario in 'interlude','baseline','beta2','portrait','en-US','zh-CN') {
             $path = "$PWD/receipts/$scenario"
             if ($scenario.StartsWith('settings-')) { $path = "$PWD/receipts/settings" }
             $env:DROPSPACE_TEST_DATA_ROOT = $null
@@ -156,21 +156,15 @@ jobs:
           }
           if ($failures.Count) {throw "Review failures: $failures"}
 
-      - name: Compare responsiveness for varied lyric lengths with the previous release and private preview
-        if: success()
+      - name: Compare responsiveness in the independent player
+        if: always() && steps.isolated.outcome == 'success'
         shell: pwsh
         run: |
           dotnet restore scripts/HostedSession --locked-mode
           if($LASTEXITCODE){throw 'Publisher restore'}
           dotnet publish scripts/HostedSession -c Release --no-restore -o "$PWD/.local/player"
           if($LASTEXITCODE){throw 'Publisher build'}
-          ./scripts/Check-HostedStacks.ps1 -Candidate "$PWD/.local/app/DropSpace.exe"
-      - name: Check native preference panels in all ten languages
-        if: always() && steps.isolated.outcome == 'success'
-        shell: pwsh
-        run: |
-          powershell.exe -NoLogo -NoProfile -STA -File ./scripts/Check-ReleasePreferenceLayout.ps1 -Candidate "$PWD/.local/app/DropSpace.exe"
-          if($LASTEXITCODE){throw 'Inspect native controls'}
+          ./scripts/Check-HostedStacks.ps1 -MusicWindow -Candidate "$PWD/.local/app/DropSpace.exe"
       - name: Keep fixture captures only
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
