@@ -45,7 +45,8 @@ internal sealed class NetEaseResponseCache(LyricsHttpClient http, TimeProvider? 
 
     // Only the caller that computed the cache lifetime may carry its freshly
     // parsed, unbound original into matching. Entries and waiters retain bytes only.
-    internal readonly record struct Response(JsonDocument Document, LyricsDocument? Original = null) : IDisposable
+    internal readonly record struct Response(JsonDocument Document, LyricsDocument? Original = null,
+        ReadOnlyMemory<byte> Stored = default) : IDisposable
     {
         internal JsonElement RootElement => Document.RootElement;
         public void Dispose() => Document.Dispose();
@@ -125,7 +126,7 @@ internal sealed class NetEaseResponseCache(LyricsHttpClient http, TimeProvider? 
                 {
                     LyricsRequestTrace.Active?.Write("response-cache", new { key = LyricsRequestTrace.Key(url), isSearch, target });
                     http.ReportNetEaseReuse();
-                    return new(JsonDocument.Parse(saved));
+                    return new(JsonDocument.Parse(saved), Stored: saved);
                 }
                 if (pending is not null)
                 {
@@ -150,12 +151,13 @@ internal sealed class NetEaseResponseCache(LyricsHttpClient http, TimeProvider? 
                     result = new(payload, null);
                     var root = response.Document.RootElement;
                     LyricsDocument? original = null;
+                    ReadOnlyMemory<byte> stored = default;
                     if (Reusable(root, isSearch))
                     {
                         var lifetime = ReuseLifetime(root, isSearch, target, out original);
-                        Store(url, entry, payload, lifetime, target);
+                        stored = Store(url, entry, payload, lifetime, target);
                     }
-                    return new(response.Document, original);
+                    return new(response.Document, original, stored);
                 }
                 catch { response.Document.Dispose(); throw; }
             }
@@ -201,7 +203,21 @@ internal sealed class NetEaseResponseCache(LyricsHttpClient http, TimeProvider? 
         }
     }
 
-    private void Store(string url, Entry entry, ReadOnlyMemory<byte> payload, TimeSpan lifetime, string target)
+    // The identifier runs after parsing and binding. Only the exact bytes it
+    // saw can gain a longer lifetime. A refresh, clear or replacement retires
+    // this evidence. Neither the original timestamp nor the target changes.
+    internal void ConfirmLanguage(string url, ReadOnlyMemory<byte> stored, LyricsDocument prepared, string target)
+    {
+        if (stored.IsEmpty || prepared.TranslationAdmission?.Decision is not
+            (LyricsWholeTrackDecision.OriginalTarget or LyricsWholeTrackDecision.ProviderTarget) ||
+            !LyricsLanguagePolicy.IsAdmissionCurrent(prepared, target)) return;
+        lock (_gate)
+            if (_entries.TryGetValue(url, out var current) && current.Payload.Equals(stored) &&
+                current.TranslationTarget == target)
+                current.Lifetime = PositiveLifetime;
+    }
+
+    private ReadOnlyMemory<byte> Store(string url, Entry entry, ReadOnlyMemory<byte> payload, TimeSpan lifetime, string target)
     {
         // Chunked replies may have unused growth capacity or a large discarded
         // envelope. Retain only the actual payload within the cache byte budget.
@@ -210,15 +226,16 @@ internal sealed class NetEaseResponseCache(LyricsHttpClient http, TimeProvider? 
             payload = payload.ToArray();
         lock (_gate)
         {
-            if (!_entries.TryGetValue(url, out var current) || !ReferenceEquals(current, entry)) return;
+            if (!_entries.TryGetValue(url, out var current) || !ReferenceEquals(current, entry)) return default;
             while (_bytes - entry.Bytes + bytes > MaximumBytes)
             {
                 var oldest = _entries.Where(pair => pair.Value.Users == 0 && pair.Value.Bytes > 0).MinBy(pair => pair.Value.Order);
-                if (oldest.Value is null) return;
+                if (oldest.Value is null) return default;
                 _entries.Remove(oldest.Key); _bytes -= oldest.Value.Bytes;
             }
             _bytes += bytes - entry.Bytes;
             entry.Bytes = bytes; entry.Payload = payload; entry.Timestamp = _clock.GetTimestamp(); entry.Lifetime = lifetime; entry.TranslationTarget = target;
+            return payload;
         }
     }
 

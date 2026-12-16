@@ -129,6 +129,23 @@ try
     await sessionSource.QueryAsync(query, token);
     Check(transport.Requests.Skip(count).First().AbsolutePath == "/api/search/get/web", "Clearing the cache retires endpoint hints");
 
+    // The HTTP body arrives before language identification. A complete
+    // publication should keep its bytes when late metadata changes the key.
+    clock.Minutes = 0;
+    var identified = new NetEaseLyricsProvider(new(client), clock, new EnglishFixture());
+    var english = simple with { Title = "Daybreak", PreferredTranslationLanguage = "en", TrackIdentity = "first" };
+    var firstBody = await identified.QueryAsync(english, token);
+    count = transport.Requests.Count;
+    clock.Minutes = 1;
+    var returned = await identified.QueryAsync(english with { Duration = TimeSpan.FromSeconds(180.25), TrackIdentity = "next" }, token);
+    Check(firstBody.TranslationAdmission?.Decision == LyricsWholeTrackDecision.OriginalTarget &&
+        returned.Match?.TrackIdentity == "next" && transport.Requests.Count == count,
+        "Confirmed originals retain their response without inheriting the previous request identity");
+    clock.Minutes = 2;
+    await identified.QueryAsync(english with { PreferredTranslationLanguage = "zh-Hans" }, token);
+    Check(transport.Requests.Skip(count).Count(url => url.AbsolutePath == "/api/song/lyric") == 1,
+        "An unsatisfied translation target still fetches a fresh response");
+
     var solo = settings with { BackupProvider = null };
     var limited = await service.QueryDetailedAsync(simple with { Title = "Limited" }, solo, token);
     count = transport.Requests.Count;
@@ -158,6 +175,12 @@ static void Check(bool condition, string name)
 {
     if (!condition) throw new InvalidOperationException(name);
     Console.WriteLine($"PASS {name}");
+}
+
+sealed class EnglishFixture : ILyricsLanguageIdentifier
+{
+    public Task<LyricsDocument> PrepareAsync(LyricsDocument document, string targetLanguage, CancellationToken token) =>
+        Task.FromResult(LyricsLanguagePolicy.Prepare(document, targetLanguage, new("__label__en", .99)));
 }
 
 sealed class CatalogueClock : TimeProvider
@@ -204,6 +227,11 @@ sealed class Fixtures : HttpMessageHandler
         {
             case "music.163.com":
                 if (query.Contains("Limited")) return Json(new { code = 405 });
+                if (query.Contains("Daybreak")) return Json(new { code = 200, result = new { songs = new[] {
+                    new { id = 42, name = "Daybreak", artists = new[] { new { name = "Singer" } },
+                        album = new { name = "Record" }, duration = 180000 } } } });
+                if (query.Contains("id=42&")) return Json(new { code = 200, lrc = new
+                    { lyric = "[00:01]The morning has just begun\n[00:04]The light is moving over the windows" } });
                 if (uri.AbsolutePath.EndsWith("/web", StringComparison.Ordinal)) return Json(new { code = 200, result = "opaque" });
                 if (uri.AbsolutePath == "/api/search/get")
                     return Json(new { code = 200, result = new { songs = new[] {
