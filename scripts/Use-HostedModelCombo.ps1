@@ -36,26 +36,23 @@ foreach($label in $root.FindAll($all,(New-Object Windows.Automation.PropertyCond
 $items=[Windows.Automation.SelectionPattern]::Pattern
 $option=[Windows.Automation.SelectionItemPattern]::Pattern
 $combo=$ctrl.GetCurrentPattern($expand)
-$combo.Expand()
-Start-Sleep -Milliseconds 400
+$details | ConvertTo-Json | Set-Content "$Folder/choice.json" -Encoding UTF8
 $label='Hy-MT2 1.8B Q8_0'
-$available=$ctrl.FindAll($all,(New-Object Windows.Automation.PropertyCondition($byName,$label)))
-foreach($item in $available){
-   $selection=$null
-   if($item.Current.ProcessId -eq $AppId -and $item.TryGetCurrentPattern($option,[ref]$selection)){
-     $selection.Select()
-     $details.small=$true
-     break
-   }
-}
-if(!$details.small){
-    $focused=[Windows.Automation.AutomationElement]::FocusedElement
-    if(!$focused -or $focused.Current.ProcessId -ne $AppId){ throw 'No focus on test combo box' }
-    [Windows.Forms.SendKeys]::SendWait('{HOME}{ENTER}')
-}
+# ComboBoxItem automation may be virtualized while the flyout is being
+# measured. Exercise the accessible keyboard path on this exact selector.
 if($combo.Current.ExpandCollapseState -eq 'Expanded'){ $combo.Collapse() }
-Start-Sleep -Milliseconds 1100
+$focusDeadline=[Diagnostics.Stopwatch]::StartNew()
+do{
+    $ctrl.SetFocus()
+    Start-Sleep -Milliseconds 200
+    $focused=[Windows.Automation.AutomationElement]::FocusedElement
+    $owned=$focused -and $focused.Current.ProcessId -eq $AppId -and $focused.Current.AutomationId -eq 'AiLyricsModel'
+}while(!$owned -and $focusDeadline.Elapsed.TotalSeconds -lt 4)
+if(!$owned){throw 'The verified fixture model selector did not own keyboard focus'}
+[Windows.Forms.SendKeys]::SendWait('{HOME}')
+Start-Sleep -Milliseconds 2400
 $selected=$ctrl.GetCurrentPattern($items).Current.GetSelection()
 $details.selected=($selected.Count -eq 1 -and $selected[0].Current.Name -eq $label)
+$details.small=$details.selected
 $details | ConvertTo-Json | Set-Content "$Folder/choice.json" -Encoding UTF8
 if(!$details.selected){throw 'Selection did not advance'}

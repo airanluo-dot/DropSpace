@@ -10,7 +10,7 @@ on:
         default: windows
         options:
           - windows
-          - windows-release
+          - windows-ui
           - website
           - share-worker
 
@@ -50,91 +50,142 @@ jobs:
           node-version: 24
       - run: npm test --prefix share-worker
 
-  verify-release:
-    if: inputs.platform == 'windows-release' && github.ref == 'refs/heads/verify/windows-beta5-ui' && github.repository == 'airanluo-dot/DropSpace'
-    permissions:
-      actions: read
-      contents: read
+  windows-ui:
+    name: Isolated desktop qualification (verification branch only)
+    if: inputs.platform == 'windows-ui' && github.ref == 'refs/heads/verify/windows-beta5-ui'
     runs-on: windows-2025
-    timeout-minutes: 70
-    strategy:
-      fail-fast: false
-      matrix:
-        lane: [cpu18, cpu7]
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
           dotnet-version: 10.0.401
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: 24
-      - name: Verify successful final main producer
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Hosted runners only' }
-          $run=gh api repos/airanluo-dot/DropSpace/actions/runs/49846995704 | ConvertFrom-Json
-          if ($LASTEXITCODE -or $run.head_branch -cne 'main' -or $run.head_sha -cne '1e7fdac3c88bb38758d91cc729134c5f6da1da8a' -or $run.path -cne '.github/workflows/ci.yml' -or $run.event -cne 'workflow_dispatch' -or $run.run_attempt -ne 1 -or $run.conclusion -cne 'success') {throw 'Unexpected producer'}
-          $a=gh api repos/airanluo-dot/DropSpace/actions/artifacts/17022942713 | ConvertFrom-Json
-          if ($LASTEXITCODE -or $a.workflow_run.id -ne 49846995704 -or $a.name -cne 'dropspace-release-promotion-49846995704-1' -or $a.digest -cne 'sha256:fd31b699de8e500e91f5f34678dfe02081a17412932d0a0e0af37dc326a30536' -or $a.expired) {throw 'Unexpected package'}
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
-        with:
-          github-token: ${{ github.token }}
-          run-id: 49846995704
-          artifact-ids: 17022942713
-          merge-multiple: true
-          path: .local/app
-      - name: Check every executable and the complete release receipt before launching
-        id: verified
+      - name: Prepare a private preview and verify the two offline suites
         shell: pwsh
         run: |
-          @'
-          import {verifyReceipt} from "./scripts/ci-release-promotion.mjs";
-          import fs from "node:fs";
-          import assert from "node:assert/strict";
-          const dir=".local/app";
-          const rec=JSON.parse(fs.readFileSync(dir+"/ci-release-receipt.json","utf8"));
-          assert.equal(rec.sourceCommit,"1e7fdac3c88bb38758d91cc729134c5f6da1da8a");
-          verifyReceipt(dir,rec,{repository:"airanluo-dot/DropSpace",runId:49846995704,runAttempt:1,sourceTree:"5eb674a75bcd65a5ab54fa005cefa3016622f24e",releaseVersion:"v1.4.0-beta.5"});
-          assert.deepEqual(fs.readdirSync(dir).sort(),["ci-release-receipt.json",...Object.keys(rec.files)].sort());
-          fs.mkdirSync("receipts");
-          for(const file of ["ci-release-receipt.json","SHA256SUMS.txt"]) fs.copyFileSync(dir+"/"+file,"receipts/"+file);
-          console.log("Verified",rec.sourceCommit,rec.files["DropSpace.exe"].sha256);
-          '@ | node --input-type=module
-          if ($LASTEXITCODE) { throw 'Payload mismatch' }
-      - name: Test verified shipping DLCs in the Release UI with controlled local lyrics
+          $null = New-Item -ItemType Directory -Path .local,receipts
+          [IO.File]::WriteAllText("$PWD/.local/preview-id",[Guid]::NewGuid().ToString("N"))
+          [ordered]@{ commit = (git rev-parse HEAD); app = (git rev-parse HEAD:src); interactive = [Environment]::UserInteractive; os = [Environment]::OSVersion.Version.ToString() } | ConvertTo-Json | Set-Content receipts/system.json
+          Get-Content receipts/system.json
+          dotnet restore tests/DropSpace.Core.Tests --locked-mode -p:Configuration=Release
+          if ($LASTEXITCODE) {throw 'Core restore'}
+          dotnet test tests/DropSpace.Core.Tests -c Release --no-restore
+          if ($LASTEXITCODE) {throw 'Core assertions'}
+          dotnet restore tests/DropSpace.LyricsReplay --locked-mode -p:Configuration=Release
+          if ($LASTEXITCODE) {throw 'Lyrics restore'}
+          dotnet run --project tests/DropSpace.LyricsReplay -c Release --no-restore
+          if ($LASTEXITCODE) {throw 'Lyrics assertions'}
+      - name: Stage the exact offline language identifier
         shell: pwsh
-        env:
-          MODEL_LANE: ${{ matrix.lane }}
+        run: ./scripts/Stage-LyricsLanguageModel.ps1
+      - name: Build the self-contained isolated Windows app
+        shell: pwsh
         run: |
-          dotnet restore scripts/HostedSession --locked-mode
-          if ($LASTEXITCODE) { throw 'Test-only publisher restore' }
-          dotnet publish scripts/HostedSession -c Release --no-restore -o "$PWD/.local/player"
-          if ($LASTEXITCODE) { throw 'Test-only publisher publish' }
-          ./scripts/Check-HostedTranslation.ps1 -Candidate "$PWD/.local/app/DropSpace.exe" -Lane $env:MODEL_LANE
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+          $project = 'src/DropSpace.App/DropSpace.App.csproj'
+          dotnet restore $project --locked-mode -p:Configuration=Debug -p:Platform=x64 -p:SelfContained=true -p:WindowsAppSDKSelfContained=true -p:PublishSingleFile=false
+          if ($LASTEXITCODE) {throw 'Restore failed'}
+          dotnet publish $project -c Debug --no-restore -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:AppxPackageSigningEnabled=false -p:GenerateAppxPackageOnBuild=false -p:PublishSingleFile=false -o "$PWD/.local/app"
+          if ($LASTEXITCODE) {throw 'Publish failed'}
+      - name: Exercise isolated XAML, playback and list fixtures
+        if: success()
+        shell: pwsh
+        run: |
+          $failures = @()
+          foreach($scenario in 'batch-selection','island-edges','timers','timer-visual','overlay-lifecycle') {
+            $path = "$PWD/receipts/$scenario"
+            if ($scenario.StartsWith('settings-')) { $path = "$PWD/receipts/settings" }
+            $env:DROPSPACE_TEST_DATA_ROOT = $null
+            $probeSent = $false
+            $params = switch ($scenario) {
+              {$_ -in 'baseline','interactive'} { @('--music-window-check',$path,'--music-check-focus',$scenario) }
+              {$_ -in 'settings-navigation','settings-restart'} { @('--agent-integration-check',$path,'--agent-check-focus',$scenario) }
+              'agent' { @('--agent-integration-check',$path) }
+              'module' {
+                $record = (Get-Content "modules/sample/fixture-catalog.json" -Raw | ConvertFrom-Json).packages[0]
+                $asset = "$PWD/.local/dropspace.sample-1.0.0-win-x64.zip"
+                $descriptor = "$PWD/.local/definition.json"
+                $record | ConvertTo-Json -Compress | Set-Content $descriptor -Encoding utf8NoBOM
+                if ((Get-FileHash $asset -Algorithm SHA256).Hash -ne $record.sha256) { throw 'The local fixture does not reproduce the pinned hash' }
+                $env:DROPSPACE_TEST_DATA_ROOT = Join-Path ([IO.Path]::GetTempPath()) ('DropSpace-module-ui-'+[guid]::NewGuid().ToString('N'))
+                @('--test-mode','--feature-module-ui-smoke','--module-ui-package',$asset,'--module-ui-record',$descriptor)
+              }
+              {$_ -in 'en-US','zh-CN'} {
+                $env:DROPSPACE_TEST_DATA_ROOT = Join-Path ([IO.Path]::GetTempPath()) ('DropSpace-visual-'+[guid]::NewGuid().ToString('N'))
+                @('--test-mode','--music-visual-smoke','--smoke-language',$scenario)
+              }
+              {$_ -in 'interlude','portrait','beta2'} { @('--music-window-check',$path,'--music-check-focus',$scenario) }
+              'local' { @('--local-delivery-check',$path) }
+              default { @('--beta-ui-diagnostics','--beta-ui-output',$path,'--beta-ui-scenario',$scenario) }
+            }
+            $p = Start-Process -PassThru -FilePath "$PWD/.local/app/DropSpace.exe" -WorkingDirectory "$PWD/.local/app" -ArgumentList $params
+            $sw=[Diagnostics.Stopwatch]::StartNew()
+            while (!$p.HasExited -and $sw.Elapsed.TotalSeconds -lt 220) {
+              if ((Test-Path "$path/ready.txt") -and !(Test-Path "$path/finish.txt")) {
+                if($scenario -eq 'interactive' -and !$probeSent){
+                  $probeSent = $true
+                  foreach($command in 'layout-check','beta2-edges','beta2-spacing','beta2-focus'){
+                    $result = "$path/command-result.json"
+                    [IO.File]::Delete($result)
+                    [IO.File]::WriteAllText("$path/command.tmp",(@{name=$command} | ConvertTo-Json -Compress))
+                    [IO.File]::Move("$path/command.tmp","$path/control.json")
+                    $limit=$sw.Elapsed.TotalSeconds+102
+                    while (!(Test-Path $result) -and !$p.HasExited -and $sw.Elapsed.TotalSeconds -lt $limit){ Start-Sleep -Milliseconds 300 }
+                    if(Test-Path $result){ Copy-Item $result "$path/$command-result.json" }
+                  }
+                }
+                Set-Content "$path/finish.txt" "done"
+              }
+              Start-Sleep -Milliseconds 300
+            }
+            if(!$p.HasExited) { $p.Kill($true); $p.WaitForExit() }
+            $p.Refresh()
+            if ($scenario -eq 'module' -and (Test-Path "$env:DROPSPACE_TEST_DATA_ROOT/module-ui-evidence")) {
+              Copy-Item "$env:DROPSPACE_TEST_DATA_ROOT/module-ui-evidence" -Destination $path -Recurse
+            }
+            if ($scenario -eq 'module' -and (Test-Path "$env:DROPSPACE_TEST_DATA_ROOT/module-ui-startup-failure.json")) {
+              Copy-Item "$env:DROPSPACE_TEST_DATA_ROOT/module-ui-startup-failure.json" -Destination "$PWD/receipts/module-failed.json"
+            }
+            if($env:DROPSPACE_TEST_DATA_ROOT -and (Test-Path "$env:DROPSPACE_TEST_DATA_ROOT/captures")) {
+              Copy-Item "$env:DROPSPACE_TEST_DATA_ROOT/captures" -Destination $path -Recurse
+            }
+            Write-Host "$scenario exited with $($p.ExitCode) in $($sw.ElapsedMilliseconds) ms"
+            if ($p.ExitCode -ne 0) { $failures += $scenario }
+          }
+          if ($failures.Count) {throw "Review failures: $failures"}
+
+      - name: Keep fixture captures only
         if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: verified-${{ matrix.lane }}-${{ github.run_id }}
+          name: beta5-review-${{ github.run_id }}
           path: |
-            receipts/*.json
-            receipts/ai-*.png
-            receipts/SHA256SUMS.txt
-            receipts/album/*.png
-            receipts/album/*.jsonl
-            receipts/album/timing.json
-            receipts/smtc/*.jsonl
-            receipts/smtc/*.json
-            receipts/*/checks.json
+            receipts/system.json
+            receipts/*-*-*.jsonl
+            receipts/QqMusic.json
+            receipts/Combined.json
+            receipts/NetEase.json
+            receipts/module-failed.json
+            receipts/smtc/??*.jsonl
+            receipts/smtc/timing.json
+            receipts/smtc/controls.json
+            receipts/worker.json
+            receipts/smoke.json
+            receipts/glass/*/*.json
+            receipts/interactive/*/receipt.json
+            receipts/b4/*
+            receipts/b5/*
+            receipts/*/*.png
             receipts/*/receipt.json
             receipts/*/manifest.json
-            receipts/*/*.png
+            receipts/interactive/*-result.json
+            receipts/interactive/session-probe/receipt.json
+            receipts/interactive/beta2-performance/receipt.json
             receipts/settings/settings-*.json
-            receipts/b4/*.json
-            receipts/b5/*.json
-          if-no-files-found: error
-          retention-days: 7
+            receipts/*/stage.json
+            receipts/*/checks.json
+            receipts/*/current.json
+            receipts/*/*-check/*.json
+            receipts/*/*-check/*.png
+          retention-days: 4
