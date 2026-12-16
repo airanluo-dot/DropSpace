@@ -9,6 +9,7 @@ public enum LyricsTranslationOutcome { Translated, NoUsefulTranslation, Failed, 
 public sealed record LyricsTranslationResult(LyricsDocument Document, LyricsTranslationOutcome Outcome)
 {
     public bool FromCache { get; init; }
+    public TranslationFailure ServiceFailure { get; init; }
 }
 
 /// <summary>The caller owns song/language generations and must discard results after its token is cancelled.</summary>

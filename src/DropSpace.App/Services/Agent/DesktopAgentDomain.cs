@@ -39,11 +39,11 @@ public sealed class DesktopAgentDomain : AppAgentDomain
         Add("settings.get","Read app preferences and writable top-level fields. Agent credentials, bindings and account session secrets are never included. Relay directories use recent commands.",false,"",(a,t,access)=>
         {
             if (access.HasFlag(AgentAccess.AllData))
-                return Value(new { settings=main.Settings, writableFields=access == AgentAccess.Full
+                return Value(new { settings=VisibleSettings(main.Settings), writableFields=access == AgentAccess.Full
                     ? WritableSettings.OrderBy(x=>x).ToArray() : Array.Empty<string>() });
             // Cross-domain preferences can contain local directories, media sources and peer IDs.
             // A restricted caller receives only explicitly selected fields, including on future upgrades.
-            var settings = JsonSerializer.SerializeToNode(main.Settings, JsonOptions)!.AsObject();
+            var settings = VisibleSettings(main.Settings);
             foreach (var key in settings.Select(field => field.Key).ToArray())
             {
                 var required = key switch
@@ -82,7 +82,15 @@ public sealed class DesktopAgentDomain : AppAgentDomain
             AppSettings next;
             try { next=(node.Deserialize<AppSettings>(JsonOptions) ?? throw Invalid("Invalid settings.")).Validate(); }
             catch(Exception error) when(error is JsonException or ArgumentException) { throw Invalid("Invalid settings value."); }
-            if(next.Lyrics.AiTranslationEnabled && (!previous.Lyrics.AiTranslationEnabled || next.Lyrics.AiModelId!=previous.Lyrics.AiModelId))
+            // External text delivery and its authorization are interactive-only.
+            if(next.Lyrics.TranslationSource!=previous.Lyrics.TranslationSource ||
+                next.Lyrics.LocalTranslationProfile!=previous.Lyrics.LocalTranslationProfile ||
+                next.Lyrics.CloudTranslationProfile!=previous.Lyrics.CloudTranslationProfile ||
+                next.Lyrics.TranslationSource!=LyricsTranslationSource.BuiltIn && next.Lyrics.AiTranslationEnabled &&
+                    (!previous.Lyrics.AiTranslationEnabled || !previous.Lyrics.Enabled && next.Lyrics.Enabled))
+                throw Invalid("Choose and authorize translation services in Music.");
+            if(next.Lyrics.TranslationSource==LyricsTranslationSource.BuiltIn && next.Lyrics.AiTranslationEnabled &&
+                (!previous.Lyrics.AiTranslationEnabled || next.Lyrics.AiModelId!=previous.Lyrics.AiModelId))
             {
                 if(!dlc.Packages.Any(p=>p.Package.Id==next.Lyrics.AiModelId && p.State==DlcPackageState.Installed))
                     return await PendingAsync(desktop,"DLC","install_ai_lyrics_model",new { command="dlc.download",id=next.Lyrics.AiModelId });
@@ -97,7 +105,7 @@ public sealed class DesktopAgentDomain : AppAgentDomain
             }
             if(!ReferenceEquals(previous,main.Settings))throw new AppAgentCommandException("settings_changed","Settings changed during confirmation; read current preferences and retry the patch.");
             await main.UpdateSettingsAsync(next,t);
-            return Result(new { status="completed",settings=main.Settings });
+            return Result(new { status="completed",settings=VisibleSettings(main.Settings) });
             }
             finally { _settingsSave.Release(); }
         });
@@ -115,11 +123,27 @@ public sealed class DesktopAgentDomain : AppAgentDomain
         Add("storage.status","Read the app storage location and refreshed storage summary.",false,"",async(a,t)=>{await main.RefreshStorageSummaryAsync(t);return Result(new { main.StoragePath,main.StorageSummary });});
     }
 
+    // Agent connections have no service-profile capability, including when all
+    // other permissions are granted. Use the same projection for patch replies.
+    private static JsonObject VisibleSettings(AppSettings current)
+    {
+        var node = JsonSerializer.SerializeToNode(current, JsonOptions)!.AsObject();
+        if (node["lyrics"] is JsonObject lyrics)
+        {
+            lyrics.Remove("localTranslationProfile");
+            lyrics.Remove("cloudTranslationProfile");
+            lyrics.Remove("translationSource");
+        }
+        return node;
+    }
+
     private static void Merge(JsonObject target, JsonElement patch, string path)
     {
         foreach(var value in patch.EnumerateObject())
         {
             var full=path.Length==0?value.Name:path+"."+value.Name;
+            if(full is "lyrics.localTranslationProfile" or "lyrics.cloudTranslationProfile" or "lyrics.translationSource")
+                throw Invalid("An unknown nested setting was supplied.");
             if(full is "lyrics.originalFontSize" or "lyrics.translationFontSize")throw Invalid("This setting is a computed read-only value.");
             var map=path is "keyboardShortcuts" or "overlayPlacements" or "clipboardPeerModes";
             if(!target.ContainsKey(value.Name) && !map)throw Invalid("An unknown nested setting was supplied.");

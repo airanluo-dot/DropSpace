@@ -2440,12 +2440,12 @@
       "3cfeb09cb11d6787388d31fb25df101499f8b7dd34efc00d7a604a7007f334ea"
     ],
     "AiLyricsPlainBetaModel": [
-      "e1703bfe9a29525773034893ca987bf3e0f2c813a511dc13c60dcbf22a055752",
-      "e1703bfe9a29525773034893ca987bf3e0f2c813a511dc13c60dcbf22a055752"
+      "b3a5b9ddc4beeb6084c5d298619d86bbcbbd7a94b2caaa2f45ec130db41f8708",
+      "b3a5b9ddc4beeb6084c5d298619d86bbcbbd7a94b2caaa2f45ec130db41f8708"
     ],
     "AiLyricsLargePlainBetaModel": [
-      "a3a850a5018f22e33b7b4f505e6c7716dc6c74c3131af6c1102ed305ece49451",
-      "a3a850a5018f22e33b7b4f505e6c7716dc6c74c3131af6c1102ed305ece49451"
+      "64d069f168644398d8f0f97047cb591ee07c848870644a2ee9ea1c5dd713ffda",
+      "64d069f168644398d8f0f97047cb591ee07c848870644a2ee9ea1c5dd713ffda"
     ],
     "AiLyricsLargePlainBetaHelp": [
       "0f02a620b3d93a5f43e4ee45ffa6e6584b6f1618f13707f2e1a83c9d1e65678a",
@@ -4318,16 +4318,312 @@
     "AiLyricsCpuMemoryHint": [
       "5fc8df112d3e7bca9e0f65187adfe29929e2c8af0dc3c39319795d2e7a552772",
       "f1d76b82a1350c32cb80aa7f6da545280cba4a63ea4cf4271e471296a2394e0d"
+    ],
+    "TranslationSource": [
+      "4ba5c6645965bf2d8200b9ab891d7c3ec7fac40e3e860d823a085c2b5b03dbc8",
+      "b7d1fa2284e320d6815692e8395a6d58611afa19d06cbf9b9e95191446d78cec"
+    ],
+    "TranslationBuiltIn": [
+      "8fe5db25748cde127e9581f18c6aeeb9df09787727057aa86766864d4e8a843c",
+      "40f6e6db8770abc393bc590fcaf0134545c2f86c981fb0943ee458f74e1dfb35"
+    ],
+    "TranslationLocal": [
+      "bb57a619ad4ccc876d32bfa83a2333129f20f2802f8d1b1277110b7f7530aa17",
+      "d164bcb6920aea5f5baa741d6b2928e11f74d079651be2465a6141739ecfb637"
+    ],
+    "TranslationCloud": [
+      "76397ee48c77b04d0e34ee1813543c76f5ae2bdd7b8e8a276782da5f9b41fa8e",
+      "ed9155f0e378ff734d586fa4b56cb24c564ed5c7c4cdb598058d4c97216e8b89"
+    ],
+    "TranslationProfile": [
+      "639a40e82b9a96f0cbeed5f006cf5634c8d1b990b3c83753c00a910fc268d2a6",
+      "61d695041034c12d0ae1b51dac5d5c9e15ec459b53c742da2148caf203191faf"
+    ],
+    "TranslationChoose": [
+      "5d554ff71ee5e4ffaa430f026a206263e19eb522a2d684496e81d1b848b5af46",
+      "25dbaaf5cc27adf04d8d6d7d9eff526f14026096d767e04ff8816917cf17f3a6"
+    ],
+    "TranslationAdd": [
+      "685f88ae3db24ee15edd7e342447d933e018a46d99e8878c21ce3065d93c21a9",
+      "5da443011ab16356118647705d740f0a93551f2b0f70f73c35c4b7682195c1c9"
+    ],
+    "TranslationEdit": [
+      "047f9f951500f20a8d702bce4867ee54fc3e18ee43aa903b2fed06b9e163855f",
+      "dffa0805a42721cd1db03a23abf921e31b5a21b8c32e4be956fde7f160b1172d"
+    ],
+    "TranslationDelete": [
+      "e960651babb1d7478b4be3995517dfe400a637964866472e175a9b71983776b1",
+      "554b491dfccbddb4568cc9f71190f7b4728ef9d3a4ea9b653119af893348eac5"
+    ],
+    "TranslationDeleteConfirm": [
+      "9b174516d7af3f35d10c7d334bd81832184a2616c4f91217c72ffcc267663a83",
+      "f6aa5635f3faff5c49658e5a1927386527d4827b211be3a38a8824cfd0ac1e8c"
+    ],
+    "TranslationUse": [
+      "bf9278b9872a1294dc4ce7a5a7bfc0c433565a868f1710c57273fb6bf54e25c0",
+      "e316c154581569c2dc0434814980fcb359ee11122e829050ac0705ed5017c2d6"
+    ],
+    "TranslationContinue": [
+      "31fbef162594de01bab0cd525c51f74de7bcb15063029fa1a54b2cf5944c80d8",
+      "3bc3807f225b2e66992b91a2092dd23b0c1190fdacfd4a2435bc0b7158b7650e"
+    ],
+    "TranslationService": [
+      "d677190e0a9990e7d5fa9e4c1bbde44271fb8959c4acb6d43e02ed991128b4bf",
+      "08e6d9c4d8fa3de2229fe31f56985582be6accd01ef3a68fca5a1f056c79c2c7"
+    ],
+    "TranslationCustom": [
+      "494ca78f7374e46fb2de9ad9f2dbd4aaae89b50b2ca044177a1566a59e06627e",
+      "2b6b4f6ab31b4b47a5971d1e4514134f6d897881f92617b0e5ffbf06bf506305"
+    ],
+    "TranslationProfileName": [
+      "686d4d5d8ecd1a794780995589b9ff883f601e3b208c45979ac509ce7d7bcdd1",
+      "4d34d7ce45337856602ecc438cdbced0a7b575a9218de44b1231f3bcf9415963"
+    ],
+    "TranslationAddress": [
+      "70589413a3c9793339fcf764276727ac652fa7dfe2f15fb5671251303a52ca49",
+      "58270721c3ec7aa2ecd72c79ac9c551c6dc8bdbf200b38e1de4216ee5ff5b224"
+    ],
+    "TranslationApiKey": [
+      "16f0ee47f993d6270c9059450473eea493ca8ae037f8877782ae2bc176f24d18",
+      "aae29063af059bdad2b54a898ecee4e6ee37c2738ff0b828e1b4a146f4146b50"
+    ],
+    "TranslationOptionalKey": [
+      "c52dc612ce3ab0e23a66015c9c339c1af521bf71d2f0077327d1cc87c4bd4d8a",
+      "b07726a6c789097fe4a2ac4cc35c37dd4000c679c8235bfbf3987110a19a4d3b"
+    ],
+    "TranslationShowKey": [
+      "9a663fdd41daac8517c4eb7665e10d8f2a64a78add2969ce8ed60131e5160d8b",
+      "0067d171f476fda7a83a151437ecfbb07b33a54c74eddb6248fb790daaab4967"
+    ],
+    "TranslationRemoveKey": [
+      "ad512afde49e22a0220534d1369f0c462abca295eb6d18b054c5b9d444fcbebd",
+      "00fbbba747e7a105e6abc6cef9ba4a2f99fd12554a28c5081b17ff34d611a9f4"
+    ],
+    "TranslationRemoveKeyHint": [
+      "2f0602338dc9ffdcf2152b23efb12e77c6b26e270f6770fd2b3714b0cc54e921",
+      "75c82c20b3ef8918b0dbc7ea2fd4e97eeb31f57d8029a64249b782ebd0bc4c3e"
+    ],
+    "TranslationKeyCleared": [
+      "7a9a40647a1fa0a036ba8cc1243095b34f4046c966a2df050cc7f9fe5f60ee2a",
+      "1fccc58ca66b5575d7ed16d775bcdb2bd190963b4ddef2319992db92b395391d"
+    ],
+    "TranslationModelId": [
+      "089ef2b6dbb34fa9bb82acd6a7a001bf8859980102e4b39463bc39a9a0819491",
+      "2d7676c34d3bb6f0517994018ae5a1f27fb9bcc862f4b6f48a453da3917decaa"
+    ],
+    "TranslationModelHint": [
+      "4afd94eddd164113689e66e0717d84e8dc17ab3e17e864ff1315acd1eeb1a2cd",
+      "bbfd68baa4c402f2abff567bb51f196d35c69cb14469fe63b32dfd29d51e2ec0"
+    ],
+    "TranslationCheck": [
+      "5bcf311b19d80c5645ce05f5fd36fc449412a6571ceb229fd483e9c415865912",
+      "73f42a6831cf0940c50760b5820377252765969b8ddde38b4f0f7a7f3b1a5c05"
+    ],
+    "TranslationTest": [
+      "b69b2cc0b904cfd034d0804b3a87b37b336f71f7fc515293d2a32cd52ddf48d3",
+      "24ddab65089f9d6c15b2f13e6effb80ed7d81abc436d608ec323c1d856a62faf"
+    ],
+    "TranslationConnecting": [
+      "a03c8567adb21d351de2f63236119eb4a7bc8ade9f05c276b58441a79d7641d1",
+      "8fb11751520a0baf2b081ff2b5701565da0a6b92e60f7d23ac70fa399b022ec8"
+    ],
+    "TranslationConnected": [
+      "c12fe0af0528daf5f4728ca7362122c28f59bf5d566718afe80a1242ae7cae7a",
+      "7c46fef0212b25dd20effda47f40fe8e209744ac93afcbaa7e03e34a2c5eb961"
+    ],
+    "TranslationTrialResult": [
+      "d6a9af462222d98f4002d91a12ebc965c1d9c91f1e957e1d60ffb5a7b258b101",
+      "8f3c9e493b9425d3762fef0f7569e5d495fff1b59f68d478b92c6dc36fc08b59"
+    ],
+    "TranslationAdvanced": [
+      "9443ff69463ef46b44b157857314868717154d30db2cac7ba70fc75b0225785c",
+      "561cb3556b8079d70f094765789e07bab4da89d4b2d1efafe6d790503b6e559c"
+    ],
+    "TranslationTimeout": [
+      "1f966032d11151c8753c9620f155e055f2c45ce4107d8b0f47f839953a441df7",
+      "bc4f8e598aa2e1ef809a39ae7dc032bec9998eb2ce866ad3c1a1c4e80bad2ca8"
+    ],
+    "TranslationRetries": [
+      "cf8b5b9e77cfa9e4d611134ef1f97a7aae353607bce363e79522374d3d0f626d",
+      "f3e3d49ade141fbc54e15ac546b3592842653fd675aaffc4c25997212ac782af"
+    ],
+    "TranslationConcurrency": [
+      "1f1af42529f268c8e8a3cd6b37d16a8fa5e0dda63ad048264e077f2257242c43",
+      "e2e98de0490200a4fbed1e7b090c2d15e6b6482978260b5db5b2736c0c33a969"
+    ],
+    "TranslationBatch": [
+      "751bedc0d04072d090d3a0cbcbc9d4c1fcd6a2356d5f9895ec368d22ff2bf322",
+      "fd75d7f708925f9271ed2cbf4d1a103d98f263bce32bd6a0ebb8cca5f973150f"
+    ],
+    "TranslationContext": [
+      "de4194d38893aac34567245287df8f97656173117e8ff7973e52aa0c9bb11bbf",
+      "914387ef58eb3a2dc4c07a12893f3120dcb3bcdaf37c19dcb07b2cb5ee37d34a"
+    ],
+    "TranslationTemperature": [
+      "b958ce8b871ab36b3ceee0e0f012b6182962b2db7926be0a670149f9fbd00b84",
+      "a7d165e8b0d6f290c6b950060e9465c96431acdcd6c1e82aa6b9712583021f3e"
+    ],
+    "TranslationMaxTokens": [
+      "a60466e65d46ea6725d57c7883c7c7380f154a4c12d20497fa13a7b7664e0616",
+      "78ee4d7833b01fcb89bf27749df02669473d94b8b788707dc6039a1196a48ee8"
+    ],
+    "TranslationDefault": [
+      "21b111cbfe6e8fca2d181c43f53ad548b22e38aca955b9824706a504b0a07a2d",
+      "291b4fc834dc08c6476873f6c062a43e3abb8d36220207002baf0a65490a3762"
+    ],
+    "TranslationCloudWarning": [
+      "731cb2ffcb6300b59e27d2167615cb069c0f84ee87796821f8e26132a5643e67",
+      "4bbbab04298f36f3dc3a90fa4dc1c1e842b2f21af9663a10e6c3714d095b0fb5"
+    ],
+    "TranslationLocalWarning": [
+      "737a5a588c0d13ace4013ff31bb3e1e3c419562397873d769ce11ae9bfed098b",
+      "b14df4c0cf330c70d876a3f86d177dd917d2b9fea151c8dd2d97e9d48d25c7c9"
+    ],
+    "TranslationRetryHint": [
+      "bc3350ac243cb8b1662a0268b95f9c25faa0cf6c1f58ed9dc3d9859503cb8693",
+      "2f75d044c181458afe693fb6633fb9225c5bc5f3e0724a502e79eb3b5635bb2c"
+    ],
+    "TranslationUsage": [
+      "2e5c6debe8168e889641b58d11f3e14a8ee2687e34bed942e47384a2572357b0",
+      "fdb2f105f3aee1780abcdfbf0bec9b5a81f0fe8936292b4efc8852fd85b9faf7"
+    ],
+    "TranslationPreviousTier": [
+      "39cde5035a84556e9c776d57f6332cf2980412fa3b18af233b1404fb9b09c259",
+      "7950743ac318d2348e43a6970443a514fa3eff3069d9e4f03519099406e7ab34"
+    ],
+    "TranslationPreviousPurpose": [
+      "00d1686fa32e7e3441dee824a7e4910eed3f4961dc052d672d893e7644b13443",
+      "cc402dd64988ba9006a49a2cee994edd83554329e565a9fd2ff2d7e8c7bf8266"
+    ],
+    "TranslationNotConfigured": [
+      "cc9ce5d6aabe305e6f92ded0ad7419f920cf14c4f3b51f7469053250b4481c76",
+      "91ceb039b0e35d87515c907780101969b4cb747bd110b87a1ca4a18727f9677f"
+    ],
+    "TranslationInvalidAddress": [
+      "69f5550411934dae2ff5ba74319eba015275108ba8663a9230d57f5bf6edca48",
+      "a128ecf76c6162577590b06c9475905546f5dc5959ba86b30740823d5675b0f4"
+    ],
+    "TranslationInvalidOptions": [
+      "4f4980a84397dc832b83b98e736908b4c48203cb9030b4e908356d6e6c60842e",
+      "9a405263e82a995b8189bd3229a409c149dabe3192a2cf1f0aa8daf81ae8c0c0"
+    ],
+    "TranslationMissingKey": [
+      "4d997d8ccba3bbb7c2e0375c6ad2561b3834eb78b22677dfae8c8d7047714bfc",
+      "1e78af9ae9b781da5ef8e62fc2ed873395287b7a4a287774896c3770e54ee7de"
+    ],
+    "TranslationStorageError": [
+      "39e130e007f3688cd1a76c3924dc94d01bf1f2bbe266bfad8425d848ec9ff3c8",
+      "ace5cfb29a6263bd99da5ba103a5c9e0db995f5c1dfada3e07667401e2f93fc3"
+    ],
+    "TranslationAccessDenied": [
+      "af0c4a27915552989df4cee45ced9925ed788fd28a25190ef3efc40e14833c5d",
+      "8d8520740be653b38417c4be1b5c03054880c570dc38a90234ff3dc0c4f13505"
+    ],
+    "TranslationModelUnavailable": [
+      "508f57da593e2defbfd4951ddaad71253247d5daa4146f9ed7859b499d21c324",
+      "06cf63daef7c0b7e69341f9e3803e55d0c393d91f3c99c14acb2299cdc0f3dcc"
+    ],
+    "TranslationRateLimited": [
+      "f60c7fbca145f531b2e628c1ea252011975db962bc019450bfa994c6080c06b0",
+      "985a7c3d4fbb9742a3878d0270d3fa09710488ed1fa908872f9c547eaccd40cf"
+    ],
+    "TranslationInsufficientBalance": [
+      "eeff2b8091ddd2fd30129c645c2ff74d2e250098f2af79acd1dca6ec467ababc",
+      "446a0a494b437f1dfac5306edad3116a3d6166f75c71175c88f7363270157b45"
+    ],
+    "TranslationTimedOut": [
+      "dd67513f611bd3b97bb42a47dc564381cf9bee975b0348ded5efa7d0d86f0d5a",
+      "f9f67f254ad747e462f549f5c471dc3cc8b8112bc709aeec48895ed919bf8ef5"
+    ],
+    "TranslationUnreachable": [
+      "540fab40bcdbb351ca2a2c71825c59e789c93322b61b1fcc204c9d4a4dd449f7",
+      "c6a5e348d479a313cc15ff923895e5e3127e63faea3d9693e20de41fc0822563"
+    ],
+    "TranslationInvalidResponse": [
+      "51e3103e38aab30a9f46b1887c2629cf27d3853c563a657433acd940bcee9100",
+      "aceae03ee62e81b0d1e8d651516d1340adb62760159deba3bbb8ddbcc9f780e6"
+    ],
+    "TranslationRequestRejected": [
+      "d686f97baa2bc0c2b4341ebe770565349e34044cab8c20c39dba8fa8c0f91bd2",
+      "21c40fcfb6459bb391de57279a47f751ec558388ad73fe2a23b07ef1b4ebbb01"
+    ],
+    "TranslationRedirect": [
+      "31030120e997cf0868e6cbf3ce8873c5bed3c4db3f76b12960727997a0be3cab",
+      "d1f2f83db0aee178f4062247685cb42be3b75db5dc1bc7e62445ab64b810ce81"
+    ],
+    "TranslationUnavailable": [
+      "8256482a9ba88166b3d531c0f6310df984ef9ac1f113c90e1861d730b60718fb",
+      "441976bfefc166f78095c7dbe61c18c188f7c3ad7351ff72cb4da4a69c166e9e"
     ]
   },
-  "reviewedBy": "Codex - Windows CPU translation startup, free physical memory and remaining commit in fr-FR",
-  "reviewedAt": "2026-12-16T17:00:51.954Z",
+  "reviewedBy": "Codex, fr-FR translation source choices, credential prompts, costs, connection states, service options and Hy-MT3 names",
+  "reviewedAt": "2026-12-16T18:10:21.789Z",
   "initialReviewMethod": "app_resources: initial machine-assisted UI translations with regional/context/high-risk review; authored installer custom UI; no automatic semantic certification",
   "latestReviewScope": {
     "ids": [
-      "AiLyricsCpuMemoryHint"
+      "TranslationSource",
+      "TranslationBuiltIn",
+      "TranslationLocal",
+      "TranslationCloud",
+      "TranslationProfile",
+      "TranslationChoose",
+      "TranslationAdd",
+      "TranslationEdit",
+      "TranslationDelete",
+      "TranslationDeleteConfirm",
+      "TranslationUse",
+      "TranslationContinue",
+      "TranslationService",
+      "TranslationCustom",
+      "TranslationProfileName",
+      "TranslationAddress",
+      "TranslationApiKey",
+      "TranslationOptionalKey",
+      "TranslationShowKey",
+      "TranslationRemoveKey",
+      "TranslationRemoveKeyHint",
+      "TranslationKeyCleared",
+      "TranslationModelId",
+      "TranslationModelHint",
+      "TranslationCheck",
+      "TranslationTest",
+      "TranslationConnecting",
+      "TranslationConnected",
+      "TranslationTrialResult",
+      "TranslationAdvanced",
+      "TranslationTimeout",
+      "TranslationRetries",
+      "TranslationConcurrency",
+      "TranslationBatch",
+      "TranslationContext",
+      "TranslationTemperature",
+      "TranslationMaxTokens",
+      "TranslationDefault",
+      "TranslationCloudWarning",
+      "TranslationLocalWarning",
+      "TranslationRetryHint",
+      "TranslationUsage",
+      "TranslationPreviousTier",
+      "TranslationPreviousPurpose",
+      "TranslationNotConfigured",
+      "TranslationInvalidAddress",
+      "TranslationInvalidOptions",
+      "TranslationMissingKey",
+      "TranslationStorageError",
+      "TranslationAccessDenied",
+      "TranslationModelUnavailable",
+      "TranslationRateLimited",
+      "TranslationInsufficientBalance",
+      "TranslationTimedOut",
+      "TranslationUnreachable",
+      "TranslationInvalidResponse",
+      "TranslationRequestRejected",
+      "TranslationRedirect",
+      "TranslationUnavailable",
+      "AiLyricsPlainBetaModel",
+      "AiLyricsLargePlainBetaModel"
     ],
-    "reviewedBy": "Codex - Windows CPU translation startup, free physical memory and remaining commit in fr-FR",
-    "reviewedAt": "2026-12-16T17:00:51.954Z"
+    "reviewedBy": "Codex, fr-FR translation source choices, credential prompts, costs, connection states, service options and Hy-MT3 names",
+    "reviewedAt": "2026-12-16T18:10:21.789Z"
   }
 }

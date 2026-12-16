@@ -71,6 +71,14 @@ public sealed partial class MainPage
                     case SettingsValueSlider or ToggleSwitch or Slider or ComboBox or NumberBox or TextBox or Button:
                         var element = (FrameworkElement)node;
                         if (AutomationProperties.GetAutomationId(element) == "LyricsFontSizeNumber") break;
+                        if (key == "Music" && AutomationProperties.GetAutomationId(element) == "TranslationSource")
+                        {
+                            foreach (var related in new[] { "TranslationBuiltIn", "TranslationLocal", "TranslationCloud",
+                                "TranslationAddress", "TranslationApiKey", "TranslationModelId", "TranslationCheck", "TranslationTest",
+                                "TranslationAdvanced", "TranslationTimeout", "TranslationRetries", "TranslationConcurrency",
+                                "TranslationBatch", "TranslationContext", "TranslationTemperature", "TranslationMaxTokens" })
+                                hits.Add(new(key, category, _strings.Get(related), element, details));
+                        }
                         var label = AutomationProperties.GetName(element);
                         if (element is ComboBox { Header: string header } && string.IsNullOrEmpty(label)) label = header;
                         if (!string.IsNullOrWhiteSpace(label) && (element is not Button ||

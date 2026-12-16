@@ -11,6 +11,6 @@ internal static class ResidentInferenceMemoryPolicy
     internal const long Hy18CudaMaximumBytes = 5L * 1024 * 1024 * 1024;
 
     internal static long MaximumBytes(string modelHash, string backend) =>
-        backend == "cuda" && string.Equals(modelHash, AiLyricsModelCatalog.ExperimentalPlain.Sha256, StringComparison.OrdinalIgnoreCase)
+        backend == "cuda" && AiLyricsModelCatalog.IsSmallHash(modelHash)
             ? Hy18CudaMaximumBytes : LlamaCompletionRunner.MemoryBudgetFor(modelHash);
 }

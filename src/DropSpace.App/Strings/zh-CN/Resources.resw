@@ -660,6 +660,65 @@
   <data name="LyricsOriginalFontPreview" xml:space="preserve"><value>The song goes on through the quiet night.</value></data>
   <data name="LyricsTranslationFontPreview" xml:space="preserve"><value>静夜里，歌声仍在继续。</value></data>
   <data name="LyricsResetFonts" xml:space="preserve"><value>恢复默认歌词字号</value></data>
+  <data name="TranslationSource" xml:space="preserve"><value>翻译来源</value></data>
+  <data name="TranslationBuiltIn" xml:space="preserve"><value>内置本地模型</value></data>
+  <data name="TranslationLocal" xml:space="preserve"><value>外部本地服务</value></data>
+  <data name="TranslationCloud" xml:space="preserve"><value>云端 API</value></data>
+  <data name="TranslationProfile" xml:space="preserve"><value>服务配置</value></data>
+  <data name="TranslationChoose" xml:space="preserve"><value>选择配置</value></data>
+  <data name="TranslationAdd" xml:space="preserve"><value>添加配置</value></data>
+  <data name="TranslationEdit" xml:space="preserve"><value>编辑配置</value></data>
+  <data name="TranslationDelete" xml:space="preserve"><value>删除配置</value></data>
+  <data name="TranslationDeleteConfirm" xml:space="preserve"><value>删除此配置和已保存的密钥？选择其他配置前，翻译将停止。</value></data>
+  <data name="TranslationUse" xml:space="preserve"><value>保存并使用</value></data>
+  <data name="TranslationContinue" xml:space="preserve"><value>继续</value></data>
+  <data name="TranslationService" xml:space="preserve"><value>服务商</value></data>
+  <data name="TranslationCustom" xml:space="preserve"><value>自定义</value></data>
+  <data name="TranslationProfileName" xml:space="preserve"><value>配置名称</value></data>
+  <data name="TranslationAddress" xml:space="preserve"><value>服务地址（Base URL）</value></data>
+  <data name="TranslationApiKey" xml:space="preserve"><value>API 密钥</value></data>
+  <data name="TranslationOptionalKey" xml:space="preserve"><value>API 密钥（可选）</value></data>
+  <data name="TranslationShowKey" xml:space="preserve"><value>显示密钥</value></data>
+  <data name="TranslationRemoveKey" xml:space="preserve"><value>清除密钥</value></data>
+  <data name="TranslationRemoveKeyHint" xml:space="preserve"><value>保存后将从此设备移除密钥。</value></data>
+  <data name="TranslationKeyCleared" xml:space="preserve"><value>地址已更改，请重新填写该服务的密钥。</value></data>
+  <data name="TranslationModelId" xml:space="preserve"><value>模型 ID</value></data>
+  <data name="TranslationModelHint" xml:space="preserve"><value>选择模型或输入 ID</value></data>
+  <data name="TranslationCheck" xml:space="preserve"><value>测试连接</value></data>
+  <data name="TranslationTest" xml:space="preserve"><value>测试翻译</value></data>
+  <data name="TranslationConnecting" xml:space="preserve"><value>正在连接服务…</value></data>
+  <data name="TranslationConnected" xml:space="preserve"><value>已连接 · {0} 个模型</value></data>
+  <data name="TranslationTrialResult" xml:space="preserve"><value>试译 · {0}</value></data>
+  <data name="TranslationAdvanced" xml:space="preserve"><value>高级选项</value></data>
+  <data name="TranslationTimeout" xml:space="preserve"><value>超时（秒）</value></data>
+  <data name="TranslationRetries" xml:space="preserve"><value>重试次数</value></data>
+  <data name="TranslationConcurrency" xml:space="preserve"><value>并发请求数</value></data>
+  <data name="TranslationBatch" xml:space="preserve"><value>每次请求的行数</value></data>
+  <data name="TranslationContext" xml:space="preserve"><value>参考前文行数</value></data>
+  <data name="TranslationTemperature" xml:space="preserve"><value>采样温度</value></data>
+  <data name="TranslationMaxTokens" xml:space="preserve"><value>输出 token 上限</value></data>
+  <data name="TranslationDefault" xml:space="preserve"><value>默认</value></data>
+  <data name="TranslationCloudWarning" xml:space="preserve"><value>歌词和上下文将直接发送给所选服务商。翻译和试译都可能产生费用。</value></data>
+  <data name="TranslationLocalWarning" xml:space="preserve"><value>歌词将发送至指定设备。HTTP 会明文传输歌词和密钥，共享网络请用 HTTPS。</value></data>
+  <data name="TranslationRetryHint" xml:space="preserve"><value>仅在服务明确限流时重试翻译。超时后不会重复发送。</value></data>
+  <data name="TranslationUsage" xml:space="preserve"><value>本次启动用量 · 输入 {0} · 输出 {1} · 共 {2} 个 token</value></data>
+  <data name="TranslationPreviousTier" xml:space="preserve"><value>当前使用已安装的 {0}，下载 {1} 后自动切换。</value></data>
+  <data name="TranslationPreviousPurpose" xml:space="preserve"><value>安装新模型前可继续离线使用。</value></data>
+  <data name="TranslationNotConfigured" xml:space="preserve"><value>请选择或添加服务配置。</value></data>
+  <data name="TranslationInvalidAddress" xml:space="preserve"><value>请检查服务地址。本地服务仅限本机或局域网，云端须用 HTTPS。</value></data>
+  <data name="TranslationInvalidOptions" xml:space="preserve"><value>请检查模型 ID 和连接参数。</value></data>
+  <data name="TranslationMissingKey" xml:space="preserve"><value>请输入此服务的 API 密钥。</value></data>
+  <data name="TranslationStorageError" xml:space="preserve"><value>无法读写加密配置。请在当前 Windows 账户下重新添加。</value></data>
+  <data name="TranslationAccessDenied" xml:space="preserve"><value>访问被拒绝，请检查密钥和权限。</value></data>
+  <data name="TranslationModelUnavailable" xml:space="preserve"><value>模型不可用，请检查模型 ID 和接口路径。</value></data>
+  <data name="TranslationRateLimited" xml:space="preserve"><value>请求过于频繁，请稍后再试。</value></data>
+  <data name="TranslationInsufficientBalance" xml:space="preserve"><value>服务余额或配额不足。</value></data>
+  <data name="TranslationTimedOut" xml:space="preserve"><value>请求超时，未重复发送译文请求。</value></data>
+  <data name="TranslationUnreachable" xml:space="preserve"><value>无法连接，请检查地址和服务运行状态。</value></data>
+  <data name="TranslationInvalidResponse" xml:space="preserve"><value>返回格式无效。翻译时可尝试每次 1 行、参考前文 0 行。</value></data>
+  <data name="TranslationRequestRejected" xml:space="preserve"><value>请求被拒绝，请检查接口路径和参数。</value></data>
+  <data name="TranslationRedirect" xml:space="preserve"><value>已阻止重定向，请直接填写最终地址。</value></data>
+  <data name="TranslationUnavailable" xml:space="preserve"><value>翻译服务暂时不可用。</value></data>
   <data name="AiLyricsTitle" xml:space="preserve"><value>AI 歌词</value></data>
   <data name="AiLyricsEnabled" xml:space="preserve"><value>启用 AI 歌词翻译</value></data>
   <data name="AiLyricsGpuAcceleration" xml:space="preserve"><value>GPU 加速</value></data>
@@ -668,8 +727,8 @@
   <data name="AiLyricsModel" xml:space="preserve"><value>翻译模型</value></data>
   <data name="AiLyricsStandardModel" xml:space="preserve"><value>标准模型（旧版 Q4）</value></data>
   <data name="AiLyricsSmallerModel" xml:space="preserve"><value>精简模型（旧版 IQ3）</value></data>
-  <data name="AiLyricsPlainBetaModel" xml:space="preserve"><value>Hy-MT2 1.8B Q8_0</value></data>
-  <data name="AiLyricsLargePlainBetaModel" xml:space="preserve"><value>Hy-MT2 7B Q8_0</value></data>
+  <data name="AiLyricsPlainBetaModel" xml:space="preserve"><value>Hy-MT3 1.8B Q8_0</value></data>
+  <data name="AiLyricsLargePlainBetaModel" xml:space="preserve"><value>Hy-MT3 7B Q8_0</value></data>
   <data name="AiLyricsLargePlainBetaHelp" xml:space="preserve"><value>更大模型，需要更多内存和显存。</value></data>
   <data name="AiLyricsPlainBetaHelp" xml:space="preserve"><value>本地翻译模型。</value></data>
   <data name="AiLyricsLegacyModels" xml:space="preserve"><value>旧版模型文件</value></data>

@@ -28,7 +28,7 @@ public static class NativeIslandSettingsPolicy
         var sources = (activity.AllowedMediaSourceAppIds ?? [])
             .Where(id => !string.IsNullOrWhiteSpace(id) && id.Length <= MaximumSourceLength)
             .Distinct(StringComparer.OrdinalIgnoreCase).Take(MaximumSources).ToArray();
-        var modelId = lyrics.AiModelId == "lightweight" ? Lyrics.AiLyricsModelCatalog.Compact.Id : lyrics.AiModelId;
+        var modelId = Lyrics.AiLyricsModelCatalog.UpgradeSelection(lyrics.AiModelId);
         var normalized = settings with
         {
             IslandActivity = activity with
@@ -39,7 +39,8 @@ public static class NativeIslandSettingsPolicy
             Lyrics = lyrics with
             {
                 CacheMaximumBytes = Math.Clamp(lyrics.CacheMaximumBytes, MinimumLyricsCacheBytes, MaximumLyricsCacheBytes),
-                AiModelId = Lyrics.AiLyricsModelCatalog.FindSelectable(modelId)?.Id ?? Lyrics.AiLyricsModelCatalog.ExperimentalPlain.Id,
+                AiModelId = modelId,
+                TranslationSource = Enum.IsDefined(lyrics.TranslationSource) ? lyrics.TranslationSource : LyricsTranslationSource.BuiltIn,
                 AiLyricsGpuBackend = Enum.IsDefined(lyrics.AiLyricsGpuBackend) ? lyrics.AiLyricsGpuBackend : LyricsGpuBackend.Automatic,
                 AiSelectionModelId = Lyrics.AiLyricsSelectionModelCatalog.Default.Id,
                 GlowMode = Enum.IsDefined(lyrics.GlowMode) ? lyrics.GlowMode : Lyrics.LyricsGlowMode.Off,

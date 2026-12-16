@@ -37,10 +37,15 @@ public sealed class MusicPage : UserControl
     private readonly StackPanel _body = new() { Spacing = 16, MaxWidth = 780, HorizontalAlignment = HorizontalAlignment.Center };
     internal StackPanel Preferences { get; } = new() { Spacing = 12 };
     private readonly ComboBox _lyricsMode;
+    private readonly AiLyricsSettingsCard _aiPreferences;
     internal FrameworkElement ResolvePreference(FrameworkElement target)
     {
         var id = AutomationProperties.GetAutomationId(target);
         var local = _editor.Settings.Lyrics.Mode == LyricsMode.LocalLrc;
+        var builtIn = _editor.Settings.Lyrics.TranslationSource == LyricsTranslationSource.BuiltIn;
+        if (builtIn && id == "TranslationProfile" || !builtIn &&
+            id is "AiLyricsModel" or "AiLyricsGpuAcceleration" or "AiLyricsGpuBackend")
+            return _aiPreferences.SourceSelector;
         return (local && id is "LyricsProvider" or "LyricsBackupProvider" or "LyricsSearchRemainingProviders") ||
             (!local && id == "LyricsFolder") ? _lyricsMode : target;
     }
@@ -244,7 +249,7 @@ public sealed class MusicPage : UserControl
             (s,v) => s with { Lyrics = s.Lyrics with { CacheMaximumBytes = (long)v * 1_000_000_000 } },
             v => v == 0 ? strings.Get("LyricsCacheDisabled") : v.ToString("0.#########", strings.Culture) + " GB",
             footer: CreateLyricsCacheActions());
-        var ai = new AiLyricsSettingsCard(editor, experience.AiLyrics, strings, dlc, openDlc);
+        var ai = _aiPreferences = new AiLyricsSettingsCard(editor, experience.AiLyrics, strings, dlc, openDlc);
         Preferences.Children.Add(ai);
         var applications = new SettingsForm(editor, strings);
         Preferences.Children.Add(applications);
