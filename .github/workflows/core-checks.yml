@@ -88,6 +88,12 @@ jobs:
         if: always() && steps.prepare.outcome == 'success'
         shell: pwsh
         run: ./scripts/Invoke-SetupMatrix.ps1
+      - name: Exercise actual enumeration and registry imports in private fixtures
+        if: always() && steps.prepare.outcome == 'success'
+        shell: pwsh
+        run: |
+          ./tests/DropSpace.Installer/Invoke-CleanInstallNativeRegression.ps1 -InstallerSource "$PWD/installer/DropSpace.iss" -InnoCompiler "$PWD/artifacts/tools/inno-7.0.2/ISCC.exe" -OutputDirectory "$PWD/receipts/native"
+          Get-Content receipts/native/native-results.json
       - name: Run isolated wizard, update, retry and uninstall
         if: always() && steps.wizard.outcome == 'success' && inputs.platform == 'setup-wizard'
         shell: pwsh
