@@ -91,11 +91,12 @@ try
         }
         // Independent, silent WinRT publisher on an empty hosted desktop.
         // Answer no player-control commands during the hands-off phase.
-        for (int track = 1; track <= 6; track++)
+        bool profile = Environment.GetEnvironmentVariable("PROBE_EVENTS") == "yes";
+        for (int track = 1; track <= (profile ? 3 : 6); track++)
         {
             var duration = 282 - (track - 1) * 7;
             var start = track switch { 2 => 3, 4 => 2, _ => 0 };
-            var length = track switch { 5 => 112, 6 => 74, _ => 36 };
+            var length = profile ? 20 : track switch { 5 => 112, 6 => 74, _ => 36 };
             string title = track.ToString("D2");
             if (track is 2 or 4)
             {
@@ -152,7 +153,7 @@ try
                 else if (track == 4 && i is >= 53 and < 95) continue;
                 if (track == 5 && i is >= 200 and < 310 && i % 25 != 0) continue;
                 if (track==5 && t>65 && i%5!=0) continue;
-                if (track is 2 or 5 && t>=20 && t<=29 && i%5==1) Metadata(title);
+                if (track is 2 or 5 && t>=16 && t<=29 && i%5==1) Metadata(title);
                 if (track==4 && t>24)
                 {
                     if(i%5==0) Publish(start+playing.Elapsed.TotalSeconds, duration);

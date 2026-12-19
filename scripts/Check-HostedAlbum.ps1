@@ -88,7 +88,7 @@ try {
     }
     Start-Sleep -Milliseconds 120
   }
-  if($app.HasExited -or !$publisher.HasExited -or $publisher.ExitCode -ne 0 -or $count -lt 15){throw 'Review incomplete album'}
+  if($app.HasExited -or !$publisher.HasExited -or $publisher.ExitCode -ne 0 -or $count -lt $(if($env:PROBE_EVENTS -eq 'yes'){4}else{15})){throw 'Review incomplete album'}
 } finally {
   if($app -and !$app.HasExited){
      if($handle -ne 0){$null=[OwnScreen]::Post($handle,16,0,0)}

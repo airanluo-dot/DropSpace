@@ -14,6 +14,8 @@ on:
           - share-worker
           - playback-baseline
           - playback-preview
+          - playback-profile
+          - playback-apple
 
 permissions:
   contents: read
@@ -56,6 +58,8 @@ jobs:
     if: startsWith(inputs.platform, 'playback-') && github.ref == 'refs/heads/verify/windows-beta8-playback'
     runs-on: windows-2025
     timeout-minutes: 23
+    env:
+      PROBE_MODE: ${{ inputs.platform }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -82,10 +86,14 @@ jobs:
           gh release download v1.4.0-beta.7 --pattern 'DropSpace.exe' --dir .local/app
           if ($LASTEXITCODE -or (Get-FileHash .local/app/DropSpace.exe -Algorithm SHA256).Hash.ToLowerInvariant() -cne '3281b76562abef71b649c37cbdb8e26c0523c72cd129714d148a809a22610b02'){throw 'Baseline verification failed'}
       - name: Prepare isolated preview
-        if: inputs.platform == 'playback-preview'
+        if: inputs.platform != 'playback-baseline'
         shell: pwsh
         run: |
           [IO.File]::WriteAllText("$PWD/.local/preview-id",[guid]::NewGuid().ToString('N'))
+          if($env:PROBE_MODE -in 'playback-profile','playback-apple'){
+            python scripts/Probe-Events.py
+            if ($LASTEXITCODE) {throw 'Probe failed to instrument preview'}
+          }
           ./scripts/Stage-LyricsLanguageModel.ps1
           $project = 'src/DropSpace.App/DropSpace.App.csproj'
           dotnet restore $project --locked-mode -p:Configuration=Debug -p:Platform=x64 -p:SelfContained=true -p:WindowsAppSDKSelfContained=true -p:PublishSingleFile=false
@@ -96,10 +104,13 @@ jobs:
         id: samples
         shell: pwsh
         run: |
+          $env:PROBE_EVENTS = if ($env:PROBE_MODE -eq 'playback-profile') {'yes'}else{'no'}
+          $env:PROBE_APPLE = if ($env:PROBE_MODE -eq 'playback-apple') {'yes'}else{'no'}
+          $env:PROBE_COUNTERS = "$PWD/receipts/events.jsonl"
           ./scripts/Check-HostedAlbum.ps1 -Candidate "$PWD/.local/app/DropSpace.exe"
           Get-Content receipts/album/timing.json
       - name: Tap, drag, UI Automation and switching to an untimed track
-        if: always() && steps.samples.outcome != 'skipped'
+        if: always() && inputs.platform != 'playback-profile' && steps.samples.outcome != 'skipped'
         shell: pwsh
         run: |
           ./scripts/Check-LyricTap.ps1 -Candidate "$PWD/.local/app/DropSpace.exe"
@@ -112,4 +123,5 @@ jobs:
             receipts/album/*.jsonl
             receipts/album/cue*.png
             receipts/*.json
+            receipts/events.jsonl
           retention-days: 4
