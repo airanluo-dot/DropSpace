@@ -16,10 +16,17 @@ and the old embedded browser directory stay untouched for upgrades and rollback.
 NetEase may use its public catalogue when the ordinary web response lacks
 readable results. Both paths preserve provider selection and rate limits.
 
-The optional `DROPSPACE_LYRICS_TRACE` writes a local file only when an explicit
-new absolute path is provided. Treat the raw file as private. It can include
-listening metadata, file paths, timing and hashed lyric rows. Use
-`scripts/Measure-LyricsTrace.ps1` for counts and timings suitable for sharing.
+Playback diagnostics are off by default. Set `DROPSPACE_PLAYBACK_TRACE` to a new
+absolute file path to record timing only. It includes timestamps, session-local
+song numbers, playback states, durations, progress samples, seek events, line
+and word indices, and how many conflicting reports were held. It omits song
+titles, artists, lyric text, provider results and file paths. It records no audio.
+
+The more detailed `DROPSPACE_LYRICS_TRACE` may also contain listening metadata,
+file paths and hashed lyric rows. If both are set, only the playback path is
+considered. Neither option overwrites an existing file. Diagnostics stop writing
+at 8 MiB and are never uploaded by DropSpace. Use a local folder, keep raw files
+private and share only the counts and timings from `scripts/Measure-LyricsTrace.ps1`.
 
 ### Translation services
 

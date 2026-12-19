@@ -38,7 +38,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
     private readonly LyricsTimelineEngine _timeline = new();
     private readonly LyricsResumePreview _resumePreview = new();
     private readonly MediaPlaybackClock _clock = new();
-    private readonly PlaybackTrace? _playbackTrace = LyricsRequestTrace.Enabled ? new() : null;
+    private readonly PlaybackTrace? _playbackTrace = LyricsRequestTrace.PlaybackEnabled ? new() : null;
     private readonly Channel<bool> _changes = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { SingleReader = true, FullMode = BoundedChannelFullMode.DropOldest });
     private readonly CancellationTokenSource _stop = new();
     private readonly SemaphoreSlim _lyricsMaintenance = new(1, 1);
@@ -329,7 +329,8 @@ public sealed class MediaExperienceService : IAsyncDisposable
         // clock see each transition before the worker coalesces notifications.
         // A retired timeline must not invalidate the new lyrics or cover.
         _clock.Update(snapshot);
-        if (!_clock.HasProvisionalSample) ApplyMediaObservation(_clock.Session);
+        if (_clock.HasProvisionalSample) _playbackTrace?.Hold(snapshot.Timeline.Position);
+        else ApplyMediaObservation(_clock.Session);
     }
 
     private void ApplyMediaObservation(MediaSessionSnapshot snapshot)
