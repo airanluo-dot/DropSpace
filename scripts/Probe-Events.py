@@ -50,11 +50,20 @@ s=p.read_text()
 s=add(s,'    private readonly TimeProvider _time', '''    public static int ProbeCount, SimulationCount;
     private static readonly bool Simulate = Environment.GetEnvironmentVariable("PROBE_APPLE") == "yes";
     private readonly TimeProvider _time''')
-s=add(s,'        var apple = MediaProcessIdentityPolicy.IsAppleMusic(session.SourceAppUserModelId);','''        Interlocked.Increment(ref ProbeCount);
-        var apple = MediaProcessIdentityPolicy.IsAppleMusic(session.SourceAppUserModelId);
-        if (Simulate && session.SourceAppUserModelId.Contains("HostedSession",StringComparison.OrdinalIgnoreCase))
-        {
-            apple = true;
-            Interlocked.Increment(ref SimulationCount);
-        }''')
+s=add(s,'        var apple = MediaProcessIdentityPolicy.IsAppleMusic(session.SourceAppUserModelId);',"""        Interlocked.Increment(ref ProbeCount);
+        var apple = MediaProcessIdentityPolicy.IsAppleMusic(session.SourceAppUserModelId);""")
 p.write_text(s)
+for item in p.parent.glob("MediaPlaybackClock*.cs"):
+    code=item.read_text().replace('MediaProcessIdentityPolicy.IsAppleMusic(', 'ProbeUsesAppleClock(')
+    if item == p:
+        code=add(code,'    public static int ProbeCount, SimulationCount;',"""    private static bool ProbeUsesAppleClock(string source)
+    {
+        if (Simulate && source.Contains("HostedSession", StringComparison.OrdinalIgnoreCase))
+        {
+            Interlocked.Increment(ref SimulationCount);
+            return true;
+        }
+        return MediaProcessIdentityPolicy.IsAppleMusic(source);
+    }
+    public static int ProbeCount, SimulationCount;""")
+    item.write_text(code)

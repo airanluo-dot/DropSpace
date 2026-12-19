@@ -13,7 +13,7 @@ $settings=@{
  IslandActivity=@{EnableMediaActivity=$false;ShowSpectrum=$false;ShowProgress=$true;ShowLyricsInCompact=$true}
 }
 $settings|ConvertTo-Json -Depth 6|Set-Content "$root/data/settings.json" -Encoding utf8NoBOM
-foreach($number in 1..6){
+foreach($number in 1..12){
   $song=("{0:d2}" -f $number)
   $body=@("[ti:Transport $song]",'[ar:Frozen Fixture]','[al:QA Session]')
   foreach ($i in 0..281) {

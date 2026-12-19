@@ -91,6 +91,87 @@ try
         }
         // Independent, silent WinRT publisher on an empty hosted desktop.
         // Answer no player-control commands during the hands-off phase.
+        if (Environment.GetEnvironmentVariable("PROBE_MODE") == "playback-start")
+        {
+            // Six interruptions per song in the first seven seconds. Normal
+            // samples continue to 16 s so an incorrect final phase is visible.
+            Status(MediaPlaybackStatus.Playing);
+            Publish(146,282);
+            await Task.Delay(700);
+            var previous = "01";
+            var old = 146;
+            var priorDuration = 282;
+            foreach (var (index, fault) in new[]{
+                (2,"reset"), (3,"old-counter"), (4,"old-length"), (5,"status"), (6,"title"), (7,"counter-first"),
+                (8,"one-behind"), (9,"overlap"), (10,"late-audio"), (11,"control"), (12,"seek") })
+            {
+                var next=index.ToString("D2");
+                var duration=280-5*index;
+                int initial=fault switch { "overlap" => 4, "counter-first" => 2, _=>0 };
+                if(fault!="counter-first")
+                {
+                    Metadata(next);
+                    await Task.Delay(105);
+                }
+                Publish(initial,duration);
+                var timer=Stopwatch.StartNew();
+                Emit(new {start=true,index,fault,initial,duration,priorDuration,old});
+                const int step=50;
+                for(int ms=step;ms<=16000;ms+=step)
+                {
+                    await Task.Delay(Math.Max(0,ms-(int)timer.ElapsedMilliseconds));
+                    if(requests.Reader.TryRead(out var seek)){ Emit(new { unexpectedSeek=seek }); return 7; }
+                    if(fault=="counter-first"&&ms==450)Metadata(next);
+                    var second=ms/1000;
+                    var tick=ms%1000;
+                    var actual=initial+second;
+                    if(ms is 2400 or 6200 or 8750 or 14400)Signal(index,ms,"capture");
+                    if(fault=="late-audio")actual=Math.Max(0,(ms-1100)/1000);
+                    if(fault=="seek")
+                    {
+                        actual=ms switch {<4300 => second,<7600 => 108+(ms-4300)/1000,
+                            <10800 => 23+(ms-7600)/1000,_=>(ms-10800)/1000};
+                    }
+                    var disturbed=second is >=1 and <=6 && fault is not ("late-audio" or "seek" or "control");
+                    var width=second switch {1=>100,2=>150,3=>250,4=>350,5=>400,_=>500};
+                    if(disturbed && tick>=150 && tick<150+width)
+                    {
+                        if(tick is 150 or 250 or 350)
+                        {
+                            switch(fault)
+                            {
+                                case "reset": Publish(0,duration); break;
+                                case "status": Status(MediaPlaybackStatus.Changing); Publish(0,duration); break;
+                                case "one-behind": Publish(Math.Max(0,actual-1),duration); break;
+                                case "old-length": Publish(actual,priorDuration); break;
+                                case "title": Metadata(previous); Publish(old,priorDuration); break;
+                                case "counter-first": Publish(old+second,priorDuration); break;
+                                case "overlap": Publish(old,duration); break;
+                                default: Publish(old+second,priorDuration); break;
+                            }
+                        }
+                        continue;
+                    }
+                    bool restored=disturbed && tick==150+width;
+                    if(restored)
+                    {
+                        if(fault=="status") Status(MediaPlaybackStatus.Playing);
+                        if(fault=="title") Metadata(next);
+                    }
+                    if(restored || ms%200==0 || ms==450 || ms==2100 || ms==3100 || ms==4300)
+                        Publish(actual,duration);
+                }
+                Emit(new {end=true,index,elapsed=timer.Elapsed.TotalMilliseconds});
+                previous=next;
+                old=146+index;
+                priorDuration=duration;
+                Publish(old,priorDuration);
+                await Task.Delay(1150);
+            }
+            Status(MediaPlaybackStatus.Stopped);
+            controls.IsEnabled=false;
+            return 0;
+        }
         bool profile = Environment.GetEnvironmentVariable("PROBE_EVENTS") == "yes";
         for (int track = 1; track <= (profile ? 3 : 6); track++)
         {

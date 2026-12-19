@@ -16,6 +16,7 @@ on:
           - playback-preview
           - playback-profile
           - playback-apple
+          - playback-start
 
 permissions:
   contents: read
@@ -90,7 +91,7 @@ jobs:
         shell: pwsh
         run: |
           [IO.File]::WriteAllText("$PWD/.local/preview-id",[guid]::NewGuid().ToString('N'))
-          if($env:PROBE_MODE -in 'playback-profile','playback-apple'){
+          if($env:PROBE_MODE -in 'playback-profile','playback-apple','playback-start'){
             python scripts/Probe-Events.py
             if ($LASTEXITCODE) {throw 'Probe failed to instrument preview'}
           }
@@ -105,12 +106,12 @@ jobs:
         shell: pwsh
         run: |
           $env:PROBE_EVENTS = if ($env:PROBE_MODE -eq 'playback-profile') {'yes'}else{'no'}
-          $env:PROBE_APPLE = if ($env:PROBE_MODE -eq 'playback-apple') {'yes'}else{'no'}
+          $env:PROBE_APPLE = if ($env:PROBE_MODE -in 'playback-apple','playback-start') {'yes'}else{'no'}
           $env:PROBE_COUNTERS = "$PWD/receipts/events.jsonl"
           ./scripts/Check-HostedAlbum.ps1 -Candidate "$PWD/.local/app/DropSpace.exe"
           Get-Content receipts/album/timing.json
       - name: Tap, drag, UI Automation and switching to an untimed track
-        if: always() && inputs.platform != 'playback-profile' && steps.samples.outcome != 'skipped'
+        if: always() && inputs.platform != 'playback-profile' && inputs.platform != 'playback-start' && steps.samples.outcome != 'skipped'
         shell: pwsh
         run: |
           ./scripts/Check-LyricTap.ps1 -Candidate "$PWD/.local/app/DropSpace.exe"
