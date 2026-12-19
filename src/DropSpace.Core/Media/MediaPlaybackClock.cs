@@ -1,14 +1,12 @@
 namespace DropSpace.Core.Media;
 
 /// <summary>Monotonic playback interpolation. Missing native timelines are explicitly estimated.</summary>
-public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
+public sealed partial class MediaPlaybackClock(TimeProvider? timeProvider = null)
 {
     private static readonly TimeSpan MaximumEstimatedObservationGap = TimeSpan.FromSeconds(5);
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private MediaSessionSnapshot _session = MediaSessionSnapshot.Empty;
     private MediaTimelineSnapshot? _lastNativeTimeline, _retiredTimeline;
-    private sealed record AppleHandoff(MediaTimelineSnapshot Outgoing, long At, bool AwaitingTitle);
-    private AppleHandoff? _appleHandoff;
     private bool _delayedWholeSecond, _restampedSecond;
     private double _position;
     private double _displayLead;
@@ -89,6 +87,7 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
             _supersededSeeks.Add(confirmed);
         _confirmedSeek = null;
         _appleHandoff = null;
+        _provisional = null;
         _acceptedSeek = pending;
         // A native event can win the race with the asynchronous command reply.
         if (IsNewSeekObservation(before.Timeline, _session.Timeline, pending)) CompleteSeek(_session.Timeline, now);
@@ -174,10 +173,15 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
         }
     }
 
-    // Pay back a small observation correction at one quarter of playback
-    // speed. The native anchor stays exact, including across duplicate reads.
-    private double RemainingLead(long tick) => _displayLead <= 0 ? 0 :
-        Math.Max(0, _displayLead - .25 * _time.GetElapsedTime(_anchor, tick).TotalSeconds * Rate(_session.Timeline));
+    // Settle confirmed whole-second drift faster than small observation
+    // jitter. Keep moving forward and leave the native anchor exact.
+    private double RemainingLead(long tick)
+    {
+        if (_displayLead <= 0) return 0;
+        var elapsed = _time.GetElapsedTime(_anchor, tick).TotalSeconds * Rate(_session.Timeline);
+        var faster = Math.Min(elapsed, 2 * Math.Max(0, _displayLead - .25));
+        return Math.Max(0, _displayLead - .25 * (elapsed + faster));
+    }
 
     // Truncating a floating-point sum just below a cue boundary can leave
     // the previous word visible for one extra display frame.
@@ -218,20 +222,12 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
         return AdvancesInStep(old, current);
     }
 
-    private bool IsOutgoingEcho(MediaTimelineSnapshot current, long tick)
+    public void Update(MediaSessionSnapshot session)
     {
-        // After the first good sample of a new song, Apple can reissue
-        // the outgoing sample (or its next second) with a *new* timestamp.
-        // Restrict this to a short, unambiguous split between two counters.
-        if (_appleHandoff is not { AwaitingTitle: false } change || _retiredTimeline is not null ||
-            _lastNativeTimeline is not { } active || _acceptedSeek is not null ||
-            _time.GetElapsedTime(change.At, tick) > TimeSpan.FromSeconds(2) ||
-            current.Position - active.Position <= MaximumEstimatedObservationGap) return false;
-
-        return current.Position == change.Outgoing.Position || AdvancesInStep(change.Outgoing, current);
+        if (!DeferOpeningConflict(ref session, Timestamp)) Apply(session);
     }
 
-    public void Update(MediaSessionSnapshot session)
+    private void Apply(MediaSessionSnapshot session)
     {
         var tick = Timestamp;
         var now = _time.GetUtcNow();
@@ -241,10 +237,9 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
         var apple = MediaProcessIdentityPolicy.IsAppleMusic(session.SourceAppUserModelId);
         var titleChanged = !string.Equals(session.TrackTitle, _session.TrackTitle, StringComparison.OrdinalIgnoreCase);
         if (!apple || !samePublisher || _appleHandoff is { } transition &&
-            _time.GetElapsedTime(transition.At, tick) > MaximumEstimatedObservationGap) _appleHandoff = null;
+            _time.GetElapsedTime(transition.At, tick) > OpeningWindow) _appleHandoff = null;
         if (apple && samePublisher && !titleChanged && _lastNativeTimeline is not null &&
-            (_appleHandoff is not null && session.PlaybackState == MediaPlaybackState.Playing && IsOutgoingEcho(timeline, tick) ||
-                _confirmedSeek is not null && _session.IsSameTrack(session) && IsSeekEcho(timeline, tick)))
+            _confirmedSeek is not null && _session.IsSameTrack(session) && IsSeekEcho(timeline, tick))
         {
             timeline = _lastNativeTimeline;
             session = session with { Timeline = timeline };
@@ -263,7 +258,8 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
             timeline.LastUpdated == outgoing.LastUpdated;
         if (apple && samePublisher && !sameTrack)
         {
-            var resetBeforeTitle = _appleHandoff is { AwaitingTitle: true };
+            var resetBeforeTitle = _appleHandoff is { AwaitingTitle: true } split &&
+                _time.GetElapsedTime(split.At, tick) <= MaximumEstimatedObservationGap;
             // The title or credits can arrive on a later tick, not just
             // in an identical copy of the reset. Keep the counter's phase.
             if ((!titleChanged || resetBeforeTitle) &&
@@ -318,12 +314,12 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
             if (titleChanged)
             {
                 var previous = sameTrack && _appleHandoff is { AwaitingTitle: true } reset ? reset.Outgoing : outgoing;
-                _appleHandoff = new(previous, tick, AwaitingTitle: false);
+                _appleHandoff = new(previous, _session.TrackTitle, tick, AwaitingTitle: false);
             }
             else if (native && !awaitingNewTimeline && _acceptedSeek is null &&
                 timeline.Position < outgoing.Position && (timeline.Duration != outgoing.Duration ||
                     timeline.Position - timeline.Start <= MaximumEstimatedObservationGap))
-                _appleHandoff = new(outgoing, tick, AwaitingTitle: true);
+                _appleHandoff = new(outgoing, _session.TrackTitle, tick, AwaitingTitle: true);
         }
         // A repeated read stamp gives no evidence of queue latency. It is
         // common for a state-only event to reuse the previous snapshot.

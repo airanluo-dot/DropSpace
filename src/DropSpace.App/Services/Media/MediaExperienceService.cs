@@ -329,7 +329,11 @@ public sealed class MediaExperienceService : IAsyncDisposable
         // clock see each transition before the worker coalesces notifications.
         // A retired timeline must not invalidate the new lyrics or cover.
         _clock.Update(snapshot);
-        snapshot = _clock.Session;
+        if (!_clock.HasProvisionalSample) ApplyMediaObservation(_clock.Session);
+    }
+
+    private void ApplyMediaObservation(MediaSessionSnapshot snapshot)
+    {
         var previous = Interlocked.Exchange(ref _latest, snapshot);
         if (!previous.IsSameTrack(snapshot))
         {
@@ -796,6 +800,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
     }
     private void RenderFrame(bool snapshot = false, bool seek = false)
     {
+        if (_clock.ResolveProvisionalSample()) ApplyMediaObservation(_clock.Session);
         // During a change the coordinator may still be retiring the old
         // document. Do not project the next song's position onto it.
         if (!_view.Session.IsSameTrack(_clock.Session)) return;

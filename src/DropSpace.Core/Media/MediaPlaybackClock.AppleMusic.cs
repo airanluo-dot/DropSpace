@@ -1,0 +1,108 @@
+namespace DropSpace.Core.Media;
+
+public sealed partial class MediaPlaybackClock
+{
+    // The first few seconds may alternate between two counters, even when
+    // their timestamps keep increasing. A contradictory sample is provisional
+    // for at most one short burst. Keep interpolating the accepted position.
+    private static readonly TimeSpan OpeningWindow = TimeSpan.FromSeconds(12);
+    // Allow the next regular report to displace a retiring song. A
+    // potential external reposition on this song gets a shorter window.
+    private static readonly TimeSpan OutgoingWindow = TimeSpan.FromMilliseconds(1250);
+    private static readonly TimeSpan JumpWindow = TimeSpan.FromMilliseconds(550);
+    private sealed record AppleHandoff(MediaTimelineSnapshot Outgoing, string Title, long At, bool AwaitingTitle);
+    private AppleHandoff? _appleHandoff;
+    private MediaSessionSnapshot? _provisional;
+    private long _provisionalAt;
+    private TimeSpan _confirmationWindow;
+
+    public bool HasProvisionalSample => _provisional is not null;
+
+    /// <summary>Resolve a lone external jump on an existing frame if no follow-up event arrives.</summary>
+    public bool ResolveProvisionalSample()
+    {
+        if (_provisional is not { } sample || IsSuspended ||
+            _time.GetElapsedTime(_provisionalAt, Timestamp) < _confirmationWindow) return false;
+        _provisional = null;
+        Apply(sample);
+        return true;
+    }
+
+    private bool DeferOpeningConflict(ref MediaSessionSnapshot next, long tick)
+    {
+        var window = OpeningConflictWindow(next, tick);
+        if (window != TimeSpan.Zero)
+        {
+            if (_provisional is null)
+            {
+                _provisionalAt = tick;
+                _confirmationWindow = window;
+            }
+            else if (_provisional.IsSameTrack(next) && _provisional.PlaybackState == next.PlaybackState &&
+                _provisional.Timeline.Position == next.Timeline.Position)
+            {
+                // If the change proves genuine, repeated integer stamps must
+                // not charge the confirmation interval a second time.
+                next = next with { Timeline = _provisional.Timeline };
+            }
+            if (_time.GetElapsedTime(_provisionalAt, tick) < _confirmationWindow)
+            {
+                _provisional = next;
+                return true;
+            }
+        }
+        _provisional = null;
+        return false;
+    }
+
+    private TimeSpan OpeningConflictWindow(MediaSessionSnapshot next, long tick)
+    {
+        if (_lastNativeTimeline is not { } active || active.Position - active.Start > OpeningWindow ||
+            _retiredTimeline is not null ||
+            _acceptedSeek is not null || _confirmedSeek is not null ||
+            _session.PlaybackState != MediaPlaybackState.Playing ||
+            next.PlaybackState is not (MediaPlaybackState.Playing or MediaPlaybackState.Unknown) ||
+            !_session.IsActive || _session.SessionId != next.SessionId ||
+            _session.SourceAppUserModelId != next.SourceAppUserModelId ||
+            !MediaProcessIdentityPolicy.IsAppleMusic(next.SourceAppUserModelId)) return TimeSpan.Zero;
+
+        if (string.IsNullOrWhiteSpace(next.TrackTitle)) return JumpWindow;
+        var current = next.Timeline;
+        if (!current.HasReportedPosition || current.LastUpdated.Year < 2000 || current.LastUpdated < active.LastUpdated ||
+            Rate(current) != 1 || Rate(active) != 1) return TimeSpan.Zero;
+        var shown = ReadPosition(_position + RemainingLead(tick), _anchor, at: tick);
+        // A short recording looping naturally must restart immediately.
+        if (shown - active.Start.TotalSeconds > OpeningWindow.TotalSeconds ||
+            active.End > active.Start && active.End.TotalSeconds - shown <= 1) return TimeSpan.Zero;
+
+        var sameTitle = string.Equals(next.TrackTitle, _session.TrackTitle, StringComparison.OrdinalIgnoreCase);
+        if (_appleHandoff is { } change && _time.GetElapsedTime(change.At, tick) <= OpeningWindow)
+        {
+            var previous = change.Outgoing;
+            var elapsed = _time.GetElapsedTime(change.At, tick);
+            // Accept late corrections to the duration, but verify a return to
+            // the exact *outgoing* length or the other song's running counter.
+            if (sameTitle && previous.Duration > TimeSpan.Zero && previous.Duration == current.Duration &&
+                !MediaSessionSnapshot.DurationsAgree(current.Duration.TotalSeconds, active.Duration.TotalSeconds)) return OutgoingWindow;
+            if (!sameTitle && next.TrackTitle == change.Title && current.Position == active.Position &&
+                current.Position > current.Start && current.LastUpdated == active.LastUpdated) return OutgoingWindow;
+            if ((sameTitle || next.TrackTitle == change.Title) && current.Position.TotalSeconds > shown + 2 &&
+                current.Position >= previous.Position && current.Position - previous.Position <= elapsed + TimeSpan.FromSeconds(1))
+                return OutgoingWindow;
+        }
+
+        if (!sameTitle) return TimeSpan.Zero;
+        // Transiently losing a credit would otherwise cancel the lookup
+        // and replace the displayed document twice. New credits go through.
+        if (next.Artist.Length == 0 && _session.Artist.Length != 0 ||
+            next.AlbumTitle.Length == 0 && _session.AlbumTitle.Length != 0 ||
+            next.AlbumArtist.Length == 0 && _session.AlbumArtist.Length != 0 ||
+            next.TrackNumber == 0 && _session.TrackNumber > 0) return JumpWindow;
+
+        var established = _appleHandoff is null || _time.GetElapsedTime(_appleHandoff.At, tick) > OutgoingWindow;
+        var changed = current.Position < active.Position ||
+            next.PlaybackState == MediaPlaybackState.Unknown && current.Position <= active.Position ||
+            established && (_restampedSecond || active.Position > active.Start) && current.Position.TotalSeconds > shown + 2;
+        return changed ? JumpWindow : TimeSpan.Zero;
+    }
+}
