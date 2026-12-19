@@ -3,7 +3,7 @@ if ($env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted'
 $baseline='fb39d5cdd84e5ad43c816af272260a5f91b49f55'
 git fetch --no-tags --depth=1 origin $baseline
 if($LASTEXITCODE){throw 'Missing baseline'}
-git archive --format=zip '--output=.local/beta7.zip' $baseline -- installer/DropSpace.iss
+git -c core.autocrlf=false -c core.eol=lf archive --format=zip '--output=.local/beta7.zip' $baseline -- installer/DropSpace.iss
 if($LASTEXITCODE){throw 'Baseline archive failed'}
 Expand-Archive .local/beta7.zip .local/beta7
 $previous="$PWD/.local/beta7/installer/DropSpace.iss"
