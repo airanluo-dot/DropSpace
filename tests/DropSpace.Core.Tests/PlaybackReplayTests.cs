@@ -7,7 +7,7 @@ using static DropSpace.Core.Media.MediaPlaybackState;
 namespace DropSpace.Core.Tests;
 
 [TestClass]
-public sealed class PlaybackReplayTests
+public sealed partial class PlaybackReplayTests
 {
     private const string Apple = "AppleInc.AppleMusicWin_nzyj5cx40ttqa!App";
     private const string CloudMusic = "cloudmusic.exe";
@@ -474,5 +474,109 @@ public sealed class PlaybackReplayTests
         var frame = new LyricsTimelineEngine().GetFrame(doc, clock.Position - session.Timeline.Start, 150);
         Assert.AreEqual(0, frame.WordIndex);
         Assert.AreEqual(.4, frame.WordProgress, .0001);
+    }
+
+    [TestMethod]
+    public void PublisherRestampingTheSameSecondCannotFlashTwoEarlierLinesOnCatchUp()
+    {
+        // Windows 26100, independent SMTC publisher. The last 12s refresh
+        // was followed by a late 13, then 15 in the next 200 ms.
+        var time = new Replay("HostedSession");
+        var clock = new MediaPlaybackClock(time);
+        clock.Update(time.Read(12));
+        for (int i = 1; i <= 15; i++)
+        {
+            time.At = i * .2;
+            clock.Update(time.Read(12));
+        }
+        time.At = 3.05;
+        clock.Update(time.Read(12, stamp: 2.9));
+        time.At = 3.2;
+        clock.Update(time.Read(13));
+        Assert.AreEqual(15.2, clock.Position.TotalSeconds, .001);
+        time.At += .2;
+        clock.Update(time.Read(15));
+        Assert.AreEqual(15.4, clock.Position.TotalSeconds, .001);
+        time.At += .1;
+        clock.Update(time.Read(13));
+        Assert.AreEqual(13, clock.Position.TotalSeconds, .001);
+
+        // A precise publisher with no such pattern stays authoritative.
+        time.At = 5;
+        clock.Update(time.Read(20) with { SessionId = "another" });
+        time.At += 3.2;
+        clock.Update(time.Read(21) with { SessionId = "another" });
+        Assert.AreEqual(21, clock.Position.TotalSeconds, .001);
+    }
+
+    [TestMethod]
+    [DataRow(Apple)]
+    [DataRow(CloudMusic)]
+    public void AQueuedSampleFromBeforeSleepCannotConsumeTheSuspendedInterval(string app)
+    {
+        var time = new Replay(app);
+        var clock = new MediaPlaybackClock(time);
+        clock.Update(time.Read(30));
+        time.At = 1;
+        var queued = time.Read(31);
+        time.At = 1.25;
+        clock.SetSuspended(true);
+        time.At += 120;
+        clock.SetSuspended(false);
+        time.At += .1;
+        clock.Update(queued);
+        Assert.AreEqual(31.35, clock.Position.TotalSeconds, .001);
+        time.At += .65;
+        clock.Update(time.Read(32));
+        Assert.AreEqual(32, clock.Position.TotalSeconds, .001);
+    }
+
+    [TestMethod]
+    public void OnlyContinuousTimelineEventsCanReuseRecentMetadata()
+    {
+        var time = new Replay();
+        var start = time.Read(3);
+        time.At = .25;
+        var sample = time.Read(3);
+        Assert.IsTrue(sample.Timeline.IsProgressFrom(start.Timeline));
+        Assert.IsTrue(time.Read(4).Timeline.IsProgressFrom(start.Timeline));
+        Assert.IsTrue(start.HasSameTransport(sample));
+        Assert.IsFalse(start.HasSameTransport(sample with { CanSeek = false }));
+        Assert.IsFalse(start.HasSameTransport(time.Read(3, Paused)));
+        foreach (var changed in new[]
+        {
+            time.Read(0).Timeline, time.Read(2).Timeline, time.Read(95).Timeline,
+            time.Read(3, start: 1).Timeline, time.Read(3, length: 0).Timeline,
+            time.Read(3, length: 192).Timeline, time.Read(3, rate: 1.5).Timeline,
+            time.Read(3, stamp: -1).Timeline, sample.Timeline with { BoundsFromPreviousSnapshot = true },
+        })
+            Assert.IsFalse(changed.IsProgressFrom(start.Timeline), changed.ToString());
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void PausingOrChangingRateDuringACorrectionDoesNotDropTheVisibleFraction(bool pause)
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        clock.Update(time.Read(30));
+        time.At = 2.25;
+        clock.Update(time.Read(31));
+        time.At += 1;
+        var tick = time.Read(32);
+        clock.Update(tick);
+        time.At += .15;
+        var shown = clock.Position;
+        clock.Update(tick with
+        {
+            PlaybackState = pause ? Paused : Playing,
+            Timeline = tick.Timeline with { PlaybackRate = pause ? 1 : 1.5 },
+            LastUpdated = time.GetUtcNow(),
+        });
+        Assert.AreEqual(shown, clock.Position);
+        time.At += .5;
+        if (pause) Assert.AreEqual(shown, clock.Position);
+        else Assert.IsTrue(clock.Position > shown);
     }
 }

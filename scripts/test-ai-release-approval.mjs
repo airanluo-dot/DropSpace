@@ -152,6 +152,8 @@ export const sourcePaths = Object.freeze([
   'src/DropSpace.Core/Lyrics/LyricsMarqueePolicy.cs',
   'src/DropSpace.Core/Media/MediaModels.cs',
   'src/DropSpace.Core/Media/MediaPlaybackClock.cs',
+  'src/DropSpace.Core/Media/MediaPlaybackClock.AppleMusic.cs',
+  'src/DropSpace.Core/Media/MediaPlaybackClock.Seeking.cs',
   'src/DropSpace.Core/Media/SpectrumFreshnessPolicy.cs',
   'src/DropSpace.Core/Media/MediaProcessIdentityPolicy.cs',
   'src/DropSpace.Core/Models/AppSettings.cs',
@@ -458,7 +460,7 @@ export const experimentalBetaVersion = 'v0.3.2-beta.7';
 export const stableHostExperimentalModelsStatus = 'owner-authorized-stable-host-experimental-models';
 export const stableHostExperimentalModelsVersion = 'v1.2.2';
 export const betaHostExperimentalModelsStatus = 'owner-authorized-beta-host-experimental-models';
-export const betaHostExperimentalModelsVersion = 'v1.4.0-beta.7';
+export const betaHostExperimentalModelsVersion = 'v1.4.0-beta.8';
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const hashPattern = /^[a-f0-9]{64}$/;
 const rootDirectory = fileURLToPath(new URL('../', import.meta.url));
@@ -1089,8 +1091,8 @@ function validateExperimentalBeta(root, report, scope, reviewedAt) {
   assert.ok(report.acceptedLimitations.length > 0, 'Experimental Beta needs disclosed limitations');
   if (!upgrade && !betaHost) assert.deepEqual(scope.shippingModels.map(model => model.id), ['hy-mt2-18-q8-plain-beta', 'hy-mt2-7b-q8-plain-beta'], 'Owner acceptance covers only the existing Q8 models');
   const preferences = readText(root, 'src/DropSpace.Core/Models/NativeIslandSettings.cs');
-  if (betaHost && authorizedVersion === 'v1.4.0-beta.7') {
-    assert.match(preferences, /public bool AiTranslationEnabled \{ get; init; \} = true;/, 'Fresh Beta 7 installs enable built-in translation');
+  if (betaHost && ['v1.4.0-beta.7', 'v1.4.0-beta.8'].includes(authorizedVersion)) {
+    assert.match(preferences, /public bool AiTranslationEnabled \{ get; init; \} = true;/, 'Fresh installs since Beta 7 enable built-in translation');
     assert.match(preferences, /public LyricsTranslationSource TranslationSource \{ get; init; \} = LyricsTranslationSource\.BuiltIn;/, 'New installs must stay offline for translation');
     assert.match(readText(root, 'src/DropSpace.Infrastructure/Settings/JsonSettingsService.cs'),
       /AiTranslationEnabled = lyricsFields\.Contains\(nameof\(LyricsSettings\.AiTranslationEnabled\)\) && previousLyrics\.AiTranslationEnabled/,

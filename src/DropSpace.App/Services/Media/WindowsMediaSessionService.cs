@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Channels;
@@ -67,6 +68,10 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
     private HashSet<string>? _allowedSources;
     private string[] _availableSources = [];
     private long _metadataRevision;
+    private int _fullRefreshRequested;
+    private long _refreshVersion, _readProgressVersion = -1;
+    private bool _singleListedPlayer;
+    private long _lastDiscovery;
     private long _generation;
     private long _artworkRevision = -1;
     private string _sessionIdentity => _primary.Identity;
@@ -305,6 +310,10 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
             _invalidSessions.RemoveWhere(value => !ReferenceEquals(value, discovery.Current) &&
                 !discovery.Sessions.Contains(value, SessionReferences));
         var ordered = discovery.Sessions;
+        // GetCurrentSession and GetSessions may return two wrappers for
+        // the only listed player. Keep real competitors on full discovery.
+        _singleListedPlayer = ordered.Length == 1 && _invalidSessions.Count == 0;
+        _lastDiscovery = Stopwatch.GetTimestamp();
         if (_invalidSessions.Count != 0 || ordered.Length > 1 ||
             (discovery.Current is not null && (ordered.Length == 0 || !ReferenceEquals(discovery.Current, ordered[0]))))
         {
@@ -338,6 +347,8 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
             (value, readToken) => _discoveryReads.RunAsync(value, _ =>
                 Task.FromResult((Source: TryReadSource(value), Playing: IsPlaying(value))), TimeSpan.FromMilliseconds(500), readToken),
             TimeSpan.FromSeconds(1), token);
+        _singleListedPlayer &= descriptors.Count == ordered.Length &&
+            descriptors.All(item => item.Value.Source is not null);
         var sources = descriptors.Where(value => value.Value.Source is not null)
             .ToDictionary(value => value.Candidate, value => value.Value.Source!, SessionReferences);
         SetAvailableSources(sources.Values.Distinct(StringComparer.OrdinalIgnoreCase).Take(512).ToArray());
@@ -370,10 +381,49 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
         return new[] { richer }.Concat(retained).Concat(candidates).Distinct(SessionReferences).Take(MaximumRecoverySessions).ToArray();
     }
 
+    private async Task<MediaSessionSnapshot?> TryReadProgressAsync(CancellationToken token)
+    {
+        var previous = Current;
+        var revision = Interlocked.Read(ref _metadataRevision);
+        if (!_singleListedPlayer || !IsAvailable || _session is not { } owner || _sessionSubscription?.IsActive != true ||
+            _availableSources.Length != 1 || previous.SessionId != _sessionIdentity || !previous.IsActive ||
+            previous.PlaybackState != MediaPlaybackState.Playing || _artworkRevision != revision ||
+            Stopwatch.GetElapsedTime(_lastDiscovery) >= TimeSpan.FromSeconds(1)) return null;
+        try
+        {
+            // The primary and recovery wrappers can signal the same tick.
+            // A signal queued before the native read starts is covered by
+            // that read. A later signal always gets a fresh observation.
+            var observed = Volatile.Read(ref _refreshVersion);
+            if (observed == _readProgressVersion) return previous;
+            var next = await _metadataReads.RunAsync(owner, readToken =>
+            {
+                observed = Volatile.Read(ref _refreshVersion);
+                return Task.FromResult(ReadTransport(owner, previous, readToken));
+            }, TimeSpan.FromMilliseconds(500), token);
+            token.ThrowIfCancellationRequested();
+            if (Volatile.Read(ref _fullRefreshRequested) != 0 || !next.HasSameTransport(previous) ||
+                !next.Timeline.IsProgressFrom(previous.Timeline)) return null;
+
+            _readProgressVersion = observed;
+            // Two notifications often describe the exact same native sample.
+            // A new native timestamp is meaningful even at the same position.
+            if (next.Timeline == previous.Timeline) return previous;
+            return TryPublishMetadata(next, revision) ? next : Current;
+        }
+        catch (Exception exception) when (IsRecoverable(exception) && !token.IsCancellationRequested)
+        {
+            // Re-discover through the normal bounded path on a failed fast read.
+            return null;
+        }
+    }
+
     private async Task<MediaSessionSnapshot> ReadSnapshotAsync(CancellationToken token)
     {
         var manager = _manager;
         if (manager is null) return MediaSessionSnapshot.Empty;
+        if (Interlocked.Exchange(ref _fullRefreshRequested, 0) == 0 &&
+            await TryReadProgressAsync(token) is { } progress) return progress;
         var candidates = await DiscoverSessionsAsync(manager, token);
         if (candidates.Length == 0)
         {
@@ -601,6 +651,7 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
         budget.CancelAfter(selectionBudget ?? TimeSpan.FromSeconds(2));
         var selected = preferred;
+        var apple = MediaProcessIdentityPolicy.IsAppleMusic(sourceId);
         try
         {
             var baseline = await read(preferred, budget.Token).WaitAsync(budget.Token);
@@ -614,8 +665,12 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
                     string.Equals(source(retained), sourceId, StringComparison.OrdinalIgnoreCase))
                 {
                     var retainedValue = await read(retained, budget.Token).WaitAsync(budget.Token);
+                    // Apple can publish the next title before its artist.
+                    // Missing credits cannot authorize the previous recording.
                     if (retainedValue is not null && !string.IsNullOrWhiteSpace(retainedValue.Title) &&
-                        !string.IsNullOrWhiteSpace(retainedValue.Artist)) return retained;
+                        !string.IsNullOrWhiteSpace(retainedValue.Artist) &&
+                        (!apple || string.IsNullOrWhiteSpace(baseline?.Title) ||
+                            LyricsMatcher.AreTitlesEquivalent(baseline.Title, retainedValue.Title))) return retained;
                 }
                 // At startup there may be no retained renderer. An empty OS-selected
                 // wrapper must not hide the single playing, readable renderer from the
@@ -634,22 +689,31 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
                 }
                 return preferred;
             }
-            var best = Score(baseline);
+            var best = Score(preferred, baseline);
             foreach (var sibling in siblings)
             {
                 var value = await read(sibling, budget.Token).WaitAsync(budget.Token);
-                if (value is null || !SameTrack(baseline, value)) continue;
-                var score = Score(value);
-                if (score > best) { best = score; selected = sibling; }
+                if (value is null) continue;
+                var score = Score(sibling, value);
+                // Most duplicate wrappers have the same capabilities. Only
+                // compare recording identities if the candidate could win.
+                if (score <= best || !SameTrack(baseline, value)) continue;
+                best = score;
+                selected = sibling;
             }
         }
         catch (OperationCanceledException) { token.ThrowIfCancellationRequested(); }
         return selected;
 
-        static int Score(SessionSelection value) =>
+        // Apple can expose more than one wrapper for the same recording.
+        // Keep a playing owner across artwork/album updates, but still
+        // accept a playing sibling with a usable timeline or seek control.
+        int Score(T candidate, SessionSelection value) =>
+            (apple && value.IsPlaying ? 32 : 0) +
             (value.CanSeek && value.Duration > TimeSpan.Zero ? 16 : 0) +
-            (value.Duration > TimeSpan.Zero ? 8 : 0) + (!string.IsNullOrWhiteSpace(value.Album) ? 4 : 0) +
-            (value.HasArtwork ? 2 : 0);
+            (value.Duration > TimeSpan.Zero ? 8 : 0) +
+            (apple && value.IsPlaying && ReferenceEquals(candidate, retained) ? 4 : 0) +
+            (!string.IsNullOrWhiteSpace(value.Album) ? 2 : 0) + (value.HasArtwork ? 1 : 0);
         static bool SameTrack(SessionSelection a, SessionSelection b) =>
             LyricsMatcher.AreTitlesEquivalent(a.Title, b.Title) &&
             LyricsMatcher.AreArtistCreditsCompatible(a.Artist, b.Artist) &&
@@ -689,23 +753,44 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
     {
         var properties = RequireNativeValue(await AwaitOwnedNativeAsync(session.TryGetMediaPropertiesAsync(), token), "media properties");
         token.ThrowIfCancellationRequested();
+        var song = MediaSessionSnapshot.Empty with
+        {
+            SourceAppUserModelId = Bound(session.SourceAppUserModelId),
+            TrackTitle = Bound(properties.Title), Artist = Bound(properties.Artist),
+            AlbumTitle = Bound(properties.AlbumTitle), AlbumArtist = Bound(properties.AlbumArtist),
+            TrackNumber = properties.TrackNumber,
+        };
+        return new(ReadTransport(session, song, token), properties.Thumbnail);
+    }
+
+    private static MediaSessionSnapshot ReadTransport(GlobalSystemMediaTransportControlsSession session,
+        MediaSessionSnapshot song, CancellationToken token)
+    {
         var playback = RequireNativeValue(session.GetPlaybackInfo(), "playback information");
         token.ThrowIfCancellationRequested();
-        var timeline = RequireNativeValue(session.GetTimelineProperties(), "timeline");
+        var timeline = session.GetTimelineProperties();
         token.ThrowIfCancellationRequested();
         var controls = RequireNativeValue(playback.Controls, "playback controls");
-        return new(new(string.Empty, Bound(session.SourceAppUserModelId), string.Empty,
-            Bound(properties.Title), Bound(properties.Artist), Bound(properties.AlbumTitle), null,
-            playback.PlaybackStatus switch
+        var rate = playback.PlaybackRate ?? 1;
+        return song with
+        {
+            PlaybackState = playback.PlaybackStatus switch
             {
                 GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing => MediaPlaybackState.Playing,
                 GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused => MediaPlaybackState.Paused,
                 GlobalSystemMediaTransportControlsSessionPlaybackStatus.Stopped => MediaPlaybackState.Stopped,
                 _ => MediaPlaybackState.Unknown,
-            }, controls.IsPlayEnabled, controls.IsPauseEnabled, controls.IsNextEnabled, controls.IsPreviousEnabled,
-            controls.IsPlaybackPositionEnabled,
-            new(timeline.Position, timeline.StartTime, timeline.EndTime, playback.PlaybackRate ?? 1, timeline.LastUpdatedTime),
-            DateTimeOffset.UtcNow, Bound(properties.AlbumArtist), properties.TrackNumber), properties.Thumbnail);
+            },
+            CanPlay = controls.IsPlayEnabled, CanPause = controls.IsPauseEnabled,
+            CanSkipNext = controls.IsNextEnabled, CanSkipPrevious = controls.IsPreviousEnabled,
+            CanSeek = timeline is not null && controls.IsPlaybackPositionEnabled,
+            // Missing progress is not evidence that the publisher disappeared.
+            // Keep the metadata, disable seeking and let the clock estimate.
+            Timeline = timeline is null
+                ? new(TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero, rate, DateTimeOffset.MinValue)
+                : new(timeline.Position, timeline.StartTime, timeline.EndTime, rate, timeline.LastUpdatedTime),
+            LastUpdated = DateTimeOffset.UtcNow,
+        };
     }
 
     private async Task<SessionSelection?> ReadSelectionAsync(GlobalSystemMediaTransportControlsSession session, CancellationToken token)
@@ -950,7 +1035,7 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
     private void OnRecoveryPlaybackInfoChanged(GlobalSystemMediaTransportControlsSession sender, PlaybackInfoChangedEventArgs args)
     { if (IsRecoverySession(sender) && (!ReferenceEquals(sender, _session) || _sessionSubscription?.IsActive != true)) RequestRefresh(); }
     private void OnRecoveryTimelinePropertiesChanged(GlobalSystemMediaTransportControlsSession sender, TimelinePropertiesChangedEventArgs args)
-    { if (IsRecoverySession(sender) && (!ReferenceEquals(sender, _session) || _sessionSubscription?.IsActive != true)) RequestRefresh(); }
+    { if (IsRecoverySession(sender) && (!ReferenceEquals(sender, _session) || _sessionSubscription?.IsActive != true)) SignalRefresh(); }
 
     private bool IsRecoverySession(GlobalSystemMediaTransportControlsSession session)
     {
@@ -959,7 +1044,19 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
         return false;
     }
 
-    internal void RequestRefresh() => _refresh?.Writer.TryWrite(true);
+    private void SignalRefresh()
+    {
+        Interlocked.Increment(ref _refreshVersion);
+        _refresh?.Writer.TryWrite(true);
+    }
+
+    internal void RequestRefresh()
+    {
+        // The coalescing channel drops old signals. Never let a new timeline
+        // event downgrade a queued discovery, control or metadata change.
+        Interlocked.Exchange(ref _fullRefreshRequested, 1);
+        SignalRefresh();
+    }
     private void OnCurrentSessionChanged(GlobalSystemMediaTransportControlsSessionManager sender, CurrentSessionChangedEventArgs args) => OnManagerChanged(sender);
     private void OnSessionsChanged(GlobalSystemMediaTransportControlsSessionManager sender, SessionsChangedEventArgs args) => OnManagerChanged(sender);
     private void OnManagerChanged(GlobalSystemMediaTransportControlsSessionManager sender)
@@ -985,7 +1082,7 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
     private void OnTimelinePropertiesChanged(GlobalSystemMediaTransportControlsSession sender, TimelinePropertiesChangedEventArgs args)
     {
         if (!ReferenceEquals(sender, _session)) return;
-        RequestRefresh();
+        SignalRefresh();
     }
     private static bool IsPlaying(GlobalSystemMediaTransportControlsSession? value) =>
         IsPlaying(value, static session => session.GetPlaybackInfo()?.PlaybackStatus);

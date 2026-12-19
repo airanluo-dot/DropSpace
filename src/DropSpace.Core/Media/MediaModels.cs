@@ -20,6 +20,28 @@ public sealed record MediaTimelineSnapshot(
     public TimeSpan Duration => End > Start ? End - Start : TimeSpan.Zero;
     public bool BoundsFromPreviousSnapshot { get; init; }
     public bool HasReportedPosition => Position > TimeSpan.Zero || (!BoundsFromPreviousSnapshot && End > Start);
+
+    // Round to the nearest native tick. Truncating the fractional target
+    // can leave a paused lyric one tick before the selected cue indefinitely.
+    public TimeSpan SeekPosition(double seconds)
+    {
+        if (!double.IsFinite(seconds)) throw new ArgumentOutOfRangeException(nameof(seconds));
+        if (seconds <= 0 || End <= Start) return Start;
+        if (seconds >= Duration.TotalSeconds) return End;
+        return Start + TimeSpan.FromTicks((long)Math.Round(seconds * TimeSpan.TicksPerSecond));
+    }
+
+    // A position-only event can reuse the verified metadata for ordinary
+    // progress. A reset, new bounds, rate change or seek needs a full read.
+    public bool IsProgressFrom(MediaTimelineSnapshot previous)
+    {
+        if (BoundsFromPreviousSnapshot || previous.BoundsFromPreviousSnapshot || End <= Start ||
+            Start != previous.Start || End != previous.End || PlaybackRate != previous.PlaybackRate ||
+            PlaybackRate is not (> 0 and <= 8) || previous.Position < Start || Position < previous.Position ||
+            Position > End || previous.LastUpdated.Year < 2000 || LastUpdated < previous.LastUpdated) return false;
+        var elapsed = (LastUpdated - previous.LastUpdated).TotalSeconds;
+        return (Position - previous.Position).TotalSeconds <= 1 + elapsed * PlaybackRate;
+    }
 }
 
 public sealed record MediaSessionSnapshot(
@@ -42,6 +64,10 @@ public sealed record MediaSessionSnapshot(
     int TrackNumber = 0)
 {
     public bool IsActive => !string.IsNullOrWhiteSpace(TrackTitle) && PlaybackState is not MediaPlaybackState.Stopped;
+
+    public bool HasSameTransport(MediaSessionSnapshot other) =>
+        PlaybackState == other.PlaybackState && CanSeek == other.CanSeek && CanPlay == other.CanPlay &&
+        CanPause == other.CanPause && CanSkipNext == other.CanSkipNext && CanSkipPrevious == other.CanSkipPrevious;
 
     // A key belongs to exactly one immutable snapshot. A weak, reference-keyed
     // cache neither keeps artwork alive nor copies a stale key into a record with

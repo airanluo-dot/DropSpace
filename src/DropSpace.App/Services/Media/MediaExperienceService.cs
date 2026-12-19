@@ -38,7 +38,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
     private readonly LyricsTimelineEngine _timeline = new();
     private readonly LyricsResumePreview _resumePreview = new();
     private readonly MediaPlaybackClock _clock = new();
-    private readonly PlaybackTrace? _playbackTrace = LyricsRequestTrace.Enabled ? new() : null;
+    private readonly PlaybackTrace? _playbackTrace = LyricsRequestTrace.PlaybackEnabled ? new() : null;
     private readonly Channel<bool> _changes = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { SingleReader = true, FullMode = BoundedChannelFullMode.DropOldest });
     private readonly CancellationTokenSource _stop = new();
     private readonly SemaphoreSlim _lyricsMaintenance = new(1, 1);
@@ -206,7 +206,6 @@ public sealed class MediaExperienceService : IAsyncDisposable
             // A same-track reload must restart capture too, rather than keeping a stalled
             // capture worker merely because its process ID has not changed.
             await SetAudioSourceAsync(null, false, token).ConfigureAwait(false);
-            Volatile.Write(ref _latest, _media.Current);
             Volatile.Write(ref _spectrum, new SpectrumObservation(SpectrumFrame.Empty, 0));
             _sourceRefresh.Request();
             Interlocked.Increment(ref _reloadRequest);
@@ -326,6 +325,16 @@ public sealed class MediaExperienceService : IAsyncDisposable
     }
     private void OnMediaChanged(object? sender, MediaSessionSnapshot snapshot)
     {
+        // WindowsMediaSessionService publishes on the UI dispatcher. Let the
+        // clock see each transition before the worker coalesces notifications.
+        // A retired timeline must not invalidate the new lyrics or cover.
+        _clock.Update(snapshot);
+        if (_clock.HasProvisionalSample) _playbackTrace?.Hold(snapshot.Timeline.Position);
+        else ApplyMediaObservation(_clock.Session);
+    }
+
+    private void ApplyMediaObservation(MediaSessionSnapshot snapshot)
+    {
         var previous = Interlocked.Exchange(ref _latest, snapshot);
         if (!previous.IsSameTrack(snapshot))
         {
@@ -396,7 +405,6 @@ public sealed class MediaExperienceService : IAsyncDisposable
                         // change. Never paint or start lookups for a retired revision.
                         if (_disposed || token.IsCancellationRequested || reloadRequest != Interlocked.Read(ref _reloadRequest) ||
                             !ReferenceEquals(settings, Volatile.Read(ref _settings))) return Task.CompletedTask;
-                        _clock.Update(session);
                         var resetLyrics = trackChanged || improvedLyricsEvidence || lyricsSettingsChanged || previousReloadRequest != reloadRequest;
                         // Disabling observation intentionally publishes Empty and
                         // detaches WinRT. Keep one source-only frame for a confirmed
@@ -780,6 +788,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
     {
         _clock.AcceptSeek(session, target, sentAt, superseded);
         if (superseded) return;
+        if (!ReferenceEquals(_clock.Session, Volatile.Read(ref _latest))) ApplyMediaObservation(_clock.Session);
         if (_observingSeek) _seekObservation.Stop();
         _observingSeek = _clock.IsAwaitingSeek;
         if (_observingSeek) _seekObservation.Start();
@@ -793,6 +802,10 @@ public sealed class MediaExperienceService : IAsyncDisposable
     }
     private void RenderFrame(bool snapshot = false, bool seek = false)
     {
+        if (_clock.ResolveProvisionalSample()) ApplyMediaObservation(_clock.Session);
+        // During a change the coordinator may still be retiring the old
+        // document. Do not project the next song's position onto it.
+        if (!_view.Session.IsSameTrack(_clock.Session)) return;
         _view.Position = _clock.Position;
         _view.SeekEstimate = _clock.IsSeekEstimate;
         if (_observingSeek && !_clock.IsAwaitingSeek)

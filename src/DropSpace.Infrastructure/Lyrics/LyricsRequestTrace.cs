@@ -10,6 +10,8 @@ namespace DropSpace.Infrastructure.Lyrics;
 public sealed class LyricsRequestTrace : IDisposable
 {
     private static readonly AsyncLocal<LyricsRequestTrace?> Current = new();
+    private static readonly string? PlaybackPath = Environment.GetEnvironmentVariable("DROPSPACE_PLAYBACK_TRACE");
+    private static readonly bool PlaybackOnly = !string.IsNullOrWhiteSpace(PlaybackPath);
     private static readonly Channel<string>? Events = CreateSink();
     private static long _sequence;
     private readonly LyricsRequestTrace? _previous;
@@ -27,7 +29,8 @@ public sealed class LyricsRequestTrace : IDisposable
     // object, hashing keys or walking every row when no request is listening.
     public static LyricsRequestTrace? Active => Enabled ? Current.Value : null;
     public static string? RequestId => Current.Value?._id;
-    public static bool Enabled => Events is not null;
+    public static bool Enabled => !PlaybackOnly && Events is not null;
+    public static bool PlaybackEnabled => Events is not null;
     public static LyricsRequestTrace Begin(object metadata) => new(metadata);
     public static void Record(string stage, object data) => Current.Value?.Write(stage, data);
     public static string Key(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)))[..16];
@@ -55,7 +58,7 @@ public sealed class LyricsRequestTrace : IDisposable
 
     public void Write(string stage, object data)
     {
-        if (Events is null || Interlocked.Decrement(ref _remaining) < 0) return;
+        if (!Enabled || Interlocked.Decrement(ref _remaining) < 0) return;
         Enqueue(_id, stage, data);
     }
 
@@ -74,7 +77,9 @@ public sealed class LyricsRequestTrace : IDisposable
     private static Channel<string>? CreateSink()
     {
         // Explicit diagnostic sessions only; regular app launches keep listening history out of logs.
-        var path = Environment.GetEnvironmentVariable("DROPSPACE_LYRICS_TRACE");
+        // Timing-only mode takes precedence even if its destination is
+        // invalid. Never fall back to recording full lookup metadata.
+        var path = PlaybackOnly ? PlaybackPath : Environment.GetEnvironmentVariable("DROPSPACE_LYRICS_TRACE");
         if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path)) return null;
         try
         {

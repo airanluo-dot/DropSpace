@@ -1,4 +1,5 @@
 using DropSpace.Core.Island;
+using DropSpace.Core.Overlay;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace DropSpace.Core.Tests;
@@ -54,5 +55,44 @@ public sealed class IslandSearchMotionTests
         transition.Step(TimeSpan.FromSeconds(10));
         Assert.AreEqual(1, transition.SearchProgress);
         Assert.IsFalse(transition.IsAnimating);
+    }
+
+    private sealed class IslandTime : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [TestMethod]
+    public void IdenticalPlaybackRefreshesHonorVolumeNotificationAndHideDeadlines()
+    {
+        var time = new IslandTime();
+        var island = new IslandExperienceCoordinator(time);
+        void Playing() => island.UpdateMedia(true, true, true, 3000, "track");
+        Playing();
+        island.Notify();
+        var notification = island.Current.NextDeadline;
+        island.VolumeChanged();
+        var both = island.Current;
+        Assert.IsTrue(both.NextDeadline < notification);
+        Playing();
+        Assert.AreSame(both, island.Current);
+
+        time.Now = both.NextDeadline!.Value;
+        Playing();
+        Assert.AreEqual(notification, island.Current.NextDeadline);
+        Assert.AreEqual(IslandContentKind.Notification, island.Current.CompactContent);
+        time.Now = notification!.Value;
+        Playing();
+        Assert.AreEqual(IslandContentKind.Music, island.Current.CompactContent);
+        island.UpdateMedia(true, false, true, 3000, "track");
+        var hiding = island.Current;
+        Assert.IsTrue(hiding.PendingHide);
+        time.Now = hiding.NextDeadline!.Value;
+        island.UpdateMedia(true, false, true, 3000, "track");
+        Assert.AreEqual(OverlayState.Dismissing, island.Current.State);
+        Playing();
+        Assert.AreEqual(OverlayState.Compact, island.Current.State);
+        Assert.IsNull(island.Current.NextDeadline);
     }
 }

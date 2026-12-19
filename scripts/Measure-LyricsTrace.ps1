@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Summarize a local DROPSPACE_LYRICS_TRACE file without printing track identities or lyrics.
+Summarize DROPSPACE_PLAYBACK_TRACE or DROPSPACE_LYRICS_TRACE without printing track identities or lyrics.
 .DESCRIPTION
 Measures prepared UI frames. External seeks and repeats count as backward
 steps. Compare screen and audio separately. The input may contain private
@@ -18,6 +18,7 @@ $ErrorActionPreference = 'Stop'
 $summary = [ordered]@{
     playbackSamples = 0; visiblePlayingSamples = 0; backwards = 0
     largestBackwardMs = 0; stationaryIntervals = 0; longestStationaryMs = 0
+    heldReports = 0; forwardStepsAtLeast250Ms = 0; largestForwardMs = 0
     longFrameIntervals = 0; longestObservedFrameMs = 0
     acceptedSeeks = 0; seekConfirmations = 0; longestConfirmationMs = 0
     estimatedSamples = 0; nativeSnapshots = 0
@@ -37,6 +38,11 @@ try {
         if ($eventRow.stage -ne 'frame' -or $eventRow.request -ne 'playback') { continue }
         $s = $eventRow.data
         $summary.playbackSamples++
+        if ($s.PSObject.Properties['heldReports']) { $summary.heldReports += [int]$s.heldReports }
+        if ($s.PSObject.Properties['forwardMs']) {
+            if ($s.forwardMs -ge 250) { $summary.forwardStepsAtLeast250Ms++ }
+            $summary.largestForwardMs = [Math]::Max([double]$summary.largestForwardMs, [double]$s.forwardMs)
+        }
         if ($s.seek) { $summary.acceptedSeeks++; $pending = $s }
         if ($null -ne $pending -and ($pending.track -ne $s.track -or !$s.awaiting)) {
             if ($s.track -eq $pending.track -and $s.canSeek -and !$s.estimated -and $s.reported) {
@@ -81,7 +87,7 @@ try {
         $previous = $s
     }
 } finally { $reader.Dispose() }
-if (!$summary.playbackSamples) { throw 'No Beta 5 playback samples found.' }
+if (!$summary.playbackSamples) { throw 'No playback samples found.' }
 if ($ReferenceCsv) {
     $onsets = @(Import-Csv -LiteralPath $ReferenceCsv)
     if (!$onsets.Count) { throw 'No reference onsets.' }

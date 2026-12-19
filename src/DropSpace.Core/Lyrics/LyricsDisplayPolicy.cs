@@ -33,8 +33,9 @@ public static class LyricsDisplayPolicy
     // user's display delay and let the session add its absolute media start.
     public static double? SeekSeconds(TimeSpan lineStart, TimeSpan duration, int delayMilliseconds)
     {
-        var target = Math.Max(0, lineStart.TotalSeconds - Math.Clamp(delayMilliseconds, -30_000, 30_000) / 1000d);
-        return target < duration.TotalSeconds ? target : null;
+        var adjustment = Math.Clamp(delayMilliseconds, -30_000, 30_000) * TimeSpan.TicksPerMillisecond;
+        var target = Math.Max(0, (double)lineStart.Ticks - adjustment);
+        return target < duration.Ticks ? target / TimeSpan.TicksPerSecond : null;
     }
 
     public static bool IntersectsViewport(double left, double top, double width, double height,

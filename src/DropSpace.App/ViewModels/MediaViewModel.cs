@@ -119,8 +119,7 @@ public sealed class MediaViewModel : ObservableObject
         {
             if (!CanSeek || value is not { } seconds || !double.IsFinite(seconds)) return;
             var session = Session;
-            var target = seconds >= session.Timeline.Duration.TotalSeconds ? session.Timeline.End :
-                session.Timeline.Start + TimeSpan.FromSeconds(Math.Max(0, seconds));
+            var target = session.Timeline.SeekPosition(seconds);
             var sentAt = DateTimeOffset.UtcNow;
             var request = ++_seekRequest;
             var track = TrackRevision;
@@ -163,10 +162,8 @@ public sealed class MediaViewModel : ObservableObject
             // Keep the latest snapshot for transport commands, without making
             // timestamp-only SMTC updates reapply fonts, controls and layout.
             if (!trackChanged && ReferenceEquals(previous.Artwork, value.Artwork) &&
-                previous.SourceDisplayName == value.SourceDisplayName && previous.PlaybackState == value.PlaybackState &&
-                previous.Timeline.Start == value.Timeline.Start && previous.Timeline.End == value.Timeline.End &&
-                previous.CanSeek == value.CanSeek && previous.CanPlay == value.CanPlay && previous.CanPause == value.CanPause &&
-                previous.CanSkipNext == value.CanSkipNext && previous.CanSkipPrevious == value.CanSkipPrevious)
+                previous.SourceDisplayName == value.SourceDisplayName && previous.HasSameTransport(value) &&
+                previous.Timeline.Start == value.Timeline.Start && previous.Timeline.End == value.Timeline.End)
             {
                 _session = value;
                 return;
