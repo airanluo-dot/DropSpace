@@ -12,6 +12,8 @@ on:
           - windows
           - website
           - share-worker
+          - playback-baseline
+          - playback-preview
 
 permissions:
   contents: read
@@ -48,3 +50,66 @@ jobs:
         with:
           node-version: 24
       - run: npm test --prefix share-worker
+
+  playback:
+    name: Independent Windows transport and playback checks
+    if: startsWith(inputs.platform, 'playback-') && github.ref == 'refs/heads/verify/windows-beta8-playback'
+    runs-on: windows-2025
+    timeout-minutes: 23
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: 10.0.401
+      - name: Compile independent silent publisher
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Requires disposable host'}
+          $null=New-Item -ItemType Directory .local,receipts,.local/app
+          git rev-parse HEAD:src
+          dotnet restore scripts/HostedSession/HostedSession.csproj --locked-mode -p:Configuration=Release
+          if ($LASTEXITCODE) {throw 'Publisher restore failed'}
+          dotnet build scripts/HostedSession/HostedSession.csproj -c Release --no-restore -o "$PWD/.local/player"
+          if ($LASTEXITCODE) {throw 'Publisher build failed'}
+      - name: Verify published Windows Beta 7
+        if: inputs.platform == 'playback-baseline'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.4.0-beta.7 --pattern 'DropSpace.exe' --dir .local/app
+          if ($LASTEXITCODE -or (Get-FileHash .local/app/DropSpace.exe -Algorithm SHA256).Hash.ToLowerInvariant() -cne '3281b76562abef71b649c37cbdb8e26c0523c72cd129714d148a809a22610b02'){throw 'Baseline verification failed'}
+      - name: Prepare isolated preview
+        if: inputs.platform == 'playback-preview'
+        shell: pwsh
+        run: |
+          [IO.File]::WriteAllText("$PWD/.local/preview-id",[guid]::NewGuid().ToString('N'))
+          ./scripts/Stage-LyricsLanguageModel.ps1
+          $project = 'src/DropSpace.App/DropSpace.App.csproj'
+          dotnet restore $project --locked-mode -p:Configuration=Debug -p:Platform=x64 -p:SelfContained=true -p:WindowsAppSDKSelfContained=true -p:PublishSingleFile=false
+          if ($LASTEXITCODE) {throw 'Restore failed'}
+          dotnet publish $project -c Debug --no-restore -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:AppxPackageSigningEnabled=false -p:GenerateAppxPackageOnBuild=false -p:PublishSingleFile=false -o "$PWD/.local/app"
+          if ($LASTEXITCODE) {throw 'Publish failed'}
+      - name: Hands-off transport updates, playback, interruption and recovery
+        id: samples
+        shell: pwsh
+        run: |
+          ./scripts/Check-HostedAlbum.ps1 -Candidate "$PWD/.local/app/DropSpace.exe"
+          Get-Content receipts/album/timing.json
+      - name: Tap, drag, UI Automation and switching to an untimed track
+        if: always() && steps.samples.outcome != 'skipped'
+        shell: pwsh
+        run: |
+          ./scripts/Check-LyricTap.ps1 -Candidate "$PWD/.local/app/DropSpace.exe"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: playback-${{ github.run_id }}
+          path: |
+            receipts/album/*.json
+            receipts/album/*.jsonl
+            receipts/album/cue*.png
+            receipts/*.json
+          retention-days: 4
