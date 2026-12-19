@@ -1,5 +1,24 @@
 [
   {
+    "tag": "v1.4.0-beta.8",
+    "date": null,
+    "en": [
+      "Apple Music progress and lyrics stay steadier as each song starts.",
+      "Playback updates use less CPU.",
+      "Clean install keeps translation keys if it cannot clear the data folder."
+    ],
+    "zh-CN": [
+      "减少 Apple Music 歌曲开头的进度回跳和歌词错位。",
+      "降低更新播放进度时的 CPU 占用。",
+      "清洁安装未能清空数据目录时保留翻译密钥。"
+    ],
+    "zh-TW": [
+      "減少 Apple Music 歌曲開頭的進度回跳與歌詞錯位。",
+      "降低更新播放進度時的 CPU 使用量。",
+      "全新安裝未能清空資料夾時保留翻譯金鑰。"
+    ]
+  },
+  {
     "tag": "v1.4.0-beta.7",
     "date": "2026-12-16",
     "en": [

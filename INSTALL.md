@@ -24,7 +24,9 @@ To start over, run `DropSpaceSetup.exe` interactively and select **App data → 
 
 This resets all DropSpace editions sharing the current Windows profile. It permanently clears `%LOCALAPPDATA%\DropSpace`, including the database, stored copies, clipboard history, settings, backups, device and agent authorizations, caches, old sign-in files, models and optional components. It also removes DropSpace's startup value and its saved translation credentials from Windows Credential Manager. It leaves the system clipboard, original files, exports outside the data folder and external applications alone. Back up any copies you need outside the data folder first.
 
-Setup checks for a running instance, locked data and an unsafe installation path before installation. Deletion runs only after the program files install successfully. If cleanup fails partway, close the app and any open files and repeat the clean install. Deleted data cannot be recovered by the installer.
+Before writing program files, Setup checks for a running instance, locked data and installation paths that lead into the data folder, including through a linked parent directory. After installing the program files, Setup clears the data folder first. It removes translation credentials only after confirming that the folder is gone, then removes the DropSpace startup entry.
+
+If cleanup fails, Setup reports the error, skips launching DropSpace and returns exit code 9. Close the app and any open files, resolve access errors, then select and confirm **Clean install** again. Setup can retry remaining credentials or the startup entry even if the data folder is already gone. It cannot recover deleted files or roll back installed program files.
 
 ## Windows Share identity
 
