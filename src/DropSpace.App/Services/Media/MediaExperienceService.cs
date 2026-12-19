@@ -787,6 +787,7 @@ public sealed class MediaExperienceService : IAsyncDisposable
     {
         _clock.AcceptSeek(session, target, sentAt, superseded);
         if (superseded) return;
+        if (!ReferenceEquals(_clock.Session, Volatile.Read(ref _latest))) ApplyMediaObservation(_clock.Session);
         if (_observingSeek) _seekObservation.Stop();
         _observingSeek = _clock.IsAwaitingSeek;
         if (_observingSeek) _seekObservation.Start();

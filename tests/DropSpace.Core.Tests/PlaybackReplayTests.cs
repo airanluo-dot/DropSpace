@@ -1021,4 +1021,42 @@ public sealed class PlaybackReplayTests
         if (pause) Assert.AreEqual(shown, clock.Position);
         else Assert.IsTrue(clock.Position > shown);
     }
+
+    [TestMethod]
+    public void AppleOpeningConfirmationCanArriveBeforeTheSeekCommandReturns()
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        var before = time.Read(4);
+        clock.Update(before);
+        time.At = .1;
+        var sent = time.GetUtcNow();
+        time.At = .15;
+        clock.Update(time.Read(120));
+        Assert.IsTrue(clock.HasProvisionalSample);
+        time.At = .17;
+        clock.AcceptSeek(before, TimeSpan.FromSeconds(120), sent);
+        Assert.IsFalse(clock.HasProvisionalSample);
+        Assert.IsFalse(clock.IsAwaitingSeek);
+        Assert.AreEqual(120.02, clock.Position.TotalSeconds, .001);
+    }
+
+    [TestMethod]
+    public void RepeatedForwardSeekToANewPositionDoesNotWaitForTheEntireOpeningWindow()
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        clock.Update(time.Read(153));
+        time.At = 1;
+        clock.Update(time.Read(0) with { TrackTitle = "B" });
+        time.At = 5;
+        clock.Update(time.Read(4) with { TrackTitle = "B" });
+        time.At += .3;
+        clock.Update(time.Read(108) with { TrackTitle = "B" });
+        Assert.IsTrue(clock.HasProvisionalSample);
+        time.At += .1;
+        clock.Update(time.Read(108) with { TrackTitle = "B" });
+        Assert.IsFalse(clock.HasProvisionalSample);
+        Assert.AreEqual(108.1, clock.Position.TotalSeconds, .001);
+    }
 }

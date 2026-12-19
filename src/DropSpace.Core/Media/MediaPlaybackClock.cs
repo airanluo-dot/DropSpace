@@ -87,10 +87,16 @@ public sealed partial class MediaPlaybackClock(TimeProvider? timeProvider = null
             _supersededSeeks.Add(confirmed);
         _confirmedSeek = null;
         _appleHandoff = null;
+        var early = _provisional;
         _provisional = null;
         _acceptedSeek = pending;
-        // A native event can win the race with the asynchronous command reply.
-        if (IsNewSeekObservation(before.Timeline, _session.Timeline, pending)) CompleteSeek(_session.Timeline, now);
+        // A native event can win the race with the asynchronous command
+        // reply. Release a matching provisional sample without waiting for
+        // another update from the player (there may be none while paused).
+        if (early is not null && early.IsSameTrack(before) && NearTarget(pending, early.Timeline) &&
+            IsNewSeekObservation(before.Timeline, early.Timeline, pending)) Apply(early);
+        else if (IsNewSeekObservation(before.Timeline, _session.Timeline, pending))
+            CompleteSeek(_session.Timeline, now);
     }
 
     private bool IsNewSeekObservation(MediaTimelineSnapshot? before, MediaTimelineSnapshot reported, AcceptedSeek pending)

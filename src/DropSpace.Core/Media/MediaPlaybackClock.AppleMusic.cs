@@ -43,9 +43,16 @@ public sealed partial class MediaPlaybackClock
             {
                 // If the change proves genuine, repeated integer stamps must
                 // not charge the confirmation interval a second time.
-                if (next.PlaybackState == MediaPlaybackState.Playing && next.IsSameTrack(_session) &&
-                    next.Timeline.LastUpdated - _provisional.Timeline.LastUpdated >= TimeSpan.FromMilliseconds(200))
-                    _confirmationWindow = JumpWindow;
+                if (next.PlaybackState == MediaPlaybackState.Playing && next.IsSameTrack(_session))
+                {
+                    var interval = next.Timeline.LastUpdated - _provisional.Timeline.LastUpdated;
+                    // The player has independently confirmed a new forward
+                    // target distinct from both the old and current counters.
+                    if (window == JumpWindow && _appleHandoff is not null && interval > TimeSpan.Zero)
+                        _confirmationWindow = TimeSpan.Zero;
+                    else if (interval >= TimeSpan.FromMilliseconds(200))
+                        _confirmationWindow = JumpWindow;
+                }
                 next = next with { Timeline = _provisional.Timeline };
             }
             if (_time.GetElapsedTime(_provisionalAt, tick) < _confirmationWindow)
