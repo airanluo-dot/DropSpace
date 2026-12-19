@@ -641,6 +641,7 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
         budget.CancelAfter(selectionBudget ?? TimeSpan.FromSeconds(2));
         var selected = preferred;
+        var apple = MediaProcessIdentityPolicy.IsAppleMusic(sourceId);
         try
         {
             var baseline = await read(preferred, budget.Token).WaitAsync(budget.Token);
@@ -654,8 +655,12 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
                     string.Equals(source(retained), sourceId, StringComparison.OrdinalIgnoreCase))
                 {
                     var retainedValue = await read(retained, budget.Token).WaitAsync(budget.Token);
+                    // Apple can publish the next title before its artist.
+                    // Missing credits cannot authorize the previous recording.
                     if (retainedValue is not null && !string.IsNullOrWhiteSpace(retainedValue.Title) &&
-                        !string.IsNullOrWhiteSpace(retainedValue.Artist)) return retained;
+                        !string.IsNullOrWhiteSpace(retainedValue.Artist) &&
+                        (!apple || string.IsNullOrWhiteSpace(baseline?.Title) ||
+                            LyricsMatcher.AreTitlesEquivalent(baseline.Title, retainedValue.Title))) return retained;
                 }
                 // At startup there may be no retained renderer. An empty OS-selected
                 // wrapper must not hide the single playing, readable renderer from the
@@ -674,22 +679,31 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
                 }
                 return preferred;
             }
-            var best = Score(baseline);
+            var best = Score(preferred, baseline);
             foreach (var sibling in siblings)
             {
                 var value = await read(sibling, budget.Token).WaitAsync(budget.Token);
-                if (value is null || !SameTrack(baseline, value)) continue;
-                var score = Score(value);
-                if (score > best) { best = score; selected = sibling; }
+                if (value is null) continue;
+                var score = Score(sibling, value);
+                // Most duplicate wrappers have the same capabilities. Only
+                // compare recording identities if the candidate could win.
+                if (score <= best || !SameTrack(baseline, value)) continue;
+                best = score;
+                selected = sibling;
             }
         }
         catch (OperationCanceledException) { token.ThrowIfCancellationRequested(); }
         return selected;
 
-        static int Score(SessionSelection value) =>
+        // Apple can expose more than one wrapper for the same recording.
+        // Keep a playing owner across artwork/album updates, but still
+        // accept a playing sibling with a usable timeline or seek control.
+        int Score(T candidate, SessionSelection value) =>
+            (apple && value.IsPlaying ? 32 : 0) +
             (value.CanSeek && value.Duration > TimeSpan.Zero ? 16 : 0) +
-            (value.Duration > TimeSpan.Zero ? 8 : 0) + (!string.IsNullOrWhiteSpace(value.Album) ? 4 : 0) +
-            (value.HasArtwork ? 2 : 0);
+            (value.Duration > TimeSpan.Zero ? 8 : 0) +
+            (apple && value.IsPlaying && ReferenceEquals(candidate, retained) ? 4 : 0) +
+            (!string.IsNullOrWhiteSpace(value.Album) ? 2 : 0) + (value.HasArtwork ? 1 : 0);
         static bool SameTrack(SessionSelection a, SessionSelection b) =>
             LyricsMatcher.AreTitlesEquivalent(a.Title, b.Title) &&
             LyricsMatcher.AreArtistCreditsCompatible(a.Artist, b.Artist) &&
