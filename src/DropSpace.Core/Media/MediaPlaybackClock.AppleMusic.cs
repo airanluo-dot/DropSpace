@@ -115,4 +115,49 @@ public sealed partial class MediaPlaybackClock
         return established && (_restampedSecond || active.Position > active.Start) && current.Position.TotalSeconds > shown + 2
             ? JumpWindow : TimeSpan.Zero;
     }
+
+    private static bool AdvancesInStep(MediaTimelineSnapshot previous, MediaTimelineSnapshot current)
+    {
+        var advance = (current.Position - previous.Position).TotalSeconds;
+        var elapsed = current.LastUpdated - previous.LastUpdated;
+        return advance > 0 && elapsed >= TimeSpan.Zero && elapsed <= MaximumEstimatedObservationGap &&
+            Math.Abs(advance - elapsed.TotalSeconds * Rate(previous)) < 1;
+    }
+
+    private bool ContinuesOutgoingCounter(MediaTimelineSnapshot old, MediaTimelineSnapshot current, bool waiting)
+    {
+        if (!current.HasReportedPosition) return true;
+        if (current.Position <= current.Start) return false;
+        if (current.Position == old.Position)
+            return waiting || current.LastUpdated > _session.LastUpdated || current.Position > current.End;
+        // The new duration can arrive in the same event as the new title
+        // while the position still advances on the outgoing song.
+        return AdvancesInStep(old, current);
+    }
+
+    private bool KeepsAppleCounter(MediaTimelineSnapshot? outgoing, MediaTimelineSnapshot current,
+        bool titleChanged, bool waiting, long tick)
+    {
+        if (waiting) return !titleChanged;
+        if (outgoing is null) return false;
+        if (titleChanged && (_appleHandoff is not { AwaitingTitle: true } split ||
+            _time.GetElapsedTime(split.At, tick) > MaximumEstimatedObservationGap)) return false;
+        // A reset may precede the title, including during a nonzero overlap.
+        // Credits can then arrive on another tick of the same counter.
+        return current.Position == outgoing.Position || AdvancesInStep(outgoing, current);
+    }
+
+    private void ObserveAppleHandoff(MediaTimelineSnapshot outgoing, MediaTimelineSnapshot timeline, long tick,
+        bool titleChanged, bool sameTrack, bool native, bool awaitingNewTimeline)
+    {
+        if (titleChanged)
+        {
+            var previous = sameTrack && _appleHandoff is { AwaitingTitle: true } reset ? reset.Outgoing : outgoing;
+            _appleHandoff = new(previous, _session.TrackTitle, tick, AwaitingTitle: false);
+        }
+        else if (native && !awaitingNewTimeline && _acceptedSeek is null &&
+            timeline.Position < outgoing.Position && (timeline.Duration != outgoing.Duration ||
+                timeline.Position - timeline.Start <= MaximumEstimatedObservationGap))
+            _appleHandoff = new(outgoing, _session.TrackTitle, tick, AwaitingTitle: true);
+    }
 }
