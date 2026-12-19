@@ -669,6 +669,17 @@ begin
   end;
 end;
 
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  { After the error dialog is dismissed, the ordinary success text would
+    suggest launching a partially reset profile. Keep the retry hint visible. }
+  if (CurPageID = wpFinished) and CleanInstallFailed then
+  begin
+    WizardForm.FinishedLabel.Caption := CustomMessage('CleanInstallFailed');
+    WizardForm.FinishedLabel.AdjustHeight;
+  end;
+end;
+
 function InitializeUninstall: Boolean;
 begin
   { Snapshot the command-line choice before the progress UI is created.  Inno
