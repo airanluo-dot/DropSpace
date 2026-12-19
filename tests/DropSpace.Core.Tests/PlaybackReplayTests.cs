@@ -622,4 +622,59 @@ public sealed class PlaybackReplayTests
         clock.Update(time.Read(71) with { TrackTitle = "C", SessionId = "two" });
         Assert.AreEqual(71, clock.Position.TotalSeconds, .001);
     }
+
+    [TestMethod]
+    public void PublisherRestampingTheSameSecondCannotFlashTwoEarlierLinesOnCatchUp()
+    {
+        // Windows 26100, independent SMTC publisher. The last 12s refresh
+        // was followed by a late 13, then 15 in the next 200 ms.
+        var time = new Replay("HostedSession");
+        var clock = new MediaPlaybackClock(time);
+        clock.Update(time.Read(12));
+        for (int i = 1; i <= 15; i++)
+        {
+            time.At = i * .2;
+            clock.Update(time.Read(12));
+        }
+        time.At = 3.05;
+        clock.Update(time.Read(12, stamp: 2.9));
+        time.At = 3.2;
+        clock.Update(time.Read(13));
+        Assert.AreEqual(15.2, clock.Position.TotalSeconds, .001);
+        time.At += .2;
+        clock.Update(time.Read(15));
+        Assert.AreEqual(15.4, clock.Position.TotalSeconds, .001);
+        time.At += .1;
+        clock.Update(time.Read(13));
+        Assert.AreEqual(13, clock.Position.TotalSeconds, .001);
+
+        // A precise publisher with no such pattern stays authoritative.
+        time.At = 5;
+        clock.Update(time.Read(20) with { SessionId = "another" });
+        time.At += 3.2;
+        clock.Update(time.Read(21) with { SessionId = "another" });
+        Assert.AreEqual(21, clock.Position.TotalSeconds, .001);
+    }
+
+    [TestMethod]
+    [DataRow(Apple)]
+    [DataRow(CloudMusic)]
+    public void AQueuedSampleFromBeforeSleepCannotConsumeTheSuspendedInterval(string app)
+    {
+        var time = new Replay(app);
+        var clock = new MediaPlaybackClock(time);
+        clock.Update(time.Read(30));
+        time.At = 1;
+        var queued = time.Read(31);
+        time.At = 1.25;
+        clock.SetSuspended(true);
+        time.At += 120;
+        clock.SetSuspended(false);
+        time.At += .1;
+        clock.Update(queued);
+        Assert.AreEqual(31.35, clock.Position.TotalSeconds, .001);
+        time.At += .65;
+        clock.Update(time.Read(32));
+        Assert.AreEqual(32, clock.Position.TotalSeconds, .001);
+    }
 }

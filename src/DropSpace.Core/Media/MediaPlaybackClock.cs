@@ -9,7 +9,7 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
     private MediaTimelineSnapshot? _lastNativeTimeline, _retiredTimeline;
     private sealed record AppleHandoff(MediaTimelineSnapshot Outgoing, long At, bool AwaitingTitle);
     private AppleHandoff? _appleHandoff;
-    private bool _delayedAppleTick;
+    private bool _delayedWholeSecond, _restampedSecond;
     private double _position;
     private double _displayLead;
     private long _anchor;
@@ -17,6 +17,7 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
     private double _lastObservedPosition;
     private bool _hasSnapshot;
     private long? _suspendedAt;
+    private DateTimeOffset _sleepStart, _wake;
     private long Timestamp => _suspendedAt ?? _time.GetTimestamp();
     public bool IsSuspended => _suspendedAt.HasValue;
 
@@ -29,15 +30,28 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
     {
         if (suspended)
         {
-            _suspendedAt ??= _time.GetTimestamp();
+            if (_suspendedAt.HasValue) return;
+            _sleepStart = _time.GetUtcNow();
+            _suspendedAt = _time.GetTimestamp();
             return;
         }
         if (_suspendedAt is not { } start) return;
         var gap = _time.GetTimestamp() - start;
         _suspendedAt = null;
+        _wake = _time.GetUtcNow();
         _anchor += gap;
         _lastObservation += gap;
         if (_acceptedSeek is { } seek) _acceptedSeek = seek with { Anchor = seek.Anchor + gap };
+    }
+
+    // The timestamp on an already queued native sample can predate
+    // suspension. Charge only its delivery time while the system was awake.
+    private double AwakeAge(DateTimeOffset observation, DateTimeOffset now)
+    {
+        var until = IsSuspended ? now : _wake;
+        if (observation < until && _sleepStart < until && until <= now)
+            return (now - until).TotalSeconds + Math.Max(0, (_sleepStart - observation).TotalSeconds);
+        return Math.Max(0, (now - observation).TotalSeconds);
     }
 
     // The Windows MediaPlayer used in the native trace publishes positions about every
@@ -277,7 +291,7 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
             ? session.LastUpdated : now;
         var transportChanged = sameTrack && (_session.PlaybackState != session.PlaybackState ||
             Rate(_session.Timeline) != Rate(timeline));
-        var delivery = transportChanged ? Math.Max(0, (now - readAt).TotalSeconds) : 0;
+        var delivery = transportChanged ? AwakeAge(readAt, now) : 0;
         var afterRead = session.PlaybackState == MediaPlaybackState.Playing ? delivery * Rate(timeline) : 0;
         // Apple Music refreshes timestamps several times within the same whole
         // second. Timestamp-only updates are not new position observations and
@@ -312,11 +326,18 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
             position = lastObservedPosition;
         }
         if (!sameTrack && !native && session.PlaybackState == MediaPlaybackState.Playing && validSessionTimestamp)
-            position += Math.Clamp((now - session.LastUpdated).TotalSeconds, 0, 30);
+            position += Math.Min(AwakeAge(session.LastUpdated, now), 30);
         var continuing = sameTrack && !transportChanged && session.PlaybackState == MediaPlaybackState.Playing &&
             !observedSeek && _acceptedSeek is null;
         var lead = continuing ? RemainingLead(tick) : 0;
-        if (!continuing) _delayedAppleTick = false;
+        if (!continuing) _delayedWholeSecond = false;
+        // The same split ticks occur on other SMTC publishers. Require
+        // evidence of repeated, freshly stamped whole seconds on those.
+        var quantized = wholeSecond && timeline.PlaybackRate == 1 &&
+            (apple || _restampedSecond || _delayedWholeSecond);
+        if (!late || !continuing)
+            _restampedSecond = continuing && wholeSecond && native && previousNative is not null &&
+                previousNative.Position == timeline.Position && (_restampedSecond || timeline.LastUpdated > previousNative.LastUpdated);
         if (native && (nativeChanged || observedSeek))
         {
             var interpolated = position;
@@ -352,7 +373,7 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
                     if (observation < readAt) observation = readAt;
                     if (trailingAppleTick) position = interpolated;
                 }
-                position += Math.Clamp((now - observation).TotalSeconds, 0, 86_400) * rate;
+                position += Math.Min(AwakeAge(observation, now), 86_400) * rate;
                 // There is no evidence of a fixed lag at attach. A whole-second
                 // observation is consistent with any phase inside that second,
                 // even after sparse updates.
@@ -363,15 +384,15 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
                     if (interpolated >= position && interpolated - position < 1) position = interpolated;
                 }
 
-                // A delayed Apple tick can be a second or two behind and
+                // A delayed integer tick can be a second or two behind and
                 // catch up on the next publication. Wait for a distinct tick
                 // to corroborate drift. On confirmation settle the excess
                 // using the existing display lead, never by stepping back.
-                var delayed = continuing && appleSeconds && previousNative is not null &&
+                var delayed = continuing && quantized && previousNative is not null &&
                     advance is > 0 and <= 2 && interpolated - position is >= 1 and < 3;
-                var confirmed = delayed && _delayedAppleTick;
-                _delayedAppleTick = delayed && !confirmed;
-                if (_delayedAppleTick) position = interpolated;
+                var confirmed = delayed && _delayedWholeSecond;
+                _delayedWholeSecond = delayed && !confirmed;
+                if (_delayedWholeSecond) position = interpolated;
 
                 // Native traces also show a few milliseconds of negative
                 // jitter between forward fractional samples and when a split
@@ -383,7 +404,7 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
                 var forward = awaitingNewTimeline || previousNative is not null && advance > 0;
                 // A precise next sample may arrive while a prior correction
                 // is still being paid back. It must not drop the balance.
-                var settling = confirmed || appleSeconds && lead > 0 && advance > 0 && correction < 1;
+                var settling = confirmed || lead > 0 && advance > 0 && correction < 1 && (quantized || lead > .25);
                 lead = continuing && forward && difference > 0 &&
                     (settling && difference < 3 || difference <= .25 &&
                         (lead > 0 && correction < .1 || lastObservedPosition > position && difference < .1))
