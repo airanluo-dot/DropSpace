@@ -677,4 +677,83 @@ public sealed class PlaybackReplayTests
         clock.Update(time.Read(32));
         Assert.AreEqual(32, clock.Position.TotalSeconds, .001);
     }
+
+    [TestMethod]
+    public void AppleSeekConfirmationCannotBeUndoneByTheOldCursorOrAnotherAcceptedTarget()
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        var start = time.Read(15);
+        clock.Update(start);
+        time.At = .02;
+        clock.AcceptSeek(start, TimeSpan.FromSeconds(120), time.GetUtcNow());
+        time.At = .08;
+        clock.AcceptSeek(start, TimeSpan.FromSeconds(45), time.GetUtcNow());
+        time.At = .2;
+        clock.Update(time.Read(45));
+        Assert.IsFalse(clock.IsAwaitingSeek);
+        foreach (var (at, old) in new[] { (.27, 120), (.5, 15), (1, 16) })
+        {
+            time.At = at;
+            var shown = clock.Position;
+            clock.Update(time.Read(old));
+            Assert.AreEqual(shown, clock.Position);
+        }
+        time.At = 1.2;
+        clock.Update(time.Read(46));
+        Assert.AreEqual(46, clock.Position.TotalSeconds, .001);
+        time.At = 1.25;
+        clock.Update(time.Read(12));
+        Assert.AreEqual(12, clock.Position.TotalSeconds, .001);
+        time.At += 2;
+        clock.Update(time.Read(120));
+        Assert.AreEqual(120, clock.Position.TotalSeconds, .001);
+    }
+
+    [TestMethod]
+    public void AppleLyricSeekRetainsTheFractionWhenOnlyWholeSecondsComeBack()
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        var start = time.Read(15);
+        clock.Update(start);
+        var song = LyricsParser.Parse("[01:15.00]previous\n[01:15.85]target\n[01:18.00]next", LyricsProviderKind.LocalLrc);
+        var engine = new LyricsTimelineEngine();
+        time.At = .5;
+        clock.AcceptSeek(start, TimeSpan.FromSeconds(75.85), time.GetUtcNow());
+        time.At += .16;
+        var shown = clock.Position;
+        clock.Update(time.Read(75));
+        Assert.IsFalse(clock.IsAwaitingSeek);
+        Assert.IsTrue(clock.Position >= shown);
+        Assert.AreEqual("target", engine.GetFrame(song, clock.Position, 0).Line?.Text);
+        time.At += .2;
+        clock.Update(time.Read(76));
+        Assert.AreEqual("target", engine.GetFrame(song, clock.Position, 0).Line?.Text);
+        clock.Update(time.Read(43));
+        Assert.AreEqual(43, clock.Position.TotalSeconds, .001);
+    }
+
+    [TestMethod]
+    public void AppleEmptyTimelineDoesNotRevokeAnAcceptedRequestOrEnableSeeking()
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        var start = time.Read(15);
+        clock.Update(start);
+        time.At = .5;
+        clock.AcceptSeek(start, TimeSpan.FromSeconds(75), time.GetUtcNow());
+        time.At = .6;
+        var missing = time.Read(0);
+        clock.Update(missing with { CanSeek = false, Timeline = missing.Timeline with { BoundsFromPreviousSnapshot = true } });
+        Assert.IsTrue(clock.IsEstimated);
+        Assert.IsFalse(clock.Session.CanSeek);
+        Assert.IsTrue(clock.IsAwaitingSeek);
+        Assert.AreEqual(75.1, clock.Position.TotalSeconds, .001);
+        time.At = .7;
+        clock.Update(time.Read(75));
+        Assert.IsFalse(clock.IsEstimated);
+        Assert.IsFalse(clock.IsAwaitingSeek);
+        Assert.IsTrue(clock.Position.TotalSeconds >= 75.1);
+    }
 }

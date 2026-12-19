@@ -59,6 +59,8 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
     public static readonly TimeSpan SeekObservationWindow = TimeSpan.FromSeconds(8);
     private sealed record AcceptedSeek(TimeSpan Target, double AnchorPosition, long Anchor, long AcceptedAt, DateTimeOffset SentAt, MediaTimelineSnapshot Before);
     private AcceptedSeek? _acceptedSeek;
+    private AcceptedSeek? _confirmedSeek;
+    private long _confirmedAt;
     private readonly List<AcceptedSeek> _supersededSeeks = [];
     public bool IsSeekEstimate => _acceptedSeek is { } seek && _time.GetElapsedTime(seek.AcceptedAt) >= SeekObservationWindow;
     public bool IsAwaitingSeek => _acceptedSeek is not null && !IsSeekEstimate;
@@ -83,10 +85,13 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
         var pending = new AcceptedSeek(target, target.TotalSeconds, now, now, sentAt, before.Timeline);
         if (superseded) { _supersededSeeks.Add(pending); return; }
         if (_acceptedSeek is { } previous) _supersededSeeks.Add(previous);
+        if (_confirmedSeek is { } confirmed && _time.GetElapsedTime(_confirmedAt, now) <= TimeSpan.FromSeconds(2))
+            _supersededSeeks.Add(confirmed);
+        _confirmedSeek = null;
         _appleHandoff = null;
         _acceptedSeek = pending;
         // A native event can win the race with the asynchronous command reply.
-        if (IsNewSeekObservation(before.Timeline, _session.Timeline, pending)) ClearAcceptedSeek();
+        if (IsNewSeekObservation(before.Timeline, _session.Timeline, pending)) CompleteSeek(_session.Timeline, now);
     }
 
     private bool IsNewSeekObservation(MediaTimelineSnapshot? before, MediaTimelineSnapshot reported, AcceptedSeek pending)
@@ -96,32 +101,66 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
             reported.Position != pending.Target)) return false;
         // Fixed-stamp publishers signal a fresh observation by changing position.
         if (reported.LastUpdated != before.LastUpdated && reported.LastUpdated < pending.SentAt) return false;
-        bool NearTarget(AcceptedSeek seek)
+        if (NearTarget(pending, reported)) return true;
+        return !ReplaysPreviousPosition(pending, reported);
+    }
+
+    private bool NearTarget(AcceptedSeek seek, MediaTimelineSnapshot reported)
+    {
+        var elapsed = _session.PlaybackState == MediaPlaybackState.Playing
+            ? Math.Clamp((reported.LastUpdated - seek.SentAt).TotalSeconds, 0, SeekObservationWindow.TotalSeconds) : 0;
+        var delta = (reported.Position - seek.Target).TotalSeconds;
+        return delta >= -1 && delta <= elapsed * Rate(_session.Timeline) + 1;
+    }
+
+    private bool ReplaysPreviousPosition(AcceptedSeek seek, MediaTimelineSnapshot reported)
+    {
+        foreach (var previous in _supersededSeeks)
+            if (NearTarget(previous, reported)) return true;
+
+        // A command can succeed just before the publisher sends its last tick
+        // from the old trajectory. A different seek is still authoritative.
+        if (_session.PlaybackState != MediaPlaybackState.Playing ||
+            _time.GetElapsedTime(seek.AcceptedAt) >= SeekObservationWindow) return false;
+        var advance = (reported.Position - seek.Before.Position).TotalSeconds;
+        var elapsed = reported.LastUpdated == seek.Before.LastUpdated
+            ? _time.GetElapsedTime(seek.AcceptedAt).TotalSeconds
+            : (reported.LastUpdated - seek.Before.LastUpdated).TotalSeconds;
+        return advance >= 0 && Math.Abs(advance - elapsed * Rate(seek.Before)) < 1;
+    }
+
+    private void CompleteSeek(MediaTimelineSnapshot timeline, long tick)
+    {
+        // The latest request can be confirmed before an earlier one is
+        // delivered. Retain just the evidence needed to reject those echoes.
+        if (_acceptedSeek is { } pending && !IsSeekEstimate &&
+            MediaProcessIdentityPolicy.IsAppleMusic(_session.SourceAppUserModelId) && NearTarget(pending, timeline))
         {
-            var elapsed = _session.PlaybackState == MediaPlaybackState.Playing
-                ? Math.Clamp((reported.LastUpdated - seek.SentAt).TotalSeconds, 0, SeekObservationWindow.TotalSeconds) : 0;
-            var delta = (reported.Position - seek.Target).TotalSeconds;
-            return delta >= -1 && delta <= elapsed * Rate(_session.Timeline) + 1;
+            _confirmedSeek = pending;
+            _confirmedAt = tick;
+            _acceptedSeek = null;
         }
-        if (NearTarget(pending)) return true;
-        if (_supersededSeeks.Exists(NearTarget)) return false;
-        // A command can succeed just before the publisher sends its last playing
-        // tick from the old trajectory. A different seek is still authoritative.
-        if (_session.PlaybackState == MediaPlaybackState.Playing &&
-            _time.GetElapsedTime(pending.AcceptedAt) < SeekObservationWindow)
+        else ClearAcceptedSeek();
+    }
+
+    private bool IsSeekEcho(MediaTimelineSnapshot timeline, long tick)
+    {
+        if (_confirmedSeek is not { } confirmed) return false;
+        if (_time.GetElapsedTime(_confirmedAt, tick) > TimeSpan.FromSeconds(2))
         {
-            var advance = (reported.Position - pending.Before.Position).TotalSeconds;
-            var elapsed = reported.LastUpdated == pending.Before.LastUpdated
-                ? _time.GetElapsedTime(pending.AcceptedAt).TotalSeconds
-                : (reported.LastUpdated - pending.Before.LastUpdated).TotalSeconds;
-            if (advance >= 0 && Math.Abs(advance - elapsed * Rate(pending.Before)) < 1) return false;
+            ClearAcceptedSeek();
+            return false;
         }
-        return true;
+        if (!timeline.HasReportedPosition || NearTarget(confirmed, timeline)) return false;
+        if (timeline.Position > timeline.Start && ReplaysPreviousPosition(confirmed, timeline)) return true;
+        ClearAcceptedSeek();
+        return false;
     }
 
     private void ClearAcceptedSeek()
     {
         _acceptedSeek = null;
+        _confirmedSeek = null;
         _supersededSeeks.Clear();
     }
 
@@ -203,10 +242,11 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
         var titleChanged = !string.Equals(session.TrackTitle, _session.TrackTitle, StringComparison.OrdinalIgnoreCase);
         if (!apple || !samePublisher || _appleHandoff is { } transition &&
             _time.GetElapsedTime(transition.At, tick) > MaximumEstimatedObservationGap) _appleHandoff = null;
-        if (!titleChanged && _appleHandoff is not null && session.PlaybackState == MediaPlaybackState.Playing &&
-            IsOutgoingEcho(timeline, tick))
+        if (apple && samePublisher && !titleChanged && _lastNativeTimeline is not null &&
+            (_appleHandoff is not null && session.PlaybackState == MediaPlaybackState.Playing && IsOutgoingEcho(timeline, tick) ||
+                _confirmedSeek is not null && _session.IsSameTrack(session) && IsSeekEcho(timeline, tick)))
         {
-            timeline = _lastNativeTimeline!;
+            timeline = _lastNativeTimeline;
             session = session with { Timeline = timeline };
         }
         // A duration correction can change lyric lookup evidence without
@@ -307,10 +347,16 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
         var initial = _retiredTimeline is null ? timeline.Position : timeline.Start;
         var position = sameTrack ? ReadPosition(_position, _anchor, delivery, tick) : Math.Max(0, initial.TotalSeconds);
         var observedSeek = sameTrack && native && _acceptedSeek is { } seek && IsNewSeekObservation(previousReport, timeline, seek);
-        var confirmingPosition = observedSeek && !transportChanged && _acceptedSeek is { } pending &&
-            pending.Target == timeline.Position && !IsSeekEstimate
-            ? ReadPosition(pending.AnchorPosition, pending.Anchor, at: tick) : (double?)null;
-        if (!sameTrack || !session.IsActive || !session.CanSeek || observedSeek) ClearAcceptedSeek();
+        // A timed lyric often targets a fraction of a second. An integer
+        // report containing that target does not revoke the requested phase.
+        var confirmation = observedSeek && !transportChanged && !IsSeekEstimate && _acceptedSeek is { } pending &&
+            (pending.Target == timeline.Position || apple && wholeSecond &&
+                (pending.Target - timeline.Position).TotalSeconds is > 0 and < 1) ? pending : null;
+        var confirmingPosition = confirmation is null ? (double?)null :
+            ReadPosition(confirmation.AnchorPosition, confirmation.Anchor, at: tick);
+        if (!sameTrack || !session.IsActive || !session.CanSeek && (!apple || timeline.HasReportedPosition))
+            ClearAcceptedSeek();
+        else if (observedSeek) CompleteSeek(timeline, tick);
         else if (_acceptedSeek is { } awaiting && transportChanged)
         {
             var resumed = _session.PlaybackState == MediaPlaybackState.Paused && session.PlaybackState == MediaPlaybackState.Playing;
@@ -346,7 +392,7 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
             var staleStateTransition = previousNative is not null &&
                 session.PlaybackState != _session.PlaybackState &&
                 timeline.Position == previousNative.Position && timeline.LastUpdated == previousNative.LastUpdated;
-            var nativeSeconds = Math.Max(0, session.Timeline.Position.TotalSeconds);
+            var nativeSeconds = Math.Max(0, (confirmation?.Target ?? timeline.Position).TotalSeconds);
             var appleSeconds = !observedSeek && apple && timeline.PlaybackRate == 1 && wholeSecond;
             var advance = (timeline.Position - (previousNative?.Position ?? TimeSpan.Zero)).TotalSeconds;
             var lag = interpolated - nativeSeconds;
@@ -409,7 +455,7 @@ public sealed class MediaPlaybackClock(TimeProvider? timeProvider = null)
                     (settling && difference < 3 || difference <= .25 &&
                         (lead > 0 && correction < .1 || lastObservedPosition > position && difference < .1))
                     ? difference : 0;
-                // A player can accept a drag, then publish the exact target
+                // A player can accept a drag, then publish its confirmation
                 // after the highlight has already advanced. Settle that small
                 // lead within one second of playback. A different target,
                 // a late estimate or a transport change cannot take this path.
