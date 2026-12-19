@@ -121,12 +121,24 @@ public sealed partial class PlaybackReplayTests
         time.At = 2.45;
         clock.Update(time.Read(0));
         time.At = 2.9;
-        Assert.IsTrue(clock.ResolveProvisionalSample());
-        Assert.IsFalse(clock.HasProvisionalSample);
-        Assert.AreEqual(.7, clock.Position.TotalSeconds, .001);
+        Assert.IsFalse(clock.ResolveProvisionalSample(), "A re-stamp cannot independently confirm the zero");
         time.At = 3.2;
         clock.Update(time.Read(1));
+        Assert.IsFalse(clock.HasProvisionalSample);
         Assert.AreEqual(1, clock.Position.TotalSeconds, .001);
+
+        // A sole report also takes effect even when the publisher stops
+        // sending events. Recover its true age from the initial sample.
+        time.At = 7.2;
+        clock.Update(time.Read(5));
+        time.At = 7.4;
+        clock.Update(time.Read(0));
+        time.At += .25;
+        clock.Update(time.Read(0));
+        time.At += 1.01;
+        Assert.IsTrue(clock.ResolveProvisionalSample());
+        Assert.IsFalse(clock.HasProvisionalSample);
+        Assert.AreEqual(1.26, clock.Position.TotalSeconds, .001);
     }
 
     [TestMethod]

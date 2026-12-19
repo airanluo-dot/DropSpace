@@ -222,7 +222,11 @@ public sealed partial class PlaybackReplayTests
     }
 
     [TestMethod]
-    public void AFullIntervalBetweenTheBadAndGoodSamplesCannotShiftTheRestOfTheSong()
+    [DataRow(0)]
+    [DataRow(10)]
+    [DataRow(200)]
+    [DataRow(420)]
+    public void AFullIntervalBetweenTheBadAndGoodSamplesCannotShiftTheRestOfTheSong(int restampMs)
     {
         var time = new Replay();
         var clock = new MediaPlaybackClock(time);
@@ -238,10 +242,15 @@ public sealed partial class PlaybackReplayTests
             Publish(0);
             time.At += .04;
             Publish(0);
-            time.At = .2 + i + .8;
-            clock.ResolveProvisionalSample();
-            Assert.AreEqual(i + .8, clock.Position.TotalSeconds, .001);
-            time.At += .1;
+            for (var ms = 150; ms < 950; ms += 10)
+            {
+                time.At = .2 + i + ms / 1000d;
+                clock.ResolveProvisionalSample();
+                if (restampMs > 0 && (ms - 100) % restampMs == 0 && (restampMs != 10 || ms <= 400))
+                    Publish(0);
+                Assert.AreEqual(i + ms / 1000d, clock.Position.TotalSeconds, .001);
+            }
+            time.At = .2 + i + .95;
             Publish(i);
         }
         for (int i = 7; i <= 180; i++)

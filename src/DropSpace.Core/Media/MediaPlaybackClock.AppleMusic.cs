@@ -38,22 +38,23 @@ public sealed partial class MediaPlaybackClock
                 _provisionalAt = tick;
                 _confirmationWindow = window;
             }
-            else if (_provisional.IsSameTrack(next) && _provisional.PlaybackState == next.PlaybackState &&
-                _provisional.Timeline.Position == next.Timeline.Position)
+            else if (_provisional.IsSameTrack(next) && _provisional.PlaybackState == next.PlaybackState)
             {
-                // If the change proves genuine, repeated integer stamps must
-                // not charge the confirmation interval a second time.
-                if (next.PlaybackState == MediaPlaybackState.Playing && next.IsSameTrack(_session))
-                {
-                    var interval = next.Timeline.LastUpdated - _provisional.Timeline.LastUpdated;
-                    // The player has independently confirmed a new forward
-                    // target distinct from both the old and current counters.
-                    if (window == JumpWindow && _appleHandoff is not null && interval > TimeSpan.Zero)
-                        _confirmationWindow = TimeSpan.Zero;
-                    else if (interval >= TimeSpan.FromMilliseconds(200))
-                        _confirmationWindow = JumpWindow;
-                }
-                next = next with { Timeline = _provisional.Timeline };
+                var first = _provisional.Timeline;
+                var current = next.Timeline;
+                var samePosition = first.Position == current.Position;
+                // A new forward target outside both known counters can be
+                // confirmed immediately. Re-stamped old positions or zeros
+                // cannot confirm a restart. Wait for the new counter to move.
+                if (next.PlaybackState == MediaPlaybackState.Playing && next.IsSameTrack(_session) &&
+                    current.LastUpdated > first.LastUpdated &&
+                    (samePosition && window == JumpWindow && _appleHandoff is not null ||
+                        current.Position < _lastNativeTimeline!.Position && AdvancesInStep(first, current)))
+                    _confirmationWindow = TimeSpan.Zero;
+
+                // If this is a genuine edit, keep its first timestamp. The
+                // time spent waiting for confirmation is still playing time.
+                if (samePosition) next = next with { Timeline = first };
             }
             if (_time.GetElapsedTime(_provisionalAt, tick) < _confirmationWindow)
             {
@@ -112,8 +113,9 @@ public sealed partial class MediaPlaybackClock
         var established = _appleHandoff is null || _time.GetElapsedTime(_appleHandoff.At, tick) > CounterWindow;
         if (current.Position < active.Position ||
             next.PlaybackState == MediaPlaybackState.Unknown && current.Position <= active.Position) return CounterWindow;
-        return established && (_restampedSecond || active.Position > active.Start) && current.Position.TotalSeconds > shown + 2
-            ? JumpWindow : TimeSpan.Zero;
+        if (established && (_restampedSecond || active.Position > active.Start) && current.Position.TotalSeconds > shown + 2)
+            return _appleHandoff is null ? CounterWindow : JumpWindow;
+        return TimeSpan.Zero;
     }
 
     private static bool AdvancesInStep(MediaTimelineSnapshot previous, MediaTimelineSnapshot current)
