@@ -85,12 +85,18 @@ public sealed class IslandExperienceCoordinator(TimeProvider? timeProvider = nul
     {
         var available = enabled && contentAvailable;
         var active = available && playing;
-        if (available && contentIdentity != _mediaIdentity || active && !_mediaPlaying) _dismissed = false;
+        var identity = available ? contentIdentity : null;
+        var delay = NativeIslandSettingsPolicy.NormalizeHideDelay(hideDelayMilliseconds);
+        // Position and artwork refreshes do not change Island visibility.
+        // Still process a deadline that fell due before its timer callback.
+        if (available == _mediaAvailable && active == _mediaPlaying && identity == _mediaIdentity && delay == _delay &&
+            (Current.NextDeadline is not { } due || due > _time.GetUtcNow())) return;
+        if (available && identity != _mediaIdentity || active && !_mediaPlaying) _dismissed = false;
         if (_mediaAvailable && !available && _page == IslandPage.Music) _pageSelected = false;
-        _mediaIdentity = available ? contentIdentity : null;
+        _mediaIdentity = identity;
         _mediaAvailable = available;
         _mediaPlaying = active;
-        _delay = NativeIslandSettingsPolicy.NormalizeHideDelay(hideDelayMilliseconds);
+        _delay = delay;
         Reconcile();
     }
     public void Open(IslandPage? page = null)
@@ -177,7 +183,7 @@ public sealed class IslandExperienceCoordinator(TimeProvider? timeProvider = nul
         var hideDeadline = !desired && !_dismissed && state != OverlayState.Dismissing && !_hideCompleted &&
             _hideStarted is { } start && now < start.AddMilliseconds(_delay)
             ? start.AddMilliseconds(_delay) : (DateTimeOffset?)null;
-        var next = new[] { hideDeadline, baseState.NextDeadline }.Where(value => value > now).Min();
+        var next = IslandPresencePolicy.NextDeadline(now, hideDeadline, baseState.NextDeadline);
         var snapshot = new IslandExperienceSnapshot(state, content, baseState.Page, state != OverlayState.Hidden && baseState.MediaPresent, next, _revision,
             variant, hideDeadline is not null);
         if (snapshot == Current) return;
