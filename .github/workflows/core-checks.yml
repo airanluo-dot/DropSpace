@@ -15,6 +15,7 @@ on:
           - playback-baseline
           - playback-preview
           - playback-profile
+          - playback-pair
           - playback-apple
           - playback-start
           - playback-start-reference
@@ -104,7 +105,7 @@ jobs:
         shell: pwsh
         run: |
           [IO.File]::WriteAllText("$PWD/.local/preview-id",[guid]::NewGuid().ToString('N'))
-          if($env:PROBE_MODE -in 'playback-profile','playback-apple','playback-start'){
+          if($env:PROBE_MODE -in 'playback-profile','playback-apple','playback-start','playback-pair'){
             python scripts/Probe-Events.py
             if ($LASTEXITCODE) {throw 'Probe failed to instrument preview'}
           }
@@ -114,8 +115,57 @@ jobs:
           if ($LASTEXITCODE) {throw 'Restore failed'}
           dotnet publish $project -c Debug --no-restore -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:AppxPackageSigningEnabled=false -p:GenerateAppxPackageOnBuild=false -p:PublishSingleFile=false -o "$PWD/.local/app"
           if ($LASTEXITCODE) {throw 'Publish failed'}
+      - name: Compile exact previous sources in an isolated second worktree
+        if: inputs.platform == 'playback-pair'
+        shell: pwsh
+        run: |
+          $parent=$PWD
+          $baseline='fb39d5cdd84e5ad43c816af272260a5f91b49f55'
+          $sibling=Join-Path $env:RUNNER_TEMP 'DropSpaceBeta7'
+          git fetch --no-tags --depth=1 origin $baseline
+          if($LASTEXITCODE){throw 'Missing baseline'}
+          git worktree add --detach "$sibling" $baseline
+          if($LASTEXITCODE){throw 'Cannot prepare baseline'}
+          Push-Location $sibling
+          try {
+            git rev-parse HEAD:src
+            $null=New-Item -Type Directory .local,.local/app,artifacts
+            [IO.File]::WriteAllText("$PWD/.local/preview-id",[guid]::NewGuid().ToString('N'))
+            python "$parent/scripts/Probe-Events.py"
+            if ($LASTEXITCODE) {throw 'Cannot add the same measurement to Beta 7'}
+            Copy-Item -Recurse "$parent/artifacts/lyrics-language" "$PWD/artifacts/lyrics-language"
+            ./scripts/Stage-LyricsLanguageModel.ps1
+            $project='src/DropSpace.App/DropSpace.App.csproj'
+            dotnet restore $project --locked-mode -p:Configuration=Debug -p:Platform=x64 -p:SelfContained=true -p:WindowsAppSDKSelfContained=true -p:PublishSingleFile=false
+            if ($LASTEXITCODE) {throw 'Baseline restore failed'}
+            dotnet publish $project -c Debug --no-restore -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:AppxPackageSigningEnabled=false -p:GenerateAppxPackageOnBuild=false -p:PublishSingleFile=false -o "$PWD/.local/app"
+            if ($LASTEXITCODE) {throw 'Baseline build failed'}
+          } finally { Pop-Location }
+      - name: Alternate Beta 7 and candidate on one Windows desktop
+        if: inputs.platform == 'playback-pair'
+        shell: pwsh
+        run: |
+          $env:PROBE_EVENTS='yes'
+          $env:PROBE_APPLE='no'
+          $sibling=Join-Path $env:RUNNER_TEMP 'DropSpaceBeta7'
+          $null=New-Item -Type Directory "$PWD/receipts/pair"
+          foreach($id in '1-previous','2-candidate','3-candidate','4-previous'){
+            $exe=if($id.EndsWith('previous')){"$sibling/.local/app/DropSpace.exe"}else{"$PWD/.local/app/DropSpace.exe"}
+            $out="$PWD/receipts/pair/$id"
+            $null=New-Item -Type Directory $out
+            $env:PROBE_COUNTERS="$out/events.jsonl"
+            Write-Host "Starting $id"
+            try {
+              ./scripts/Check-HostedAlbum.ps1 -Candidate $exe
+              Get-Content "$out/events.jsonl" -First 1
+              Get-Content receipts/album/timing.json
+            } finally {
+              if(Test-Path "$PWD/receipts/album"){Move-Item "$PWD/receipts/album" "$out/album"}
+            }
+          }
       - name: Hands-off transport updates, playback, interruption and recovery
         id: samples
+        if: inputs.platform != 'playback-pair'
         shell: pwsh
         run: |
           $env:PROBE_EVENTS = if ($env:PROBE_MODE -eq 'playback-profile') {'yes'}else{'no'}
@@ -138,4 +188,5 @@ jobs:
             receipts/album/cue*.png
             receipts/*.json
             receipts/events.jsonl
+            receipts/pair/**/*
           retention-days: 4
