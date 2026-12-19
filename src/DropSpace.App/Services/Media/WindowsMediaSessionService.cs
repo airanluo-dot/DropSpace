@@ -69,6 +69,7 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
     private string[] _availableSources = [];
     private long _metadataRevision;
     private int _fullRefreshRequested;
+    private long _refreshVersion, _readProgressVersion = -1;
     private bool _singleListedPlayer;
     private long _lastDiscovery;
     private long _generation;
@@ -390,12 +391,21 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
             Stopwatch.GetElapsedTime(_lastDiscovery) >= TimeSpan.FromSeconds(1)) return null;
         try
         {
+            // The primary and recovery wrappers can signal the same tick.
+            // A signal queued before the native read starts is covered by
+            // that read. A later signal always gets a fresh observation.
+            var observed = Volatile.Read(ref _refreshVersion);
+            if (observed == _readProgressVersion) return previous;
             var next = await _metadataReads.RunAsync(owner, readToken =>
-                Task.FromResult(ReadTransport(owner, previous, readToken)), TimeSpan.FromMilliseconds(500), token);
+            {
+                observed = Volatile.Read(ref _refreshVersion);
+                return Task.FromResult(ReadTransport(owner, previous, readToken));
+            }, TimeSpan.FromMilliseconds(500), token);
             token.ThrowIfCancellationRequested();
             if (Volatile.Read(ref _fullRefreshRequested) != 0 || !next.HasSameTransport(previous) ||
                 !next.Timeline.IsProgressFrom(previous.Timeline)) return null;
 
+            _readProgressVersion = observed;
             // Two notifications often describe the exact same native sample.
             // A new native timestamp is meaningful even at the same position.
             if (next.Timeline == previous.Timeline) return previous;
@@ -1034,7 +1044,11 @@ public sealed class WindowsMediaSessionService : IMediaSessionService
         return false;
     }
 
-    private void SignalRefresh() => _refresh?.Writer.TryWrite(true);
+    private void SignalRefresh()
+    {
+        Interlocked.Increment(ref _refreshVersion);
+        _refresh?.Writer.TryWrite(true);
+    }
 
     internal void RequestRefresh()
     {
