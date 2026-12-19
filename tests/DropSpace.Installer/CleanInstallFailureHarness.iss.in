@@ -1,0 +1,464 @@
+; Generated from production routines by Invoke-CleanInstallFailureRegression.ps1.
+; All cleanup dependencies are IN-MEMORY FAKES. The only real writes are this
+; fixture EXE's report/log in its caller-supplied temporary output directory.
+[Setup]
+AppId=DropSpace.Cleanup.RegressionHarness
+AppName=DropSpace cleanup regression harness
+AppVersion=1.0
+DefaultDirName={tmp}\DropSpace-Cleanup-Harness
+CreateAppDir=no
+Uninstallable=no
+CreateUninstallRegKey=no
+PrivilegesRequired=lowest
+SetupArchitecture=x64
+ArchitecturesAllowed=x64compatible
+DisableWelcomePage=yes
+DisableReadyPage=yes
+OutputBaseFilename=cleanup-harness
+
+[Code]
+const
+  ProbePathFlags = $02200000;
+  DeleteAccess = $00010000;
+  DirectoryAndReparse = $410;
+  ErrorNoMoreFiles = 18;
+  TranslationPrefix = 'DropSpace/Translation/';
+  StartupKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+type
+@@DATA_FIND_RECORD@@
+var
+  CleanInstallApproved, CleanInstallFailed: Boolean;
+  DataPresent, StartupPresent, SafeRoot, FailTree, SilentMode: Boolean;
+  DataEntryCount, TreeCalls: Integer;
+  VersionPresent: Boolean;
+  InstalledCode: Cardinal;
+  Params: array of String;
+  Targets: array[0..2] of String;
+  Present: array[0..2] of Boolean;
+  Snapshot: array[0..2] of Integer;
+  SnapshotCount: Integer;
+  CachedError, EnumerateError: DWORD;
+  DeleteFailureTarget: String;
+  DeleteFailuresRemaining, VanishOnDelete: Integer;
+  StartupStatus, FirstStatus, NextStatus: LongInt;
+  Report: TStringList;
+  Checks, Failures, Alerts: Integer;
+  ReportPath, TerminalOutcome: String;
+
+procedure Check(Condition: Boolean; Description: String);
+begin
+  Checks := Checks + 1;
+  if Condition then Report.Add('PASS ' + Description)
+  else begin
+    Failures := Failures + 1;
+    Report.Add('FAIL ' + Description);
+  end;
+end;
+
+procedure Seed;
+var I: Integer;
+begin
+  DataPresent := True; StartupPresent := True; SafeRoot := True;
+  DataEntryCount := 3; TreeCalls := 0;
+  FailTree := False; SilentMode := False; VersionPresent := False;
+  InstalledCode := 100; SetArrayLength(Params, 0);
+  CleanInstallApproved := True; CleanInstallFailed := False;
+  CachedError := 2; EnumerateError := 0; StartupStatus := 0;
+  DeleteFailureTarget := ''; DeleteFailuresRemaining := 0; VanishOnDelete := -1;
+  FirstStatus := 0; NextStatus := 18; SnapshotCount := 0; Alerts := 0;
+  Targets[0] := TranslationPrefix + '11111111111111111111111111111111';
+  Targets[1] := TranslationPrefix + '22222222222222222222222222222222';
+  Targets[2] := TranslationPrefix + 'qa-unrelated';
+  for I := 0 to 2 do Present[I] := True;
+end;
+
+function FakeLastError: DWORD;
+begin Result := CachedError; end;
+
+function FakeSafeDataRoot(const Path: String): Boolean;
+begin Result := SafeRoot; end;
+
+function FakeExpandConstant(const Value: String): String;
+begin
+  if Pos('{localappdata}', Value) > 0 then Result := 'MEM:\DropSpace'
+  else Result := 'MEM:\App';
+end;
+
+function FakeDirExists(const Path: String): Boolean;
+begin Result := DataPresent; end;
+
+function FakeDelTree(const Path: String; IsDir, DeleteFiles, DeleteSubdirs: Boolean): Boolean;
+begin
+  { Failure models a tree with some entries removed and at least one surviving
+    profile. This fake intentionally never accesses the real filesystem. }
+  TreeCalls := TreeCalls + 1;
+  Result := not FailTree;
+  if Result then begin DataPresent := False; DataEntryCount := 0; end
+  else DataEntryCount := 1;
+end;
+
+function FakeEnumerateTargets(Filter: String; Flags: DWORD;
+  var Count: DWORD; var Entries: NativeUInt): BOOL;
+var I: Integer;
+begin
+  Result := False;
+  if EnumerateError <> 0 then begin CachedError := EnumerateError; Exit; end;
+  SnapshotCount := 0;
+  for I := 0 to 2 do
+    if Present[I] then begin
+      Snapshot[SnapshotCount] := I;
+      SnapshotCount := SnapshotCount + 1;
+    end;
+  if SnapshotCount = 0 then begin CachedError := 1168; Exit; end;
+  Count := SnapshotCount; Entries := 1000; Result := True;
+end;
+
+procedure FakeFreeTargets(Entries: NativeUInt);
+begin end;
+
+procedure FakeReadPointer(var Target: NativeUInt; Source, Size: NativeUInt);
+var I: Integer;
+begin
+  if (Source >= 1000) and (Source < 1000 + SnapshotCount * SizeOf(Target)) then
+  begin
+    I := (Source - 1000) div SizeOf(Target);
+    Target := 10000 + Snapshot[I] * 100;
+    Exit;
+  end;
+  for I := 0 to 2 do
+    if Source = 10008 + I * 100 then begin Target := 20000 + I; Exit; end;
+  RaiseException('Unexpected fake credential pointer');
+end;
+
+function FakeCopyTargetName(var Buffer: String; Source: NativeUInt; Size: Integer): NativeUInt;
+begin
+  Buffer := Copy(Targets[Source - 20000], 1, Size - 1) + #0;
+  Result := 1;
+end;
+
+function FakeRemoveTarget(Name: String; Kind, Flags: DWORD): BOOL;
+var I: Integer;
+begin
+  Result := False;
+  for I := 0 to 2 do
+    if Targets[I] = Name then
+    begin
+      if (Name = DeleteFailureTarget) and (DeleteFailuresRemaining > 0) then
+      begin
+        DeleteFailuresRemaining := DeleteFailuresRemaining - 1;
+        CachedError := 5; Exit;
+      end;
+      if (not Present[I]) or (VanishOnDelete = I) then
+      begin Present[I] := False; CachedError := 1168; Exit; end;
+      Present[I] := False; Result := True; Exit;
+    end;
+  CachedError := 1168;
+end;
+
+function FakeRegValueExists(Root: HKEY; Subkey, Name: String): Boolean;
+begin
+  { Inno's old Boolean query conflates absence with access failure. }
+  Result := StartupPresent and (StartupStatus = 0);
+end;
+
+function FakeRegDeleteValue(Root: HKEY; Subkey, Name: String): Boolean;
+begin
+  Result := StartupStatus = 0;
+  if Result then StartupPresent := False;
+end;
+
+function FakeDeleteStartupKeyValue(Key: HKEY; Subkey, Name: String): LongInt;
+begin
+  if (Subkey <> StartupKey) or (Name <> 'DropSpace') then
+    RaiseException('Unexpected startup deletion scope');
+  Result := StartupStatus;
+  if Result = 0 then StartupPresent := False;
+end;
+
+function FakeParamCount: Integer;
+begin Result := GetArrayLength(Params); end;
+
+function FakeParamStr(Index: Integer): String;
+begin Result := Params[Index - 1]; end;
+
+function FakeWizardSilent: Boolean;
+begin Result := SilentMode; end;
+
+function FakeReadVersion(Root: HKEY; Subkey, Name: String; var Value: Cardinal): Boolean;
+begin Value := InstalledCode; Result := VersionPresent; end;
+
+function FakeTaskSelected(Name: String): Boolean;
+begin Result := Name = 'cleaninstall'; end;
+
+function FakeSelectedTasks(Descriptions: Boolean): String;
+begin Result := 'cleaninstall'; end;
+
+procedure FakeLog(Message: String);
+begin end;
+
+function FakeDeleteKey(Root: HKEY; Subkey: String): Boolean;
+begin Result := True; end;
+
+function FakeDeleteFile(Path: String): Boolean;
+begin Result := True; end;
+
+function FakeSaveString(Path, Value: String; Append: Boolean): Boolean;
+begin Result := True; end;
+
+function FakeMessage(Name: String): String;
+begin Result := Name; end;
+
+function FakeMsgBox(Text: String; Kind: TMsgBoxType; Buttons: Integer): Integer;
+begin Alerts := Alerts + 1; Result := IDOK; end;
+
+function FakeOpenDataPath(Name: String; Access, Share: DWORD; Security: NativeUInt;
+  Disposition, Flags: DWORD; Template: HANDLE): HANDLE;
+begin
+  { A successful external probe may leave stale last-error = 2. }
+  CachedError := 2; Result := 10;
+end;
+
+function FakeCloseHandle(Handle: HANDLE): BOOL;
+begin Result := True; end;
+
+procedure PutNativeFindItem(var Item: TDataFindRecord);
+var I: Integer; Name: String;
+begin
+  Item.Attributes := $80;
+  for I := 0 to 259 do Item.FileName[I] := #0;
+  Name := 'one.bin';
+  for I := 1 to Length(Name) do Item.FileName[I-1] := Name[I];
+end;
+
+function FakeFindDataFirst(Name: String; var Item: TDataFindRecord): HANDLE;
+begin
+  if FirstStatus <> 0 then begin CachedError := FirstStatus; Result := HANDLE(-1); Exit; end;
+  PutNativeFindItem(Item); Result := 20;
+end;
+
+function FakeFindDataNext(Search: HANDLE; var Item: TDataFindRecord): BOOL;
+begin CachedError := NextStatus; Result := False; end;
+
+function FakeCloseDataSearch(Search: HANDLE): BOOL;
+begin Result := True; end;
+
+function FakeFindFirst(Name: String; var Item: TFindRec): Boolean;
+begin
+  { Built-in FindFirst does NOT refresh Pascal Script's DLLGetLastError cache. }
+  Result := FirstStatus = 0;
+  if Result then begin Item.Name := 'one.bin'; Item.Attributes := $80; end;
+end;
+
+function FakeFindNext(var Item: TFindRec): Boolean;
+begin
+  { Built-in FindNext also leaves that cache untouched. }
+  Result := False;
+end;
+
+procedure FakeFindClose(var Item: TFindRec);
+begin end;
+
+@@PRODUCTION_ROUTINES@@
+
+procedure CheckFailed(Scenario: String);
+begin
+  Check(CleanInstallFailed, Scenario + ': failure flag');
+  Check(ProductionExitCode = 9, Scenario + ': exit code 9');
+  Check(not ProductionOfferLaunch, Scenario + ': launch suppressed');
+  Check(Alerts > 0, Scenario + ': error surfaced');
+end;
+
+procedure CheckComplete(Scenario: String);
+begin
+  Check(not DataPresent and not Present[0] and not Present[1] and
+    Present[2] and not StartupPresent, Scenario + ': owned stores cleared, unrelated credential retained');
+  Check(not CleanInstallFailed and (ProductionExitCode = 0) and ProductionOfferLaunch,
+    Scenario + ': retry exits 0 and offers launch');
+end;
+
+procedure RunRecoveryCases;
+begin
+  Seed;
+  FailTree := True;
+  ProductionPostInstall(ssPostInstall);
+  CheckFailed('partial tree failure');
+  Check(DataPresent and Present[0] and Present[1] and Present[2] and StartupPresent,
+    'partial tree failure: surviving profiles retain credentials and startup');
+  Check((TreeCalls = 1) and (DataEntryCount = 1),
+    'partial tree failure: destructive phase ran and removed synthetic entries');
+  FailTree := False;
+  ProductionPostInstall(ssPostInstall);
+  CheckComplete('tree failure retry');
+
+  Seed;
+  DeleteFailureTarget := Targets[1]; DeleteFailuresRemaining := 1;
+  ProductionPostInstall(ssPostInstall);
+  CheckFailed('second credential deletion fails');
+  Check(not DataPresent and not Present[0] and Present[1] and Present[2] and StartupPresent,
+    'credential partial failure: data gone, second key remains, startup deferred');
+  ProductionPostInstall(ssPostInstall);
+  CheckComplete('credential partial failure retry without profile files');
+
+  Seed;
+  EnumerateError := 5;
+  ProductionPostInstall(ssPostInstall);
+  CheckFailed('credential enumeration denied');
+  Check(not DataPresent and Present[0] and Present[1] and StartupPresent,
+    'enumeration failure: remaining credential cleanup can be retried without data root');
+  EnumerateError := 0;
+  ProductionPostInstall(ssPostInstall);
+  CheckComplete('credential enumeration retry');
+
+  Seed;
+  VanishOnDelete := 0;
+  ProductionPostInstall(ssPostInstall);
+  CheckComplete('credential already absent (1168) is idempotent');
+
+  Seed;
+  StartupStatus := 5;
+  ProductionPostInstall(ssPostInstall);
+  CheckFailed('startup access denied');
+  Check(not DataPresent and not Present[0] and not Present[1] and StartupPresent,
+    'startup access denied: remaining startup is reported rather than silently ignored');
+  StartupStatus := 0;
+  ProductionPostInstall(ssPostInstall);
+  CheckComplete('startup access denied retry');
+
+  Seed;
+  StartupPresent := False; StartupStatus := 2;
+  ProductionPostInstall(ssPostInstall);
+  CheckComplete('startup missing value (2) is idempotent');
+
+  Seed;
+  StartupPresent := False; StartupStatus := 3;
+  ProductionPostInstall(ssPostInstall);
+  CheckComplete('startup missing key (3) is idempotent');
+
+  Seed;
+  SafeRoot := False;
+  ProductionPostInstall(ssPostInstall);
+  CheckFailed('unsafe root');
+  Check(DataPresent and Present[0] and Present[1] and StartupPresent,
+    'unsafe root: every store remains unchanged');
+
+  Seed;
+  DataPresent := False; Present[0] := False; Present[1] := False; Present[2] := False;
+  StartupPresent := False; StartupStatus := 2;
+  ProductionPostInstall(ssPostInstall);
+  Check(not CleanInstallFailed and (ProductionExitCode = 0),
+    'fully absent tree, credentials (1168), and startup are idempotent');
+end;
+
+procedure RunPreflightCases;
+var
+  NativeFindItem: TDataFindRecord;
+  NativeRegistryKey: HKEY;
+begin
+  Check(SizeOf(NativeFindItem) = 592, 'WIN32_FIND_DATAW record layout is 592 bytes');
+  Check(SizeOf(NativeRegistryKey) = 8, 'HKEY width is 8 bytes in the x64 harness');
+  Seed;
+  FirstStatus := 5;
+  Check(not CanRemoveDataTree('MEM:\DropSpace'),
+    'FindFirst access denied cannot inherit stale DLL error 2');
+  Seed;
+  FirstStatus := 2;
+  Check(CanRemoveDataTree('MEM:\DropSpace'), 'empty directory (FindFirst error 2) is accepted');
+  Seed;
+  NextStatus := 5;
+  Check(not CanRemoveDataTree('MEM:\DropSpace'), 'FindNext access denied is rejected');
+  Seed;
+  NextStatus := 1117;
+  Check(not CanRemoveDataTree('MEM:\DropSpace'), 'FindNext I/O error 1117 is rejected');
+  Seed;
+  NextStatus := 18;
+  Check(CanRemoveDataTree('MEM:\DropSpace'), 'FindNext no more files (18) completes the probe');
+end;
+
+procedure RunModeAndVersionCases;
+begin
+  Seed;
+  SilentMode := True;
+  Check(not CanChooseCleanInstall, 'silent mode cannot choose clean install');
+  ProductionPostInstall(ssPostInstall);
+  Check(DataPresent and Present[0] and Present[1] and StartupPresent,
+    'silent mode preserves data even if stale clean approval is present');
+
+  Seed;
+  SetArrayLength(Params, 1); Params[0] := '/UPDATE';
+  Check(not CanChooseCleanInstall, 'UPDATE mode cannot choose clean install');
+  ProductionPostInstall(ssPostInstall);
+  Check(DataPresent and Present[0] and Present[1] and StartupPresent,
+    'UPDATE mode preserves shared data');
+
+  Seed;
+  VersionPresent := True; InstalledCode := 101;
+  Check(not ProductionInitializeSetup, 'newer installed VersionCode blocks downgrade by default');
+  Check(DataPresent and Present[0] and Present[1] and StartupPresent,
+    'blocked downgrade preserves shared data and credentials');
+
+  Seed;
+  VersionPresent := True; InstalledCode := 101;
+  SetArrayLength(Params, 1); Params[0] := '/ALLOWDOWNGRADE=1';
+  CleanInstallApproved := False;
+  Check(ProductionInitializeSetup, 'explicit ALLOWDOWNGRADE permits downgrade');
+  ProductionPostInstall(ssPostInstall);
+  Check(DataPresent and Present[0] and Present[1] and StartupPresent,
+    'ALLOWDOWNGRADE does not authorize clean install');
+
+  Seed;
+  VersionPresent := True; InstalledCode := 99;
+  Check(ProductionInitializeSetup, 'upgrade is accepted');
+  Seed;
+  VersionPresent := True; InstalledCode := 100;
+  Check(ProductionInitializeSetup, 'same-version reinstall is accepted');
+end;
+
+procedure SaveReport;
+begin
+  if ReportPath = '' then RaiseException('A /RESULTS path is required');
+  if not SaveStringToFile(ReportPath, Report.Text, False) then
+    RaiseException('Could not write fixture report');
+end;
+
+function InitializeSetup: Boolean;
+begin
+  Report := TStringList.Create;
+  Checks := 0; Failures := 0;
+  ReportPath := ExpandConstant('{param:RESULTS|}');
+  TerminalOutcome := ExpandConstant('{param:OUTCOME|failure}');
+  RunRecoveryCases;
+  RunPreflightCases;
+  RunModeAndVersionCases;
+  if Failures > 0 then
+  begin
+    Report.Add(Format('SUMMARY checks=%d failures=%d', [Checks, Failures]));
+    Report.Add('OVERALL FAIL'); SaveReport;
+    Result := False; Exit;
+  end;
+  Seed;
+  FailTree := TerminalOutcome = 'failure';
+  { The real Inno lifecycle now invokes our wrapper ssPostInstall below.
+    Actual GetCustomSetupExitCode must yield a process exit 9 or 0. }
+  Result := True;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep <> ssPostInstall then Exit;
+  ProductionPostInstall(CurStep);
+  if TerminalOutcome = 'failure' then
+  begin
+    CheckFailed('actual Inno lifecycle terminal failure');
+    Check(DataPresent and Present[0] and Present[1] and StartupPresent,
+      'actual lifecycle failure preserves surviving profile credentials');
+  end
+  else CheckComplete('actual Inno lifecycle terminal success');
+  Report.Add(Format('SUMMARY checks=%d failures=%d', [Checks, Failures]));
+  if Failures = 0 then Report.Add('OVERALL PASS') else Report.Add('OVERALL FAIL');
+  SaveReport;
+end;
+
+function GetCustomSetupExitCode: Integer;
+begin
+  if Failures > 0 then Result := 1 else Result := ProductionExitCode;
+end;

@@ -334,34 +334,96 @@ begin
   end;
 end;
 
+{ Resolve the closest existing ancestor as well as missing destination names.
+  The installation directory may not exist yet, while a parent is a junction. }
+function ResolvePlannedDirectory(const Path: String; var Resolved: String): Boolean;
+var
+  Candidate, Parent, Suffix, Leaf: String;
+  Attributes, ErrorCode: DWORD;
+begin
+  Result := False;
+  Candidate := RemoveBackslashUnlessRoot(ExpandFileName(Path));
+  Suffix := '';
+  while True do
+  begin
+    Attributes := PathAttributes(Candidate);
+    if Attributes <> $FFFFFFFF then
+    begin
+      if (Attributes and $10) = 0 then Exit;
+      if not ResolveDirectory(Candidate, Resolved) then Exit;
+      if Suffix <> '' then Resolved := AddBackslash(Resolved) + Suffix;
+      Result := True;
+      Exit;
+    end;
+    ErrorCode := DLLGetLastError;
+    if (ErrorCode <> 2) and (ErrorCode <> 3) then Exit;
+    Parent := ExtractFileDir(Candidate);
+    Leaf := ExtractFileName(Candidate);
+    if (Parent = '') or (Leaf = '') or
+       (CompareText(Parent, Candidate) = 0) then Exit;
+    if Suffix = '' then Suffix := Leaf
+    else Suffix := AddBackslash(Leaf) + Suffix;
+    Candidate := RemoveBackslashUnlessRoot(Parent);
+  end;
+end;
+
 function WithinData(const Path, Data: String): Boolean;
 begin
   Result := CompareText(Copy(AddBackslash(Path), 1, Length(AddBackslash(Data))),
     AddBackslash(Data)) = 0;
 end;
 
+type
+  { WIN32_FIND_DATAW: Pascal Script records are packed; size is 592 bytes. }
+  TDataFindRecord = record
+    Attributes: DWORD;
+    CreationLow, CreationHigh, AccessLow, AccessHigh, WriteLow, WriteHigh: DWORD;
+    SizeHigh, SizeLow, Reserved0, Reserved1: DWORD;
+    FileName: array[0..259] of Char;
+    AlternateName: array[0..13] of Char;
+  end;
+
+{ Built-in FindFirst/FindNext do not update DLLGetLastError. Import the Win32
+  functions so each failure has its own captured error, not a stale probe error. }
+function FindDataFirst(Name: String; var Item: TDataFindRecord): HANDLE;
+external 'FindFirstFileW@kernel32.dll stdcall';
+
+function FindDataNext(Search: HANDLE; var Item: TDataFindRecord): BOOL;
+external 'FindNextFileW@kernel32.dll stdcall';
+
+function CloseDataSearch(Search: HANDLE): BOOL;
+external 'FindClose@kernel32.dll stdcall';
+
 { Detect in-use files before changing anything. Do not descend through
   junctions or symbolic links. DELETE access here only probes sharing. }
 function CanRemoveDataTree(const Directory: String): Boolean;
 var
-  Item: TFindRec;
+  Item: TDataFindRecord;
   Name: String;
-  Probe: HANDLE;
+  Search, Probe: HANDLE;
+  I: Integer;
 begin
   Result := False;
   Probe := OpenDataPath(Directory, DeleteAccess, 7, 0, 3, ProbePathFlags, 0);
   if Probe = HANDLE(-1) then Exit;
   CloseKernelHandle(Probe);
-  if not FindFirst(AddBackslash(Directory) + '*', Item) then
+  Search := FindDataFirst(AddBackslash(Directory) + '*', Item);
+  if Search = HANDLE(-1) then
   begin
     Result := DLLGetLastError = 2;
     Exit;
   end;
   try
     repeat
-      if (Item.Name <> '.') and (Item.Name <> '..') then
+      Name := '';
+      for I := 0 to 259 do
       begin
-        Name := AddBackslash(Directory) + Item.Name;
+        if Item.FileName[I] = #0 then Break;
+        Name := Name + Item.FileName[I];
+      end;
+      if (Name <> '.') and (Name <> '..') then
+      begin
+        Name := AddBackslash(Directory) + Name;
         if (Item.Attributes and DirectoryAndReparse) = $10 then
         begin
           if not CanRemoveDataTree(Name) then Exit;
@@ -373,10 +435,10 @@ begin
           CloseKernelHandle(Probe);
         end;
       end;
-    until not FindNext(Item);
-    Result := True;
+    until not FindDataNext(Search, Item);
+    Result := DLLGetLastError = ErrorNoMoreFiles;
   finally
-    FindClose(Item);
+    CloseDataSearch(Search);
   end;
 end;
 
@@ -393,17 +455,18 @@ begin
   if Attributes = $FFFFFFFF then
   begin
     ErrorCode := DLLGetLastError;
-    Result := (ErrorCode = 2) or (ErrorCode = 3);
-    Exit;
-  end;
-  if (Attributes and DirectoryAndReparse) <> $10 then Exit;
-  if not ResolveDirectory(Data, ActualData) then Exit;
-  if DirExists(App) then
+    if (ErrorCode <> 2) and (ErrorCode <> 3) then Exit;
+    if not ResolvePlannedDirectory(Data, ActualData) then Exit;
+  end
+  else
   begin
-    if not ResolveDirectory(App, ActualApp) then Exit;
-    if WithinData(ActualApp, ActualData) then Exit;
+    if (Attributes and DirectoryAndReparse) <> $10 then Exit;
+    if not ResolveDirectory(Data, ActualData) then Exit;
   end;
-  Result := CanRemoveDataTree(Data);
+  if not ResolvePlannedDirectory(App, ActualApp) then Exit;
+  if WithinData(ActualApp, ActualData) then Exit;
+  if Attributes = $FFFFFFFF then Result := True
+  else Result := CanRemoveDataTree(Data);
 end;
 
 function EnumerateTranslationTargets(Filter: String; Flags: DWORD;
@@ -469,6 +532,19 @@ begin
   end;
 end;
 
+function DeleteStartupKeyValue(Key: HKEY; SubKey, Name: String): LongInt;
+external 'RegDeleteKeyValueW@advapi32.dll stdcall';
+
+function ClearStartupEntry: Boolean;
+var
+  ErrorCode: LongInt;
+begin
+  { Sign-extended HKEY_CURRENT_USER, not Inno's registry-view root-key flags. }
+  ErrorCode := DeleteStartupKeyValue(HKEY(-2147483647), StartupKey, 'DropSpace');
+  { Missing values and keys are idempotent; access failures are not absence. }
+  Result := (ErrorCode = 0) or (ErrorCode = 2) or (ErrorCode = 3);
+end;
+
 function ClearLocalData: Boolean;
 var
   Data: String;
@@ -476,12 +552,15 @@ begin
   Result := False;
   Data := ExpandConstant('{localappdata}\DropSpace');
   if not SafeDataRoot(Data) then Exit;
-  if not ClearTranslationKeys then Exit;
-  if RegValueExists(HKCU, StartupKey, 'DropSpace') then
-    if not RegDeleteValue(HKCU, StartupKey, 'DropSpace') then Exit;
   { The pinned Inno 7 DelTree never descends into a directory reparse point.
     The database and user-configured paths are never read as deletion targets. }
-  Result := not DirExists(Data) or DelTree(Data, True, True, True);
+  { A failed tree removal can leave active profiles. Keep their credentials and
+    startup state until the tree is gone. Orphaned keys remain retryable. }
+  if DirExists(Data) then
+    if not DelTree(Data, True, True, True) then Exit;
+  if not ClearTranslationKeys then Exit;
+  if not ClearStartupEntry then Exit;
+  Result := True;
 end;
 
 function InitializeSetup: Boolean;
