@@ -12,6 +12,8 @@ on:
           - windows
           - website
           - share-worker
+          - setup-checks
+          - setup-wizard
 
 permissions:
   contents: read
@@ -48,3 +50,59 @@ jobs:
         with:
           node-version: 24
       - run: npm test --prefix share-worker
+
+  isolated-setup:
+    name: Setup failure and path checks
+    if: startsWith(inputs.platform, 'setup-') && github.ref == 'refs/heads/verify/windows-beta8-setup' && github.repository == 'airanluo-dot/DropSpace'
+    runs-on: windows-2025
+    timeout-minutes: 17
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Prepare signed pinned compiler and inert launch receipt
+        id: prepare
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if($env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Requires fresh hosted Windows runner'}
+          $null=New-Item -ItemType Directory .local,receipts
+          $compiler=& ./scripts/Install-InnoSetup.ps1 | Select-Object -Last 1
+          $file=Get-Item -LiteralPath $compiler
+          $file.VersionInfo | Format-List FileVersion,ProductVersion
+          & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:winexe "/out:$PWD/.local/Payload.exe" scripts/Setup-ReceiptFixture.cs
+          if($LASTEXITCODE){throw 'Cannot compile inert payload'}
+          Get-FileHash installer/DropSpace.iss
+      - name: Compile the unchanged production installer entry and its ten language files
+        id: wizard
+        shell: pwsh
+        run: |
+          . ./scripts/ReleaseVersion.ps1
+          $release=Get-DropSpaceReleaseInfo (Get-Content RELEASE_VERSION -Raw).Trim()
+          $cmd=@("/DAppVersion=$($release.SemanticVersion)","/DVersionInfoVersion=$($release.FileVersion)","/DVersionCode=$($release.VersionCode)","/DSourceExe=$PWD/.local/Payload.exe","/DOutputDir=$PWD/.local","$PWD/installer/DropSpace.iss")
+          & "$PWD/artifacts/tools/inno-7.0.2/ISCC.exe" @cmd
+          if($LASTEXITCODE){throw 'Setup compile failed'}
+      - name: Compare the published Beta 7 sources and the checkout under test
+        if: always() && steps.prepare.outcome == 'success'
+        shell: pwsh
+        run: ./scripts/Invoke-SetupMatrix.ps1
+      - name: Run isolated wizard, update, retry and uninstall
+        if: always() && steps.wizard.outcome == 'success' && inputs.platform == 'setup-wizard'
+        shell: pwsh
+        run: |
+          $env:DROPSPACE_QA_LAUNCHES="$PWD/receipts/launches.txt"
+          ./scripts/Verify-SetupChoice.ps1 -File "$PWD/.local/DropSpaceSetup.exe"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: playback-${{ github.run_id }}
+          path: |
+            receipts/**/*.json
+            receipts/**/*.png
+            receipts/**/*.tsv
+            receipts/**/*-results.txt
+            receipts/**/*.log
+            receipts/launches.txt
+          retention-days: 4
