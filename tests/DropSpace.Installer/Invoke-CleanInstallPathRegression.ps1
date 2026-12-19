@@ -10,10 +10,7 @@ if (-not $IsWindows) { throw 'This regression suite requires PowerShell 7 on Win
 
 $sourcePath = [IO.Path]::GetFullPath($InstallerSource)
 $compilerPath = [IO.Path]::GetFullPath($InnoCompiler)
-$compilerVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($compilerPath).ProductVersion
-if ($compilerVersion -notmatch '^7\.0\.2(?:\D|$)') {
-    throw "Expected pinned Inno Setup 7.0.2; found $compilerVersion"
-}
+. (Join-Path $PSScriptRoot 'Compile-Harness.ps1')
 $workPath = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $workPath) { throw 'Choose a new, empty output directory.' }
 New-Item -ItemType Directory -Path $workPath | Out-Null
@@ -172,10 +169,7 @@ $harness = $harness.Replace('@@FUNCTIONS@@', $extracted).
 [IO.File]::WriteAllText($harnessPath, $harness, [Text.UTF8Encoding]::new($true))
 
 try {
-    $compileOutput = & $compilerPath "/O$workPath" $harnessPath 2>&1
-    $compileExit = $LASTEXITCODE
-    $compileOutput | Set-Content -LiteralPath (Join-Path $workPath 'compile.log') -Encoding utf8
-    if ($compileExit -ne 0) { throw "Inno compilation failed: $compileExit" }
+    $compilerVersion = Build-CleanInstallHarness -Compiler $compilerPath -Source $harnessPath -Output $workPath
     $exe = Join-Path $workPath 'PathPolicyHarness.exe'
     $process = Start-Process -FilePath $exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
     if (-not $process.WaitForExit(60000)) {
@@ -194,7 +188,7 @@ try {
         source = $sourcePath
         sourceSha256 = (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash.ToLowerInvariant()
         compiler = $compilerPath
-        compilerVersion = (Get-Item -LiteralPath $compilerPath).VersionInfo.FileVersion
+        compilerVersion = $compilerVersion
         cases = $cases.Count
         exitCode = $nativeExit
         externalSentinelPreserved = $true
