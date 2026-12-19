@@ -20,6 +20,18 @@ public sealed record MediaTimelineSnapshot(
     public TimeSpan Duration => End > Start ? End - Start : TimeSpan.Zero;
     public bool BoundsFromPreviousSnapshot { get; init; }
     public bool HasReportedPosition => Position > TimeSpan.Zero || (!BoundsFromPreviousSnapshot && End > Start);
+
+    // A position-only event can reuse the verified metadata for ordinary
+    // progress. A reset, new bounds, rate change or seek needs a full read.
+    public bool IsProgressFrom(MediaTimelineSnapshot previous)
+    {
+        if (BoundsFromPreviousSnapshot || previous.BoundsFromPreviousSnapshot || End <= Start ||
+            Start != previous.Start || End != previous.End || PlaybackRate != previous.PlaybackRate ||
+            PlaybackRate is not (> 0 and <= 8) || previous.Position < Start || Position < previous.Position ||
+            Position > End || previous.LastUpdated.Year < 2000 || LastUpdated < previous.LastUpdated) return false;
+        var elapsed = (LastUpdated - previous.LastUpdated).TotalSeconds;
+        return (Position - previous.Position).TotalSeconds <= 1 + elapsed * PlaybackRate;
+    }
 }
 
 public sealed record MediaSessionSnapshot(
@@ -42,6 +54,10 @@ public sealed record MediaSessionSnapshot(
     int TrackNumber = 0)
 {
     public bool IsActive => !string.IsNullOrWhiteSpace(TrackTitle) && PlaybackState is not MediaPlaybackState.Stopped;
+
+    public bool HasSameTransport(MediaSessionSnapshot other) =>
+        PlaybackState == other.PlaybackState && CanSeek == other.CanSeek && CanPlay == other.CanPlay &&
+        CanPause == other.CanPause && CanSkipNext == other.CanSkipNext && CanSkipPrevious == other.CanSkipPrevious;
 
     // A key belongs to exactly one immutable snapshot. A weak, reference-keyed
     // cache neither keeps artwork alive nor copies a stale key into a record with

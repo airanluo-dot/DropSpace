@@ -889,4 +889,26 @@ public sealed class PlaybackReplayTests
         Assert.IsTrue(clock.Session.IsSameTrack(previous));
         Assert.AreEqual(TimeSpan.Zero, clock.Position);
     }
+
+    [TestMethod]
+    public void OnlyContinuousTimelineEventsCanReuseRecentMetadata()
+    {
+        var time = new Replay();
+        var start = time.Read(3);
+        time.At = .25;
+        var sample = time.Read(3);
+        Assert.IsTrue(sample.Timeline.IsProgressFrom(start.Timeline));
+        Assert.IsTrue(time.Read(4).Timeline.IsProgressFrom(start.Timeline));
+        Assert.IsTrue(start.HasSameTransport(sample));
+        Assert.IsFalse(start.HasSameTransport(sample with { CanSeek = false }));
+        Assert.IsFalse(start.HasSameTransport(time.Read(3, Paused)));
+        foreach (var changed in new[]
+        {
+            time.Read(0).Timeline, time.Read(2).Timeline, time.Read(95).Timeline,
+            time.Read(3, start: 1).Timeline, time.Read(3, length: 0).Timeline,
+            time.Read(3, length: 192).Timeline, time.Read(3, rate: 1.5).Timeline,
+            time.Read(3, stamp: -1).Timeline, sample.Timeline with { BoundsFromPreviousSnapshot = true },
+        })
+            Assert.IsFalse(changed.IsProgressFrom(start.Timeline), changed.ToString());
+    }
 }
