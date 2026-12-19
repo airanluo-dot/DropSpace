@@ -911,4 +911,25 @@ public sealed class PlaybackReplayTests
         })
             Assert.IsFalse(changed.IsProgressFrom(start.Timeline), changed.ToString());
     }
+
+    [TestMethod]
+    public void PausedLyricSelectionIsNeverRoundedBackIntoThePreviousLine()
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        var paused = time.Read(10, Paused, start: 5);
+        clock.Update(paused);
+        var song = LyricsParser.Parse("[offset:250]\n[00:05.00]before\n[00:13.54]target\n[00:19.00]after", LyricsProviderKind.LocalLrc);
+        var timeline = paused.Timeline;
+        var seconds = LyricsDisplayPolicy.SeekSeconds(song.Lines[1].Start, timeline.Duration, 500);
+        Assert.IsNotNull(seconds);
+        var target = timeline.SeekPosition(seconds.Value);
+        Assert.AreEqual(TimeSpan.FromMilliseconds(17_790), target);
+        clock.AcceptSeek(paused, target, time.GetUtcNow());
+        var frame = new LyricsTimelineEngine().GetFrame(song, clock.Position - timeline.Start, 500);
+        Assert.AreEqual("target", frame.Line?.Text);
+        Assert.IsNull(LyricsDisplayPolicy.SeekSeconds(TimeSpan.FromMilliseconds(300), TimeSpan.FromMilliseconds(200), 100));
+        Assert.AreEqual(timeline.Start, timeline.SeekPosition(-1));
+        Assert.AreEqual(timeline.End, timeline.SeekPosition(1000));
+    }
 }

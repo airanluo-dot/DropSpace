@@ -21,6 +21,16 @@ public sealed record MediaTimelineSnapshot(
     public bool BoundsFromPreviousSnapshot { get; init; }
     public bool HasReportedPosition => Position > TimeSpan.Zero || (!BoundsFromPreviousSnapshot && End > Start);
 
+    // Round to the nearest native tick. Truncating the fractional target
+    // can leave a paused lyric one tick before the selected cue indefinitely.
+    public TimeSpan SeekPosition(double seconds)
+    {
+        if (!double.IsFinite(seconds)) throw new ArgumentOutOfRangeException(nameof(seconds));
+        if (seconds <= 0 || End <= Start) return Start;
+        if (seconds >= Duration.TotalSeconds) return End;
+        return Start + TimeSpan.FromTicks((long)Math.Round(seconds * TimeSpan.TicksPerSecond));
+    }
+
     // A position-only event can reuse the verified metadata for ordinary
     // progress. A reset, new bounds, rate change or seek needs a full read.
     public bool IsProgressFrom(MediaTimelineSnapshot previous)

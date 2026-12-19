@@ -119,8 +119,7 @@ public sealed class MediaViewModel : ObservableObject
         {
             if (!CanSeek || value is not { } seconds || !double.IsFinite(seconds)) return;
             var session = Session;
-            var target = seconds >= session.Timeline.Duration.TotalSeconds ? session.Timeline.End :
-                session.Timeline.Start + TimeSpan.FromSeconds(Math.Max(0, seconds));
+            var target = session.Timeline.SeekPosition(seconds);
             var sentAt = DateTimeOffset.UtcNow;
             var request = ++_seekRequest;
             var track = TrackRevision;
