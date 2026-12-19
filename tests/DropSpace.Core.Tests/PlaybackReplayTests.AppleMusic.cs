@@ -282,4 +282,25 @@ public sealed partial class PlaybackReplayTests
         }
         Assert.AreEqual(3.9, clock.Position.TotalSeconds, .05);
     }
+
+    [TestMethod]
+    public void SleepDoesNotConfirmADisputedOpeningSample()
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        clock.Update(time.Read(0));
+        time.At = 1;
+        clock.Update(time.Read(1));
+        time.At = 1.15;
+        clock.Update(time.Read(0));
+        Assert.IsTrue(clock.HasProvisionalSample);
+        time.At += .1;
+        clock.SetSuspended(true);
+        time.At += 120;
+        clock.SetSuspended(false);
+        Assert.IsFalse(clock.ResolveProvisionalSample());
+        Assert.AreEqual(1.25, clock.Position.TotalSeconds, .001);
+        clock.Update(time.Read(1));
+        Assert.AreEqual(1.25, clock.Position.TotalSeconds, .001);
+    }
 }

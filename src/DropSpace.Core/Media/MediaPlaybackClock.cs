@@ -37,6 +37,9 @@ public sealed partial class MediaPlaybackClock(TimeProvider? timeProvider = null
         var gap = _time.GetTimestamp() - start;
         _suspendedAt = null;
         _wake = _time.GetUtcNow();
+        // Wake requests a fresh native read. Sleeping through a disputed
+        // startup sample's deadline does not corroborate it.
+        _provisional = null;
         _anchor += gap;
         _lastObservation += gap;
         if (_acceptedSeek is { } seek) _acceptedSeek = seek with { Anchor = seek.Anchor + gap };

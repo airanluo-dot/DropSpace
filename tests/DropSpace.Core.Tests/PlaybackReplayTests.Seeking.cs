@@ -212,4 +212,21 @@ public sealed partial class PlaybackReplayTests
         Assert.IsFalse(clock.HasProvisionalSample);
         Assert.AreEqual(108.1, clock.Position.TotalSeconds, .001);
     }
+
+    [TestMethod]
+    public void AnExpiredSupersededRequestCannotMaskAnIndependentReposition()
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        var before = time.Read(10, Paused);
+        clock.Update(before);
+        clock.AcceptSeek(before, TimeSpan.FromSeconds(54), time.GetUtcNow());
+        time.At = .1;
+        clock.AcceptSeek(before, TimeSpan.FromSeconds(118), time.GetUtcNow());
+        time.At = 10;
+        Assert.IsTrue(clock.IsSeekEstimate);
+        clock.Update(time.Read(54, Paused));
+        Assert.AreEqual(54, clock.Position.TotalSeconds, .001);
+        Assert.IsFalse(clock.IsSeekEstimate);
+    }
 }

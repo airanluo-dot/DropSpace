@@ -62,7 +62,8 @@ public sealed partial class MediaPlaybackClock
     private bool ReplaysPreviousPosition(AcceptedSeek seek, MediaTimelineSnapshot reported)
     {
         foreach (var previous in _supersededSeeks)
-            if (NearTarget(previous, reported)) return true;
+            if (_time.GetElapsedTime(previous.AcceptedAt) < SeekObservationWindow &&
+                NearTarget(previous, reported)) return true;
 
         // A command can succeed just before the publisher sends its last tick
         // from the old trajectory. A different seek is still authoritative.
