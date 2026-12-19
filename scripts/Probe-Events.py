@@ -28,6 +28,13 @@ for key,marker in {
 }.items():
     fields.append(key)
     s=start(s, marker, f'Interlocked.Increment(ref {key});')
+if 'TryReadProgressAsync' in s:
+    fields.extend(['progressReads', 'aliases', 'duplicates'])
+    s=add(s, '            var next = await _metadataReads.RunAsync(owner, readToken =>', '''            Interlocked.Increment(ref progressReads);
+            var next = await _metadataReads.RunAsync(owner, readToken =>''')
+    s=add(s, '        var ordered = discovery.Sessions;', '''        if (discovery.Sessions.Length == 1 && !ReferenceEquals(discovery.Sessions[0],discovery.Current)) Interlocked.Increment(ref aliases);
+        var ordered = discovery.Sessions;''')
+    s=add(s, 'if (next.Timeline == previous.Timeline) return previous;', 'if (next.Timeline == previous.Timeline) { Interlocked.Increment(ref duplicates); return previous; }')
 keys=', '.join(fields)
 s=add(s,'    private const int MaximumMetadataCharacters',f'''    private int {keys};
     private void DumpCounts()
