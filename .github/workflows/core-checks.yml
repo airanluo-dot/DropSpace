@@ -72,7 +72,7 @@ jobs:
           $compiler=& ./scripts/Install-InnoSetup.ps1 | Select-Object -Last 1
           $file=Get-Item -LiteralPath $compiler
           $file.VersionInfo | Format-List FileVersion,ProductVersion
-          & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:winexe "/out:$PWD/.local/Payload.exe" scripts/Setup-ReceiptFixture.cs
+          & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:winexe "/out:$PWD\.local\Payload.exe" "$PWD\scripts\Setup-ReceiptFixture.cs"
           if($LASTEXITCODE){throw 'Cannot compile inert payload'}
           Get-FileHash installer/DropSpace.iss
       - name: Compile the unchanged production installer entry and its ten language files
