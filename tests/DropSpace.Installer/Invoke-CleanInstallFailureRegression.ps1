@@ -94,10 +94,8 @@ $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $outpu
 if ($GenerateOnly) { Write-Output $harnessPath; return }
 if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw 'Execution requires isolated Windows; use -GenerateOnly elsewhere.' }
 if (!$CompilerPath -or !(Test-Path -LiteralPath $CompilerPath)) { throw 'Supply -CompilerPath pointing to the pinned Inno Setup 7.0.2 ISCC.exe.' }
-$version = [Diagnostics.FileVersionInfo]::GetVersionInfo((Resolve-Path -LiteralPath $CompilerPath).Path).ProductVersion
-if ($version -notmatch '^7\.0\.2(?:\D|$)') { throw "Expected pinned Inno Setup 7.0.2; found $version" }
-& $CompilerPath "/O$outputPath" '/Fcleanup-harness' $harnessPath
-if ($LASTEXITCODE -ne 0) { throw "Inno compilation failed: $LASTEXITCODE" }
+. (Join-Path $PSScriptRoot 'Compile-Harness.ps1')
+$manifest.compilerVersion = Build-CleanInstallHarness -Compiler $CompilerPath -Source $harnessPath -Output $outputPath
 $exePath = Join-Path $outputPath 'cleanup-harness.exe'
 $runResults = @()
 foreach ($outcome in @('failure','success')) {
