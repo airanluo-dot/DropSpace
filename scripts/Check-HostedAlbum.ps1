@@ -40,7 +40,13 @@ try {
     Start-Sleep -Milliseconds 150
   }
   $env:DROPSPACE_TEST_DATA_ROOT=$root
-  $env:DROPSPACE_LYRICS_TRACE=$trace
+  $timingOnly=$env:PROBE_MODE -in 'playback-start','playback-surfaces' -and $env:REFERENCE_PLAYER -ne 'yes'
+  if($timingOnly){
+    $env:DROPSPACE_PLAYBACK_TRACE=$trace
+    $env:DROPSPACE_LYRICS_TRACE="$root/verbose.jsonl"
+  }else{
+    $env:DROPSPACE_LYRICS_TRACE=$trace
+  }
   $app=Start-Process -PassThru -FilePath $Candidate -WorkingDirectory (Split-Path $Candidate) -ArgumentList @('--test-mode','--smoke-language','en-US')
   while(!(Test-Path $trace) -or !(Select-String -Path $trace -Pattern '"request":"playback"' -Quiet)){
     if($app.HasExited -or $albumWatch.Elapsed.TotalSeconds -gt 70){throw 'No playback frames'}
@@ -129,6 +135,15 @@ try {
   }
   if(!$publisher.HasExited){$publisher.Kill($true);$publisher.WaitForExit()}
   if(Test-Path $trace){
+    if($timingOnly){
+      if(Test-Path "$root/verbose.jsonl"){throw 'Timing-only mode unexpectedly created a verbose trace'}
+      $rows=@(Get-Content $trace)
+      if(!($rows.Count -gt 50) -or ($rows | Where-Object {$_ -notlike '*"request":"playback"*' -or $_ -match 'Transport [0-9]|Frozen Fixture|HostedSession|QA Session|Track [0-9]|localLrcDirectory|TrackTitle|candidateId|[A-Z]:\\'})){
+         throw 'Unexpected lookup metadata, path, lyric text or empty timing trace'
+      }
+      if(!($rows|Where-Object {$_ -match '"heldReports":[1-9]'})){throw 'No provisional reports observed during timed disturbances'}
+      @{Rows=$rows.Count;NoMetadata=$true;HeldReadings=$true;NoOtherFile=$true}|ConvertTo-Json|Set-Content "$target/privacy.json"
+    }
     $numbers=Get-Content $trace | Where-Object {$_ -like '*"request":"playback"*'}
     $numbers|Set-Content "$target/playback.jsonl"
     ./scripts/Measure-LyricsTrace.ps1 -Path $trace|Set-Content "$target/timing.json"

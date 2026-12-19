@@ -17,6 +17,7 @@ on:
           - playback-profile
           - playback-pair
           - playback-surfaces
+          - playback-surfaces-reference
           - playback-apple
           - playback-start
           - playback-start-reference
@@ -63,7 +64,8 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 27
     env:
-      PROBE_MODE: ${{ inputs.platform == 'playback-start-reference' && 'playback-start' || inputs.platform }}
+      PROBE_MODE: ${{ inputs.platform == 'playback-start-reference' && 'playback-start' || inputs.platform == 'playback-surfaces-reference' && 'playback-surfaces' || inputs.platform }}
+      REFERENCE_PLAYER: ${{ endsWith(inputs.platform, '-reference') && 'yes' || 'no' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -72,13 +74,13 @@ jobs:
         with:
           dotnet-version: 10.0.401
       - name: Select exact previous application tree
-        if: inputs.platform == 'playback-start-reference'
+        if: endsWith(inputs.platform, '-reference')
         shell: pwsh
         run: |
           $baseline='fb39d5cdd84e5ad43c816af272260a5f91b49f55'
           git fetch --no-tags --depth=1 origin $baseline
           if($LASTEXITCODE){throw 'Missing baseline'}
-          git restore --source=$baseline --staged --worktree -- src
+          git restore --source=$baseline --staged --worktree -- src RELEASE_VERSION localization/release-history.json
           if($LASTEXITCODE){throw 'Cannot stage baseline'}
           git diff --exit-code $baseline -- src
           if($LASTEXITCODE){throw 'Baseline does not match'}
@@ -175,7 +177,7 @@ jobs:
           ./scripts/Check-HostedAlbum.ps1 -Candidate "$PWD/.local/app/DropSpace.exe"
           Get-Content receipts/album/timing.json
       - name: Tap, drag, UI Automation and switching to an untimed track
-        if: always() && inputs.platform != 'playback-surfaces' && inputs.platform != 'playback-profile' && !startsWith(inputs.platform, 'playback-start') && steps.samples.outcome != 'skipped'
+        if: always() && !startsWith(inputs.platform, 'playback-surfaces') && inputs.platform != 'playback-profile' && !startsWith(inputs.platform, 'playback-start') && steps.samples.outcome != 'skipped'
         shell: pwsh
         run: |
           ./scripts/Check-LyricTap.ps1 -Candidate "$PWD/.local/app/DropSpace.exe"
