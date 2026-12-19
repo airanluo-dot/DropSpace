@@ -6,9 +6,9 @@ public sealed partial class MediaPlaybackClock
     // their timestamps keep increasing. A contradictory sample is provisional
     // for at most one short burst. Keep interpolating the accepted position.
     private static readonly TimeSpan OpeningWindow = TimeSpan.FromSeconds(12);
-    // Allow the next regular report to displace a retiring song. A
-    // potential external reposition on this song gets a shorter window.
-    private static readonly TimeSpan OutgoingWindow = TimeSpan.FromMilliseconds(1250);
+    // Wait at most one integer report plus delivery jitter for an old
+    // counter. A distinct confirmation can resolve an external move sooner.
+    private static readonly TimeSpan CounterWindow = TimeSpan.FromMilliseconds(1250);
     private static readonly TimeSpan JumpWindow = TimeSpan.FromMilliseconds(550);
     private sealed record AppleHandoff(MediaTimelineSnapshot Outgoing, string Title, long At, bool AwaitingTitle);
     private AppleHandoff? _appleHandoff;
@@ -43,6 +43,9 @@ public sealed partial class MediaPlaybackClock
             {
                 // If the change proves genuine, repeated integer stamps must
                 // not charge the confirmation interval a second time.
+                if (next.PlaybackState == MediaPlaybackState.Playing && next.IsSameTrack(_session) &&
+                    next.Timeline.LastUpdated - _provisional.Timeline.LastUpdated >= TimeSpan.FromMilliseconds(200))
+                    _confirmationWindow = JumpWindow;
                 next = next with { Timeline = _provisional.Timeline };
             }
             if (_time.GetElapsedTime(_provisionalAt, tick) < _confirmationWindow)
@@ -83,12 +86,12 @@ public sealed partial class MediaPlaybackClock
             // Accept late corrections to the duration, but verify a return to
             // the exact *outgoing* length or the other song's running counter.
             if (sameTitle && previous.Duration > TimeSpan.Zero && previous.Duration == current.Duration &&
-                !MediaSessionSnapshot.DurationsAgree(current.Duration.TotalSeconds, active.Duration.TotalSeconds)) return OutgoingWindow;
+                !MediaSessionSnapshot.DurationsAgree(current.Duration.TotalSeconds, active.Duration.TotalSeconds)) return CounterWindow;
             if (!sameTitle && next.TrackTitle == change.Title && current.Position == active.Position &&
-                current.Position > current.Start && current.LastUpdated == active.LastUpdated) return OutgoingWindow;
+                current.Position > current.Start && current.LastUpdated == active.LastUpdated) return CounterWindow;
             if ((sameTitle || next.TrackTitle == change.Title) && current.Position.TotalSeconds > shown + 2 &&
                 current.Position >= previous.Position && current.Position - previous.Position <= elapsed + TimeSpan.FromSeconds(1))
-                return OutgoingWindow;
+                return CounterWindow;
         }
 
         if (!sameTitle) return TimeSpan.Zero;
@@ -99,10 +102,10 @@ public sealed partial class MediaPlaybackClock
             next.AlbumArtist.Length == 0 && _session.AlbumArtist.Length != 0 ||
             next.TrackNumber == 0 && _session.TrackNumber > 0) return JumpWindow;
 
-        var established = _appleHandoff is null || _time.GetElapsedTime(_appleHandoff.At, tick) > OutgoingWindow;
-        var changed = current.Position < active.Position ||
-            next.PlaybackState == MediaPlaybackState.Unknown && current.Position <= active.Position ||
-            established && (_restampedSecond || active.Position > active.Start) && current.Position.TotalSeconds > shown + 2;
-        return changed ? JumpWindow : TimeSpan.Zero;
+        var established = _appleHandoff is null || _time.GetElapsedTime(_appleHandoff.At, tick) > CounterWindow;
+        if (current.Position < active.Position ||
+            next.PlaybackState == MediaPlaybackState.Unknown && current.Position <= active.Position) return CounterWindow;
+        return established && (_restampedSecond || active.Position > active.Start) && current.Position.TotalSeconds > shown + 2
+            ? JumpWindow : TimeSpan.Zero;
     }
 }

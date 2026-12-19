@@ -285,9 +285,9 @@ public sealed partial class MediaPlaybackClock(TimeProvider? timeProvider = null
         // read, not several seconds before the user skipped.
         var positionChangedWithoutTimestamp =
             (previousReport?.LastUpdated == timeline.LastUpdated && previousReport.Position != timeline.Position) ||
-            (apple && handoff && outgoing is not null &&
-                (timeline.LastUpdated <= outgoing.LastUpdated || timeline.Position == timeline.Start &&
-                    session.LastUpdated - timeline.LastUpdated >= TimeSpan.FromSeconds(1)));
+            apple && handoff && outgoing is not null && timeline.LastUpdated <= outgoing.LastUpdated ||
+            apple && (!sameTrack || handoff) && timeline.Position == timeline.Start &&
+                session.LastUpdated - timeline.LastUpdated >= TimeSpan.FromSeconds(1);
         // A paused sample does not age out. Some SMTC publishers also keep their timestamp
         // fixed while publishing new positions, including after an explicit seek.
         var validTimelineTimestamp = timeline.LastUpdated.Year >= 2000 && timeline.LastUpdated <= now.AddMinutes(5) &&
@@ -380,6 +380,19 @@ public sealed partial class MediaPlaybackClock(TimeProvider? timeProvider = null
         if (!late || !continuing)
             _restampedSecond = continuing && wholeSecond && native && previousNative is not null &&
                 previousNative.Position == timeline.Position && (_restampedSecond || timeline.LastUpdated > previousNative.LastUpdated);
+        // A new session can sit at zero while Apple buffers audio. Repeated
+        // fresh zeros beyond the first whole second bound the initial phase.
+        // Slow the displayed clock toward that bound without rewinding it.
+        if (apple && continuing && native && !nativeChanged && timeline.PlaybackRate == 1 &&
+            timeline.Position == timeline.Start && previousNative is not null && timeline.LastUpdated > previousNative.LastUpdated)
+        {
+            var excess = position - timeline.Start.TotalSeconds - 1;
+            if (excess > .25 && excess + lead <= 2)
+            {
+                position -= excess;
+                lead += excess;
+            }
+        }
         if (native && (nativeChanged || observedSeek))
         {
             var interpolated = position;
@@ -420,6 +433,7 @@ public sealed partial class MediaPlaybackClock(TimeProvider? timeProvider = null
                 // observation is consistent with any phase inside that second,
                 // even after sparse updates.
                 if (!observedSeek && wholeSecond && previousNative is not null &&
+                    !(appleSeconds && lead > 0 && previousNative.Position == previousNative.Start) &&
                     _session.PlaybackState == MediaPlaybackState.Playing && advance >= 0 &&
                     (advance <= 1 || previousNative.Position.Ticks % TimeSpan.TicksPerSecond == 0))
                 {

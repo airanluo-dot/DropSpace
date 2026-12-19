@@ -932,4 +932,66 @@ public sealed class PlaybackReplayTests
         Assert.AreEqual(timeline.Start, timeline.SeekPosition(-1));
         Assert.AreEqual(timeline.End, timeline.SeekPosition(1000));
     }
+
+    [TestMethod]
+    public void AFullIntervalBetweenTheBadAndGoodSamplesCannotShiftTheRestOfTheSong()
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        clock.Update(time.Read(185));
+        time.At = .2;
+        void Publish(int seconds) => clock.Update(time.Read(seconds, length: 210) with { TrackTitle = "B", CanSeek = false });
+        Publish(0);
+        for (int i = 1; i <= 6; i++)
+        {
+            time.At = .2 + i;
+            Publish(i);
+            time.At += .1;
+            Publish(0);
+            time.At += .04;
+            Publish(0);
+            time.At = .2 + i + .8;
+            clock.ResolveProvisionalSample();
+            Assert.AreEqual(i + .8, clock.Position.TotalSeconds, .001);
+            time.At += .1;
+            Publish(i);
+        }
+        for (int i = 7; i <= 180; i++)
+        {
+            time.At = .2 + i + .9;
+            Publish(i);
+            Assert.AreEqual(i + .9, clock.Position.TotalSeconds, .001, $"at {i}s");
+        }
+    }
+
+    [TestMethod]
+    public void AStaleZeroOnAttachCannotStartAppleMusicHalfwayThroughAVerse()
+    {
+        var time = new Replay { At = 32 };
+        var clock = new MediaPlaybackClock(time);
+        clock.Update(time.Read(0, stamp: 0));
+        Assert.AreEqual(TimeSpan.Zero, clock.Position);
+        time.At += 1;
+        clock.Update(time.Read(1));
+        Assert.AreEqual(1, clock.Position.TotalSeconds, .001);
+    }
+
+    [TestMethod]
+    public void RepeatedInitialZerosAndALateStartSettleOnTheNextPlayingSeconds()
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        var previous = TimeSpan.Zero;
+        for (int i = 0; i <= 500; i++)
+        {
+            time.At = i / 100d;
+            if (i <= 200 && i % 20 == 0) clock.Update(time.Read(0));
+            if (i >= 210 && i % 100 == 10) clock.Update(time.Read((i - 110) / 100));
+            var shown = clock.Position;
+            Assert.IsTrue(shown >= previous, $"reversed at {i}");
+            previous = shown;
+            if (i == 245) Assert.IsTrue(shown.TotalSeconds is >= 1 and < 2);
+        }
+        Assert.AreEqual(3.9, clock.Position.TotalSeconds, .05);
+    }
 }
