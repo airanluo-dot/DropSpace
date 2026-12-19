@@ -343,9 +343,13 @@ end;
  Verify (!(Test-Path $root)) 'The confirmed interactive reset clears the data root'
  Write-Host "Target presence normal $(Has-QAEntry $name) orphan $(Has-QAEntry $orphan) unrelated $(Has-QAEntry $other)"
  Verify (!(Has-QAEntry $name) -and !(Has-QAEntry $orphan) -and (Has-QAEntry $other)) 'Only the exact app translation target format is cleared, including an orphan'
- Verify ((Get-ItemProperty $startup).$keepName -eq 'Keep' -and !(Get-ItemProperty $startup).DropSpace) 'Only DropSpace startup state was cleared'
+ Verify ((Get-ItemProperty $startup).$keepName -eq 'Keep' -and ((Get-Item $startup).GetValueNames() -notcontains 'DropSpace')) 'Only DropSpace startup state was cleared'
  Verify ([IO.File]::ReadAllText("$outside/keep.txt") -eq 'external') 'External originals survive a nested directory junction and a custom path'
  Verify (Test-Path "$dest/DropSpace.exe") 'New application payload remains installed'
+ if($deep){
+   for ($attempt=0;$attempt -lt 30 -and @(Get-Content $env:DROPSPACE_QA_LAUNCHES).Count -eq $launches;$attempt++){Start-Sleep -Milliseconds 100}
+   Verify (@(Get-Content $env:DROPSPACE_QA_LAUNCHES).Count -eq ($launches+1) -and (Get-Content $env:DROPSPACE_QA_LAUNCHES -Tail 1) -eq 'interactive') 'Successful retry launches the receipt fixture once'
+ }
  $null=New-Item -ItemType Directory "$root/data"
  [IO.File]::WriteAllText("$root/data/marker.txt","keep")
  Wiz-Start 'again' @()
