@@ -14,6 +14,7 @@ on:
           - share-worker
           - setup-checks
           - setup-wizard
+          - setup-edges
 
 permissions:
   contents: read
@@ -94,8 +95,19 @@ jobs:
         run: |
           ./tests/DropSpace.Installer/Invoke-CleanInstallNativeRegression.ps1 -InstallerSource "$PWD/installer/DropSpace.iss" -InnoCompiler "$PWD/artifacts/tools/inno-7.0.2/ISCC.exe" -OutputDirectory "$PWD/receipts/native"
           Get-Content receipts/native/native-results.json
+      - name: Verify actual preceding installer for upgrade and downgrade
+        if: inputs.platform == 'setup-edges'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.4.0-beta.7 -p DropSpaceSetup.exe -D .local/previous
+          if ($LASTEXITCODE -or (Get-FileHash .local/previous/DropSpaceSetup.exe).Hash.ToLowerInvariant() -cne '2571cc37c32c44eabde99e2af7c95adf3cc1f646dff230c34b6208109466386f'){
+            throw 'Baseline installer missing or changed'
+          }
+          "DROPSPACE_QA_DEEP=yes" >> $env:GITHUB_ENV
       - name: Run isolated wizard, update, retry and uninstall
-        if: always() && steps.wizard.outcome == 'success' && inputs.platform == 'setup-wizard'
+        if: always() && steps.wizard.outcome == 'success' && (inputs.platform == 'setup-wizard' || (inputs.platform == 'setup-edges' && env.DROPSPACE_QA_DEEP == 'yes'))
         shell: pwsh
         run: |
           $env:DROPSPACE_QA_LAUNCHES="$PWD/receipts/launches.txt"

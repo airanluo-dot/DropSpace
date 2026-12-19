@@ -11,6 +11,18 @@ function Install-Silent([string[]]$Params){
  if(!$job.WaitForExit(70000)-or $job.ExitCode){throw "Install failed $($job.ExitCode)"}
  if(!(Test-Path "$dest/DropSpace.exe") -or !(Test-Path "$root/data/marker.txt")){throw 'Missing payload or user data'}
 }
+$deep=$env:DROPSPACE_QA_DEEP -eq 'yes'
+if($deep) {
+    $oldInstaller="$PWD/.local/previous/DropSpaceSetup.exe"
+    $currentInstaller=$File
+    $File=$oldInstaller
+    Install-Silent @('/TASKS=')
+    if ((Get-ItemProperty 'HKCU:\Software\DropSpace\Install').VersionCode -ne 104000007) {throw 'Old Setup did not install'}
+    $File=$currentInstaller
+    [IO.File]::WriteAllText("$root/data/from-public-beta7.txt","keep")
+    $null=New-Item -ItemType Directory "$root/future"
+    [IO.File]::WriteAllText("$root/future/data.bin","unknown")
+}
 Install-Silent @('/TASKS=cleaninstall')
 Install-Silent @('/TASKS=cleaninstall','/UPDATE')
 @{safe=$true}|ConvertTo-Json|Set-Content receipts/silent.json
@@ -187,6 +199,139 @@ $null=New-Item -Type Directory $outside
 $null=New-Item -ItemType Junction -Path "$root/data/link" -Target $outside
 [IO.File]::WriteAllText("$root/data/settings.json",(@{lyrics=@{localLrcDirectory=$outside}}|ConvertTo-Json))
 try{
+# Only runs inside Verify-SetupChoice.ps1 on a disposable hosted desktop.
+if ($deep) {
+ $installKey='HKCU:\Software\DropSpace\Install'
+ $originalFile=$File
+ $originalDest=$dest
+ $before=(Get-ItemProperty $installKey)
+ Verify ($before.VersionCode -eq 104000008) 'Installed version is the Beta 8 candidate after upgrading the public Beta 7 installer'
+ $fromBeta7=Test-Path "$root/data/from-public-beta7.txt"
+ Verify ($fromBeta7 -and (Test-Path "$root/future/data.bin")) 'Actual upgrade preserves existing and unknown data'
+
+ # A normal downgrade is refused even before the wizard is constructed.
+ $downgrade=Start-Process -FilePath $oldInstaller -PassThru -ArgumentList @('/LANG=english',('/DIR="{0}"' -f $dest),'/NORESTART')
+ $rejected=$false
+ for($n=0;$n -lt 160 -and !$downgrade.HasExited;$n++){
+   foreach($d in [UserWizard]::Visible([IntPtr]::Zero,0)){
+      if([UserWizard]::Kind($d) -ne '#32770'){continue}
+      $owner=[UserWizard]::Pid($d)
+      $child=Get-CimInstance Win32_Process -Filter "ProcessId=$owner"
+      if($owner -ne $downgrade.Id -and $child.ParentProcessId -ne $downgrade.Id){continue}
+      $labels=@(Wiz-Children $d|ForEach-Object{[UserWizard]::Caption($_)})
+      if(($labels -join '|') -notmatch 'blocked this downgrade'){continue}
+      Wiz-Image $d 'downgrade'
+      Wiz-Click (Wiz-Button $d '^OK$')
+      $rejected=$true
+      break
+   }
+   if($rejected){break}
+   Start-Sleep -Milliseconds 120
+ }
+ Verify ($rejected -and $downgrade.WaitForExit(10000) -and $downgrade.ExitCode -ne 0) 'Older installer blocks the downgrade'
+ Verify ((Get-ItemProperty $installKey).VersionCode -eq 104000008 -and (Has-QAEntry $name) -and (Test-Path "$root/data/marker.txt")) 'Blocked downgrade preserves version, credential and data'
+ $File=$oldInstaller
+ Install-Silent @('/ALLOWDOWNGRADE=1','/TASKS=cleaninstall')
+ Verify ((Get-ItemProperty $installKey).VersionCode -eq 104000007 -and (Has-QAEntry $name) -and (Test-Path "$root/future/data.bin")) 'Explicit downgrade does not choose clean install'
+ $File=$originalFile
+ Install-Silent @('/TASKS=cleaninstall','/UPDATE')
+ Verify ((Get-ItemProperty $installKey).VersionCode -eq 104000008 -and (Has-QAEntry $name) -and (Test-Path "$root/future/data.bin")) 'Updating Beta 7 to Beta 8 keeps settings and credentials'
+
+ # The missing app location resolves under the data root through a junction.
+ $aliasPath=Join-Path $work 'alias'
+ $null=New-Item -ItemType Junction -Path $aliasPath -Target $root
+ $dest=Join-Path $aliasPath 'new-dir\nested-app'
+ try{
+   Wiz-Start 'linked' @()
+   Wiz-Ready 'linked' $true
+   Wiz-Dialog 'linked' 6
+   Start-Sleep -Milliseconds 500
+   Wiz-Image $form 'linked-blocked'
+   $labels=@(Wiz-Children $form|ForEach-Object{[UserWizard]::Caption($_)})
+   Verify ((($labels -join '|') -match 'cannot safely clear') -and !(Test-Path "$root/new-dir") -and (Test-Path "$root/data/marker.txt") -and (Has-QAEntry $name)) 'Planned directory under linked root blocked before writing files'
+   $after=(Get-ItemProperty $installKey)
+   Verify ($after.InstallPath -eq $before.InstallPath -and $after.VersionCode -eq $before.VersionCode) 'Failed preflight does not replace the registered install path or version'
+   Wiz-Click (Wiz-Button $form '^Cancel$')
+   for($n=0;$n -lt 25 -and !$job.HasExited;$n++){
+     foreach($d in [UserWizard]::Visible([IntPtr]::Zero,$owner)){
+       if([UserWizard]::Kind($d) -ne '#32770'){continue}
+       $yes=Wiz-Button $d '^Yes$'
+       if($yes -ne [IntPtr]::Zero){Wiz-Click $yes;break}
+     }
+     Start-Sleep -Milliseconds 120
+   }
+   Verify ($job.WaitForExit(5000) -and $job.ExitCode -ne 0) 'Preflight refusal cannot return a successful install'
+ }finally{
+   $dest=$originalDest
+   [IO.Directory]::Delete($aliasPath)
+ }
+
+ # A test-only wrapper acquires an exclusive handle on the synthetic profile
+ # between the real preflight and the real Inno DelTree. No extra Setup flags.
+ $production=[IO.File]::ReadAllText("$PWD/installer/DropSpace.iss")
+ $hook=@'
+function RemoveWithHeldProfile(const Data: String): Boolean;
+var
+  Lock: HANDLE;
+begin
+  Result := False;
+  Lock := OpenDataPath(AddBackslash(Data) + 'AiLyrics\Connections\@@ID@@.bin',
+    $80000000, 0, 0, 3, 0, 0);
+  if Lock = HANDLE(-1) then RaiseException('The fixture could not acquire its lock');
+  try
+    Log('Private QA profile locked during actual DelTree');
+    Result := DelTree(Data, True, True, True);
+  finally
+    CloseKernelHandle(Lock);
+  end;
+end;
+
+'@
+ $hook=$hook.Replace('@@ID@@',$profileId)
+ $changed=$production.Replace('if not DelTree(Data, True, True, True) then Exit;', 'if not RemoveWithHeldProfile(Data) then Exit;')
+ if ($changed -eq $production) {throw 'Missing production delete call'}
+ $changed=$changed.Replace('function ClearLocalData: Boolean;', $hook+'function ClearLocalData: Boolean;')
+ [IO.File]::WriteAllText("$PWD/installer/QAFailure.iss",$changed,[Text.UTF8Encoding]::new($true))
+ . ./scripts/ReleaseVersion.ps1
+ $release=Get-DropSpaceReleaseInfo (Get-Content RELEASE_VERSION -Raw).Trim()
+ $cmd=@("/DAppVersion=$($release.SemanticVersion)","/DVersionInfoVersion=$($release.FileVersion)","/DVersionCode=$($release.VersionCode)","/DSourceExe=$PWD/.local/Payload.exe","/DOutputDir=$PWD/.local",'/DOutputBaseFilename=HeldProfile',"$PWD/installer/QAFailure.iss")
+ & "$PWD/artifacts/tools/inno-7.0.2/ISCC.exe" @cmd
+ if($LASTEXITCODE){throw 'Failed to bind temporary lock to test copy'}
+ $File="$PWD/.local/HeldProfile.exe"
+ $launches=@(Get-Content $env:DROPSPACE_QA_LAUNCHES).Count
+ Wiz-Start 'partial' @()
+ Wiz-Ready 'partial' $true
+ Wiz-Dialog 'partial' 6
+ $seen=$false
+ for($n=0;$n -lt 90 -and !$job.HasExited;$n++){
+   foreach($d in [UserWizard]::Visible([IntPtr]::Zero,$owner)){
+     if([UserWizard]::Kind($d) -ne '#32770'){continue}
+     $labels=@(Wiz-Children $d|ForEach-Object{[UserWizard]::Caption($_)})
+     if(($labels -join '|') -notmatch 'Could not clear all DropSpace data'){continue}
+     Wiz-Image $d 'partial-alert'
+     Wiz-Click (Wiz-Button $d '^OK$')
+     $seen=$true;break
+   }
+   if($seen){break}
+   Start-Sleep -Milliseconds 150
+ }
+ Verify $seen 'Partial removal visibly reports failure'
+ if(!$job.HasExited){
+   Wiz-Image $form 'partial-finish'
+   $done=Wiz-Button $form '^Finish$'
+   if($done -ne [IntPtr]::Zero){Wiz-Click $done}
+ }
+ Verify ($job.WaitForExit(10000) -and $job.ExitCode -eq 9) 'Interactive incomplete cleanup exits 9'
+ Verify ((Get-Content "$work/partial.log" -Raw).Contains('Private QA profile locked during actual DelTree')) 'The real post-install removal met the file lock'
+ Verify ((Test-Path "$root/AiLyrics/Connections/$profileId.bin") -and !(Test-Path "$root/future/data.bin")) 'The held profile survived a real partial tree deletion'
+ Verify ((Has-QAEntry $name) -and (Has-QAEntry $orphan) -and (Get-ItemProperty $startup).DropSpace -eq 'TestOnly') 'Partial deletion leaves both test keys and startup intact'
+ Verify ([IO.File]::ReadAllText("$outside/keep.txt") -eq 'external') 'Partial deletion kept the junction target'
+ Verify (@(Get-Content $env:DROPSPACE_QA_LAUNCHES).Count -eq $launches) 'No real application launch was requested after the error'
+ $File=$originalFile
+ $null=New-Item -ItemType Directory "$root/data" -Force
+ [IO.File]::WriteAllText("$root/data/marker.txt","keep")
+ if(!(Test-Path "$root/data/link")){ $null=New-Item -ItemType Junction -Path "$root/data/link" -Target $outside }
+}
  Wiz-Start 'interactive' @()
  Wiz-Ready 'interactive' $true
  Wiz-Dialog 'decline' 7
