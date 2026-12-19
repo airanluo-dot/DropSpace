@@ -16,6 +16,7 @@ on:
           - playback-preview
           - playback-profile
           - playback-pair
+          - playback-surfaces
           - playback-apple
           - playback-start
           - playback-start-reference
@@ -60,7 +61,7 @@ jobs:
     name: Independent Windows transport and playback checks
     if: startsWith(inputs.platform, 'playback-') && github.ref == 'refs/heads/verify/windows-beta8-playback'
     runs-on: windows-2025
-    timeout-minutes: 23
+    timeout-minutes: 27
     env:
       PROBE_MODE: ${{ inputs.platform == 'playback-start-reference' && 'playback-start' || inputs.platform }}
     steps:
@@ -105,7 +106,7 @@ jobs:
         shell: pwsh
         run: |
           [IO.File]::WriteAllText("$PWD/.local/preview-id",[guid]::NewGuid().ToString('N'))
-          if($env:PROBE_MODE -in 'playback-profile','playback-apple','playback-start','playback-pair'){
+          if($env:PROBE_MODE -in 'playback-profile','playback-apple','playback-start','playback-pair','playback-surfaces'){
             python scripts/Probe-Events.py
             if ($LASTEXITCODE) {throw 'Probe failed to instrument preview'}
           }
@@ -169,12 +170,12 @@ jobs:
         shell: pwsh
         run: |
           $env:PROBE_EVENTS = if ($env:PROBE_MODE -eq 'playback-profile') {'yes'}else{'no'}
-          $env:PROBE_APPLE = if ($env:PROBE_MODE -in 'playback-apple','playback-start') {'yes'}else{'no'}
+          $env:PROBE_APPLE = if ($env:PROBE_MODE -in 'playback-apple','playback-start','playback-surfaces') {'yes'}else{'no'}
           $env:PROBE_COUNTERS = "$PWD/receipts/events.jsonl"
           ./scripts/Check-HostedAlbum.ps1 -Candidate "$PWD/.local/app/DropSpace.exe"
           Get-Content receipts/album/timing.json
       - name: Tap, drag, UI Automation and switching to an untimed track
-        if: always() && inputs.platform != 'playback-profile' && !startsWith(inputs.platform, 'playback-start') && steps.samples.outcome != 'skipped'
+        if: always() && inputs.platform != 'playback-surfaces' && inputs.platform != 'playback-profile' && !startsWith(inputs.platform, 'playback-start') && steps.samples.outcome != 'skipped'
         shell: pwsh
         run: |
           ./scripts/Check-LyricTap.ps1 -Candidate "$PWD/.local/app/DropSpace.exe"

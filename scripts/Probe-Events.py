@@ -75,7 +75,7 @@ for item in p.parent.glob("MediaPlaybackClock*.cs"):
     public static int ProbeCount, SimulationCount;""")
     item.write_text(code)
 
-if os.environ.get("PROBE_MODE")=="playback-start":
+if os.environ.get("PROBE_MODE") in ("playback-start", "playback-surfaces"):
     # Preserve the production trace size ceiling. In this test only collect
     # frame telemetry. 282-row lyric detail records can fill it very quickly.
     p=Path('src/DropSpace.Infrastructure/Lyrics/LyricsRequestTrace.cs')

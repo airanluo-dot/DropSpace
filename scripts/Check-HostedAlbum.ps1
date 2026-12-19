@@ -12,6 +12,13 @@ $settings=@{
  IslandAppearance=@{Resident=$false;MaterialStyle=0;CompactScale=1;ExpandedScale=1}
  IslandActivity=@{EnableMediaActivity=$false;ShowSpectrum=$false;ShowProgress=$true;ShowLyricsInCompact=$true}
 }
+$surfaces=$env:PROBE_MODE -eq 'playback-surfaces'
+$observer=$null
+$second=[IntPtr]::Zero
+if ($surfaces) {
+  $settings.IslandActivity.EnableMediaActivity=$true
+  $settings.IslandAppearance.HideWhileMusicWindowVisible=$true
+}
 $settings|ConvertTo-Json -Depth 6|Set-Content "$root/data/settings.json" -Encoding utf8NoBOM
 foreach($number in 1..12){
   $song=("{0:d2}" -f $number)
@@ -43,15 +50,35 @@ try {
   $handle=[OwnScreen]::FindOwnedWindow($app.Id)
   if($handle -eq 0){throw 'Missing main window'}
   $null=[OwnScreen]::ShowWindowAsync($handle,3);$null=[OwnScreen]::SetForegroundWindow($handle)
+  $main=$handle
+  if($surfaces){
+    powershell.exe -NoProfile -STA -File ./scripts/Open-HostedMusicWindow.ps1 -Process $app.Id -Main $main.ToInt64() -Dest "$root/second.txt"
+    if($LASTEXITCODE){throw 'Cannot open second window'}
+    $second=[IntPtr][long]([IO.File]::ReadAllText("$root/second.txt"))
+    $null=[OwnScreen]::ShowWindowAsync($main,6)
+    $null=[OwnScreen]::ShowWindowAsync($second,3)
+    $null=[OwnScreen]::SetForegroundWindow($second)
+    $handle=$second
+    $observer=Start-Process -WindowStyle Hidden -PassThru -FilePath powershell.exe -ArgumentList @('-NoProfile','-STA','-File',"$PWD/scripts/Measure-HostedSurfaces.ps1",'-Owner',$app.Id,'-Main',$main.ToInt64(),'-Window',$second.ToInt64(),'-Folder',$target)
+    Start-Sleep -Seconds 3
+  }
   Set-Content "$target/start.txt" 'begin'
   $albumWatch.Restart()
   $last=-60
   $hidden=$false
-  while(!$app.HasExited -and !$publisher.HasExited -and $albumWatch.Elapsed.TotalMinutes -lt 8) {
+  while(!$app.HasExited -and !$publisher.HasExited -and $albumWatch.Elapsed.TotalMinutes -lt 14) {
     if (Test-Path "$target/sample.json"){
       $request=Get-Content "$target/sample.json" -Raw | ConvertFrom-Json
       [IO.File]::Delete("$target/sample.json")
       $key=('{0:d2}-{1:d3}' -f $request.track,$request.seconds)
+      if($surfaces -and ($request.action -in 'main','window')){
+         $handle=if($request.action -eq 'main'){$main}else{$second}
+         $inactive=if($request.action -eq 'main'){$second}else{$main}
+         $null=[OwnScreen]::ShowWindowAsync($handle,3)
+         $null=[OwnScreen]::SetForegroundWindow($handle)
+         $null=[OwnScreen]::ShowWindowAsync($inactive,6)
+         [IO.File]::AppendAllText("$target/surfaces.jsonl",(($request|ConvertTo-Json -Compress)+[Environment]::NewLine))
+      }
       switch($request.action){
         'hide' {
           $null=[OwnScreen]::ShowWindowAsync($handle,6)
@@ -90,6 +117,11 @@ try {
   }
   if($app.HasExited -or !$publisher.HasExited -or $publisher.ExitCode -ne 0 -or $count -lt $(if($env:PROBE_EVENTS -eq 'yes'){4}else{15})){throw 'Review incomplete album'}
 } finally {
+  if($observer){
+     Set-Content "$target/finish-monitor" 'finish'
+     if(!$observer.WaitForExit(6500)){ $observer.Kill($true) }
+  }
+  if($surfaces -and $main){ $handle=$main }
   if($app -and !$app.HasExited){
      if($handle -ne 0){$null=[OwnScreen]::Post($handle,16,0,0)}
      if(!$app.WaitForExit(32000)){ $app.Kill($true);$app.WaitForExit() }

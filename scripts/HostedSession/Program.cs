@@ -91,6 +91,59 @@ try
         }
         // Independent, silent WinRT publisher on an empty hosted desktop.
         // Answer no player-control commands during the hands-off phase.
+        if (Environment.GetEnvironmentVariable("PROBE_MODE") == "playback-surfaces")
+        {
+            Status(MediaPlaybackStatus.Playing);
+            Publish(146,282);
+            await Task.Delay(700);
+            int last=146, priorDuration=282;
+            for (int index=2; index<=5; index++)
+            {
+                var duration=280-5*index;
+                int initial=index==3 ? 3 : 0;
+                if(index!=3)
+                {
+                    Metadata(index.ToString("D2"));
+                    await Task.Delay(100);
+                }
+                Publish(initial,duration);
+                var timer=Stopwatch.StartNew();
+                Emit(new {start=true,index,initial,duration,priorDuration,last});
+                for(int ms=25;ms<=184000;ms+=25)
+                {
+                    await Task.Delay(Math.Max(0,ms-(int)timer.ElapsedMilliseconds));
+                    if(requests.Reader.TryRead(out var seek)){Emit(new{unexpectedSeek=seek});return 7;}
+                    var second=ms/1000;
+                    var tick=ms%1000;
+                    var actual=second+initial;
+                    if(ms is 2450 or 6425 or 8400 or 12350 or 30400 or 60400 or 90400 or 120400 or 164400 or 182400)
+                        Signal(index,ms,"capture");
+                    if(index==3 && ms==450){Publish(initial,duration);Metadata(index.ToString("D2"));}
+                    if(ms is 71000 or 105000 or 146000)Signal(index,ms,ms==105000?"window":"main");
+                    if(ms==178000 && index!=5)Signal(index,ms,index==2?"window":"main");
+                    if(second<=6 && ms>0)
+                    {
+                        if(tick==0)Publish(actual,duration);
+                        if(second>0 && tick is 125 or 175)
+                        {
+                            if(index==2 || index==4 && second%2==0)Publish(0,duration);
+                            else if(index==3 || index==4)Publish(last+second,priorDuration);
+                            else Publish(actual-1,duration);
+                        }
+                    }
+                    // Accurately timed integer reports for the rest of the song,
+                    // 850 ms into their second. A lost phase stays wrong to the end.
+                    if(tick==850 && (index!=5 || second<10 || second%5==0)) Publish(actual,duration);
+                }
+                Emit(new {end=true,index,elapsed=timer.Elapsed.TotalMilliseconds});
+                priorDuration=duration;last=initial+184;
+                Publish(last,priorDuration);
+                await Task.Delay(400);
+            }
+            Status(MediaPlaybackStatus.Stopped);
+            controls.IsEnabled=false;
+            return 0;
+        }
         if (Environment.GetEnvironmentVariable("PROBE_MODE") == "playback-start")
         {
             // Six interruptions per song in the first seven seconds. Normal
