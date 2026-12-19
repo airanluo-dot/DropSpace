@@ -29,7 +29,9 @@ type
 var
   CleanInstallApproved, CleanInstallFailed: Boolean;
   DataPresent, StartupPresent, SafeRoot, FailTree, SilentMode: Boolean;
-  DataEntryCount, TreeCalls: Integer;
+  DataEntryCount, TreeCalls, SearchesClosed: Integer;
+  RootErrorBefore, RootErrorAfter: DWORD;
+  RetainRoot, RootBecameLink: Boolean;
   VersionPresent: Boolean;
   InstalledCode: Cardinal;
   Params: array of String;
@@ -59,7 +61,9 @@ procedure Seed;
 var I: Integer;
 begin
   DataPresent := True; StartupPresent := True; SafeRoot := True;
-  DataEntryCount := 3; TreeCalls := 0;
+  DataEntryCount := 3; TreeCalls := 0; SearchesClosed := 0;
+  RootErrorBefore := 0; RootErrorAfter := 0;
+  RetainRoot := False; RootBecameLink := False;
   FailTree := False; SilentMode := False; VersionPresent := False;
   InstalledCode := 100; SetArrayLength(Params, 0);
   CleanInstallApproved := True; CleanInstallFailed := False;
@@ -85,7 +89,17 @@ begin
 end;
 
 function FakeDirExists(const Path: String): Boolean;
-begin Result := DataPresent; end;
+begin Result := DataPresent and (RootErrorBefore = 0); end;
+
+function FakePathAttributes(Name: String): DWORD;
+begin
+  Result := $FFFFFFFF;
+  if (TreeCalls = 0) and (RootErrorBefore <> 0) then CachedError := RootErrorBefore
+  else if (TreeCalls > 0) and (RootErrorAfter <> 0) then CachedError := RootErrorAfter
+  else if not DataPresent then CachedError := 3
+  else if RootBecameLink then Result := DirectoryAndReparse
+  else Result := $10;
+end;
 
 function FakeDelTree(const Path: String; IsDir, DeleteFiles, DeleteSubdirs: Boolean): Boolean;
 begin
@@ -93,7 +107,7 @@ begin
     profile. This fake intentionally never accesses the real filesystem. }
   TreeCalls := TreeCalls + 1;
   Result := not FailTree;
-  if Result then begin DataPresent := False; DataEntryCount := 0; end
+  if Result and not RetainRoot then begin DataPresent := False; DataEntryCount := 0; end
   else DataEntryCount := 1;
 end;
 
@@ -240,7 +254,10 @@ function FakeFindDataNext(Search: HANDLE; var Item: TDataFindRecord): BOOL;
 begin CachedError := NextStatus; Result := False; end;
 
 function FakeCloseDataSearch(Search: HANDLE): BOOL;
-begin Result := True; end;
+begin
+  SearchesClosed := SearchesClosed + 1;
+  Result := True;
+end;
 
 function FakeFindFirst(Name: String; var Item: TFindRec): Boolean;
 begin
@@ -289,6 +306,40 @@ begin
   FailTree := False;
   ProductionPostInstall(ssPostInstall);
   CheckComplete('tree failure retry');
+
+  Seed;
+  RootErrorBefore := 5;
+  ProductionPostInstall(ssPostInstall);
+  CheckFailed('root inaccessible after preflight');
+  Check((TreeCalls = 0) and DataPresent and Present[0] and Present[1] and StartupPresent,
+    'root lookup failure is not proof that the data is gone');
+  RootErrorBefore := 0;
+  ProductionPostInstall(ssPostInstall);
+  CheckComplete('root access restored');
+
+  Seed;
+  RootBecameLink := True;
+  ProductionPostInstall(ssPostInstall);
+  CheckFailed('root replaced after preflight');
+  Check((TreeCalls = 0) and DataPresent and Present[0] and Present[1] and StartupPresent,
+    'root reparse point is not passed to deletion');
+
+  Seed;
+  RetainRoot := True;
+  ProductionPostInstall(ssPostInstall);
+  CheckFailed('root still present after successful deletion result');
+  Check((TreeCalls = 1) and DataPresent and Present[0] and Present[1] and StartupPresent,
+    'unverified removal keeps the surviving profile usable');
+
+  Seed;
+  RootErrorAfter := 1117;
+  ProductionPostInstall(ssPostInstall);
+  CheckFailed('I/O error verifying root removal');
+  Check(not DataPresent and Present[0] and Present[1] and StartupPresent,
+    'unreadable postcondition does not authorize deleting credentials');
+  RootErrorAfter := 0;
+  ProductionPostInstall(ssPostInstall);
+  CheckComplete('verification retry with absent root');
 
   Seed;
   DeleteFailureTarget := Targets[1]; DeleteFailuresRemaining := 1;
@@ -369,6 +420,7 @@ begin
   Seed;
   NextStatus := 1117;
   Check(not CanRemoveDataTree('MEM:\DropSpace'), 'FindNext I/O error 1117 is rejected');
+  Check(SearchesClosed = 1, 'FindNext failure closes its search handle exactly once');
   Seed;
   NextStatus := 18;
   Check(CanRemoveDataTree('MEM:\DropSpace'), 'FindNext no more files (18) completes the probe');
