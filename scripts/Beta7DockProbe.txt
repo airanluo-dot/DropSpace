@@ -1,0 +1,120 @@
+using DropSpace.App.ViewModels;
+using DropSpace.App.Services.Diagnostics;
+using DropSpace.App.Services;
+using DropSpace.Core.Media;
+using DropSpace.Core.Models;
+using DropSpace.Core.Lyrics;
+using DropSpace.Core.Island;
+using DropSpace.Core.Overlay;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
+using Windows.Foundation;
+using System.Text.Json;
+
+namespace DropSpace.App;
+
+public sealed partial class OverlayWindow
+{
+    internal async Task CaptureAnchors(string output, CancellationToken stop)
+    {
+        var media = _mediaViewModel;
+        var saved = media.Settings;
+        var savedSession = media.Session;
+        var measures=new List<object>();
+        var pixels=new List<object>();
+        var artHost=(Microsoft.UI.Xaml.Controls.Border)MusicCompact.FindName("ArtworkHost");
+        var savedBrush=artHost.Background;
+        artHost.Background=new SolidColorBrush(Microsoft.UI.Colors.Magenta);
+        var lines=new[]{new LyricsLine(TimeSpan.Zero,TimeSpan.FromSeconds(5),"Go",null,[]),
+            new LyricsLine(TimeSpan.FromSeconds(5),TimeSpan.FromSeconds(15),"Wait until the sun is rising over the mountain", null,[])};
+        void Present(OverlayState mode) => ApplySnapshot(_viewModel.Snapshot with { State=mode },
+            true,true,_viewModel.FileDragWakeMode,_viewModel.GetOverlayPlacement(_monitor));
+        void PointTo(int i) {
+            media.Position=lines[i].Start + TimeSpan.FromSeconds(.5);
+            media.SetLyricFrame(new(lines[i],-1,0,1),i);
+        }
+        var rowId="";
+        var phase="";
+        var old=0L;
+        void Collect(object? sender, object args)
+        {
+            if (_taskbarAnchor is not {} a || _nativeRegionController.LastApplied is not {IsEmpty:false} r) return;
+            Rect Box(FrameworkElement el) => el.TransformToVisual(Root).TransformBounds(new Rect(0,0,el.ActualWidth,el.ActualHeight));
+            var meter=Box((FrameworkElement)MusicCompact.FindName("SpectrumBars"));
+            var b=Box(Surface);var c=Box(CompactContentScaleHost);var art=Box((FrameworkElement)MusicCompact.FindName("ArtworkHost"));
+            var t=System.Diagnostics.Stopwatch.GetTimestamp();
+            if (old!=0 && System.Diagnostics.Stopwatch.GetElapsedTime(old,t).TotalMilliseconds<2)return;
+            old=t;
+            measures.Add(new {rowId,phase,slot=new[]{a.AnchorX,a.AnchorY},x=AppWindow.Position.X,y=AppWindow.Position.Y, a.Centered,a.FromRight,a.FromBottom,
+                native=new[]{r.LeftPixels,r.TopPixels,r.WidthPixels,r.HeightPixels},
+                meter=new[]{meter.X,meter.Y,meter.Width,meter.Height},surface=new[]{b.X,b.Y,b.Width,b.Height},content=new[]{c.X,c.Y,c.Width,c.Height},art=new[]{art.X,art.Y,art.Width,art.Height},
+                shift=new[]{SurfaceTransform.TranslateX,SurfaceTransform.TranslateY}, scale=_monitor.Scale,
+                progress=_motion.Current.CompactContent,active=HasActiveFrameSubscription,goal=_compactSurface.Width});
+        }
+        async Task Settle(){
+            await WaitForMotionSettledAsync(stop).WaitAsync(TimeSpan.FromSeconds(4),stop);
+            await Task.Delay(120,stop);
+            Collect(null, EventArgs.Empty);
+        }
+        try{
+            foreach(var pair in new[]{("leading",TaskbarEdge.Bottom),("trailing",TaskbarEdge.Bottom),("centered",TaskbarEdge.Bottom),("top",TaskbarEdge.Top),("side",TaskbarEdge.Left),("right",TaskbarEdge.Right),("reverseSide",TaskbarEdge.Right)})
+            {
+                rowId=pair.Item1;
+                var bar=TaskbarBand.Work(pair.Item2,_monitor);
+                var band=bar with {Inner=bar.Outer-48};
+                var left=rowId is "trailing" or "reverseSide" ? bar.Start+(bar.End-bar.Start)/2+5:bar.Start+44;
+                var layout=new TaskbarLayoutSnapshot(_monitor,pair.Item2,band,true,false,new(left,bar.End-44,null),36,4,4)
+                {ButtonsLeftAligned=rowId=="centered",ControlsMeasured=true};
+                UpdateTaskbarLayout(layout);
+                UpdateTaskbarLayout(layout);
+                media.Settings=saved with {IslandAppearance=saved.IslandAppearance with { TaskbarLeft=true, CenterOnLeftAlignedTaskbar=rowId=="centered", Resident=true },
+                    Lyrics=saved.Lyrics with { Enabled=true, SecondaryLyrics=true },
+                    IslandActivity=saved.IslandActivity with {CompactDynamicWidth=true,ShowArtwork=true,ShowLyricsInCompact=true,ShowSpectrum=true}};
+                media.Session=MediaSessionSnapshot.Empty with { SessionId="controlled",TrackTitle="Silent fixture",SourceAppUserModelId="Fixture", PlaybackState=MediaPlaybackState.Playing, Timeline=new(TimeSpan.Zero,TimeSpan.Zero,TimeSpan.FromMinutes(4),1,DateTimeOffset.UtcNow)};
+                media.Spectrum = new(AudioCaptureMode.ProcessLoopback,[0,.2,.4,.6,.8,1],1);
+                media.SetLyricsDocument(new(lines,LyricsProviderKind.LocalLrc));
+                media.LyricsStatus=LyricsQueryStatus.Found;
+                PointTo(0);
+                _experience.UpdateMedia(true,true,true,3000);
+                _experience.Collapse();
+                phase="short";Present(OverlayState.Compact);await Settle();
+                var slot=_taskbarAnchor!.Value;
+                using var monitor=CancellationTokenSource.CreateLinkedTokenSource(stop);
+                var vertical=pair.Item2 is TaskbarEdge.Left or TaskbarEdge.Right;
+                var x=slot.AnchorX-(slot.FromRight?(vertical?36:76):0);
+                var y=slot.AnchorY-(slot.FromBottom?(vertical?76:36):0);
+                var roi=new BetaUiDesktopBounds(x,y,vertical?36:76,vertical?76:36);
+                var watch=Task.Run(()=>{
+                    while(!monitor.IsCancellationRequested && !slot.Centered){
+                        var bytes=BetaUiDiagnostics.ReadDesktopPixels(roi);
+                        var lo=int.MaxValue;var hi=-1;
+                        var counts=new int[76];
+                        for(int n=0;n<bytes.Length;n+=4){
+                            if(bytes[n]<175||bytes[n+1]>80||bytes[n+2]<175)continue;
+                            var coord=vertical?n/4/roi.Width:n/4%roi.Width;
+                            if(++counts[coord]==8) {lo=Math.Min(lo,coord);hi=Math.Max(hi,coord);}
+                        }
+                        pixels.Add(new{rowId,phase,lo=hi<0?-1:lo,hi});
+                        System.Threading.Thread.Sleep(4);
+                    }
+                });
+                CompositionTarget.Rendering+=Collect;
+                try {
+                    phase="grow";PointTo(1);Present(OverlayState.Compact);await Settle();
+                    phase="shrink";PointTo(0);Present(OverlayState.Compact);await Settle();
+                    phase="hold";PointTo(1);Present(OverlayState.Compact);await Task.Delay(90,stop);
+                    phase="reverse";PointTo(0);Present(OverlayState.Compact);await Settle();
+                    monitor.Cancel();await watch;
+                    phase="open";_experience.Open(IslandPage.Widgets);Present(OverlayState.Expanded);await Settle();
+                    phase="close";_experience.Collapse();Present(OverlayState.Compact);await Settle();
+                }finally{monitor.Cancel();await watch;CompositionTarget.Rendering-=Collect;}
+            }
+        }finally{
+            artHost.Background = savedBrush;
+            await File.WriteAllTextAsync(Path.Combine(output,"pixels.json"),JsonSerializer.Serialize(pixels));
+            _experience.UpdateMedia(false,false,false,3000);
+            media.SetLyricsDocument(LyricsDocument.Empty);media.Lyrics=LyricsHighlightFrame.Empty;media.Session=savedSession;media.Settings=saved;
+            await File.WriteAllTextAsync(Path.Combine(output,"anchors.json"),JsonSerializer.Serialize(measures));
+        }
+    }
+}

@@ -10,6 +10,7 @@ on:
         default: windows
         options:
           - windows
+          - windows-ui
           - website
           - share-worker
 
@@ -48,3 +49,99 @@ jobs:
         with:
           node-version: 24
       - run: npm test --prefix share-worker
+
+  windows-ui:
+    name: Isolated desktop qualification (verification branch only)
+    if: inputs.platform == 'windows-ui' && github.ref == 'refs/heads/verify/windows-beta8-visual'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: 10.0.401
+
+      - name: Prepare an isolated desktop with a per-worktree profile
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Disposable desktop only'}
+          $null=New-Item -Type Directory .local,receipts
+          [IO.File]::WriteAllText("$PWD/.local/preview-id",[guid]::NewGuid().ToString('N'))
+          git rev-parse HEAD:src
+          $target="$PWD/src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.Edges.cs"
+          $s=[IO.File]::ReadAllText($target)
+          $marker='        var settings = media.Settings;'
+          if(!$s.Contains($marker)){throw 'Lost test hook'}
+          [IO.File]::WriteAllText($target,$s.Replace($marker,'        await overlay.CaptureAnchors(receipt.Output, token);'+[Environment]::NewLine+$marker))
+          $s=[IO.File]::ReadAllText($target)
+          [IO.File]::WriteAllText($target,$s.Replace($marker,'        await overlay.ProbePlacement(receipt.Output, (name, popup) => CaptureDesktopAsync(overlay, popup, name, receipt, token), token);'+[Environment]::NewLine+$marker))
+          Copy-Item scripts/Beta7Placement.txt src/DropSpace.App/Beta7Placement.cs
+          $desktop="$PWD/src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.DesktopEvidence.cs"
+          [IO.File]::WriteAllText($desktop,[IO.File]::ReadAllText($desktop).Replace('private static byte[] ReadDesktopPixels','internal static byte[] ReadDesktopPixels'))
+          Copy-Item scripts/Beta7DockProbe.txt src/DropSpace.App/Beta7DockProbe.cs
+          Copy-Item scripts/Beta7Widgets.txt src/DropSpace.App/Services/Diagnostics/Beta7Widgets.cs
+          $diag="$PWD/src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.cs"
+          $orig=[IO.File]::ReadAllText($diag)
+          $hook='                    if (selection.Name == "island-edges")'
+          [IO.File]::WriteAllText($diag,$orig.Replace($hook,'                    await InspectWidgets(diagnosticOverlay, main, overlayView, island, settings, receipt, token);'+[Environment]::NewLine+$hook))
+          $fixture="$PWD/src/DropSpace.App/Services/Diagnostics/BetaUiDiagnostics.Fixture.cs"
+          $s=[IO.File]::ReadAllText($fixture)
+          [IO.File]::WriteAllText($fixture,$s.Replace('PrivacyChoicesCompleted = true,','OverlayMotion = OverlayMotionPreference.Full, PrivacyChoicesCompleted = true,'))
+      - name: Stage the exact offline language identifier
+        shell: pwsh
+        run: ./scripts/Stage-LyricsLanguageModel.ps1
+      - name: Build the self-contained isolated Windows app
+        id: isolated
+        shell: pwsh
+        run: |
+          $project = 'src/DropSpace.App/DropSpace.App.csproj'
+          dotnet restore $project --locked-mode -p:Configuration=Debug -p:Platform=x64 -p:SelfContained=true -p:WindowsAppSDKSelfContained=true -p:PublishSingleFile=false
+          if ($LASTEXITCODE) {throw 'Restore failed'}
+          dotnet publish $project -c Debug --no-restore -p:Platform=x64 -p:RuntimeIdentifier=win-x64 -p:AppxPackageSigningEnabled=false -p:GenerateAppxPackageOnBuild=false -p:PublishSingleFile=false -o "$PWD/.local/app"
+          if ($LASTEXITCODE) {throw 'Publish failed'}
+
+      - name: Exercise timed lyric activation against a paused system media session
+        shell: pwsh
+        run: |
+          dotnet restore scripts/HostedSession/HostedSession.csproj --locked-mode -p:Configuration=Release
+          if ($LASTEXITCODE) {throw 'Transport restore failed'}
+          dotnet build scripts/HostedSession/HostedSession.csproj -c Release --no-restore -o "$PWD/.local/player"
+          if ($LASTEXITCODE) {throw 'Transport build failed'}
+          ./scripts/Check-LyricTap.ps1 -Candidate "$PWD/.local/app/DropSpace.exe"
+      - name: Observe window-only translation and interludes on the real controls
+        if: always() && steps.isolated.outcome == 'success'
+        shell: pwsh
+        run: |
+          $p=Start-Process -PassThru -FilePath "$PWD/.local/app/DropSpace.exe" -WorkingDirectory "$PWD/.local/app" -ArgumentList @('--music-window-check',"$PWD/.local/window",'--music-check-focus','interlude')
+          if(!$p.WaitForExit(55000)){ $p.Kill($true);throw 'Window check timed out' }
+          if(Test-Path .local/window/checks.json){
+            Copy-Item .local/window/checks.json receipts/window.json
+            $r=Get-Content receipts/window.json -Raw |ConvertFrom-Json
+            $r.checks|Group-Object Status|Select-Object Name,Count
+          }
+          if($p.ExitCode -ne 0){throw "Inspect window result $($p.ExitCode)"}
+      - name: Exercise taskbar resize and page transitions
+        if: always() && steps.isolated.outcome == 'success'
+        shell: pwsh
+        run: |
+          $p=Start-Process -PassThru -FilePath "$PWD/.local/app/DropSpace.exe" -WorkingDirectory "$PWD/.local/app" -ArgumentList @('--beta-ui-diagnostics','--beta-ui-output',"$PWD/receipts/edges",'--beta-ui-scenario','island-edges')
+          if(!$p.WaitForExit(150000)){ $p.Kill($true);throw 'Timed out' }
+          if($p.ExitCode -ne 0){throw "Inspect UI result $($p.ExitCode)"}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: playback-${{ github.run_id }}
+          path: |
+            receipts/edges/anchors.json
+            receipts/edges/pixels.json
+            receipts/edges/widgets.json
+            receipts/edges/placement.json
+            receipts/edges/receipt.json
+            receipts/edges/stage.json
+            receipts/edges/*-desktop.png
+            receipts/*.json
+            receipts/tap-frames.jsonl
+            receipts/*.png
+          retention-days: 3
