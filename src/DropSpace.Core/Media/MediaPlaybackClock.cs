@@ -175,10 +175,10 @@ public sealed partial class MediaPlaybackClock(TimeProvider? timeProvider = null
 
     // Settle confirmed whole-second drift faster than small observation
     // jitter. Keep moving forward and leave the native anchor exact.
-    private double RemainingLead(long tick)
+    private double RemainingLead(long tick, double deliveryDelay = 0)
     {
         if (_displayLead <= 0) return 0;
-        var elapsed = _time.GetElapsedTime(_anchor, tick).TotalSeconds * Rate(_session.Timeline);
+        var elapsed = Math.Max(0, _time.GetElapsedTime(_anchor, tick).TotalSeconds - deliveryDelay) * Rate(_session.Timeline);
         var faster = Math.Min(elapsed, 2 * Math.Max(0, _displayLead - .25));
         return Math.Max(0, _displayLead - .25 * (elapsed + faster));
     }
@@ -341,7 +341,10 @@ public sealed partial class MediaPlaybackClock(TimeProvider? timeProvider = null
         // Integrate to the read instant at the previous rate. Only delivery
         // after that instant belongs to the new transport state and rate.
         var initial = _retiredTimeline is null ? timeline.Position : timeline.Start;
-        var position = sameTrack ? ReadPosition(_position, _anchor, delivery, tick) : Math.Max(0, initial.TotalSeconds);
+        // A transport-only event stops the current correction. Fold its
+        // unpaid fraction into the visible position at the read instant.
+        var anchorPosition = _position + (transportChanged ? RemainingLead(tick, delivery) : 0);
+        var position = sameTrack ? ReadPosition(anchorPosition, _anchor, delivery, tick) : Math.Max(0, initial.TotalSeconds);
         var observedSeek = sameTrack && native && _acceptedSeek is { } seek && IsNewSeekObservation(previousReport, timeline, seek);
         // A timed lyric often targets a fraction of a second. An integer
         // report containing that target does not revoke the requested phase.

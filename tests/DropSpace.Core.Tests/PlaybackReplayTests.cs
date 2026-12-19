@@ -994,4 +994,31 @@ public sealed class PlaybackReplayTests
         }
         Assert.AreEqual(3.9, clock.Position.TotalSeconds, .05);
     }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void PausingOrChangingRateDuringACorrectionDoesNotDropTheVisibleFraction(bool pause)
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        clock.Update(time.Read(30));
+        time.At = 2.25;
+        clock.Update(time.Read(31));
+        time.At += 1;
+        var tick = time.Read(32);
+        clock.Update(tick);
+        time.At += .15;
+        var shown = clock.Position;
+        clock.Update(tick with
+        {
+            PlaybackState = pause ? Paused : Playing,
+            Timeline = tick.Timeline with { PlaybackRate = pause ? 1 : 1.5 },
+            LastUpdated = time.GetUtcNow(),
+        });
+        Assert.AreEqual(shown, clock.Position);
+        time.At += .5;
+        if (pause) Assert.AreEqual(shown, clock.Position);
+        else Assert.IsTrue(clock.Position > shown);
+    }
 }
