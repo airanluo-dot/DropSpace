@@ -548,19 +548,28 @@ end;
 function ClearLocalData: Boolean;
 var
   Data: String;
+  Attributes, ErrorCode: DWORD;
 begin
   Result := False;
   Data := ExpandConstant('{localappdata}\DropSpace');
   if not SafeDataRoot(Data) then Exit;
-  { The pinned Inno 7 DelTree never descends into a directory reparse point.
-    The database and user-configured paths are never read as deletion targets. }
-  { A failed tree removal can leave active profiles. Keep their credentials and
-    startup state until the tree is gone. Orphaned keys remain retryable. }
-  if DirExists(Data) then
+  { Check the root again at deletion time. DirExists also returns False on
+    access errors. Only a verified absence permits orphan credential cleanup. }
+  Attributes := PathAttributes(Data);
+  if Attributes <> $FFFFFFFF then
+  begin
+    if (Attributes and DirectoryAndReparse) <> $10 then Exit;
+    { The pinned Inno 7 DelTree does not follow directory reparse points.
+      Only the fixed app root is a deletion target, never paths in settings. }
     if not DelTree(Data, True, True, True) then Exit;
+    if PathAttributes(Data) <> $FFFFFFFF then Exit;
+  end;
+  ErrorCode := DLLGetLastError;
+  if (ErrorCode <> 2) and (ErrorCode <> 3) then Exit;
+  { A failed tree removal can leave active profiles. Keep their credentials
+    and startup state until the tree is gone. Orphaned targets are retryable. }
   if not ClearTranslationKeys then Exit;
-  if not ClearStartupEntry then Exit;
-  Result := True;
+  Result := ClearStartupEntry;
 end;
 
 function InitializeSetup: Boolean;

@@ -45,7 +45,7 @@ $production = ($originals.Values | Where-Object { $_ }) -join "`r`n`r`n"
 # ClearLocalData, ClearTranslationKeys and CanRemoveDataTree remain production.
 $bindings = [ordered]@{
     'GetCustomSetupExitCode'='ProductionExitCode'; 'ShouldOfferLaunch'='ProductionOfferLaunch'; 'CurStepChanged'='ProductionPostInstall'; 'InitializeSetup'='ProductionInitializeSetup'
-    'SafeDataRoot'='FakeSafeDataRoot'; 'ExpandConstant'='FakeExpandConstant'; 'DirExists'='FakeDirExists'; 'DelTree'='FakeDelTree'
+    'SafeDataRoot'='FakeSafeDataRoot'; 'ExpandConstant'='FakeExpandConstant'; 'DirExists'='FakeDirExists'; 'DelTree'='FakeDelTree'; 'PathAttributes'='FakePathAttributes'
     'EnumerateTranslationTargets'='FakeEnumerateTargets'; 'FreeTranslationTargets'='FakeFreeTargets'; 'RemoveTranslationTarget'='FakeRemoveTarget'
     'ReadPointer'='FakeReadPointer'; 'CopyTargetName'='FakeCopyTargetName'; 'DLLGetLastError'='FakeLastError'
     'RegValueExists'='FakeRegValueExists'; 'RegDeleteValue'='FakeRegDeleteValue'; 'DeleteStartupKeyValue'='FakeDeleteStartupKeyValue'
