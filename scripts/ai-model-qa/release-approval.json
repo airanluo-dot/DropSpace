@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "status": "owner-authorized-beta-host-experimental-models",
-  "reason": "Windows Beta 7 separates translation generation from the two display preferences. Fresh installations enable built-in translation with a user-downloaded model. Upgrades preserve existing AI choices. The optional Hy-MT3 packages, runtime, prompts, execution limits and experimental limitations remain those of Beta 5.",
+  "reason": "Windows Beta 8 improves playback continuity, reduces duplicate media reads and protects data during clean install recovery. The translation defaults and optional Hy-MT3 models, native components, prompts, execution limits and experimental limitations remain unchanged.",
   "scope": {
-    "releaseVersion": "v1.4.0-beta.7",
+    "releaseVersion": "v1.4.0-beta.8",
     "shippingModels": [
       {
         "id": "hy-mt3-18-q8-plain-beta",
@@ -444,7 +444,7 @@
         },
         {
           "path": "scripts/test-ai-release-approval.mjs",
-          "sha256": "d0f696bb8f2f2a8239a3621372949899987d0e554ca8b485f43ab9e04d6924e1"
+          "sha256": "0fc3159f5cee42d9fd634508e07cd3e3e88b656168f9b5df6ab2c1d126ec00d0"
         },
         {
           "path": "scripts/ai-model-qa/evidence/runtime-37095011004-1/runtime-manifest.json",
@@ -488,7 +488,7 @@
         },
         {
           "path": "src/DropSpace.Core/Lyrics/LyricsDisplayPolicy.cs",
-          "sha256": "1afee1b91fd92df8e7c48cb280b0e395eb08027ac78a103269a62c4d4981a9e4"
+          "sha256": "c3d5e91b60c845da39b6d460f2bcf0521577a311d8d0f05dd786f310d279c1f7"
         },
         {
           "path": "src/DropSpace.Core/Lyrics/LyricsReloadPolicy.cs",
@@ -508,11 +508,19 @@
         },
         {
           "path": "src/DropSpace.Core/Media/MediaModels.cs",
-          "sha256": "2a570c4c9813ec4325ffd718290a76afcfe2cfe6c419e6306b22854e662a79e1"
+          "sha256": "ed34b3ed6499fc8d8409192a2447933e24631bcaeab46421c429e831789cde83"
         },
         {
           "path": "src/DropSpace.Core/Media/MediaPlaybackClock.cs",
-          "sha256": "bb76f0492d9ceec623cae91cc2a963bf6f396461b76e604f36263f79a4b0ef45"
+          "sha256": "c5a03c8ceaff02eeebb59367e4ab1dbe3339fb781feafb0b562f80ce684c13de"
+        },
+        {
+          "path": "src/DropSpace.Core/Media/MediaPlaybackClock.AppleMusic.cs",
+          "sha256": "9889b94e37312320086b55c54c3d1248cc7e5459456e962eb529feae96e44453"
+        },
+        {
+          "path": "src/DropSpace.Core/Media/MediaPlaybackClock.Seeking.cs",
+          "sha256": "6b539e7491dc49afe05c50fc94a6db6c8fb4df3f61247e4b1bbb9957a97549d4"
         },
         {
           "path": "src/DropSpace.Core/Media/SpectrumFreshnessPolicy.cs",
@@ -760,7 +768,7 @@
         },
         {
           "path": "src/DropSpace.App/Services/Media/MediaExperienceService.cs",
-          "sha256": "166443b698f74f2ddfbf38e6a241d7494ce5cfa55b8bae29a8d6181428bbed95"
+          "sha256": "d9a6f4123c091cb74469dcb32ede25c69c2f174643ad5a3049df8d99b4ebbf41"
         },
         {
           "path": "src/DropSpace.App/Services/Media/MediaNativeContext.cs",
@@ -768,7 +776,7 @@
         },
         {
           "path": "src/DropSpace.App/Services/Media/WindowsMediaSessionService.cs",
-          "sha256": "b6744c917322da71cfd5fdbb8d438a26e484f4f30c17a493e5630011d309431e"
+          "sha256": "e1d0963cbd92851a2771a9d324d8c8562602a0d67c1b822c1ad926e9c8ec6e6f"
         },
         {
           "path": "src/DropSpace.App/Services/Media/BoundedMediaOperation.cs",
@@ -828,7 +836,7 @@
         },
         {
           "path": "src/DropSpace.App/ViewModels/MediaViewModel.cs",
-          "sha256": "2364fe93d2c224a7b487129742d3165360d36842ad25040ea2d07ac3e69f9a93"
+          "sha256": "6e768441b5afb26cbfad499f76ff40872a65a034e6f9ee174857720d28342af1"
         },
         {
           "path": "src/DropSpace.App/ViewModels/OverlayViewModel.cs",
@@ -836,11 +844,11 @@
         },
         {
           "path": "src/DropSpace.Core/Island/IslandExperienceCoordinator.cs",
-          "sha256": "c786c4b35e0c9181f0ceb25d76fbc084ddc3712c2fd54b4e6012a068b180cc45"
+          "sha256": "9b1f288e2f151f45b085cf9947fc7f5b75abed27e7d4fc4f851dcb7ecc8410bc"
         },
         {
           "path": "src/DropSpace.Core/Island/IslandPresencePolicy.cs",
-          "sha256": "2ca4e1524c4c4682d29b5ac84333f942a1191843e868d09554eb42a7ecec1206"
+          "sha256": "28dd2b67c350931f477ab1d231ff894edc2ca11aa679c08326fb10f6ce8a7156"
         },
         {
           "path": "src/DropSpace.App/ViewModels/MainViewModel.cs",
@@ -1352,7 +1360,7 @@
         },
         {
           "path": "src/DropSpace.Infrastructure/Lyrics/LyricsRequestTrace.cs",
-          "sha256": "01e4fa69fc2c117ca34dffc2a704b6aa71bd802ea27ded9d141fa861ee4a01fa"
+          "sha256": "2a4b35d66058a9ebf2537baf4136109ba763561fbec611b2a5bd52549d800fb7"
         },
         {
           "path": "src/DropSpace.Infrastructure/Lyrics/PlainLyricsExecutionStatus.cs",
@@ -1408,7 +1416,7 @@
         },
         {
           "path": "src/DropSpace.App/Services/Agent/MediaAgentDomain.cs",
-          "sha256": "fa4c695c16251ca700de7ff1da17ce7d6090ca0ffb7d682f5e22e919f3e0ac95"
+          "sha256": "d3622310a3a8183aa41efc316a4d416765c53411359fc9baaa71b686038867fa"
         },
         {
           "path": "src/DropSpace.App/Services/Agent/DesktopAgentDomain.cs",
@@ -1720,7 +1728,7 @@
         },
         {
           "path": "src/DropSpace.App/Services/Media/PlaybackTrace.cs",
-          "sha256": "6ed43a691a8b6e6b9633e6439b25152300db6669da4c91b2fd87e8618a87915b"
+          "sha256": "f989eb89d2fa5e01d474f331cc78dc3c03eb4b4471b8c9fefd8f71dd18895daa"
         },
         {
           "path": "src/DropSpace.App/Views/SearchComposition.cs",
@@ -1767,7 +1775,7 @@
           "sha256": "325cb518304185cc3f7c619ed151f2ecea54a1c0ef1636040a763b1d2217dc6b"
         }
       ],
-      "sha256": "0b6e8347fd8dd070518eb081d3457aae6def02d5ddfd395d4bea71979a49df71"
+      "sha256": "1fcb188dd6c4d48616d516aacf45b4a1333033238da3b672f18a8a6d73e1956d"
     },
     "fixtureAdmission": {
       "path": "scripts/plain-hy-production-evidence/source48-admission-v12.json",
@@ -3210,7 +3218,7 @@
     }
   },
   "review": {
-    "path": "scripts/ai-model-qa/evidence/v1.4.0-beta.7-host-review.json",
-    "sha256": "307fc46c9be9721b4e5606fc6c0dccea292424aa92464142a658781e3b1a4ac1"
+    "path": "scripts/ai-model-qa/evidence/v1.4.0-beta.8-host-review.json",
+    "sha256": "388c8f66d0ab907efdd8e69e90e68246590482a3cd138b267175edb04b971ae1"
   }
 }
