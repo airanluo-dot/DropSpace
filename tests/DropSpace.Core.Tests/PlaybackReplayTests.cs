@@ -475,4 +475,151 @@ public sealed class PlaybackReplayTests
         Assert.AreEqual(0, frame.WordIndex);
         Assert.AreEqual(.4, frame.WordProgress, .0001);
     }
+
+    [TestMethod]
+    public void LateAppleSecondsDoNotRewindAWordOrKeepAnUnconfirmedLeadForever()
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        clock.Update(time.Read(34, Paused));
+        time.At = 12;
+        clock.Update(time.Read(34, stamp: 0));
+        time.At = 15.2;
+        var shown = clock.Position;
+        clock.Update(time.Read(35));
+        Assert.AreEqual(shown, clock.Position);
+        time.At = 16.35;
+        clock.Update(time.Read(36, Paused));
+        clock.Update(time.Read(37));
+        clock.Update(time.Read(37, Paused));
+        time.At += .1;
+        clock.Update(time.Read(38, Paused));
+        Assert.AreEqual(38.35, clock.Position.TotalSeconds, .001);
+
+        // A real stall has the same first late tick, but the next ticks
+        // confirm that playback really is behind. Converge without jumping.
+        clock.Update(time.Read(38));
+        for (var i = 1; i <= 14; i++)
+        {
+            time.At = 16.45 + 1.5 + i;
+            shown = clock.Position;
+            clock.Update(time.Read(38 + i));
+            Assert.IsTrue(clock.Position >= shown, $"reversed at {i}");
+            time.At += .2;
+            Assert.IsTrue(clock.Position > shown, $"stalled at {i}");
+        }
+        Assert.AreEqual(52.2, clock.Position.TotalSeconds, .001);
+        clock.Update(time.Read(51));
+        Assert.AreEqual(51, clock.Position.TotalSeconds, .001);
+    }
+
+    [TestMethod]
+    public void RestoredAppleTimestampAndLaterCreditsKeepTheSamePlayingSecond()
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        clock.Update(time.Read(30));
+        time.At = .85;
+        clock.Update(time.Read(30) with { AlbumTitle = "Album" });
+        Assert.AreEqual(30.85, clock.Position.TotalSeconds, .001);
+        time.At = 1;
+        clock.Update(time.Read(31) with { AlbumTitle = "Album" });
+        time.At = 2;
+        var missing = time.Read(0) with { AlbumTitle = "Album" };
+        clock.Update(missing with { Timeline = missing.Timeline with { BoundsFromPreviousSnapshot = true } });
+        Assert.IsTrue(clock.IsEstimated);
+        time.At = 2.1;
+        clock.Update(time.Read(31) with { AlbumTitle = "Album" });
+        Assert.AreEqual(32.1, clock.Position.TotalSeconds, .001);
+        Assert.IsFalse(clock.IsEstimated);
+        clock.Update(time.Read(0) with { AlbumTitle = "Album" });
+        Assert.AreEqual(TimeSpan.Zero, clock.Position);
+    }
+
+    [TestMethod]
+    [DataRow(.35, 2)]
+    [DataRow(1.1, 3)]
+    public void AppleResetBeforeTitleSurvivesAnUpdatedStampOrAdvancingCounter(double age, int report)
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        clock.Update(time.Read(270));
+        time.At = .2;
+        clock.Update(time.Read(2, length: 210));
+        time.At += age;
+        clock.Update(time.Read(report, length: 210) with { TrackTitle = "B" });
+        Assert.IsFalse(clock.IsEstimated);
+        Assert.AreEqual(2 + age, clock.Position.TotalSeconds, .001);
+        time.At += .12;
+        clock.Update(time.Read(report, length: 210) with { TrackTitle = "B", AlbumTitle = "Album" });
+        Assert.AreEqual(2 + age + .12, clock.Position.TotalSeconds, .001);
+    }
+
+    [TestMethod]
+    public void AppleChangingLengthAndTitleTogetherCannotCarryAnOutgoingTick()
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        clock.Update(time.Read(221));
+        time.At = 1.2;
+        clock.Update(time.Read(222, length: 214) with { TrackTitle = "B" });
+        Assert.IsTrue(clock.IsEstimated);
+        Assert.AreEqual(TimeSpan.Zero, clock.Position);
+        time.At = 1.25;
+        clock.Update(time.Read(3, length: 214) with { TrackTitle = "B" });
+        Assert.IsFalse(clock.IsEstimated);
+        Assert.AreEqual(3, clock.Position.TotalSeconds, .001);
+    }
+
+    [TestMethod]
+    [DataRow(false, 282)]
+    [DataRow(true, 214)]
+    public void ReissuedAppleCounterCannotReplaceTheConfirmedSong(bool resetFirst, int echoLength)
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        clock.Update(time.Read(181));
+        time.At = .1;
+        var b = time.Read(3, length: 214) with { TrackTitle = "B" };
+        clock.Update(resetFirst ? b with { TrackTitle = "track" } : b);
+        time.At = .25;
+        clock.Update(time.Read(3, length: 214) with { TrackTitle = "B" });
+        time.At = .55;
+        clock.Update(time.Read(182, length: echoLength) with { TrackTitle = "B" });
+        Assert.AreEqual(3.45, clock.Position.TotalSeconds, .001);
+        Assert.IsTrue(b.IsSameTrack(clock.Session));
+        Assert.AreEqual(b.Timeline.Duration, clock.Session.Timeline.Duration);
+        time.At = 1.1;
+        clock.Update(time.Read(4, length: 214) with { TrackTitle = "B" });
+        Assert.AreEqual(4, clock.Position.TotalSeconds, .001);
+
+        // A real seek to a different position and a later return to the
+        // outgoing second must not be blocked by the split track change.
+        time.At = 1.15;
+        clock.Update(time.Read(89, length: 214) with { TrackTitle = "B" });
+        Assert.AreEqual(89, clock.Position.TotalSeconds, .001);
+        time.At += 4;
+        clock.Update(time.Read(181, length: 214) with { TrackTitle = "B" });
+        Assert.AreEqual(181, clock.Position.TotalSeconds, .001);
+    }
+
+    [TestMethod]
+    public void AppleHandoffCannotMaskAnExplicitSeekOrFollowAnotherPublisher()
+    {
+        var time = new Replay();
+        var clock = new MediaPlaybackClock(time);
+        clock.Update(time.Read(71));
+        time.At = .15;
+        var b = time.Read(1, length: 219) with { TrackTitle = "B" };
+        clock.Update(b);
+        clock.AcceptSeek(b, TimeSpan.FromSeconds(71), time.GetUtcNow());
+        time.At = .25;
+        clock.Update(time.Read(71, length: 219) with { TrackTitle = "B" });
+        Assert.IsFalse(clock.IsAwaitingSeek);
+        Assert.IsTrue(clock.Position.TotalSeconds >= 71);
+        time.At = .3;
+        clock.Update(time.Read(0) with { TrackTitle = "C" });
+        clock.Update(time.Read(71) with { TrackTitle = "C", SessionId = "two" });
+        Assert.AreEqual(71, clock.Position.TotalSeconds, .001);
+    }
 }
