@@ -12,6 +12,15 @@ public sealed record IslandExperienceSnapshot(OverlayState State, IslandContentK
 
 public static class IslandPresencePolicy
 {
+    internal static DateTimeOffset? NextDeadline(DateTimeOffset now, DateTimeOffset? first,
+        DateTimeOffset? second, DateTimeOffset? third = null)
+    {
+        var next = first > now ? first : null;
+        if (second > now && (next is null || second < next)) next = second;
+        if (third > now && (next is null || third < next)) next = third;
+        return next;
+    }
+
     public static IslandExperienceSnapshot Resolve(IslandPresenceInput input, DateTimeOffset now, long revision)
     {
         var media = input.MediaPlaying || input.RetainMedia || input.MediaGraceUntil > now;
@@ -19,8 +28,7 @@ public static class IslandPresencePolicy
         var volume = input.VolumeUntil > now;
         var dragging = input.Files.State is OverlayState.DragApproaching or OverlayState.DragReady || input.Files.ExpandedDropActive;
         var files = input.Files.TemporaryItemCount > 0;
-        var deadlines = new[] { input.MediaGraceUntil, input.NotificationUntil, input.VolumeUntil };
-        var next = deadlines.Where(value => value > now).Min();
+        var next = NextDeadline(now, input.MediaGraceUntil, input.NotificationUntil, input.VolumeUntil);
         var fileContent = files && input.ContentPage == IslandPage.Files;
         var content = dragging ? IslandContentKind.Files : notification ? IslandContentKind.Notification : volume ? IslandContentKind.Volume :
             fileContent ? IslandContentKind.Files : media ? IslandContentKind.Music :
