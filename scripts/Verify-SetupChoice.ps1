@@ -318,6 +318,8 @@ end;
  Verify $seen 'Partial removal visibly reports failure'
  if(!$job.HasExited){
    Wiz-Image $form 'partial-finish'
+   $finishLabels=@(Wiz-Children $form | ForEach-Object{ [UserWizard]::Caption($_) }) -join '|'
+   Verify (($finishLabels -match 'Could not clear all') -and ($finishLabels -notmatch 'Setup has finished installing')) 'Failure remains visible on the final page'
    $done=Wiz-Button $form '^Finish$'
    if($done -ne [IntPtr]::Zero){Wiz-Click $done}
  }
