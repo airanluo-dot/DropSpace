@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { JSDOM } from "jsdom";
 import { mountSegments } from "../src/segments.js";
-import { navigationProgress } from "../src/navigation.js";
+import { navigationProgress, stepDistance } from "../src/navigation.js";
 
 test("navigation material follows scroll distance in either direction at both edges", () => {
   for (const height of [68, 72]) {
@@ -27,6 +27,23 @@ test("navigation material follows scroll distance in either direction at both ed
     assert.deepEqual(samples.map((_, i) => at(travel - i / 4).glass), samples.reverse());
     assert.deepEqual(navigationProgress(0, 0, height), { glass: 0, veil: 0 });
     assert.ok(navigationProgress(1, 2, height).glass < .001);
+  }
+});
+
+test("a discrete wheel tick has intermediate frames and reverses without overshoot", () => {
+  for (const dt of [8, 16, 33, 100]) {
+    let position = 0;
+    const frame = y => navigationProgress(y, 1200, 72, target =>
+      position = stepDistance(position, target, dt)).glass;
+    const a = frame(120), b = frame(120);
+    assert.ok(a > 0 && a < b && b < 1);
+    assert.ok(frame(0) < b);
+    assert.equal(frame(0), 0);
+    for (let y = 0; y <= 64; y += 4) assert.equal(frame(y), navigationProgress(y, 1200, 72).glass);
+    for (const target of [1200, 1000, 0, 300]) {
+      for (let i = 0; i < 16; i++) frame(target);
+      assert.equal(frame(target), navigationProgress(target, 1200, 72).glass);
+    }
   }
 });
 

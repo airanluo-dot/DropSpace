@@ -41,6 +41,14 @@ ds-glass[data-glass-ready]:not(:where([data-glass-resizing])) canvas { visibilit
 @media (prefers-color-scheme:light) {
   ds-glass[data-sampled=dark],ds-glass[data-sampled=dark] canvas { visibility:hidden; }
   ds-glass[data-sampled=dark]::before { visibility:visible; background:var(--glass-fill); }
+  /* The cover boundary can cross the navigation between two GPU frames.
+     Use only the matching local surface pending that frame. */
+  .site-header:not([data-dark]) ds-glass[data-glass-tone=dark]:not([kind=menu]),
+  .site-header[data-dark] ds-glass[data-glass-tone=light]:not([kind=menu]) {
+    visibility:hidden;
+    & canvas { visibility:hidden; }
+    &::before { visibility:visible; background:var(--glass-fill); }
+  }
 }
 @media (prefers-color-scheme:dark) {
   ds-glass[data-sampled=light],ds-glass[data-sampled=light] canvas { visibility:hidden; }

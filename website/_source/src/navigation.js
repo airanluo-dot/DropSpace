@@ -1,22 +1,28 @@
-// A single distance curve drives the four optical planes. Its slope is
-// zero at both ends. Reversing direction retraces the very same values,
-// without a timer or momentum that could lag behind the actual scroll.
-export function navigationProgress(offset, extent, rowHeight) {
+// Small scroll samples track the finger exactly. A notched wheel may move
+// more than a whole header in one event. Fill in just those missing samples,
+// in distance space, without ever queuing a tween or altering page scroll.
+export function stepDistance(from, to, elapsed) {
+  if (from == null || from === to) return to;
+  // A slow compositor can catch up without consuming the entire trip
+  // at once. The lower bound keeps tiny wheel steps and touch in lockstep.
+  const travel = Math.max(.07, Math.min(.27, elapsed / 120));
+  if (Math.abs(to - from) <= travel) return to;
+  return from + Math.sign(to - from) * travel;
+}
+
+// The optical curve has zero slope at both ends. The same curve runs
+// backwards immediately on reversal, with no momentum or scroll timer.
+export function navigationProgress(offset, extent, rowHeight, move = value => value) {
   if (extent <= 0) return { glass: 0, veil: 0 };
   const distance = Math.max(44, Math.min(72, rowHeight - 8));
   const y = Math.max(0, Math.min(extent, offset));
-  const ease = pixels => {
-    const t = Math.min(1, pixels / distance);
-    return t * t * (3 - 2 * t);
-  };
-  const revealed = ease(y);
-  const remaining = ease(extent - y);
+  const ease = t => t * t * (3 - 2 * t);
+  const glass = ease(move(Math.min(1, y / distance, (extent - y) / distance)));
   return {
-    glass: Math.min(revealed, remaining),
-    // Legibility at the foot of a list belongs to the controls alone.
+    glass,
     // Keep type legible as the two translucent surfaces cross. The local
     // label backing reaches strength before the glass fully recedes.
-    veil: revealed * (1 - remaining ** 3)
+    veil: y > extent / 2 ? ease(Math.min(1, y / distance)) * (1 - glass ** 3) : 0
   };
 }
 
@@ -32,15 +38,24 @@ function mountHeaderMaterial(header, navigation, reduced) {
       item.scrollIntoView({ block: "center", behavior: "instant" });
   });
   const themes = document.querySelectorAll('meta[name="theme-color"][data-surface]');
-  let pending = false;
-  let lastGlass, lastVeil;
-  const apply = () => {
+  let frame = 0, lastTime = 0, position, lastGlass, lastVeil;
+  const request = () => { if (!frame) frame = requestAnimationFrame(apply); };
+  const apply = (time = 0) => {
+    frame = 0;
     const cover = dark?.getBoundingClientRect();
     const edge = header.offsetHeight;
     const night = cover && cover.bottom > edge * 0.55;
     const page = document.scrollingElement || document.documentElement;
     const extent = page.scrollHeight - page.clientHeight;
-    const { glass, veil } = navigationProgress(scrollY, extent, navigation.offsetHeight);
+    const { glass, veil } = navigationProgress(scrollY, extent, navigation.offsetHeight, target => {
+      const elapsed = lastTime ? time - lastTime : 1000 / 60;
+      position = reduced.matches ? target : stepDistance(position, target, elapsed);
+      if (position !== target) request();
+      return position;
+    });
+    // An idle gap between wheel ticks is never animation time.
+    lastTime = frame ? time : 0;
+    if (extent <= 0) position = undefined;
     if (glass !== lastGlass) {
       header.style.setProperty("--nav-glass", String(glass));
       header.toggleAttribute("data-scrolled", glass > 0);
@@ -56,22 +71,15 @@ function mountHeaderMaterial(header, navigation, reduced) {
       header.toggleAttribute("data-dark", Boolean(night));
       for (const theme of themes) theme.content = night ? "#040405" : theme.dataset.surface;
     }
-    pending = false;
-  };
-  const onScroll = () => {
-    if (!pending) requestAnimationFrame(apply);
-    pending = true;
   };
   apply();
-  addEventListener("scroll", onScroll, { passive: true });
-  addEventListener("pageshow", onScroll);
-  addEventListener("resize", onScroll);
-  addEventListener("dropspace-language-change", onScroll);
-  addEventListener("hashchange", () => {
-    if (reduced.matches) apply();
-  });
+  addEventListener("scroll", request, { passive: true });
+  addEventListener("pageshow", event => { if (event.persisted) position = undefined; request(); });
+  addEventListener("resize", request);
+  addEventListener("dropspace-language-change", request);
+  reduced.addEventListener("change", request);
   if (window.ResizeObserver) {
-    const layout = new ResizeObserver(onScroll);
+    const layout = new ResizeObserver(request);
     layout.observe(document.body);
     layout.observe(header);
     if (dark) layout.observe(dark);
