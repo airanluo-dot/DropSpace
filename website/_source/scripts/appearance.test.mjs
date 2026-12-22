@@ -35,6 +35,10 @@ test("scrolling the header cannot restyle the product underneath", async () => {
     const sheet = await readFile(new URL(`../src/${name}.css`, import.meta.url), "utf8");
     assert.doesNotMatch(sheet, /\.site-header[^{]*[~+]\s*main\b/);
   }
+  for (const name of ["styles", "downloads"]) {
+    const sheet = await readFile(new URL(`../src/${name}.css`, import.meta.url), "utf8");
+    assert.doesNotMatch(sheet, /contain-intrinsic-(block-)?size:\s*auto\s+\d+px/);
+  }
 });
 
 async function page(route = "") {

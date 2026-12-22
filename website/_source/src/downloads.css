@@ -146,9 +146,6 @@
 .release-body li { display: flex; gap: 15px; color: var(--control-text); font-size: 1.0625rem; line-height: 1.64; }
 .release-body li + li { margin-top: 12px; }
 .release-body [data-ordinal] { font-size: .9375rem; font-weight: 600; color: var(--faint); min-width: 1em; flex: none; font-variant-numeric: tabular-nums; padding-top: .16em; }
-@supports (content-visibility: auto) {
-  .changelog-page .release-entry:nth-child(n+6) { content-visibility: auto; contain-intrinsic-size: auto 275px; }
-}
 .not-found { text-align: center; display: grid; place-items: center; min-height: 100svh; padding-block: 70px; }
 .not-found img { margin: 0 auto 24px; }
 .not-found h1 { max-width: 15em; }

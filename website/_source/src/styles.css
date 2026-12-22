@@ -305,25 +305,9 @@ main picture source { display: none; }
   :focus-visible { outline: 3px solid Highlight; }
 }
 
-/* Render distant scenes on approach. Keep the entire document in normal
-   layout for deep links, browser find, printing and non-script readers. */
-@media screen and (scripting: enabled) {
-  html[data-page="home"]:not(:has(:target)) main > .band:not(.temporary,.clipboard),
-  html[data-page="home"]:not(:has(:target)) .lyrics-story {
-    content-visibility: auto;
-    contain-intrinsic-block-size: auto var(--scene-height, 620px);
-  }
-  .native-story { --scene-height: 825px; }
-  .download { --scene-height: 970px; }
-  .whats-new { --scene-height: 375px; }
-  .faq { --scene-height: 810px; }
-  @media (max-width: 880px) {
-    .lyrics-story { --scene-height: 865px; }
-    .download { --scene-height: 1090px; }
-    .whats-new { --scene-height: 470px; }
-  }
-}
-
+/* Keep every section at its real height. Replacing an estimated height
+   during a fast scroll can move a filter between pointerdown and pointerup.
+   Images and the GPU enhancement have their own lazy-loading boundaries. */
 /* Let WebKit apply Chinese line-start and line-end punctuation rules.
    Breaking an entire sentence as one oversized word orphaned the final 。 */
 :is(.section-heading,.section-copy,.hero-copy) p:lang(zh),
