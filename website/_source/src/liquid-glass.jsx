@@ -212,8 +212,22 @@ class Material extends HTMLElement {
     this.root ??= createRoot(this, {
       onUncaughtError: () => this.removeAttribute("data-glass-host")
     });
-    const optics = { ...props.optics, inkLimit: protectInk(labelInk(this)) };
+    this.inkLimit = protectInk(labelInk(this));
+    const host = this;
+    // The existing view reads this limit at draw time. A cover crossing
+    // can change the ink before React schedules another component render.
+    const optics = { ...props.optics, get inkLimit() { return host.inkLimit; } };
     this.root.render(<GlassLayer key={this.generation} swell={false} {...props} optics={optics} pull={false} omit={staleBackdrop} />);
+  }
+
+  refreshSurface() {
+    if (!this.root || !this.hasAttribute("data-glass-ready")) return this.update();
+    this.inkLimit = protectInk(labelInk(this));
+    // Use the same in-place handoff as a resized lens. The old bitmap
+    // stays out of the frame, the local rim is still painted, and the
+    // upstream drawn() callback restores the canvas after remeasurement.
+    if (!scheme.matches) this.setAttribute("data-glass-resizing", "");
+    this.dispatchEvent(new Event("glass-measure"));
   }
 
   invalidate() {
@@ -298,7 +312,7 @@ if (header) {
       sheet = opened;
       refreshHeader();
     } else if (coverChanged) {
-      for (const host of hosts) if (host.closest(".nav")) host.update();
+      for (const host of hosts) if (isHeader(host)) host.refreshSurface();
     }
   }).observe(header, {
     attributeFilter: ["class", "data-dark"]
