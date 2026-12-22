@@ -7,6 +7,9 @@ homepage, changelog, Mac page, language selection and legacy redirects.
 
 - `src/locales/*.json` holds interface text for the ten languages in `localization/languages.json`.
   `scripts/i18n.mjs` loads resources and `src/localization-runtime.js` binds them to the page.
+- `src/header.html` and `src/footer.html` are shared across the three pages. `src/stories.js`
+  handles the feature demos and release search. `src/showcase/` contains the interactive
+  sample desktop, which `scripts/showcase.mjs` bundles separately.
 - `scripts/build.mjs` generates the site and runs the website localization checks.
   For local layout and copy changes it reads the committed `data/releases.json` fixture.
 

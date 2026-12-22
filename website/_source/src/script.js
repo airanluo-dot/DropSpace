@@ -1,4 +1,6 @@
 import { stableRequirements } from "./release-requirements.js";
+import { mountSegments } from "./segments.js";
+import { mountStories } from "./stories.js";
 import { mountNavigation } from "./navigation.js";
 
 const i18n = window.DropSpaceI18n;
@@ -17,92 +19,90 @@ function updateRequirementText() {
 updateRequirementText();
 addEventListener("dropspace-language-change", updateRequirementText);
 
-const releaseArtifacts = Object.freeze({
-  installer: "DropSpaceSetup.exe",
-  portable: "DropSpace.exe",
-  msix: "DropSpace-x64.msix",
-  checksums: "SHA256SUMS.txt",
-  manifest: "update-manifest.json"
-});
-
 const navigation = document.querySelector("[data-navigation]");
 if (navigation) mountNavigation(navigation, i18n);
 
-// HOYOPRO public/app.js — mountSectionHeadings. This site is static, so a single
-// observer can retire each title, control group and set of cards after entry.
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-function mountSectionHeadings() {
-  if (reducedMotion.matches || !window.IntersectionObserver || !Element.prototype.animate) return;
-  const targets = document.querySelectorAll(
-    'main > section h2, .native-tabs, .lyrics-demo-controls, .filter-row, .download-options, .reference-flow'
-  );
-  if (!targets.length) return;
-  const frames = Array.from({length: 33}, (_, i) => {
-    const x = i / 32;
-    return x < .5 ? 2 * x * x : 1 - 2 * (1 - x) * (1 - x);
-  });
-  const fade = frames.map(value => ({opacity: value}));
-  const rise = frames.map(value => ({transform: 'translateY(' + ((1 - value) * 30) + 'px)'}));
-  const observer = new IntersectionObserver(entries => {
-    for (const {target, isIntersecting} of entries) {
-      if (!isIntersecting || !target.isConnected) continue;
+// Each entrance shows the action of that section. Layout is complete before
+// observation, and deep links and keyboard users always get the final view.
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+function mountSectionMotion() {
+  if (!window.IntersectionObserver || !Element.prototype.animate || reducedMotion.matches) return;
+  const running = new Set();
+  const ease = "cubic-bezier(.18,.77,.22,1)";
+  function animate(node, frames, duration, delay = 0) {
+    const effect = node.animate(frames, {duration, delay, easing:ease, fill:"backwards"});
+    running.add(effect);
+    effect.onfinish = effect.oncancel = () => running.delete(effect);
+  }
+  const entries = {
+    ".reference-flow": scene => {
+      animate(scene.querySelector(".explorer-window"),
+        [{opacity:.25, translate:"0 20px"}, {opacity:1, translate:"0 0"}], 600);
+      animate(scene.querySelector(".reference-card"),
+        [{opacity:0, translate:"-18% -125%", scale:.88, rotate:"6deg"},
+         {opacity:1, offset:.55}, {opacity:1, translate:"none", scale:1, rotate:"0deg"}],680,220);
+    },
+    ".native-stage": scene => {
+      const surface = scene.querySelector(".native-surface");
+      animate(surface, [
+        {clipPath:"inset(4% 32% 79% round 48px)", scale:.95},
+        {clipPath:"inset(0% 0% 0% round 32px)", scale:1}
+      ],650);
+      scene.querySelectorAll(".widget-tile").forEach((tile, i) => {
+        animate(tile,[{opacity:0,scale:.94},{opacity:1,scale:1}],370,100+i*36);
+      });
+    },
+    ".song-art": art => {
+      animate(art.querySelector(".record"), [
+        {translate:"-44% 0",rotate:"-28deg"},
+        {translate:"0% 0",rotate:"0deg"}
+      ],1100,60);
+      animate(art.querySelector(".lyrics-island-wrap"),
+        [{translate:"6% 0"},{translate:"0% 0"}],800);
+    },
+    ".clipboard-window": board => {
+      board.querySelectorAll(".clip-row").forEach((row,i) =>
+        animate(row,[{opacity:0,translate:"0 12px"},{opacity:1,translate:"none"}],420,65*i));
+    },
+    ".download-brand": mark => animate(mark,[
+      {scale:.82,rotate:"-12deg",opacity:.2},{scale:1,rotate:"0deg",opacity:1}
+    ],560)
+  };
+  const scenes = new Map();
+  const observer = new IntersectionObserver(changes => {
+    for (const {target, isIntersecting, intersectionRatio} of changes) {
+      if (!isIntersecting) continue;
       observer.unobserve(target);
-      target.classList.remove('heading-pending');
-      if (reducedMotion.matches || target.matches(':focus-within')) continue;
-      if (target.matches('h2')) {
-        target.animate(fade, {duration: 900});
-        target.animate(rise, {duration: 700});
-      } else {
-        target.setAttribute('data-gallery-visible', 'true');
+      if (intersectionRatio > .38 || !target.isConnected || target.matches(":focus-within") || target.closest(":target") ||
+          target.querySelector(":target") || reducedMotion.matches) continue;
+      scenes.get(target)(target);
+    }
+  },{rootMargin:"0px 0px -6% 0px"});
+  for (const [selector,enter] of Object.entries(entries)) {
+    const scene = document.querySelector(selector);
+    if (!scene) continue;
+    scenes.set(scene,enter);
+    observer.observe(scene);
+    function settle() {
+      observer.unobserve(scene);
+      for (const animation of running) {
+        if (scene.contains(animation.effect?.target)) animation.finish();
       }
     }
-  }, {rootMargin: '0px 0px -' + Math.min(150, Math.round(innerHeight * .15)) + 'px 0px'});
-  // Collect layout first, before applying any entry transforms. Controls that are
-  // still awaiting their script have a zero rect and should also be observed.
-  const pending = [...targets].filter(target => target.getBoundingClientRect().bottom >= 0);
-  for (const target of pending) {
-    target.classList.add('heading-pending');
-    observer.observe(target);
+    scene.addEventListener("pointerdown",settle,{once:true,passive:true});
+    scene.addEventListener("focusin",settle,{once:true});
   }
-  reducedMotion.addEventListener('change', () => {
+  reducedMotion.addEventListener("change",()=>{
     observer.disconnect();
-    for (const target of targets) {
-      target.classList.remove('heading-pending');
-      target.getAnimations().forEach(animation => animation.cancel());
-    }
-  }, {once: true});
+    for (const effect of running) effect.finish();
+  },{once:true});
 }
-// Both showcase modules have mounted by DOMContentLoaded, including on deep links.
-addEventListener('DOMContentLoaded', mountSectionHeadings, {once: true});
+window.addEventListener("DOMContentLoaded", mountSectionMotion, {once:true});
 
-// A single CSS timeline keeps the file, Island and preview in sync, even when the
-// tab is backgrounded. The static frame also works without script or animation.
-const demo = document.querySelector("[data-demo]");
-if (demo) {
-  const pause = demo.querySelector("[data-animation-toggle]");
-  pause.addEventListener("click", () => {
-    pause.setAttribute("aria-pressed", String(pause.getAttribute("aria-pressed") !== "true"));
-  });
-  demo.dataset.animated = "";
-  new IntersectionObserver(([entry]) => {
-    demo.toggleAttribute("data-visible", entry.isIntersecting);
-  }).observe(demo);
-}
-
-const walkthrough = document.querySelector("[data-walkthrough]");
-if (walkthrough) {
-  const video = walkthrough.querySelector("video");
-  walkthrough.addEventListener("toggle", () => {
-    if (!walkthrough.open) video.pause();
-    else video.play().catch(() => { /* Native controls remain available. */ });
-  });
-  new IntersectionObserver(([entry]) => {
-    if (!entry.isIntersecting) video.pause();
-  }).observe(video);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) video.pause(); });
-}
+mountStories();
 
 const showLinkedDetail = () => {
+  if (!location.hash) return;
   const detail = document.getElementById(location.hash.slice(1));
   if (detail?.matches("details.disclosure")) detail.open = true;
 };
@@ -118,125 +118,37 @@ if (systemCheck) {
 }
 
 // BEGIN LIVE RELEASE RUNTIME
-// Release data is refreshed from the versioned GitHub Pages contract. The generated page already
-// contains the last successfully deployed, validated snapshot; failed production syncs are not deployed.
-const isGitHubPages = location.hostname.endsWith("github.io");
-const isLocalPreview = ["localhost", "127.0.0.1", "::1"].includes(location.hostname);
-const localReleaseApi = new URL("../api/v1/releases.json", import.meta.url).pathname;
-const releaseApiPaths = isGitHubPages || isLocalPreview
-  ? [localReleaseApi]
-  : [localReleaseApi, "https://airanluo-dot.github.io/DropSpace/api/v1/releases.json"];
-const latestChangeApiPaths = releaseApiPaths.map((path) => path.replace(/releases\.json$/, "latest-change.json"));
+import { releaseJson, selectWindowsBatch, watchReleases } from "./release-client.js";
 
-if (document.documentElement.dataset.page !== "mac") void refreshReleaseData();
-if (document.querySelector("[data-latest-change]")) void refreshLatestChangeData();
-
-async function refreshReleaseData() {
-  const responses = await Promise.allSettled(releaseApiPaths.map(async (endpoint) => {
-    try {
-      const response = await fetch(endpoint, {
-        headers: { Accept: "application/json" },
-        cache: "no-cache",
-        signal: AbortSignal.timeout(6000)
-      });
-      if (!response.ok) return [];
-      const payload = await response.json();
-      if (payload?.schemaVersion !== 1 || payload.source !== "github-releases" ||
-          typeof payload.generatedAt !== "string" || !Number.isFinite(Date.parse(payload.generatedAt)) ||
-          !Array.isArray(payload.releases) || payload.releases.length > 20) return [];
-      const releases = payload.releases.filter(isValidRelease);
-      return releases.length === payload.releases.length ? releases : [];
-    } catch {
-      return [];
+const root = document.documentElement;
+if (root.dataset.page !== "mac") {
+  const feeds = [new URL("../api/v1/", import.meta.url)];
+  if (!location.hostname.endsWith("github.io") && !location.hostname.endsWith(".chatgpt.site") &&
+      !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) {
+    feeds.push(new URL("https://airanluo-dot.github.io/DropSpace/api/v1/"));
+  }
+  const withChange = !!document.querySelector("[data-latest-change]");
+  let current = { generatedAt: root.dataset.releaseSync, stableTag: root.dataset.stableRelease };
+  root.dataset.releaseApi = "build-snapshot";
+  if (withChange) root.dataset.latestChangeApi = "build-snapshot";
+  watchReleases(async () => {
+    for (const base of feeds) {
+      const [api, latest] = await Promise.all([
+        releaseJson(new URL("releases.json", base)).catch(() => null),
+        withChange ? releaseJson(new URL("latest-change.json", base)).catch(() => null) : undefined
+      ]);
+      const batch = selectWindowsBatch(api, latest, current);
+      if (!batch) continue;
+      if (current.generatedAt !== batch.generatedAt) {
+        applyCurrentReleases(batch);
+        if (batch.change) applyLatestChange(batch.change);
+        current = batch;
+      }
+      root.dataset.releaseApi = "current";
+      if (withChange) root.dataset.latestChangeApi = "current";
+      break;
     }
-  }));
-  const merged = new Map();
-  for (const result of responses) {
-    if (result.status !== "fulfilled") continue;
-    for (const release of result.value) merged.set(release.tagName, release);
-  }
-  const releases = [...merged.values()].sort((left, right) => Date.parse(right.publishedAt) - Date.parse(left.publishedAt));
-  if (releases.length > 0 && applyCurrentReleases(releases)) {
-    document.documentElement.dataset.releaseApi = "current";
-    return;
-  }
-  // The last successfully deployed snapshot remains usable when a runtime refresh is unavailable.
-  document.documentElement.dataset.releaseApi = "build-snapshot";
-}
-
-function isValidRelease(release) {
-  if (typeof release?.tagName !== "string" ||
-      !/^v\d+\.\d+\.\d+(?:-(?:preview|beta)\.\d+)?$/.test(release.tagName) ||
-      typeof release.name !== "string" || typeof release.body !== "string" || release.isDraft !== false ||
-      typeof release.isPrerelease !== "boolean" ||
-      typeof release.publishedAt !== "string" || !Number.isFinite(Date.parse(release.publishedAt))) return false;
-  if (release.htmlUrl !== `https://github.com/airanluo-dot/DropSpace/releases/tag/${release.tagName}`) return false;
-  const names = new Set();
-  return Array.isArray(release.assets) && release.assets.every((asset) =>
-    typeof asset?.name === "string" && asset.name.length > 0 &&
-    Number.isSafeInteger(asset.size) && asset.size > 0 &&
-    (asset.kind === null || asset.kind === undefined ||
-      (Object.hasOwn(releaseArtifacts, asset.kind) && releaseArtifacts[asset.kind] === asset.name)) &&
-    !names.has(asset.name) && names.add(asset.name) &&
-    asset.downloadUrl === `https://github.com/airanluo-dot/DropSpace/releases/download/${release.tagName}/${asset.name}`);
-}
-
-function compareReleaseVersions(leftTag, rightTag) {
-  const pattern = /^v(\d+)\.(\d+)\.(\d+)(?:-(?:preview|beta)\.(\d+))?$/;
-  const left = pattern.exec(leftTag);
-  const right = pattern.exec(rightTag);
-  for (let index = 1; index <= 3; index++) {
-    const a = BigInt(left[index]), b = BigInt(right[index]);
-    if (a !== b) return a > b ? 1 : -1;
-  }
-  if (left[4] === undefined || right[4] === undefined) {
-    return left[4] === right[4] ? 0 : left[4] === undefined ? 1 : -1;
-  }
-  const a = BigInt(left[4]), b = BigInt(right[4]);
-  return a === b ? 0 : a > b ? 1 : -1;
-}
-
-async function refreshLatestChangeData() {
-  for (const endpoint of latestChangeApiPaths) {
-    try {
-      const response = await fetch(endpoint, {
-        headers: { Accept: "application/json" },
-        cache: "no-cache",
-        signal: AbortSignal.timeout(6000)
-      });
-      if (!response.ok) continue;
-      const payload = await response.json();
-      if (!isValidLatestChange(payload)) continue;
-      applyLatestChange(payload.release);
-      document.documentElement.dataset.latestChangeApi = "current";
-      return;
-    } catch {
-      // Try the next official replica and retain the validated build snapshot on failure.
-    }
-  }
-  document.documentElement.dataset.latestChangeApi = "build-snapshot";
-}
-
-function isValidLatestChange(payload) {
-  const release = payload?.release;
-  if (payload?.schemaVersion !== 1 || payload.source !== "github-releases" ||
-      !Number.isFinite(Date.parse(payload.generatedAt)) ||
-      !/^v\d+\.\d+\.\d+(?:-(?:preview|beta)\.\d+)?$/.test(release?.tagName ?? "") ||
-      release.htmlUrl !== `https://github.com/airanluo-dot/DropSpace/releases/tag/${release.tagName}` ||
-      !Number.isFinite(Date.parse(release.publishedAt)) ||
-      (release.channel === "preview" ? "beta" : release.channel) !== (/-(?:preview|beta)\./.test(release.tagName) ? "beta" : "stable") ||
-      !isBoundedText(release.title, 160)) return false;
-  return ["en", "zh-CN"].every(locale => isBoundedText(release.headline?.[locale], 80)) &&
-    ["en", "zh-CN", "zh-TW"].every(locale =>
-      Array.isArray(release.highlights?.[locale]) &&
-      release.highlights[locale].length === release.highlights.en.length &&
-      release.highlights[locale].length >= 1 && release.highlights[locale].length <= 6 &&
-      release.highlights[locale].every((item) => isBoundedText(item, 500)));
-}
-
-function isBoundedText(value, maxLength) {
-  return typeof value === "string" && value.length >= 1 && value.length <= maxLength &&
-    value.trim() === value && !/[\u0000-\u001f]/.test(value);
+  });
 }
 
 function applyLatestChange(release) {
@@ -259,14 +171,11 @@ function applyLatestChange(release) {
   i18n.localizeReleases(section);
 }
 
-function applyCurrentReleases(releases) {
-  const stable = releases.filter((release) => !release.isDraft && !release.isPrerelease)
-    .sort((left, right) => compareReleaseVersions(right.tagName, left.tagName))[0];
-  if (!stable) return false;
-  const assets = Object.fromEntries(
-    Object.entries(releaseArtifacts).map(([kind, name]) =>
-      [kind, stable.assets.find((asset) => asset.name === name)?.downloadUrl]));
-  if (Object.values(assets).some((url) => !url)) return false;
+function applyCurrentReleases({ stable, assets }) {
+  document.documentElement.dataset.stableRelease = stable.tagName;
+  for (const shortcut of document.querySelectorAll("[data-windows-shortcut]")) {
+    shortcut.dataset.windowsShortcut = assets.installer;
+  }
   currentStable = stable;
   for (const kind of ["installer", "portable", "msix", "checksums"]) {
     for (const link of document.querySelectorAll(`[data-download="${kind}"]`)) {
@@ -280,8 +189,6 @@ function applyCurrentReleases(releases) {
     node.textContent = i18n.t("release.latestStable", {tag:stable.tagName});
   });
   updateRequirementText();
-
-  return true;
 }
 
 // END LIVE RELEASE RUNTIME
@@ -296,36 +203,7 @@ function travelFrames(start, middle, end) {
   ];
 }
 
-// Attach the highlight to the selected button. After travel it follows font changes,
-// wrapped rows and window resizes entirely through layout.
-for (const group of document.querySelectorAll('.segments, .filter-row')) {
-  const current = () => group.querySelector('button:is([aria-selected="true"], [aria-pressed="true"])');
-  const marker = document.createElement('i');
-  marker.className = 'selection-marker';
-  marker.setAttribute('aria-hidden', 'true');
-  current().append(marker);
-  group.setAttribute('data-glide', '');
-  const observer = new MutationObserver(() => {
-    const next = current();
-    if (!next || marker.parentElement === next) return;
-    const from = marker.getBoundingClientRect();
-    marker.getAnimations().forEach(animation => animation.cancel());
-    next.append(marker);
-    if (reducedMotion.matches || !from.width) return;
-    const to = marker.getBoundingClientRect();
-    if (!to.width || !to.height) return;
-    const offset = fraction => {
-      const x = (from.left - to.left) * fraction;
-      const y = (from.top - to.top) * fraction;
-      const w = 1 + (from.width / to.width - 1) * fraction;
-      const h = 1 + (from.height / to.height - 1) * fraction;
-      return `translate(${x}px, ${y}px) scale(${w}, ${h})`;
-    };
-    marker.animate(travelFrames(offset(1), offset(.5), 'none'), {duration: 280});
-  });
-  observer.observe(group, {subtree: true, attributeFilter: ['aria-selected', 'aria-pressed']});
-  reducedMotion.addEventListener('change', () => marker.getAnimations().forEach(animation => animation.cancel()));
-}
+for (const group of document.querySelectorAll('.segments, .filter-row')) mountSegments(group, reducedMotion);
 
 // Explicit, keyboard-accessible exploration; never auto-rotate or play audio.
 for (const showcase of document.querySelectorAll('[data-native-showcase]')) {
@@ -344,7 +222,7 @@ for (const showcase of document.querySelectorAll('[data-native-showcase]')) {
       panel.inert = i !== active;
     });
   }
-  const select = (tab, focus = false) => {
+  const select = tab => {
     const next = tabs.indexOf(tab);
     if (next === active) return;
     const previous = active;
@@ -354,7 +232,6 @@ for (const showcase of document.querySelectorAll('[data-native-showcase]')) {
       item.setAttribute('aria-selected', String(i === active));
       item.tabIndex = i === active ? 0 : -1;
     });
-    if (focus) tab.focus();
     if (previous < 0 || reducedMotion.matches) return;
     const outgoing = panels[previous];
     const incoming = panels[active];
@@ -371,6 +248,7 @@ for (const showcase of document.querySelectorAll('[data-native-showcase]')) {
   reducedMotion.addEventListener('change', finishTravel);
   // Keep existing links to the former standalone stories useful after merging them.
   const selectLinkedPanel = () => {
+    if (!location.hash) return false;
     const target = document.getElementById(location.hash.slice(1));
     const panel = target?.closest('[role="tabpanel"]');
     const tab = tabs.find(item => item.getAttribute('aria-controls') === panel?.id);
@@ -382,33 +260,5 @@ for (const showcase of document.querySelectorAll('[data-native-showcase]')) {
   if (!selectLinkedPanel()) select(tabs[0]);
   showcase.setAttribute('data-interactive', '');
   addEventListener('hashchange', selectLinkedPanel);
-  for (const [index, tab] of tabs.entries()) {
-    tab.addEventListener('click', () => select(tab));
-    tab.addEventListener('keydown', (event) => {
-      let target;
-      if (event.key === 'ArrowRight') target = Math.min(tabs.length - 1, index + 1);
-      if (event.key === 'ArrowLeft') target = Math.max(0, index - 1);
-      if (event.key === 'Home') target = 0;
-      if (event.key === 'End') target = tabs.length - 1;
-      if (target === undefined) return;
-      event.preventDefault();
-      select(tabs[target], true);
-    });
-  }
-}
-
-// Only the four sample rows are filtered. The page never reads the system clipboard.
-for (const preview of document.querySelectorAll('[data-clipboard-preview]')) {
-  const filters = preview.querySelectorAll('[data-filter]');
-  const rows = preview.querySelectorAll('[data-kind]');
-  for (const filter of filters) {
-    filter.addEventListener('click', () => {
-      for (const button of filters) button.setAttribute('aria-pressed', String(button === filter));
-      const kind = filter.dataset.filter;
-      for (const row of rows) {
-        row.hidden = kind === 'pinned' ? !row.hasAttribute('data-pinned') : kind !== 'all' && row.dataset.kind !== kind;
-      }
-    });
-  }
-  preview.setAttribute('data-interactive', '');
+  for (const tab of tabs) tab.addEventListener('click', () => select(tab));
 }

@@ -136,6 +136,7 @@
   if (language !== catalog.defaultLanguage) root.dataset.i18nPending = 'true';
   // A blocked resource or interrupted navigation never leaves a hidden document.
   setTimeout(() => root.removeAttribute('data-i18n-pending'), 1500);
+  if (document.readyState !== "loading") apply();
   // The page module applies translations as soon as the markup is ready.
   // Error pages and a failed module load still need a single initialization.
   document.addEventListener('DOMContentLoaded', () => {

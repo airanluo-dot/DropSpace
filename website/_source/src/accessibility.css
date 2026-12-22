@@ -1,0 +1,104 @@
+/* The two product demos always use a dark presentation. */
+:is(.native-surface,.lyrics-stage) { --error-text: #ffb8b0; }
+:is(.music-progress,.lyrics-demo-status)[data-error] { color: var(--error-text); font-weight: 570; }
+.music-progress[data-error]::after { display: none; }
+:is(button,.button,input,select):is(:disabled,[aria-disabled="true"]) {
+  color: var(--disabled-text);
+  background: var(--surface-2);
+  outline: 1px dashed currentColor;
+  outline-offset: -1px;
+  cursor: not-allowed;
+}
+
+/* Honor appearance and contrast as independent system preferences. The
+   same controls stay selected whether either preference changes at runtime. */
+@media (prefers-contrast: more) {
+  :root {
+    --text: #050506;
+    --control-text: #050506;
+    --muted: #27282e;
+    --faint: #33343a;
+    --button-label: #151519;
+    --line: #707178;
+    --field-border: #55565f;
+    --surface-edge: #76777d;
+    --link: #00397e;
+    --focus: #0049a1;
+  }
+  :is(.hero,.mac-hero,.native-surface,.lyrics-stage,.site-header[data-dark]) {
+    --text: #fff;
+    --muted: #f4f4f7;
+    --faint: #e5e5e9;
+    --line: #8e8e93;
+    --link: #badaff;
+    --focus: #c9e4ff;
+  }
+  .site-header .nav-links a, .viewer-strip button { opacity: 1; }
+  .hero h1 span:last-child, .release-body .brand-ink[data-ordinal],
+  .release-meta .brand-ink, .release-title .brand-ink {
+    background-image: none;
+    color: var(--text);
+  }
+  .text-link, .platform-links a, .site-footer nav a { text-decoration: underline; text-underline-offset: .2em; }
+  :is(.button-secondary,.mac-alternative,.explorer-window,.clipboard-window,.download-options,.mac-platforms,.mac-upgrade) { outline: 1px solid var(--line); }
+  :is(.segments,.filter-row) button:is([aria-checked="true"],[aria-selected="true"]),
+  .explorer-row[aria-pressed="true"],.widget-tile:is([aria-pressed="true"],[data-target]) {
+    box-shadow: inset 0 0 0 2px currentColor;
+    font-weight: 685;
+  }
+  .native-surface,.drop-shelf { outline: 1px solid #bcbcc2; }
+  .drop-shelf .shelf-count, .native-panel > p, .widget-tile, .lyrics-previous, .lyrics-next,
+  .lyrics-stage .preview-caption,.lyrics-track small,.lyrics-track > div > span,
+  .lyrics-demo-status,.shelf-item .shelf-remove,.mac-release-links .text-link { color: #fff; }
+  :is(.native-surface,.lyrics-stage) [data-error] { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+  .hero .desktop-demo > .scene-shade { background: linear-gradient(transparent 36%,#02030870 55%,#020309e0 93%); }
+  .photo-name,.stage-invite,.native-stage .preview-caption { color: white; text-shadow: 0 1px 4px black; }
+  .native-stage > .scene-shade { inset: 0; background-image: linear-gradient(transparent 73%,#000e); }
+  .lyrics-stage > .scene-shade { background-image: linear-gradient(90deg,#020710ef,#041121c9 58%,#02060a77); }
+  .shelf-toggle, .glass-button, .mac-channel { box-shadow: inset 0 0 0 1px currentColor; }
+  :focus-visible:not(.history-search input,.shelf-face,.language-switch),
+  .history-search:focus-within, .language-control:focus-within { outline: 3px solid var(--focus) !important; }
+}
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root {
+    --bg: #000;
+    --text: #fff;
+    --control-text: #fff;
+    --muted: #f3f3f5;
+    --faint: #e3e3e8;
+    --button-label: #fafafa;
+    --line: #94949d;
+    --field-border: #aeafb8;
+    --surface-edge: #909099;
+    --link: #b8ddff;
+    --focus: #cde9ff;
+  }
+  .download { --window-edge: #98989f; }
+  .site-header:is(.menu-open,.sub-open) { --text: #fff; }
+  .guide-file { border-color: #c5c6c9; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .nav-curtain, dialog::backdrop { background: #0d0d0f; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .native-surface, .drop-shelf, .demo-fallback .shelf-face { background: #101013; }
+  .native-surface, .desktop-demo .glass-button { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .glass-button, .desktop-demo .glass-button, :is(.photo-viewer,.demo-dialog) > button,
+  .lyrics-mode-control, :is(.hero,.mac-hero) .button-secondary { background: #252529; }
+  .clipboard-window, .download-options, .mac-alternative, .guide-file { background: var(--elevated); }
+  .explorer-window { background: var(--surface-2); }
+  .files { background: var(--elevated); }
+  .widget-tile { background: #242428; }
+  .hero-stage::before { display: none; }
+}
+@media (forced-colors: active) {
+  html, .hero, .mac-hero, .lyrics-stage, .native-stage,
+  .reference-flow,.clipboard-stage,.clipboard-window,.download,.drop-shelf {
+    background: Canvas;
+    color: CanvasText;
+  }
+  .brand-ink, .release-body .brand-ink[data-ordinal], .hero h1 span:last-child { color: CanvasText; background: none; }
+  .widget-tile, .explorer-row, .pin, .shelf-item button, .guide-file, .history-search { border: 1px solid ButtonText; }
+  [aria-pressed="true"], [aria-checked="true"], [aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -3px; }
+  :focus-visible:not(.history-search input,.shelf-face,.language-switch),
+  .history-search:focus-within, .language-control:focus-within,
+  .drop-shelf:has(.shelf-face:focus-visible) { outline: 3px solid Highlight !important; }
+}
