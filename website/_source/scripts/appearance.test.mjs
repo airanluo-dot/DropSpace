@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { JSDOM } from "jsdom";
 import { mountSegments } from "../src/segments.js";
-import { navigationProgress, stepDistance } from "../src/navigation.js";
+import { mountHeaderMaterial, navigationProgress, stepDistance } from "../src/navigation.js";
 
 test("navigation material follows scroll distance in either direction at both edges", () => {
   for (const height of [68, 72]) {
@@ -44,6 +44,41 @@ test("a discrete wheel tick has intermediate frames and reverses without oversho
       for (let i = 0; i < 16; i++) frame(target);
       assert.equal(frame(target), navigationProgress(target, 1200, 72).glass);
     }
+  }
+});
+
+test("the cover updates header ink before the glass repaint, in either direction", () => {
+  for (const kind of ["hero", "mac-hero"]) {
+    const { window } = new JSDOM(`<meta name="theme-color" data-surface="#ffffff">
+      <header><nav></nav></header><main><section class="${kind}">Title</section></main>`);
+    const { document } = window;
+    const header = document.querySelector("header");
+    const cover = document.querySelector("section");
+    const theme = document.querySelector("meta");
+    let height = 840, reads = 0;
+    const frames = [];
+    window.requestAnimationFrame = callback => frames.push(callback);
+    cover.getBoundingClientRect = () => { reads++; return {bottom:height-window.scrollY}; };
+    Object.defineProperty(header, "offsetHeight", { value: 72 });
+    mountHeaderMaterial(header, header.querySelector("nav"), new window.EventTarget());
+    function jump(y, night) {
+      window.scrollY = y;
+      window.dispatchEvent(new window.Event("scroll"));
+      assert.equal(header.hasAttribute("data-dark"), night);
+      assert.equal(theme.content, night ? "#040405" : "#ffffff");
+    }
+    jump(800, true);
+    jump(801, false);
+    jump(320, true);
+    jump(1120, false);
+    assert.equal(frames.length, 1);
+    assert.equal(reads, 1);
+    height = 1400;
+    window.dispatchEvent(new window.Event("resize"));
+    jump(1120, true);
+    assert.equal(reads, 2);
+    assert.equal(cover.getAttribute("style"), null);
+    window.close();
   }
 });
 

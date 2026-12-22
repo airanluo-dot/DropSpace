@@ -26,7 +26,9 @@ export function navigationProgress(offset, extent, rowHeight, move = value => va
   };
 }
 
-function mountHeaderMaterial(header, navigation, reduced) {
+export function mountHeaderMaterial(header, navigation, reduced) {
+  const document = header.ownerDocument;
+  const window = document.defaultView;
   const dark = document.querySelector(".hero, .mac-hero");
   // A keyboard user can tab back to a link that is partially covered.
   // Leave the normal scroll and pointer behaviour of every link intact.
@@ -38,16 +40,24 @@ function mountHeaderMaterial(header, navigation, reduced) {
       item.scrollIntoView({ block: "center", behavior: "instant" });
   });
   const themes = document.querySelectorAll('meta[name="theme-color"][data-surface]');
+  let boundary = -Infinity;
+  function setTone() {
+    const night = window.scrollY < boundary;
+    if (header.hasAttribute("data-dark") === night) return;
+    header.toggleAttribute("data-dark", night);
+    for (const theme of themes) theme.content = night ? "#040405" : theme.dataset.surface;
+  }
+  function measureCover() {
+    if (dark) boundary = dark.getBoundingClientRect().bottom + window.scrollY - header.offsetHeight * .55;
+    setTone();
+  }
   let frame = 0, lastTime = 0, position, lastGlass, lastVeil;
-  const request = () => { if (!frame) frame = requestAnimationFrame(apply); };
+  const request = () => { if (!frame) frame = window.requestAnimationFrame(apply); };
   const apply = (time = 0) => {
     frame = 0;
-    const cover = dark?.getBoundingClientRect();
-    const edge = header.offsetHeight;
-    const night = cover && cover.bottom > edge * 0.55;
     const page = document.scrollingElement || document.documentElement;
     const extent = page.scrollHeight - page.clientHeight;
-    const { glass, veil } = navigationProgress(scrollY, extent, navigation.offsetHeight, target => {
+    const { glass, veil } = navigationProgress(window.scrollY, extent, navigation.offsetHeight, target => {
       const elapsed = lastTime ? time - lastTime : 1000 / 60;
       position = reduced.matches ? target : stepDistance(position, target, elapsed);
       if (position !== target) request();
@@ -66,20 +76,20 @@ function mountHeaderMaterial(header, navigation, reduced) {
       header.toggleAttribute("data-near-end", veil > 0);
       lastVeil = veil;
     }
-    header.toggleAttribute("data-end", extent > 0 && scrollY >= extent);
-    if (header.hasAttribute("data-dark") !== Boolean(night)) {
-      header.toggleAttribute("data-dark", Boolean(night));
-      for (const theme of themes) theme.content = night ? "#040405" : theme.dataset.surface;
-    }
+    header.toggleAttribute("data-end", extent > 0 && window.scrollY >= extent);
   };
+  const reflow = () => { measureCover(); request(); };
+  measureCover();
   apply();
-  addEventListener("scroll", request, { passive: true });
-  addEventListener("pageshow", event => { if (event.persisted) position = undefined; request(); });
-  addEventListener("resize", request);
-  addEventListener("dropspace-language-change", request);
+  // Set the new foreground before the engine's scroll repaint. The
+  // boundary is layout-dependent but checking it costs no layout read.
+  window.addEventListener("scroll", () => { setTone(); request(); }, { passive: true, capture: true });
+  window.addEventListener("pageshow", event => { if (event.persisted) position = undefined; reflow(); });
+  window.addEventListener("resize", reflow);
+  window.addEventListener("dropspace-language-change", reflow);
   reduced.addEventListener("change", request);
   if (window.ResizeObserver) {
-    const layout = new ResizeObserver(request);
+    const layout = new window.ResizeObserver(reflow);
     layout.observe(document.body);
     layout.observe(header);
     if (dark) layout.observe(dark);

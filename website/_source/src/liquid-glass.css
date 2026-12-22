@@ -41,14 +41,6 @@ ds-glass[data-glass-ready]:not(:where([data-glass-resizing])) canvas { visibilit
 @media (prefers-color-scheme:light) {
   ds-glass[data-sampled=dark],ds-glass[data-sampled=dark] canvas { visibility:hidden; }
   ds-glass[data-sampled=dark]::before { visibility:visible; background:var(--glass-fill); }
-  /* The cover boundary can cross the navigation between two GPU frames.
-     Use only the matching local surface pending that frame. */
-  .site-header:not([data-dark]) ds-glass[data-glass-tone=dark]:not([kind=menu]),
-  .site-header[data-dark] ds-glass[data-glass-tone=light]:not([kind=menu]) {
-    visibility:hidden;
-    & canvas { visibility:hidden; }
-    &::before { visibility:visible; background:var(--glass-fill); }
-  }
 }
 @media (prefers-color-scheme:dark) {
   ds-glass[data-sampled=light],ds-glass[data-sampled=light] canvas { visibility:hidden; }
@@ -136,7 +128,9 @@ ds-glass[data-contact]:not([data-glass-ready])::before {
      when the white strokes of a large heading pass directly underneath. */
   --glass-fill: color-mix(in srgb,var(--bg) 65%,transparent);
 }
-.site-header[data-scrolled] ds-glass:not([data-glass-ready],[kind="menu"])::before {
+.site-header[data-scrolled] ds-glass:not([kind="menu"]):is(:not([data-glass-ready]),[data-glass-resizing])::before {
+  opacity: 1;
+  box-shadow: inset 0 0 0 var(--glint) var(--glass-edge), inset 0 -1px 2px var(--glass-shade);
   background:
     radial-gradient(ellipse 51% 24% at var(--light-x) 1%, #ffffff30, transparent),
     radial-gradient(ellipse 43% 19% at calc(100% - var(--light-x)) 102%, #bbddff34, transparent),
