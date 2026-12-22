@@ -123,15 +123,6 @@
 }
 .drop-shelf[data-state="ready"] { --beam-strength: 1; }
 .drop-shelf [data-beam-bloom], .drop-shelf::after, .drop-shelf::before { pointer-events: none; }
-/* Pause only the decorative edge while the viewport is moving quickly.
-   The drag target, timeline and playback state keep their normal behavior. */
-.site-header[data-coasting] ~ main .drop-shelf::before,
-.site-header[data-coasting] ~ main .drop-shelf::after,
-.site-header[data-coasting] ~ main [data-beam-bloom] { animation-play-state: paused !important; }
-.site-header[data-coasting] ~ main .desktop-demo .glass-button {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
 .drop-shelf .shelf-face, .demo-fallback .shelf-face {
   display: flex;
   align-items: center;

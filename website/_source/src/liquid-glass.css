@@ -504,6 +504,9 @@ ds-glass[data-contact]:not([data-glass-ready])::before {
   [data-glide] .selection-marker { background:var(--selected-color,var(--segment)); }
   .filter-row, .history-tools .release-filter { --selected-text:var(--segment-label); }
   .site-header .nav-actions .nav-download { background:var(--pressed-fill);color:var(--pressed-label); }
+  /* With an opaque button, its ink must match that button at every
+     scroll offset, including the middle of the normal glass fade. */
+  .site-header .nav-download > span { color: inherit; }
   .site-header[data-dark] .nav-actions .nav-download, :is(.hero,.mac-hero) .actions .button-primary,.lyrics-stage .lyrics-play {
     background:#fafafb; color:#101113;
   }
@@ -521,12 +524,6 @@ ds-glass[data-contact]:not([data-glass-ready])::before {
   .history-tools .history-search { border-color:var(--field-border); }
 }
 
-/* Keep the text on the cover's own colour on the very first paint,
-   including when the page itself uses a light colour scheme. */
-.site-header[data-dark]:not([data-scrolled],[data-end],.menu-open)
-  :is(.brand > span,.nav-row a > span,[data-language-name],.nav-download > span) {
-  background-color: var(--night);
-}
 /* The local reading surface behind the labels comes in as the glass
    clears. There is no full-width backing and no external shadow. */
 .site-header[data-near-end]:not(.menu-open) :is(.brand,.nav-row a,.language-control,.nav-download,.nav-toggle) {
@@ -545,7 +542,7 @@ ds-glass[data-contact]:not([data-glass-ready])::before {
   backdrop-filter: blur(5px);
 }
 @media (prefers-reduced-transparency:reduce), (prefers-contrast:more), (forced-colors:active) {
-  .site-header[data-near-end]:not(.menu-open) :is(.brand,.nav-row a,.language-control,.nav-download,.nav-toggle) {
+  .site-header[data-near-end]:not(.menu-open) :is(.brand,.nav-row a,.language-control,.nav-toggle) {
     background: var(--bg);
   }
   .site-header[data-near-end] .nav :is(.brand,.nav-row a,.language-control,.nav-download,.nav-toggle)::before {

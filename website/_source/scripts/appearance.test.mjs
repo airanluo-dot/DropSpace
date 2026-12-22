@@ -20,10 +20,20 @@ test("navigation material follows scroll distance in either direction at both ed
       const step = samples[i] - samples[i - 1];
       assert.ok(step > 0 && step < .007);
       assert.equal(at(1000 - i / 4).glass, samples[i]);
+      assert.equal(at(i / 4).veil, 0);
+      const foot = at(1000 - i / 4);
+      assert.ok(foot.veil + foot.glass >= 1 - Number.EPSILON);
     }
     assert.deepEqual(samples.map((_, i) => at(travel - i / 4).glass), samples.reverse());
     assert.deepEqual(navigationProgress(0, 0, height), { glass: 0, veil: 0 });
     assert.ok(navigationProgress(1, 2, height).glass < .001);
+  }
+});
+
+test("scrolling the header cannot restyle the product underneath", async () => {
+  for (const name of ["navigation", "showcase", "liquid-glass", "accessibility"]) {
+    const sheet = await readFile(new URL(`../src/${name}.css`, import.meta.url), "utf8");
+    assert.doesNotMatch(sheet, /\.site-header[^{]*[~+]\s*main\b/);
   }
 });
 

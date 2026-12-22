@@ -14,7 +14,9 @@ export function navigationProgress(offset, extent, rowHeight) {
   return {
     glass: Math.min(revealed, remaining),
     // Legibility at the foot of a list belongs to the controls alone.
-    veil: revealed * (1 - remaining)
+    // Keep type legible as the two translucent surfaces cross. The local
+    // label backing reaches strength before the glass fully recedes.
+    veil: revealed * (1 - remaining ** 3)
   };
 }
 
@@ -32,7 +34,6 @@ function mountHeaderMaterial(header, navigation, reduced) {
   const themes = document.querySelectorAll('meta[name="theme-color"][data-surface]');
   let pending = false;
   let lastGlass, lastVeil;
-  let lastY = scrollY, lastTime = 0, settle;
   const apply = () => {
     const cover = dark?.getBoundingClientRect();
     const edge = header.offsetHeight;
@@ -57,23 +58,7 @@ function mountHeaderMaterial(header, navigation, reduced) {
     }
     pending = false;
   };
-  const onScroll = (event) => {
-    // Coasting pauses the decorative beam. The optical controls continue
-    // sampling their backdrop throughout the scroll.
-    if (event?.type === "scroll") {
-      const distance = Math.abs(scrollY - lastY);
-      const elapsed = event.timeStamp - lastTime;
-      if (distance && (settle || distance > 28 || (elapsed > 36 && elapsed < 150))) {
-        if (!settle) header.setAttribute("data-coasting", "");
-        clearTimeout(settle);
-        settle = setTimeout(() => {
-          header.removeAttribute("data-coasting");
-          settle = undefined;
-        }, 130);
-      }
-      lastTime = event.timeStamp;
-      lastY = scrollY;
-    }
+  const onScroll = () => {
     if (!pending) requestAnimationFrame(apply);
     pending = true;
   };
