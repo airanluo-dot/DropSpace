@@ -203,7 +203,7 @@ summary::-webkit-details-marker { display: none; }
 @media (hover:hover) {
   .button-primary:hover { background: var(--pressed-hover); }
   .button-secondary:hover { background: var(--control-hover); }
-  .button:not(.button-icon):hover { transform: translateY(-2px); box-shadow: 0 6px 14px #0e172b0e; }
+  .button:not(.button-icon,.nav-download):hover { transform: translateY(-2px); box-shadow: 0 6px 14px #0e172b0e; }
   .button:not(.button-icon):active { transform: scale(.975); }
   .text-link:hover, .site-footer nav a:hover { text-decoration: underline; text-underline-offset: .2em; }
 }

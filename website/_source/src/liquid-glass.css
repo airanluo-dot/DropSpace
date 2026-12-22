@@ -132,7 +132,9 @@ ds-glass[data-contact]:not([data-glass-ready])::before {
   color: color-mix(in srgb, var(--text), currentColor calc(var(--nav-glass) * 100%));
 }
 .site-header[data-scrolled] ds-glass:not([kind="download"],[kind="menu"]) {
-  --glass-fill: color-mix(in srgb,var(--bg) 58%,transparent);
+  /* No optical ink limiter in the no-GPU fallback. Hold contrast even
+     when the white strokes of a large heading pass directly underneath. */
+  --glass-fill: color-mix(in srgb,var(--bg) 65%,transparent);
 }
 .site-header[data-scrolled] ds-glass:not([data-glass-ready],[kind="menu"])::before {
   background:
@@ -256,7 +258,7 @@ ds-glass[data-contact]:not([data-glass-ready])::before {
   .site-header .nav-actions .nav-download .icon { stroke-width: 1.85; }
   .site-header .nav-download { border-width: 0; }
   .site-header[data-scrolled] .nav-actions .nav-download ds-glass {
-    --glass-fill: color-mix(in srgb,var(--bg) 53%,transparent);
+    --glass-fill: color-mix(in srgb,var(--bg) 61%,transparent);
   }
   .site-header .brand > ds-glass { inset: 2px -9px 2px -4px; }
 }
