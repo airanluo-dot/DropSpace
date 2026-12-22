@@ -69,12 +69,17 @@ export function validateReleaseApi(payload) {
     throw new TypeError("Invalid DropSpace release API provenance.");
   }
   if (payload.releases.length > RELEASE_API_MAX_ITEMS) throw new RangeError("Too many releases.");
+  const tags = new Set();
   for (const release of payload.releases) {
     if (!/^v\d+\.\d+\.\d+(?:-(?:preview|beta)\.\d+)?$/.test(release.tagName ?? "")) throw new TypeError("Invalid release tag.");
     if (typeof release.name !== "string" || typeof release.body !== "string" || release.isDraft !== false ||
         typeof release.isPrerelease !== "boolean" || !isIsoDate(release.publishedAt)) {
       throw new TypeError("Invalid release metadata.");
     }
+    if (tags.has(release.tagName) || release.isPrerelease !== release.tagName.includes("-")) {
+      throw new TypeError("Duplicate release or inconsistent Windows release channel.");
+    }
+    tags.add(release.tagName);
     const releaseMatch = OFFICIAL_RELEASE.exec(release.htmlUrl ?? "");
     if (!releaseMatch || decodeURIComponent(releaseMatch[1]) !== release.tagName) throw new TypeError("Invalid release URL.");
     if (!Array.isArray(release.assets)) throw new TypeError("Invalid release assets.");

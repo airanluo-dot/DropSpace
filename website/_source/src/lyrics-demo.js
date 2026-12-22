@@ -11,13 +11,25 @@
   if (!context) return;
   const audio = stage.querySelector('[data-lyrics-audio]');
   const play = stage.querySelector('[data-lyrics-play]');
+  const preview = document.querySelector('[data-preview-audio]');
+  const previewButton = document.querySelector('[data-preview-play]');
+  const transport = document.querySelector('.music-progress');
   const status = stage.querySelector('[data-lyrics-status]');
+  // Initial layout, scrolling and appearance updates aren't announcements.
+  for (const type of ['focusin', 'pointerdown'])
+    stage.addEventListener(type, () => status.setAttribute('aria-live', 'polite'));
+  stage.addEventListener('focusout', event => {
+    if (!stage.contains(event.relatedTarget)) status.setAttribute('aria-live', 'off');
+  });
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const contrast = matchMedia('(forced-colors: active)');
   const main = stage.closest('main');
   const words = new Proxy({}, {get:(_, key) => window.DropSpaceI18n.t('demo.' + String(key))});
   function updateStatus() {
-    status.textContent = reducedMotion.matches && stage.dataset.glowMode !== 'off' ? words.reduced : words[stage.dataset.glowMode];
+    const message = status.hasAttribute("data-error") ? words.error :
+      reducedMotion.matches && stage.dataset.glowMode !== 'off' ? words.reduced : words[stage.dataset.glowMode];
+    if (status.textContent !== message) status.textContent = message;
+    if (transport.hasAttribute("data-error") && transport.textContent !== words.error) transport.textContent = words.error;
   }
   addEventListener('dropspace-language-change', updateStatus);
   const reach = parseFloat(getComputedStyle(canvas).getPropertyValue('--halo-reach'));
@@ -189,8 +201,9 @@
     if(!reducedMotion.matches && !contrast.matches && stage.dataset.glowMode!=='off') frame=requestAnimationFrame(animate);
   }
   for (const button of stage.querySelectorAll('[data-glow-choice]')) button.addEventListener('click',()=>{
+    status.removeAttribute("data-error");
     stage.dataset.glowMode=button.dataset.glowChoice;
-    for(const item of stage.querySelectorAll('[data-glow-choice]')) item.setAttribute('aria-pressed',String(item===button));
+    for(const item of stage.querySelectorAll('[data-glow-choice]')) item.setAttribute('aria-checked',String(item===button));
     update();
   });
   // The logical desktop/App surface is always 560 × 340, at every viewport.
@@ -206,22 +219,62 @@
     play.setAttribute('aria-pressed',String(!audio.paused));
     if(audio.paused) { silentOffset=audio.currentTime; silentStart=performance.now(); }
   }
-  play.addEventListener('click',async()=>{
-    if(!audio.paused) audio.pause();
-    else { try { await audio.play(); } catch { status.textContent=words.error; } }
-    playbackState();
+  async function toggle(track, other) {
+    if (!track.paused) {
+      track.pause();
+      return;
+    }
+    other.pause();
+    const feedback = track === preview ? transport : status;
+    feedback.removeAttribute("data-error");
+    if (track === preview) transport.replaceChildren();
+    else updateStatus();
+    try {
+      await track.play();
+    } catch (error) {
+      if(error.name !== "AbortError") {
+        feedback.setAttribute("data-error", "");
+        updateStatus();
+      }
+    }
+  }
+  const previewState = () => {
+    previewButton.setAttribute('aria-pressed',String(!preview.paused));
+    previewButton.setAttribute('aria-label', preview.paused ? words.play : words.pause);
+  };
+  previewButton.hidden = false;
+  previewButton.addEventListener('click', () => toggle(preview, audio));
+  preview.addEventListener('play', () => {
+    previewState();
+    transport.replaceChildren();
   });
-  audio.addEventListener('play',playbackState);
-  audio.addEventListener('pause',playbackState);
+  preview.addEventListener('pause', previewState);
+  preview.addEventListener('timeupdate', () => {
+    if(!Number.isFinite(preview.duration)) return;
+    transport.style.setProperty('--elapsed', 100 * preview.currentTime / preview.duration + '%');
+  });
+  addEventListener('dropspace-language-change',previewState);
+  play.addEventListener('click', () => toggle(audio, preview));
+  audio.addEventListener('play', playbackState);
+  audio.addEventListener('pause', playbackState);
+  new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting) preview.pause();
+  }).observe(previewButton);
+  new MutationObserver(() => {
+    if (previewButton.closest('[inert],[hidden]')) preview.pause();
+  }).observe(previewButton.closest('[role="tabpanel"]'),{attributes:true,attributeFilter:['inert','hidden']});
   stage.dataset.interactive = "";
   new IntersectionObserver(entries=>{
     visible=entries[0].isIntersecting;
     if(!visible) audio.pause();
     update();
   },{threshold:.05}).observe(stage);
-  document.addEventListener('visibilitychange',()=>{ if(document.hidden) audio.pause(); update(); });
+  document.addEventListener('visibilitychange',()=>{ if(document.hidden) { audio.pause(); preview.pause(); } update(); });
   // The full-screen menu covers the canvas without changing its intersection.
-  new MutationObserver(update).observe(main, {attributes: true, attributeFilter: ['inert']});
+  new MutationObserver(() => {
+    if (main.inert) { audio.pause(); preview.pause(); }
+    update();
+  }).observe(main, {attributes: true, attributeFilter: ['inert']});
   reducedMotion.addEventListener('change',update);
   contrast.addEventListener('change',update);
 })();

@@ -14,7 +14,7 @@
   <meta name="twitter:title" content="Changelog — DropSpace">
   <meta name="twitter:description" content="DropSpace Stable and Beta release history.">
   <meta name="twitter:image" content="../assets/og-image.png">
-  <meta name="theme-color" content="#050506">
+  <meta name="theme-color" content="#ffffff">
   <link rel="icon" href="../assets/favicon.png">
   <link rel="stylesheet" href="../styles.css">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"CollectionPage","name":"DropSpace Changelog","url":"https://airanluo-dot.github.io/DropSpace/changelog/","inLanguage":"en","isPartOf":{"@type":"WebSite","name":"DropSpace","url":"https://airanluo-dot.github.io/DropSpace/"}}</script>
@@ -28,7 +28,24 @@
         <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
       </a>
     </header>
-    <div data-release-entries>{{RELEASE_ENTRIES}}</div>
+    <div class="history-tools" data-history-tools hidden>
+      <div class="segments release-filter" role="radiogroup" aria-label="Release channel" data-i18n-attrs='{"aria-label":"history.filter"}'>
+        <ds-glass kind="filters" aria-hidden="true"></ds-glass>
+        <button type="button" role="radio" aria-checked="true" data-channel-choice="all"><span data-i18n="ui.all">All</span></button>
+        <button type="button" role="radio" aria-checked="false" tabindex="-1" data-channel-choice="stable"><span data-i18n="release.stable">Stable</span></button>
+        <button type="button" role="radio" aria-checked="false" tabindex="-1" data-channel-choice="beta"><span data-i18n="release.beta">Beta</span></button>
+      </div>
+      <label class="history-search" data-glass-skip>
+        <ds-glass kind="search" aria-hidden="true"></ds-glass>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15.5 15.5 5.5 5.5"/></svg>
+        <input type="search" autocomplete="off" enterkeyhint="search" aria-controls="release-results" data-i18n-attrs='{"placeholder":"history.search","aria-label":"history.search"}'>
+      </label>
+    </div>
+    <div class="history-empty" role="status" hidden data-history-empty>
+      <p data-i18n="history.empty"></p>
+      <button type="button" class="button button-secondary"><ds-glass kind="action" aria-hidden="true"></ds-glass><span data-i18n="history.clear"></span></button>
+    </div>
+    <div id="release-results" data-release-entries>{{RELEASE_ENTRIES}}</div>
   </main>
 {{SITE_FOOTER}}
   <script type="module" src="../script.js"></script>

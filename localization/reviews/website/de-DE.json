@@ -28,8 +28,8 @@
       "952f755601158fc30908833026601ceddd76c009a27c62d70d50423ac9fc56c3"
     ],
     "ui.a.temporary.space.for.windows.right.at.the.top.of.your.screen": [
-      "c150bb85010a7094ee92156346d97331969b628f9084e20b4eb4431d2b4bb598",
-      "67224885ffcc25bec34ea93e915583f15f8e8be57133db5dbbc8a2b82954d268"
+      "141f19a5a16736f390114d0c5d2b5ec4f614bd9ce76f4075f6c07dfde37bb578",
+      "7015c91e37418980ac8dd2ca627393b0dba2fed1348f80f558fcae124a8ecbda"
     ],
     "ui.download.for.windows": [
       "62eaf8ed6a90d53f45447fe47aeff74eb01a5ce687ef7a1e469cddb510a01eff",
@@ -176,12 +176,12 @@
       "1f3871adb2dfa58aa0ccc819c35b421460feddb0fbef8e210d591945a7dba02b"
     ],
     "ui.keep.useful.widgets.together.on.a.flexible.grid.arrange.them.around.your.day.and.c": [
-      "9f48d1a3e174cef6053cb30f9a44865e0971e42614d2620e988d12a1210658d4",
-      "762a536bd9505f068c2884076e8a03ff3eacdcfd3f232c7adea83774dad5bf31"
+      "8691caaf61f5a40ce3f27738a1353fd2680bd2776ad9e6e9d7e688a1226a91cd",
+      "3c81565f6d5680b89c9a995fc26e486ea65d0b5762ce023611664f49413bab46"
     ],
     "ui.resource.usage": [
       "cafb2a6cb8d83cd632dc7da20113e8f1b25033d006eb38d97ce997602914f776",
-      "1300fd3806fa797be70f24ea08bd07b7dfe79da9b7c328cc8c396b360d3d2604"
+      "32dd0493e39e895cb4a4af6d1fa29e5926a3834dbfbffcc33c9d07347f6437ee"
     ],
     "ui.settings": [
       "74a883a037bc227f91891ab654a753d3a99f31ab06ae5b5d2b6e594a692b41f8",
@@ -762,16 +762,110 @@
     "mac.upgrade": [
       "ddb0a111dd7d23f33eecffbc5e20ffe1fca333a2e52bc0fed6dd5bbd988e38b9",
       "6c4d07d92d08ab974c7522b4172b286dfada9d2f93fa8c69ff6a52651f4cec5f"
+    ],
+    "stage.invite": [
+      "aaf9645c00e20c46f0e8e1cb97ebcdc8be347afb70478765c564912e75e264d5",
+      "3c851a12919f5326346e889a11dd26febeb3dd95206957b845ed1d23e4289ba1"
+    ],
+    "stage.add": [
+      "c39e487a9af92547271c44f1f2a26301ed48f1360c19ef2ee5329cd45b8e4bf3",
+      "e17fbf5230ebedc4a62e6458b2555f3531f58fbb3c3cf34a4535123f2eb34c07"
+    ],
+    "stage.remove": [
+      "dd608e9abfdc0c232a028cf50cfab0622fcb088d1d67888c5bc9102cf13a8037",
+      "3cdc79ee1e6577503db8f06bf11f096f1ddc2c4f345c4d207a06599b599287b7"
+    ],
+    "stage.staged": [
+      "4548946cdaa652aa308c8fa3419b3c4ec161cb4479503fe6827252bcc583b10f",
+      "48e0940bde5c68ef57816dcb7bb6ae38ab30bdb1598cbf63ea22f1155ee40f21"
+    ],
+    "stage.returned": [
+      "21bdea4439cc599268219fed85c0396e9f8d77774e14ad8860f2dcd5c0d98305",
+      "92bb09841fa275c5966d903524f45aefd4966d5dde271f94b0de24e8aaae846c"
+    ],
+    "stage.empty": [
+      "d78a1b428ee7073282b872e342f3c919fd59e7c8f6ccc48d409c7af014e0705c",
+      "b9f227c21c8b8f3cd51cbed2eb5e673d4a677e515bed25d780a659797ffe257c"
+    ],
+    "stage.close": [
+      "ec5973f6e28203dbe6f5ce0cc2dab8b842f75d59c7270334e380f7da722ce578",
+      "d9d63502dab44d3d97f8bd92134c544d4bfa093ea15e1eba1334558eb5a26988"
+    ],
+    "stage.reset": [
+      "604c2cc18c46a75954eb50f79fbb2a6724ce49a6071a5620680a980bcd9b4b59",
+      "41089afd1375687d228603b71d9814f53d5dbd5f98dc3ab47ce4aef0a09a1ce6"
+    ],
+    "stage.contents": [
+      "90bf897b91c8d648ece94681f419703482ac7528462762bf2ef06eb765c39e6f",
+      "feefa5c2949ee905a3f0315fdd6bda8aecc6ac1bf1cdaacdc1c9b9a5926f0980"
+    ],
+    "stage.photo": [
+      "fea28df3712b6f4b750c787b65f14d96401e8592bcc169b567f3b57777aed62d",
+      "8ef262f7b384203e9646e0867b45f56a7530894fe79d7b4f40678c335e0cb09f"
+    ],
+    "stage.show": [
+      "7d265bb561d1b74a81eecf5d6b76ff34d135c84c10d96dc3979919a0ea1ee20e",
+      "cb06f76cb328e9c3b40c30a8110ee9d277da168df8f852c0ec03bdcddc9364d1"
+    ],
+    "stage.stop": [
+      "4114dd7e57d332dff997ea9638f7189eaec0ee676631ac304da8d711e4bc2205",
+      "96bc7870e2c518aad1284716af8addf0bdd52badfacec0c5ffa4c929fe077223"
+    ],
+    "clip.pin": [
+      "345d634a811e348209abef946757761633ef8b381060a59659bd9d0b1ad22a66",
+      "32bd5908baca5f348d5351227e24cfc3aced721704aa59fe0dd048a104e5030a"
+    ],
+    "clip.unpin": [
+      "f58b4512f2186ff318b668fd57e6eb38da66be8ac8375389244c2997ae38e6a1",
+      "12808eeab799e0f8dedf386e781edf6d9f0531ed286a9e87180bb2fdb2266cd0"
+    ],
+    "clip.empty": [
+      "66f794930d76d8193211014b268b76d4af5ab1d08a43f2f10320d8b66d43a493",
+      "9d4b8cd63596ff8deeb860241e96760d8c8703b457f9aa658a1bf1aca57b3c9c"
+    ],
+    "history.search": [
+      "4a998a103c05e79a7e82d4d49aafeabf496aeb1aab128bf56862df7da0057c94",
+      "26e971d9a4f74a8371f00689d16235efe3505e7a1165aca34dadce9cc1f09404"
+    ],
+    "history.empty": [
+      "8cd701414c25556db42f8ee18ff1842afabf6d86ef1f6536b5e65bc8fb32db76",
+      "bbd21a802b092bd115d3b44b7960f7cfd4109a54dfa61ef7414eebd5495d6481"
+    ],
+    "history.clear": [
+      "3b7ea51793e9d906afa06afb86252abb48e1125cc96a7f5efabcfd8597ea183a",
+      "ceacc8ec9f60f15e21bd61b4ae7281f1a0d590053ddc079acedc3aa9163db356"
+    ],
+    "history.filter": [
+      "d89ba8a2a6fcf5d591ed645ce6c8e1da5eb97c3f082bd942c91edc8ca8fbe048",
+      "ed09bb96815320a99b942993e95e5aa338ef13c5e124682e75febd5b349b45d1"
+    ],
+    "media.close": [
+      "7d8ab368210c5ae8d2cec7bb577afe1e7cf9489c88f031e0f9de7555c9f20b66",
+      "2d3203d123fcd54976dd03a24fb71b708b7ef8483a99192a4f331f157ab11844"
+    ],
+    "widget.instructions": [
+      "bb9994d110748374855890ba32c5e52ac8012bc3d71213e4d55e3d273f11c5fd",
+      "0549de001e5d3c2b650baf032c57ff993a5c58e1588304a5243773e534f8d0e5"
+    ],
+    "widget.swapped": [
+      "e05482c3542d551766e7c7f11b975c27949c1a831f13b1f938ba643d5adbb9b7",
+      "0994bc2175e25cf0c3af6b1a1560cd4b0c92cdfe05c9c4c3c7bc2474855b32b8"
+    ],
+    "results.count": [
+      "02d5525cc90fbcfb91a66a2db29878cd07ff4627210334d605cb93fdb10eea08",
+      "f84471e91d4900d924d1f97f31fe51a6805797373dc2fde61d3ee968f2d03100"
     ]
   },
-  "reviewedBy": "Codex · Mac Island layouts and adaptive positions",
-  "reviewedAt": "2026-12-12T16:51:27.692Z",
+  "reviewedBy": "Codex · widget keyboard instructions, swap and filtered counts (wording, placeholders and register)",
+  "reviewedAt": "2026-12-22T04:39:24.611Z",
   "initialReviewMethod": "website: individually translated/reviewed 249 semantic UI IDs; shared terminology and regional terms inspected",
   "latestReviewScope": {
     "ids": [
-      "mac.island"
+      "widget.instructions",
+      "widget.swapped",
+      "results.count"
     ],
-    "reviewedBy": "Codex · Mac Island layouts and adaptive positions",
-    "reviewedAt": "2026-12-12T16:51:27.692Z"
+    "reviewedBy": "Codex · widget keyboard instructions, swap and filtered counts (wording, placeholders and register)",
+    "reviewedAt": "2026-12-22T04:39:24.611Z"
   }
 }

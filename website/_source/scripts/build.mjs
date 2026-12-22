@@ -3,12 +3,14 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
+import { transform } from "esbuild";
+import { bundleGlass, bundleShowcase, renderBeamStyles } from "./showcase.mjs";
 import { languageCatalog, resources, text } from "./i18n.mjs";
 import { checkLocalization, checkBuiltWebsite } from "../../../scripts/check-localization.mjs";
 import { createLatestChangeApi, validateWebsiteReleaseData } from "./release-contract.mjs";
 import { createMacReleaseData, validateMacReleaseData, macChannelFeed } from "./macos-release-contract.mjs";
 import { stableRequirements, windowsRequirement } from "../src/release-requirements.js";
-import { macReleaseMarkup, macWebsiteRelease } from "../src/platform.js";
+import { macReleaseMarkup, macSystemLabel, macWebsiteRelease } from "../src/platform.js";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 await checkLocalization({ root: path.resolve(root, "../.."), scopes: ["website"] });
@@ -34,6 +36,7 @@ const macVersion = (await readFile(path.join(root, "../../macos/RELEASE_VERSION"
 const showMacWebsite = Boolean(macRelease);
 const siteOrigin = (process.env.SITE_ORIGIN ?? (staticShowcase ? "https://dropspace-static.arenvox.chatgpt.site" : "https://airanluo-dot.github.io/DropSpace")).replace(/\/$/, "");
 const basePath = new URL(`${siteOrigin}/`).pathname;
+const preview = process.env.SITE_PREVIEW === "1";
 
 const escapeHtml = (value = "") => String(value)
   .replaceAll("&", "&amp;")
@@ -52,16 +55,42 @@ await rm(dist, { recursive: true, force: true });
 await mkdir(path.join(dist, "assets"), { recursive: true });
 if (!staticShowcase) await mkdir(path.join(dist, "api", "v1"), { recursive: true });
 
+const glass = await bundleGlass();
 const assetSources = {
+  inter: "assets/inter.woff2",
+  display: "assets/display-sc.woff2",
+  ...Object.fromEntries([
+    "lake", "pines", "ridge", "lake-thumb", "pines-thumb", "ridge-thumb", "album",
+    "big-sur-day", "big-sur-night", "coast", "coast-small", "highlands", "highlands-small",
+    "nav-mac", "nav-notch",
+    ...["explorer", "island", "music", "clips", "files"].flatMap(name => ["nav-" + name, "nav-" + name + "-dark"])
+  ].map(name => [name, "assets/" + name + ".webp"])),
+  ...Object.fromEntries(["day", "night"].flatMap(time => [
+    [time, "assets/big-sur-" + time + ".avif"],
+    [time + "Compact", "assets/big-sur-" + time + "-compact.avif"]
+  ])),
   css: "styles.css",
+  graphics: "graphics.js",
+  wave: "showcase/refraction.js",
+  showcase: "showcase/playground.jsx",
+  glass: "liquid-glass.jsx",
+  materials: "material-controls.js",
   requirementsJs: "release-requirements.js",
+  clientJs: "release-client.js",
+  segmentsJs: "segments.js",
+  storiesJs: "stories.js",
   navigationJs: "navigation.js",
   ...(showMacWebsite ? {
-    platformJs: "platform.js", macMusic: "assets/mac-music.png", macIsland: "assets/mac-island.png"
+    silver: "assets/silver.webp", silverSmall: "assets/silver-small.webp", silverAvif: "assets/silver.avif",
+    platformJs: "platform.js", macMusic: "assets/mac-music.webp", macIsland: "assets/mac-island.png"
   } : {}),
   localizationJs: "localization-runtime.js",
   js: "script.js",
   lyricsJs: "lyrics-demo.js",
+  film: "assets/drag-demo.mp4",
+  mobileFilm: "assets/drag-mobile.mp4",
+  video: "assets/drag-demo.webm",
+  screenshot: "assets/product-overview.webp",
   lyricsAudio: "assets/lyrics-demo.wav",
   logo: "assets/dropspace-logo.png",
   githubMark: "assets/github-mark.svg",
@@ -70,38 +99,49 @@ const assetSources = {
 };
 const assetUrls = {};
 for (const [key, relative] of Object.entries(assetSources)) {
-  let contents = await readFile(path.join(src, relative));
+  let contents = key === "glass" ? glass.js :
+    ["showcase", "wave"].includes(key) ? await bundleShowcase(relative) : await readFile(path.join(src, relative));
   if (key === "css") {
-    const navigation = await readFile(path.join(src, "navigation.css"));
-    contents = Buffer.concat([contents, navigation, Buffer.from("\n" + inkStyles)]);
+    const sheets = await Promise.all(["navigation", "showcase", "stories", "downloads", "liquid-glass", "accessibility"].map(
+      name => readFile(path.join(src, name + ".css"), "utf8")
+    ));
+    let css = [contents.toString(), renderBeamStyles(), ...sheets, inkStyles].join("\n");
+    for (const [id, url] of Object.entries(assetUrls)) {
+      css = css.replaceAll("./" + assetSources[id], url);
+    }
+    contents = Buffer.from(css);
   }
   if (key === "localizationJs") contents = Buffer.from(contents.toString().replace("__LOCALIZATION_PAYLOAD__", JSON.stringify({ catalog: languageCatalog, resources })));
   if (staticShowcase && key === "js") contents = Buffer.from(contents.toString().replace(/\/\/ BEGIN LIVE RELEASE RUNTIME[\s\S]*?\/\/ END LIVE RELEASE RUNTIME/g, ""));
+  if (key === "js" || key === "platformJs") contents = Buffer.from(contents.toString()
+    .replace('"./release-client.js"', JSON.stringify(assetUrls.clientJs)));
   if (key === "js") contents = Buffer.from(contents.toString()
     .replace('"./release-requirements.js"', JSON.stringify(assetUrls.requirementsJs))
+    .replace('"./segments.js"', JSON.stringify(assetUrls.segmentsJs))
+    .replace('"./stories.js"', JSON.stringify(assetUrls.storiesJs))
     .replace('"./navigation.js"', JSON.stringify(assetUrls.navigationJs)));
-  const extension = path.extname(relative);
-  const stem = path.basename(relative, extension);
+  if (key === "materials") contents = Buffer.from(contents.toString()
+    .replace('"./liquid-glass.jsx"', JSON.stringify(assetUrls.glass))
+    .replace('"./graphics.js"', JSON.stringify(assetUrls.graphics)));
+  if (key === "showcase") {
+    const js = contents.toString();
+    if (!js.includes("__WAVE_ASSET__") || !js.includes("__GRAPHICS_ASSET__"))
+      throw new Error("The optional graphics imports are missing from the demo bundle.");
+    contents = Buffer.from(js.replace("__WAVE_ASSET__", assetUrls.wave).replace("__GRAPHICS_ASSET__", assetUrls.graphics));
+  }
+  if (key === "css" || (relative.endsWith(".js") && !["localizationJs", "wave"].includes(key))) {
+    const loader = key === "css" ? "css" : "js";
+    const result = await transform(contents.toString(), { loader, minify: true, target: "es2022", charset: "utf8" });
+    contents = Buffer.from(result.code);
+  }
+  const extension = relative.endsWith(".jsx") ? ".js" : path.extname(relative);
+  const stem = path.parse(relative).name;
   const outputName = `${stem}.${hash(contents)}${extension}`;
   await writeFile(path.join(dist, "assets", outputName), contents);
   assetUrls[key] = `${basePath}assets/${outputName}`;
 }
 
-for (const [key, relative] of Object.entries({
-  screenshot: "assets/product-overview.webp",
-  video: "assets/drag-demo.webm"
-})) {
-  try {
-    const contents = await readFile(path.join(src, relative));
-    const extension = path.extname(relative);
-    const stem = path.basename(relative, extension);
-    const outputName = `${stem}.${hash(contents)}${extension}`;
-    await writeFile(path.join(dist, "assets", outputName), contents);
-    assetUrls[key] = `${basePath}assets/${outputName}`;
-  } catch {
-    assetUrls[key] = assetUrls.og;
-  }
-}
+await writeFile(path.join(dist, "assets", "credits.txt"), await readFile(path.join(src, "assets", "credits.txt")));
 
 const replacements = {
   "{{MAC_PROFILE}}": "~/Library/Application Support/DropSpace/macOS",
@@ -140,18 +180,54 @@ function releaseEntries(entries) {
     const channelLabel = entry.tag.includes("-preview.") ? "<span>Preview</span>" :
       macBeta ? `<span><span data-i18n="${channel}">${text(channel)}</span> ${macBeta[2]}</span>` :
       `<span data-i18n="${channel}">${text(channel)}</span>`;
-    return `<article class="release-entry" data-release-tag="${escapeHtml(entry.tag)}">
+    return `<article class="release-entry" data-release-tag="${escapeHtml(entry.tag)}" data-channel="${entry.tag.includes("-") ? "beta" : "stable"}">
       <div class="release-meta"><h2 class="brand-ink">${tag}</h2>${channelLabel}<time datetime="${entry.date}" data-localized-date="${entry.date}">${formatDate(entry.date, "en-US")}</time></div>
       <ol class="release-body" role="list" lang="en" data-i18n-exempt="release-body">${summaryItems(entry, true)}</ol>
     </article>`;
   }).join("\n");
 }
 
+// Browser chrome and native controls must have the correct colors even
+// before the page module loads, on deep links, and with scripts disabled.
+function appearanceMetadata(document) {
+  const initial = document.querySelector('meta[name="theme-color"]');
+  const scheme = document.createElement("meta");
+  scheme.name = "color-scheme";
+  scheme.content = "light dark";
+  document.querySelector("meta[charset]").after(scheme);
+  const onCover = document.querySelector(".site-header[data-dark]");
+  for (const [mode, surface] of [["light", "#ffffff"], ["dark", "#101012"]]) {
+    const meta = document.createElement("meta");
+    meta.name = "theme-color";
+    meta.setAttribute("media", "(prefers-color-scheme: " + mode + ")");
+    meta.dataset.surface = surface;
+    meta.content = onCover ? "#040405" : surface;
+    scheme.after(meta);
+  }
+  initial?.remove();
+}
+
 function applyMetadata(document, kind) {
+  appearanceMetadata(document);
   const pageMeta = { title: text(`meta.${kind}.title`), description: text(`meta.${kind}.description`) };
   const canonical = `${siteOrigin}/${kind === "mac" ? "macos/" : kind === "changelog" ? "changelog/" : staticShowcase ? "index.html" : ""}`;
   document.documentElement.lang = "en-US";
   document.documentElement.dataset.page = kind;
+  if (!staticShowcase) {
+    const data = document.documentElement.dataset;
+    data.releaseSync = releases.api.generatedAt;
+    data.stableRelease = stable.tag;
+    if (macRelease) {
+      data.macSync = macReleases.generatedAt;
+      data.macVersionTag = macRelease.manifest.tag;
+    }
+  }
+  if (preview && !document.querySelector('meta[name="robots"]')) {
+    const robots = document.createElement("meta");
+    robots.name = "robots";
+    robots.content = "noindex";
+    document.head.append(robots);
+  }
   document.title = pageMeta.title;
   document.querySelector('meta[name="description"]')?.setAttribute("content", pageMeta.description);
   document.querySelector('link[rel="canonical"]')?.setAttribute("href", canonical);
@@ -181,8 +257,14 @@ function applyMetadata(document, kind) {
     }
     structured.textContent = JSON.stringify(data);
     const inlineHash = createHash('sha256').update(structured.textContent).digest('base64');
+    // Hold a non-English first frame only while the deferred local catalog
+    // binds. A blocked script or disabled JS must leave the English page usable.
+    const guard = document.createElement("script");
+    guard.textContent = `(()=>{let l;try{l=localStorage.getItem("dropspace.interfaceLanguage")}catch{}if(!/^en(-|$)/i.test(new URLSearchParams(location.search).get("ds-language")||history.state?.["dropspace.interfaceLanguageFallback"]||l||navigator.language)){let r=document.documentElement;r.dataset.i18nPending="";setTimeout(()=>r.removeAttribute("data-i18n-pending"),1500)}})()`;
+    const guardHash = createHash("sha256").update(guard.textContent).digest("base64");
+    document.head.insertBefore(guard, document.head.querySelector('link[rel="stylesheet"]'));
     const csp = document.createElement('meta'); csp.httpEquiv = 'Content-Security-Policy';
-    csp.content = `default-src 'self'; script-src 'self' 'sha256-${inlineHash}'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self' https://airanluo-dot.github.io; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests`;
+    csp.content = `default-src 'self'; script-src 'self' 'sha256-${inlineHash}' 'sha256-${guardHash}'; style-src 'self' 'sha256-${glass.styleHash}'; img-src 'self' data:; media-src 'self'; connect-src 'self' https://airanluo-dot.github.io; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests`;
     document.head.prepend(csp);
   }
 }
@@ -190,12 +272,11 @@ function applyMetadata(document, kind) {
 function rewriteLinks(document, kind) {
   const home = basePath + (staticShowcase ? 'index.html' : '');
   const changelog = basePath + 'changelog/';
-  const sources = {...assetSources, screenshot:'assets/product-overview.webp',video:'assets/drag-demo.webm'};
-  for (const element of document.querySelectorAll('[href],[src],[poster]')) {
-    for (const attribute of ['href','src','poster']) {
+  for (const element of document.querySelectorAll('[href],[src],[poster],[srcset],[data-full]')) {
+    for (const attribute of ['href','src','poster','srcset','data-full','data-poster','data-mobile','data-webm']) {
       const value = element.getAttribute(attribute); if (!value) continue;
       const basename = value.split('/').pop();
-      const asset = Object.entries(sources).find(([,source]) => path.basename(source) === basename);
+      const asset = Object.entries(assetSources).find(([,source]) => path.basename(source) === basename);
       if (asset) element.setAttribute(attribute, assetUrls[asset[0]]);
       else if (basename === 'site.webmanifest') element.setAttribute(attribute, basePath + 'site.webmanifest');
     }
@@ -230,13 +311,14 @@ function configurePlatforms(document, kind) {
     shortcut.href = kind === 'home' ? '#download' : '../index.html#download';
     for (const channel of document.querySelectorAll('[data-mac-channel]')) channel.dataset.i18n = 'release.' + manifest.channel;
     for (const node of document.querySelectorAll('[data-mac-system]')) {
-      node.textContent = 'Apple Silicon · macOS ' + manifest.minimumOS + '+';
+      node.textContent = macSystemLabel(manifest.minimumOS);
     }
     return;
   }
 
   shortcut.href = '#download';
   const nav = document.querySelector('.nav-links');
+  nav.querySelector('.nav-aux [data-mac-link]')?.remove();
   nav.querySelector('a[aria-controls="feature-menu"]').href = '#features';
   const sections = [['#files', 'mac.features'], ['#island', 'ui.03.native.island'], ['#music', 'ui.music']];
   const flyout = document.querySelector('.flyout-content');
@@ -285,6 +367,7 @@ async function render(templatePath, kind) {
     .replace('{{LATEST_CHANGE_HIGHLIGHTS}}',summaryItems(change.highlights));
   const {document} = new JSDOM(template).window;
   configurePlatforms(document, kind);
+  if (kind === "home" || kind === "mac") document.querySelector(".site-header").setAttribute("data-dark", "");
   if (showMacWebsite) {
     const script = document.createElement('script');
     script.type = 'module';
@@ -306,7 +389,40 @@ async function render(templatePath, kind) {
     document.querySelector('.nav-links a[href="./changelog/index.html"]').setAttribute('aria-current', 'page');
   }
   rewriteLinks(document, kind);
-  const localizationHead = document.createElement('script'); localizationHead.src = assetUrls.localizationJs; document.head.append(localizationHead);
+  const materials = document.createElement("script");
+  materials.type = "module";
+  materials.src = assetUrls.materials;
+  materials.setAttribute("fetchpriority", "low");
+  document.body.append(materials);
+  const styles = document.head.querySelector('link[rel="stylesheet"]');
+  function preload(as, href, options = {}) {
+    const link = document.createElement("link");
+    link.rel = "preload";
+    link.href = href;
+    for (const [name, value] of Object.entries({ as, ...options })) link.setAttribute(name, value);
+    styles.before(link);
+  }
+  if (kind === "home") {
+    // Each appearance gets a single responsive, browser-selected download.
+    // The fallback <img> and media conditions also work without JavaScript.
+    const sizes = "(max-width: 660px) max(420px, 100vw), (max-width: 1350px) 90vw, 1240px";
+    for (const source of document.querySelectorAll('[data-glass] source[type="image/avif"]')) {
+      const key = source.media ? "night" : "day";
+      const candidates = assetUrls[key + "Compact"] + " 1280w, " + assetUrls[key] + " 2480w";
+      source.srcset = candidates;
+      source.sizes = sizes;
+      preload("image", assetUrls[key], {
+        type: "image/avif", fetchpriority: "high", imagesrcset: candidates, imagesizes: sizes,
+        media: source.media || "(prefers-color-scheme: light)"
+      });
+    }
+  }
+  preload("font", assetUrls.inter, { type: "font/woff2", crossorigin: "" });
+  const localizationHead = document.createElement("script");
+  localizationHead.src = assetUrls.localizationJs;
+  localizationHead.defer = true;
+  localizationHead.setAttribute("fetchpriority", "high");
+  document.head.append(localizationHead);
   if (staticShowcase) {
     document.documentElement.dataset.siteVariant = 'static';
     document.querySelectorAll('.stable-line,[data-stable-version],[data-latest-change]').forEach(node => node.remove());
@@ -334,7 +450,7 @@ if (showMacWebsite) {
   const home = escapeHtml(basePath + (staticShowcase ? "index.html" : ""));
   const canonical = escapeHtml(siteOrigin + (staticShowcase ? "/index.html" : "/"));
   await writeFile(macPagePath, `<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex">
 <link rel="canonical" href="${canonical}"><meta http-equiv="refresh" content="0;url=${home}">
 <title>DropSpace</title></head><body><a href="${home}">DropSpace</a></body></html>\n`);
 }
@@ -351,10 +467,11 @@ for (const [route, language] of [["en", "en-US"], ["zh-cn", "zh-CN"]]) {
     const scriptHash = createHash("sha256").update(redirect).digest("base64");
     const folder = path.join(dist, route, ...(kind === "changelog" ? ["changelog"] : []));
     await mkdir(folder, { recursive: true });
-    await writeFile(path.join(folder, "index.html"), `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><link rel="canonical" href="${staticShowcase && kind === "changelog" ? target : siteOrigin + '/' + (kind === "changelog" ? 'changelog/' : staticShowcase ? 'index.html' : '')}"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-${scriptHash}'; object-src 'none'; base-uri 'self'"><title>DropSpace</title><script>${redirect}</script></head><body><p><a href="${target}?ds-language=${language}">${language === 'en-US' ? 'Continue to DropSpace' : '继续访问 DropSpace'}</a></p></body></html>\n`);
+    await writeFile(path.join(folder, "index.html"), `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex"><link rel="canonical" href="${staticShowcase && kind === "changelog" ? target : siteOrigin + '/' + (kind === "changelog" ? 'changelog/' : staticShowcase ? 'index.html' : '')}"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-${scriptHash}'; object-src 'none'; base-uri 'self'"><title>DropSpace</title><script>${redirect}</script></head><body><p><a href="${target}?ds-language=${language}">${language === 'en-US' ? 'Continue to DropSpace' : '继续访问 DropSpace'}</a></p></body></html>\n`);
   }
 }
-const missing = new JSDOM(`<!doctype html><html lang="en-US" data-page="error"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${text('error.title')}</title><link rel="icon" href="${assetUrls.favicon}"><link rel="stylesheet" href="${assetUrls.css}"></head><body><main class="not-found shell"><div><img src="${assetUrls.logo}" width="96" height="96" alt="DropSpace"><p class="section-index">404</p><h1 data-i18n="error.heading">${text('error.heading')}</h1><p data-i18n="error.description">${text('error.description')}</p><a class="button button-primary" data-i18n="error.home" href="${basePath}${staticShowcase ? 'index.html' : ''}">${text('error.home')}</a></div></main><script src="${assetUrls.localizationJs}"></script></body></html>`);
+const missing = new JSDOM(`<!doctype html><html lang="en-US" data-page="error"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${text('error.title')}</title><link rel="icon" href="${assetUrls.favicon}"><link rel="stylesheet" href="${assetUrls.css}"></head><body><main class="not-found shell"><div><img src="${assetUrls.logo}" width="96" height="96" alt="DropSpace"><p class="section-index">404</p><h1 data-i18n="error.heading">${text('error.heading')}</h1><p data-i18n="error.description">${text('error.description')}</p><a class="button button-primary" href="${basePath}${staticShowcase ? 'index.html' : ''}"><ds-glass kind="return" aria-hidden="true"></ds-glass><span data-i18n="error.home">${text('error.home')}</span></a></div></main><script src="${assetUrls.localizationJs}"></script><script type="module" src="${assetUrls.materials}"></script></body></html>`);
+appearanceMetadata(missing.window.document);
 await writeFile(path.join(dist, "404.html"), '<!doctype html>\n' + missing.window.document.documentElement.outerHTML + '\n');
 if (!staticShowcase) await writeFile(path.join(dist, "release-data.json"), `${JSON.stringify(releases, null, 2)}\n`);
 if (!staticShowcase) await writeFile(path.join(dist, "api", "v1", "releases.json"), `${JSON.stringify(releases.api, null, 2)}\n`);
@@ -367,7 +484,7 @@ if (!staticShowcase) {
     await writeFile(path.join(macAPI, `${channel}.json`), `${JSON.stringify(macChannelFeed(macReleases, channel), null, 2)}\n`);
   }
 }
-await writeFile(path.join(dist, "robots.txt"), `User-agent: *\nAllow: /\nSitemap: ${siteOrigin}/sitemap.xml\n`);
+await writeFile(path.join(dist, "robots.txt"), `User-agent: *\nAllow: /\n` + (preview ? "" : `Sitemap: ${siteOrigin}/sitemap.xml\n`));
 const sitemapPaths = [staticShowcase ? "index.html" : ""];
 if (!staticShowcase) sitemapPaths.push("changelog/");
 if (showMacWebsite) sitemapPaths.push(staticShowcase ? "macos/index.html" : "macos/");

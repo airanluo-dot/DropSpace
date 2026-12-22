@@ -70,6 +70,15 @@ The workflows call the following external actions. They execute in CI and are no
 | `azure/artifact-signing-action@v2` | MIT |
 | `softprops/action-gh-release@v2` | MIT |
 
+## Website components and artwork
+
+The independently built website lists upstream revisions, license texts, font credits and photo sources in [website/_source/src/assets/credits.txt](website/_source/src/assets/credits.txt). Every web build includes the same file at `assets/credits.txt`. These resources are confined to the website.
+
+- React, React DOM, Preact, Scheduler, Motion, Motion Primitives, Cult UI, Border Beam, Distortion Waves and Liquid Glass UI use MIT terms. esbuild is an MIT-licensed build tool. Exact package versions are pinned in the website lockfile.
+- React Bits Magnet and Animate UI's RippleButton components retain their respective MIT + Commons Clause terms. They are used as parts of the DropSpace website. Those terms restrict redistribution of the components themselves. The Aceternity UI 3D Card adaptation is covered by the site's free-component project-use terms.
+- Inter and Noto Sans SC subsets use the SIL Open Font License 1.1. The sample photographs in the demonstration and film use the Unsplash License. The website uses two Apple macOS Big Sur coastal wallpaper photographs matching the supplied day and night references. The photographs retain their original rights. The silver Mac desktop wallpaper is original procedural artwork. Existing DropSpace logos and the native Mac illustration remain project assets.
+- The GitHub mark carries its original MIT notice in the [SVG file](website/_source/src/assets/github-mark.svg). Windows and Apple marks identify platform destinations and belong to their respective owners.
+
 ## Source and asset provenance review
 
 - No vendored third-party source tree, generated SDK source, external font, or third-party visual asset was found in `src`, `installer`, `scripts`, `identity`, `tests`, or `.github`.

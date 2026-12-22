@@ -6,10 +6,18 @@
   "scripts": {
     "sync-releases": "node scripts/sync-releases.mjs",
     "build": "node scripts/build.mjs",
-    "test": "node scripts/build.mjs && node --test scripts/stable-download.test.mjs",
+    "test": "node scripts/build.mjs && node --test scripts/stable-download.test.mjs scripts/appearance.test.mjs",
     "build:static": "node scripts/build-static.mjs"
   },
   "devDependencies": {
-    "jsdom": "26.1.0"
+    "@animate-ui/react": "2.5.2",
+    "border-beam": "1.4.1",
+    "distortion-waves": "0.1.0",
+    "esbuild": "0.28.2",
+    "jsdom": "26.1.0",
+    "motion": "15.0.3",
+    "preact": "11.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   }
 }
